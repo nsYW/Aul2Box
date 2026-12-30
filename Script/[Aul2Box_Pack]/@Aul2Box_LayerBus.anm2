@@ -581,11 +581,43 @@ obj.setoption("drawtarget", "framebuffer")
 --information:Aul2Box レイヤ間バッファ保存・読込・合成・PiP・連番環緩録画・複製リンク
 --label:Aul2Box\レイヤ連携
 --require:2003500
---select@bf_op:操作=0,保存=0,読込=1,合成=2,PiP分割=3,連番環緩保存=4,遅延フレーム読込=5,二槽差分合成=6,レイヤ複製リンク=7,直接参照=8
---track@bf_slot:スロット,1,16,1,1
+--select@bf_op:操作=0,保存=0,読込=1,合成=2,PiP分割=3,連番環緩保存=4,遅延フレーム読込=5,二槽差分合成=6,レイヤ複製リンク=7,直接参照=8,指定槽をクリア=9,背景を切り抜く=10,背景を保存=11,色ずれノイズ=12
+--select@bf_scene:切替用の保存方法=0,背景だけを保存=0,後続効果を適用して保存=1,切替前の画面を保存=2
+--hide@bf_scene:bf_op~=11
+--track@bf_amount:ノイズ強度%,0,100,100,0.1
+--hide@bf_amount:bf_op~=12
+--track@bf_rate:ノイズ更新回数/秒,0,120,0,1
+--hide@bf_rate:bf_op~=12
+--track@bf_drift:ノイズ変化速度,0,10,0,0.1
+--hide@bf_drift:bf_op~=12
+--track@bf_spread:色ずれ幅,0,500,50,1
+--hide@bf_spread:bf_op~=12
+--track@bf_dx:切抜移動X,-2000,2000,0,0.1
+--hide@bf_dx:bf_op~=10
+--track@bf_dy:切抜移動Y,-2000,2000,0,0.1
+--hide@bf_dy:bf_op~=10
+--track@bf_scale:切抜倍率%,0,800,100,0.1
+--hide@bf_scale:bf_op~=10
+--track@bf_rot:切抜回転,-360,360,0,0.1
+--hide@bf_rot:bf_op~=10
+--track@bf_slot:スロット,1,300,1,1
+--track@bf_class:画像クラス（0は通常）,0,100,0,1
+--hide@bf_class:bf_op==3
+--hide@bf_class:bf_op==4
+--hide@bf_class:bf_op==5
+--hide@bf_class:bf_op==6
+--hide@bf_class:bf_op==7
+--hide@bf_class:bf_op==8
+--hide@bf_class:bf_op>9
+--check@bf_do_clear:画像の削除を実行,1
+--hide@bf_do_clear:bf_op~=9
+--check@bf_clear_info:画像の削除結果を表示,0
+--hide@bf_clear_info:bf_op~=9
 --check@bf_keep:元画維持,1
 --hide@bf_keep:bf_op~=0
 --hide@bf_slot:bf_op==8
+--hide@bf_slot:bf_op==10
+--hide@bf_slot:bf_op==12
 --group@grp_bf_ref:直接参照設定,true
 --hide@grp_bf_ref:bf_op~=8
 --select@bf_direct:参照方法=0,置き換え=0,通常=1,加算=2,スクリーン=3,乗算=4,差分=5,重ね=6,マスク=7,右上PiP=8,左右比較=9,四分割=10,右三段=11
@@ -680,7 +712,7 @@ obj.setoption("drawtarget", "framebuffer")
 --hide@bf_rev:bf_op~=5
 --check@bf_stretch:時間伸縮再生,0
 --hide@bf_stretch:bf_op~=5
---track@bf_slot2:比較スロット2,1,16,2,1
+--track@bf_slot2:比較スロット2,1,300,2,1
 --hide@bf_slot2:bf_op~=6
 --track@bf_delay2:槽2遅延F,0,59,0,1
 --hide@bf_delay2:bf_op~=6
@@ -743,6 +775,34 @@ obj.setoption("drawtarget", "framebuffer")
 --hide@ease_y2:bf_op~=5
 --hide@ease_y2:bf_stretch==0
 --hide@ease_y2:ease_mode~=3
+
+--[[pixelshader@ps_lb_rgb_noise:
+Texture2D baseTex : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float phase;
+    float spread;
+    float amount;
+    float rng;
+};
+float noiseHash(float2 p, float t) {
+    uint key = asuint((int)p.x)*0x9e3779b9u ^ asuint((int)p.y)*0x7f4a7c15u ^ asuint((int)t)*0x85ebca6bu;
+    key = (key ^ (key >> 16u))*0x7feb352du;
+    key = (key ^ (key >> 15u))*0x846ca68bu;
+    return float(key ^ (key >> 16u)) * (1.0f/4294967296.0f);
+}
+float noiseAt(float2 p) {
+    float t = rng + floor(phase);
+    return lerp(noiseHash(p,t),noiseHash(p,t+1.0f),smoothstep(0.0f,1.0f,frac(phase)));
+}
+float4 ps_lb_rgb_noise(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 p = floor(pos.xy);
+    float2 d = float2(spread,0.0f);
+    float3 n = float3(noiseAt(p+d), noiseAt(p), noiseAt(p-d));
+    float4 src = baseTex.Sample(smp,uv);
+    return float4(lerp(src.rgb, n*src.a, saturate(amount)),src.a);
+}
+]]
 
 --[[pixelshader@ps_lb_buf_blend:
 Texture2D dstTex : register(t0);
@@ -970,8 +1030,55 @@ _G._AUL2_BUS.buffers = _G._AUL2_BUS.buffers or {}
 _G._AUL2_BUS.ring_buffers = _G._AUL2_BUS.ring_buffers or {}
 _G._AUL2_BUS.ring_seq = (_G._AUL2_BUS.ring_seq or 0) + 1
 
-local op      = math_floor(safe_clamp(bf_op, 0, 8, 0))
-local slot    = math_floor(safe_clamp(bf_slot, 1, 16, 1))
+if bf_op==12 then
+    local t=obj.time or 0
+    _abpx(obj,"ps_lb_rgb_noise","object","object",
+          {t*bf_drift*0.1,bf_spread,bf_amount*0.01,math.floor(t*bf_rate)},"copy","clamp")
+    return
+end
+if bf_op==10 then
+    local w,h=obj.screen_w,obj.screen_h
+    if not (w and h and w>0 and h>0 and obj.pixelshader) then return end
+    local src="cache:aul2_lb_frame"
+    if obj.copybuffer(src,"framebuffer")==false then return end
+    local x,y=(obj.x or 0)+(obj.ox or 0),(obj.y or 0)+(obj.oy or 0)
+    obj.setoption("drawtarget","tempbuffer",w,h)
+    obj.clearbuffer("tempbuffer",w,h)
+    obj.draw(x,y,0,1,1,0,0,obj.rz or 0)
+    obj.setoption("drawtarget","framebuffer")
+    obj.copybuffer("object",src)
+    _abpx(obj,"ps_lb_buf_blend","object",{src,"tempbuffer"},{6,1,0,0},"copy","clamp")
+    obj.cx,obj.cy=x,y
+    obj.ox,obj.oy=(obj.ox or 0)+(bf_dx or 0),(obj.oy or 0)+(bf_dy or 0)
+    obj.zoom=(obj.zoom or 1)*(bf_scale or 100)*.01
+    obj.rz=bf_rot or 0
+    return
+end
+local op      = bf_op==11 and 0 or math_floor(safe_clamp(bf_op, 0, 9, 0))
+local slot    = math_floor(safe_clamp(bf_slot, 1, 300, 1))
+-- Repeater addresses are tuples (memory, class), never ordinary slot IDs.
+local class   = ((op<=2 and bf_op~=11) or op==9) and math_floor(safe_clamp(bf_class,0,100,0)) or 0
+if class>0 then
+    slot="rpt_"..slot.."."..class
+end
+if op == 9 then
+    -- A reference render must never invalidate the live scene's history.
+    local k = key(slot)
+    local clear=bf_do_clear~=0 and bf_do_clear~=false
+    if clear then
+        local meta=_G._AUL2_BUS.buffers[k]
+        if meta and meta.name=="cache:aul2_bus_"..k then obj.clearbuffer(meta.name,1,1) end
+        _G._AUL2_BUS.buffers[k] = nil
+        _G._AUL2_BUS.ring_buffers[k] = nil
+        if global and type(slot)=="number" then global["Aul2Box_shared_"..k]="" end
+    end
+    if bf_clear_info==1 then
+        obj.setfont("Koruri Bold",60)
+        local status=clear and "<#bbd716>cleared" or "<#f67280>not cleared now"
+        obj.load("text",status.."\n<#><s30>class["..class.."]  memory["..math_floor(bf_slot).."]")
+    end
+    return
+end
 local keep    = (safe_clamp(bf_keep, 0, 1, 1) >= 0.5)
 local bmode   = math_floor(safe_clamp(bf_blend, 0, 6, 0))
 local opac    = safe_clamp(bf_opac, 0.0, 100.0, 100.0) * 0.01
@@ -984,7 +1091,7 @@ local rkeep   = (safe_clamp(bf_rkeep, 0, 1, 1) >= 0.5)
 local delay_f = math_floor(safe_clamp(bf_delay, 0, 59, 5))
 local rev_on  = (safe_clamp(bf_rev, 0, 1, 0) >= 0.5)
 local str_on  = (safe_clamp(bf_stretch, 0, 1, 0) >= 0.5)
-local slot2   = math_floor(safe_clamp(bf_slot2, 1, 16, 2))
+local slot2   = math_floor(safe_clamp(bf_slot2, 1, 300, 2))
 local delay2  = math_floor(safe_clamp(bf_delay2, 0, 59, 0))
 local dmode   = math_floor(safe_clamp(bf_dmode, 0, 3, 0))
 local dth     = safe_clamp(bf_dth, 0.0, 100.0, 8.0) * 0.01
@@ -1119,9 +1226,34 @@ if op == 8 then
     bw = safe_clamp(bf_border,0,24,4)
     br,bg,bb = hex_rgb01(bf_edge)
 elseif op == 0 then
-    if not obj.copybuffer(cname, "object") then return end
-    _G._AUL2_BUS.buffers[key(slot)] = Bus.stamp_render({name=cname, w=w, h=h, layer=obj.layer or 0}, obj)
-    if not keep then obj.clearbuffer("object", 1, 1) end
+    local frame = bf_op == 11
+    local scene = frame and bf_scene or 0
+    if scene==1 then
+        -- Following effects may overwrite tempbuffer. Keep the unprocessed scene separately.
+        local before=cname.."_before"
+        if not obj.copybuffer(before,"framebuffer") then return end
+        if not obj.copybuffer("object",before) then return end
+        obj.effect()
+        obj.draw()
+        local saved=obj.copybuffer(cname,"object")
+        w,h=obj.getpixel()
+        if not obj.copybuffer("object",before) then return end
+        obj.draw()
+        obj.draw(0,0,0,1,0)
+        if not saved then return end
+    else
+        if not obj.copybuffer(cname, frame and "framebuffer" or "object") then return end
+        if frame then w, h = obj.screen_w or w, obj.screen_h or h end
+        if scene==2 then obj.draw(0,0,0,1,0) end
+    end
+    local record=Bus.stamp_render({name=cname,w=w,h=h,layer=obj.layer or 0},obj)
+    _G._AUL2_BUS.buffers[key(slot)]=record
+    -- Inline controls may have distinct Lua environments. Share the stamp
+    -- only. The texture remains in the named AviUtl2 cache for this pass.
+    if global and type(slot)=="number" then
+        global["Aul2Box_shared_"..key(slot)]=record.frame..":"..record.batch
+    end
+    if not frame and not keep then obj.clearbuffer("object", 1, 1) end
     return
 elseif op == 1 then
     local meta = Bus.render_buffer(obj, slot)
@@ -2007,11 +2139,51 @@ return B.individual_delay(obj, {
 --hide@ll_layers:ll_src~=0
 --value@ll_pts:アンカー点,{-260,-80,0,0,120,0,260,-60,0,140,140,0}
 --hide@ll_pts:ll_src~=3
+--track@ll_snapx:Xスナップ,0,500,0,1
+--hide@ll_snapx:ll_src~=3
+--track@ll_snapy:Yスナップ,0,500,0,1
+--hide@ll_snapy:ll_src~=3
+--check@ll_arrow:連続矢印,0
+--hide@ll_arrow:ll_src~=3
+--string@ll_bits:線の表示順,10
+--hide@ll_bits:ll_src~=3
+--hide@ll_bits:ll_arrow==0
+--track@ll_aw:矢尻幅%,0,1000,200,1
+--hide@ll_aw:ll_src~=3
+--hide@ll_aw:ll_arrow==0
+--track@ll_ah:矢尻長%,0,1000,240,1
+--hide@ll_ah:ll_src~=3
+--hide@ll_ah:ll_arrow==0
+--check@ll_rev:矢印反転,0
+--hide@ll_rev:ll_src~=3
+--hide@ll_rev:ll_arrow==0
+--check@ll_join:連続線の末端のみ,0
+--hide@ll_join:ll_src~=3
+--hide@ll_join:ll_arrow==0
 --group:接続設定,true
 --select@ll_topo:接続法=0,直列連結=0,閉ループ=1,放射ハブ=2,星座網=3,円弧接続=4
 --select@ll_shape:線形状=0,直線=0,ベジェ曲線=1,折れ線=2,円弧=3
 --hide@ll_shape:ll_topo==4
---track@ll_prog:進捗,-100,100,100,0.2
+--track@ll_prog:進捗,-100,200,100,0.2
+--track@ll_ring:旧円弧タイプ,0,6,0,1
+--hide@ll_ring:ll_topo~=4
+--check@ll_stamp:円弧を点で描く,0
+--hide@ll_stamp:ll_topo~=4
+--track@ll_density:円弧の点密度%,1,1000,150,1
+--hide@ll_density:ll_topo~=4
+--hide@ll_density:ll_stamp==0
+--check@ll_fixed:指定間隔を維持,0
+--hide@ll_fixed:ll_topo~=4
+--hide@ll_fixed:ll_stamp==0
+--track@ll_stroke:円弧の点線幅,0,200,200,0.1
+--hide@ll_stroke:ll_topo~=4
+--hide@ll_stroke:ll_stamp==0
+--track@ll_border:端点の線幅,0,200,200,0.1
+--hide@ll_border:ll_topo~=4
+--track@ll_point:円弧の端点寸法,0,200,0,0.1
+--hide@ll_point:ll_topo~=4
+--color@ll_marker:円弧の端点色,0xffffff
+--hide@ll_marker:ll_topo~=4
 --track@ll_dist:接続距離,10,4000,700,5
 --hide@ll_dist:ll_topo~=3
 --track@ll_fade:減衰幅,1,2000,220,2
@@ -2110,7 +2282,8 @@ if l0 > l1 then l0, l1 = l1, l0 end
 local topo   = math_floor(safe_clamp(ll_topo, 0, 4, 0) + 0.5)
 local shape  = math_floor(safe_clamp(ll_shape, 0, 3, 0) + 0.5)
 local lw     = safe_clamp(ll_wid, 0.5, 80.0, 3.5)
-local prog_v = safe_clamp(ll_prog, -100.0, 100.0, 100.0) * 0.01
+local ring=topo==4 and math_floor(safe_clamp(ll_ring,0,6,0)) or 0
+local prog_v = safe_clamp(ll_prog, -100.0, ring>0 and 200 or 100, 100.0) * 0.01
 local max_d  = safe_clamp(ll_dist, 10.0, 4000.0, 700.0)
 local fade_d = safe_clamp(ll_fade, 1.0, 2000.0, 220.0)
 local bend   = safe_clamp(ll_bend, -500.0, 500.0, 80.0)
@@ -2210,15 +2383,36 @@ else
 end
 
 local nn = #nodes
+if src_m==3 then
+    for _,p in ipairs(nodes) do
+        if (ll_snapx or 0)>0 then p[1]=math_floor(p[1]/ll_snapx+.5)*ll_snapx end
+        if (ll_snapy or 0)>0 then p[2]=math_floor(p[2]/ll_snapy+.5)*ll_snapy end
+    end
+end
 if keep_fg then obj.draw() end
-if nn < 2 or math_abs(prog_v) <= 1e-4 then
+if nn < 2 or (math_abs(prog_v) <= 1e-4 and not (topo==4 and ring>0 and ll_stamp==1)) then
     if not keep_fg then obj.alpha = 0.0 end
     return
 end
 
 local edges = {}
 if topo == 0 then
-    for i = 1, nn - 1 do edges[#edges + 1] = { nodes[i], nodes[i + 1], 1.0 } end
+    local arrows=src_m==3 and ll_arrow==1
+    local bits=arrows and type(ll_bits)=="string" and ll_bits:gsub("[^01]","") or ""
+    local function visible(i)
+        if #bits==0 then return true end
+        local j=(i-1)%#bits+1
+        return bits:sub(j,j)=="1"
+    end
+    for i=1,nn-1 do
+        if visible(i) then
+            local a,b=nodes[i],nodes[i+1]
+            local j=i+1
+            if arrows and ll_rev==1 then a,b,j=b,a,i-1 end
+            local head=arrows and (ll_join~=1 or j>=nn or j<1 or not visible(j))
+            edges[#edges+1]={a,b,1,head}
+        end
+    end
 elseif topo == 1 then
     for i = 1, nn do edges[#edges + 1] = { nodes[i], nodes[(i % nn) + 1], 1.0 } end
 elseif topo == 2 then
@@ -2240,6 +2434,10 @@ elseif topo == 3 then
             end
         end
     end
+elseif ring==1 or ring==2 then
+    for i=2,nn do edges[#edges+1]={nodes[1],nodes[i],1} end
+elseif ring==3 or ring==4 then
+    for i=1,math_floor(nn/2) do edges[#edges+1]={nodes[i],nodes[nn+1-i],1} end
 else
     for i = 1, nn - 1 do edges[#edges + 1] = { nodes[i], nodes[i + 1], 1.0 } end
 end
@@ -2265,6 +2463,43 @@ local sub_n = (shape == 0) and 1 or ((shape == 2) and 2 or 16)
 if dash_p > 1.0 then sub_n = math_max(sub_n, 24) end
 if topo == 4 then sub_n = math_max(sub_n, 20) end
 
+local previous_billboard=0
+if topo==4 and ll_stamp==1 then
+    local den=safe_clamp(ll_density,1,1000,150)*.01
+    local span=math_abs(safe_clamp(ll_prog,-100,ring>0 and 200 or 100,100))*1.8
+    local length=0
+    for _,edge in ipairs(edges) do
+        local a,b=edge[1],edge[2]
+        edge.rad=.5*math_sqrt((b[1]-a[1])^2+(b[2]-a[2])^2+(b[3]-a[3])^2)
+        length=length+edge.rad
+    end
+    if ll_fixed~=1 and span>0 and length>0 then
+        den=math_min(den,180*math_max(1,65536-#edges)/(span*length))
+    end
+    if ring>0 then
+        local ok,value=pcall(obj.getoption,"billboard")
+        if ok and raw_type(value)=="number" then previous_billboard=value end
+        obj.setoption("billboard",3)
+    end
+    obj.load("figure","円",ll_c0,lw/.3,ll_stroke)
+    for _,edge in ipairs(edges) do
+        local a,b,r=edge[1],edge[2],edge.rad
+        if r>1e-8 then
+            local midx,midy=(a[1]+b[1])*.5,(a[2]+b[2])*.5
+            local start=-math.deg(math.atan2(b[2]-a[2],b[1]-a[1]))
+            local last=start
+            if (ring%2~=0)~=(prog_v<0) then start=start-span else last=last+span end
+            -- V1 steps in degrees. Converting the step to radians before
+            -- iterating can add or lose the last stamp at exact multiples.
+            for deg=start,last,(180/r)/den do
+                local u=deg*math_pi/180
+                obj.draw(midx-r*math_cos(u),midy+r*math_sin(u),0,.3)
+            end
+        else
+            obj.draw(a[1],a[2],0,.3)
+        end
+    end
+else
 for ei = 1, #edges do
     local a, b, ea = edges[ei][1], edges[ei][2], edges[ei][3]
     local dx, dy, dz = b[1] - a[1], b[2] - a[2], b[3] - a[3]
@@ -2280,6 +2515,11 @@ for ei = 1, #edges do
     local mz = (a[3] + b[3]) * 0.5
 
     local function eval_edge(u)
+        if ring>0 and len2d>1e-6 then
+            local t=(ring%2==1 and u-1 or 1-u)*math_pi
+            local x,y=math_cos(t)*len3d*.5,math_sin(t)*len3d*.5
+            return (a[1]+b[1])*.5+(dx*x-dy*y)/len2d,(a[2]+b[2])*.5+(dy*x+dx*y)/len2d,0
+        end
         if shape == 0 and topo ~= 4 then
             return a[1] + dx * u, a[2] + dy * u, a[3] + dz * u
         elseif shape == 2 and topo ~= 4 then
@@ -2323,6 +2563,21 @@ for ei = 1, #edges do
                 cg = cg + (g2 - cg) * d_mix
                 cb = cb + (b2 - cb) * d_mix
             end
+            if edges[ei][4] and k==sub_n and seg_l>1e-5 then
+                local fraction=math_min(1,edge_lw*(ll_ah or 240)*.01/seg_l)
+                local hw=edge_lw*(ll_aw or 200)*.005
+                local ux,uy=qx-px,qy-py
+                local len=math_sqrt(ux*ux+uy*uy)
+                if len>1e-5 and fraction>0 and hw>0 then
+                    local tip={qx,qy,qz,cr*ea,cg*ea,cb*ea,ea}
+                    qx,qy,qz=qx-ux*fraction,qy-uy*fraction,qz-(qz-pz)*fraction
+                    local nx,ny=uy*hw/len,-ux*hw/len
+                    verts[vn+1],verts[vn+2]=tip,tip
+                    verts[vn+3]={qx+nx,qy+ny,qz,cr*ea,cg*ea,cb*ea,ea}
+                    verts[vn+4]={qx-nx,qy-ny,qz,cr*ea,cg*ea,cb*ea,ea}
+                    vn=vn+4
+                end
+            end
             vn = push_seg(px, py, pz, qx, qy, qz, edge_lw * 0.5, cr, cg, cb, ea, verts, vn)
             if glow_a > 0.01 then
                 gvn = push_seg(px, py, pz, qx, qy, qz, edge_lw * (1.2 + glow_a * 1.4), cr, cg, cb, sat01(ea * glow_a * 0.38), gverts, gvn)
@@ -2343,7 +2598,14 @@ if vn >= 4 then
 elseif not keep_fg and gvn < 4 then
     obj.alpha = 0.0
 end
+end
 
+if topo==4 and (ll_point or 0)>0 then
+    obj.load("figure","円",ll_marker,ll_point*1.5,ll_border)
+    for i=1,nn do obj.draw(nodes[i][1],nodes[i][2],0,.5) end
+    if ring>0 and ll_stamp==1 then obj.draw(nodes[1][1],nodes[1][2],0,.5) end
+end
+if ring>0 and ll_stamp==1 then obj.setoption("billboard",previous_billboard) end
 if vlabel and raw_type(obj.setfont) == "function" and raw_type(obj.load) == "function" then
     local lbls = {}
     if raw_type(ll_labels) == "string" and ll_labels ~= "" then
@@ -2368,7 +2630,7 @@ end
 --label:Aul2Box\レイヤ連携
 --require:2003500
 --select@pj_mode:動作種=0,3D投影送信=0,2D追従受信=1,視線目標同期=2
---track@pj_slot:スロット,1,16,1,1
+--track@pj_slot:スロット,1,200,1,1
 --hide@pj_slot:pj_mode==2
 --check@pj_hold:最後の送信値を保持,0
 --hide@pj_hold:pj_mode~=1
@@ -2383,7 +2645,9 @@ end
 --track@pj_scy:倍率Y,-500,500,100,0.5
 --hide@pj_scy:pj_mode~=1
 --trackgroup@pj_scx,pj_scy:倍率XY
---track@pj_aff:適用率,0,100,100,0.5
+--track@pj_total:受信全体倍率%,-500,500,100,0.01
+--hide@pj_total:pj_mode~=1
+--track@pj_aff:適用率,0,300,100,0.5
 --hide@pj_aff:pj_mode==0
 --group@grp_pj_vis:表示制御,false
 --hide@grp_pj_vis:pj_mode==0
@@ -2393,6 +2657,24 @@ end
 --hide@pj_zsc:pj_mode~=1
 --check@pj_bill:正面向き,0
 --hide@pj_bill:pj_mode~=2
+--check@pj_scatter:旧視線の乱数補正,0
+--hide@pj_scatter:pj_mode~=2
+--track@pj_seed:同期用シード,0,999999,333,1
+--hide@pj_seed:pj_mode~=2
+--hide@pj_seed:pj_scatter==0
+--track@pj_angle:回転の乱数幅,0,360,10,0.1
+--hide@pj_angle:pj_mode~=2
+--hide@pj_angle:pj_scatter==0
+--hide@pj_angle:pj_bill==1
+--check@pj_acc:元の移動量を加算,0
+--hide@pj_acc:pj_mode~=2
+--hide@pj_acc:pj_scatter==0
+--check@pj_multi:分割時に横位置を維持,1
+--hide@pj_multi:pj_mode~=2
+--hide@pj_multi:pj_scatter==0
+--check@pj_no_shadow:投影対象から除外,1
+--hide@pj_no_shadow:pj_mode~=2
+--hide@pj_no_shadow:pj_scatter==0
 
 local raw_type   = _G.type
 local math_asin  = math.asin
@@ -2425,13 +2707,15 @@ local function vec3_cross(ax, ay, az, bx, by, bz)
 end
 
 local mode = math_floor(safe_clamp(pj_mode, 0, 2, 0) + 0.5)
-local slot = math_floor(safe_clamp(pj_slot, 1, 16, 1) + 0.5)
+local slot = math_floor(safe_clamp(pj_slot, 1, 200, 1) + 0.5)
 local ox   = safe_clamp(pj_ox, -4000.0, 4000.0, 0.0)
 local oy   = safe_clamp(pj_oy, -4000.0, 4000.0, 0.0)
 local oz   = safe_clamp(pj_oz, -4000.0, 4000.0, 0.0)
 local scx  = safe_clamp(pj_scx, -500.0, 500.0, 100.0) * 0.01
 local scy  = safe_clamp(pj_scy, -500.0, 500.0, 100.0) * 0.01
-local aff  = safe_clamp(pj_aff, 0.0, 100.0, 100.0) * 0.01
+local total=safe_clamp(pj_total,-500,500,100)*.01
+scx,scy=scx*total,scy*total
+local aff  = safe_clamp(pj_aff, 0.0, 300.0, 100.0) * 0.01
 local hide_back = (pj_hide ~= 0)
 local use_zsc   = (pj_zsc ~= 0)
 local bill_on   = (pj_bill ~= 0)
@@ -2510,6 +2794,26 @@ elseif mode == 1 then
     end
 else
     if not cam then return end
+    if pj_scatter==1 then
+        -- The original samples one correlated random offset for all three axes.
+        local seed=math_floor(safe_clamp(pj_seed,0,999999,333))
+        local r=obj.rand(-1000,1000,seed,1)*.01
+        local rest=1-aff+(pj_acc==1 and 1 or 0)
+        local extra=pj_multi==1 and (obj.num or 1)>1 and 1 or 0
+        obj.ox=((cam.tx or 0)+r*ox)*aff+(obj.ox or 0)*(rest+extra)
+        obj.oy=((cam.ty or 0)+r*oy)*aff+(obj.oy or 0)*rest
+        obj.oz=((cam.tz or 0)+r*oz)*aff+(obj.oz or 0)*rest
+        if pj_no_shadow==1 then pcall(obj.setoption,"shadow",0) end
+        if bill_on then
+            obj.setoption("billboard",3)
+        else
+            local angle=obj.rand(-1280,1280,seed,1)*safe_clamp(pj_angle,0,360,10)*aff
+            for _,axis in ipairs({"rx","ry","rz"}) do
+                obj[axis]=safe_clamp(obj.getvalue(axis),-1e6,1e6,0)*(1-aff)+angle
+            end
+        end
+        return
+    end
     local tx = safe_clamp(cam.tx, -1e7, 1e7, 0.0) + ox
     local ty = safe_clamp(cam.ty, -1e7, 1e7, 0.0) + oy
     local tz = safe_clamp(cam.tz, -1e7, 1e7, 0.0) + oz
@@ -2785,13 +3089,137 @@ return require("aul2box").bus.follow_layout(obj, bf_mode, bf_tslot, bf_row, bf_c
 --information:Aul2Box レイヤ連動駆動 (運動量記録・目標パラメータ駆動・音帯域駆動・鏡像親子)
 --label:Aul2Box\レイヤ連携
 --require:2003500
---select@kd_mode:駆動方式=0,運動記録=0,目標駆動=1,音帯域駆動=2,鏡像親子=3,疑似グループ=4,座標レイアウト槽=5
+--select@kd_mode:駆動方式=0,運動記録=0,目標駆動=1,音帯域駆動=2,鏡像親子=3,疑似グループ=4,座標レイアウト槽=5,親レイヤー直結=6,座標の取得（GVA）=7
+--string@gv_output:出力GVA名,
+--hide@gv_output:kd_mode~=7
+--check@gv_rotate:相対座標を回転,0
+--hide@gv_rotate:kd_mode~=7
+--check@gv_center:中心点を座標に含む,1
+--hide@gv_center:kd_mode~=7
+--value@gv_comp:合成するGVA名,{}
+--hide@gv_comp:kd_mode~=7
+--check@gv_info:GVA変数名を表示,0
+--hide@gv_info:kd_mode~=7
+--check@gv_reset:取得後にGVAを解除,0
+--hide@gv_reset:kd_mode~=7
 --track@kd_slot:スロット,1,16,1,1
 --hide@kd_slot:kd_mode>3
 --hide@kd_slot:kd_mode==2
+--check@kd_legacy:旧版の運動計算,0
+--hide@kd_legacy:kd_mode>3
+--hide@kd_legacy:kd_mode==2
+--track@kd_dt:微分間隔（秒・0で1フレーム）,0,10,0,0.001
+--hide@kd_dt:kd_legacy==0
+--hide@kd_dt:kd_mode>1
+--check@kd_custom:追加の制御値,0
+--hide@kd_custom:kd_mode~=0
+--track@kd_a:制御値A,-99999,99999,0,0.01
+--track@kd_b:制御値B,-99999,99999,0,0.01
+--track@kd_c:制御値C,-99999,99999,0,0.01
+--track@kd_d:制御値D,-99999,99999,0,0.01
+--hide@kd_a:kd_mode~=0
+--hide@kd_a:kd_custom==0
+--hide@kd_b:kd_mode~=0
+--hide@kd_b:kd_custom==0
+--hide@kd_c:kd_mode~=0
+--hide@kd_c:kd_custom==0
+--hide@kd_d:kd_mode~=0
+--hide@kd_d:kd_custom==0
+--check@kd_hud:制御値パネル,0
+--hide@kd_hud:kd_mode~=0
+--hide@kd_hud:kd_custom==0
+--check@kd_hud_hold:パネル画像を固定,0
+--hide@kd_hud_hold:kd_mode~=0
+--hide@kd_hud_hold:kd_custom==0
+--hide@kd_hud_hold:kd_hud==0
+--string@kd_suffix:TR変数の接尾辞,
+--hide@kd_suffix:kd_mode~=0
+--hide@kd_suffix:kd_custom==0
+--string@kd_vt_group:旧VTの保存番号,
+--hide@kd_vt_group:kd_mode~=0
+--hide@kd_vt_group:kd_custom==0
+--check@kd_range:百分率で入力,0
+--hide@kd_range:kd_mode~=0
+--hide@kd_range:kd_custom==0
+--string@kd_name_a:表示名A,TrackA
+--hide@kd_name_a:kd_mode~=0
+--hide@kd_name_a:kd_custom==0
+--value@kd_limits_a:変換範囲A,{0,100}
+--hide@kd_limits_a:kd_mode~=0
+--hide@kd_limits_a:kd_custom==0
+--hide@kd_limits_a:kd_range==0
+--color@kd_color_a:バーの色A,0x67e8f9
+--hide@kd_color_a:kd_mode~=0
+--hide@kd_color_a:kd_custom==0
+--string@kd_name_b:表示名B,TrackB
+--hide@kd_name_b:kd_mode~=0
+--hide@kd_name_b:kd_custom==0
+--value@kd_limits_b:変換範囲B,{0,100}
+--hide@kd_limits_b:kd_mode~=0
+--hide@kd_limits_b:kd_custom==0
+--hide@kd_limits_b:kd_range==0
+--check@kd_palette:色Aから自動配色,0
+--hide@kd_palette:kd_mode~=0
+--hide@kd_palette:kd_custom==0
+--color@kd_color_b:バーの色B,0x86efac
+--hide@kd_color_b:kd_mode~=0
+--hide@kd_color_b:kd_custom==0
+--hide@kd_color_b:kd_palette==1
+--string@kd_name_c:表示名C,TrackC
+--hide@kd_name_c:kd_mode~=0
+--hide@kd_name_c:kd_custom==0
+--value@kd_limits_c:変換範囲C,{0,100}
+--hide@kd_limits_c:kd_mode~=0
+--hide@kd_limits_c:kd_custom==0
+--hide@kd_limits_c:kd_range==0
+--color@kd_color_c:バーの色C,0xfde68a
+--hide@kd_color_c:kd_mode~=0
+--hide@kd_color_c:kd_custom==0
+--hide@kd_color_c:kd_palette==1
+--string@kd_name_d:表示名D,TrackD
+--hide@kd_name_d:kd_mode~=0
+--hide@kd_name_d:kd_custom==0
+--value@kd_limits_d:変換範囲D,{-100,100}
+--hide@kd_limits_d:kd_mode~=0
+--hide@kd_limits_d:kd_custom==0
+--hide@kd_limits_d:kd_range==0
+--color@kd_color_d:バーの色D,0xfda4af
+--hide@kd_color_d:kd_mode~=0
+--hide@kd_color_d:kd_custom==0
+--hide@kd_color_d:kd_palette==1
+--value@kd_size:パネル寸法,{220,20,20}
+--hide@kd_size:kd_mode~=0
+--hide@kd_size:kd_custom==0
+--hide@kd_size:kd_hud==0
+--string@kd_font:パネル書体,MS UI Gothic
+--hide@kd_font:kd_mode~=0
+--hide@kd_font:kd_custom==0
+--hide@kd_font:kd_hud==0
+--check@kd_relative:相対レイヤー番号,0
+--hide@kd_relative:kd_mode==0
+--hide@kd_relative:kd_mode==2
+--hide@kd_relative:kd_mode>3
+--track@kd_layer:直接参照層（0は槽）,-10000,10000,0,1
+--hide@kd_layer:kd_mode==0
+--hide@kd_layer:kd_mode==2
+--hide@kd_layer:kd_mode>3
+--check@kd_mimic:位置と倍率を複写,0
+--hide@kd_mimic:kd_mode~=3
+--track@kd_mix_x:複写倍率X,-1000,1000,100,0.1
+--hide@kd_mix_x:kd_mode~=3
+--hide@kd_mix_x:kd_mimic==0
+--track@kd_mix_y:複写倍率Y,-1000,1000,100,0.1
+--hide@kd_mix_y:kd_mode~=3
+--hide@kd_mix_y:kd_mimic==0
+--track@kd_mix_z:複写倍率Z,-1000,1000,100,0.1
+--hide@kd_mix_z:kd_mode~=3
+--hide@kd_mix_z:kd_mimic==0
+--track@kd_mix_s:複写倍率S,-1000,1000,100,0.1
+--hide@kd_mix_s:kd_mode~=3
+--hide@kd_mix_s:kd_mimic==0
 --group@grp_kd_obj:目標参照,true
 --hide@grp_kd_obj:kd_mode~=1
---select@kd_src:参照運動量=0,座標X=0,座標Y=1,座標Z=2,速度=3,加速度=4,回転X=5,回転Y=6,回転Z=7,拡大率=8,不透明度=9
+--select@kd_src:参照運動量=0,座標X=0,座標Y=1,座標Z=2,速度=3,加速度=4,回転X=5,回転Y=6,回転Z=7,拡大率=8,不透明度=9,制御値A=10,制御値B=11,制御値C=12,制御値D=13,速度X=14,速度Y=15,速度Z=16,加速度X=17,加速度Y=18,加速度Z=19
 --hide@kd_src:kd_mode~=1
 --group@grp_kd_aud:音帯域設定,true
 --hide@grp_kd_aud:kd_mode~=2
@@ -2805,11 +3233,11 @@ return require("aul2box").bus.follow_layout(obj, bf_mode, bf_tslot, bf_row, bf_c
 --hide@grp_kd_drv:kd_mode>3
 --hide@grp_kd_drv:kd_mode==0
 --hide@grp_kd_drv:kd_mode==3
---select@kd_dst:駆動対象=0,位置X(ox)=0,位置Y(oy)=1,位置Z(oz)=2,回転X(rx)=3,回転Y(ry)=4,回転Z(rz)=5,拡大率(zoom)=6,不透明度(alpha)=7,ぼかし=8,発光=9,モザイク=10
+--select@kd_dst:駆動対象=0,位置X(ox)=0,位置Y(oy)=1,位置Z(oz)=2,回転X(rx)=3,回転Y(ry)=4,回転Z(rz)=5,拡大率(zoom)=6,不透明度(alpha)=7,ぼかし=8,発光=9,モザイク=10,指定フィルタ=11
 --hide@kd_dst:kd_mode>3
 --hide@kd_dst:kd_mode==0
 --hide@kd_dst:kd_mode==3
---track@kd_scale:倍率%,-500,500,100,0.5
+--track@kd_scale:倍率%,-1000,1000,100,0.1
 --hide@kd_scale:kd_mode>3
 --hide@kd_scale:kd_mode==0
 --hide@kd_scale:kd_mode==3
@@ -2817,11 +3245,11 @@ return require("aul2box").bus.follow_layout(obj, bf_mode, bf_tslot, bf_row, bf_c
 --hide@kd_off:kd_mode>3
 --hide@kd_off:kd_mode==0
 --hide@kd_off:kd_mode==3
---track@kd_min:下限値,-5000,5000,-2000,1
+--track@kd_min:下限値,-10000,10000,-2000,1
 --hide@kd_min:kd_mode>3
 --hide@kd_min:kd_mode==0
 --hide@kd_min:kd_mode==3
---track@kd_max:上限値,-5000,5000,2000,1
+--track@kd_max:上限値,-10000,10000,2000,1
 --hide@kd_max:kd_mode>3
 --hide@kd_max:kd_mode==0
 --hide@kd_max:kd_mode==3
@@ -2829,40 +3257,89 @@ return require("aul2box").bus.follow_layout(obj, bf_mode, bf_tslot, bf_row, bf_c
 --hide@kd_add:kd_mode>3
 --hide@kd_add:kd_mode==0
 --hide@kd_add:kd_mode==3
+--group@grp_kd_fx:フィルタ連動,true
+--hide@grp_kd_fx:kd_mode==0
+--hide@grp_kd_fx:kd_mode>2
+--hide@grp_kd_fx:kd_dst~=11
+--string@kd_fx:対象フィルタ名,色ずれ
+--hide@kd_fx:kd_mode==0
+--hide@kd_fx:kd_mode>2
+--hide@kd_fx:kd_dst~=11
+--string@kd_target:連動パラメータ名,ずれ幅
+--hide@kd_target:kd_mode==0
+--hide@kd_target:kd_mode>2
+--hide@kd_target:kd_dst~=11
+--string@kd_key1:固定パラメータ名1,角度
+--hide@kd_key1:kd_mode==0
+--hide@kd_key1:kd_mode>2
+--hide@kd_key1:kd_dst~=11
+--track@kd_v1:固定パラメータ値1,-10000,10000,0,0.01
+--hide@kd_v1:kd_mode==0
+--hide@kd_v1:kd_mode>2
+--hide@kd_v1:kd_dst~=11
+--string@kd_key2:固定パラメータ名2,
+--hide@kd_key2:kd_mode==0
+--hide@kd_key2:kd_mode>2
+--hide@kd_key2:kd_dst~=11
+--track@kd_v2:固定パラメータ値2,-10000,10000,0,0.01
+--hide@kd_v2:kd_mode==0
+--hide@kd_v2:kd_mode>2
+--hide@kd_v2:kd_dst~=11
+--select@kd_link:同時に物体を駆動=0,フィルタのみ=0,位置X(ox)=1,位置Y(oy)=2,位置Z(oz)=3,回転X(rx)=4,回転Y(ry)=5,回転Z(rz)=6,拡大率(zoom)=7,不透明度(alpha)=8
+--hide@kd_link:kd_mode==0
+--hide@kd_link:kd_mode>2
+--hide@kd_link:kd_dst~=11
 --group@grp_kd_time:時間差設定,true
 --hide@grp_kd_time:kd_mode>3
 --hide@grp_kd_time:kd_mode==0
 --hide@grp_kd_time:kd_mode==2
---track@kd_tz:時間差(ms),-3000,3000,0,1
+--track@kd_tz:時間差(ms),-5000,5000,0,1
 --hide@kd_tz:kd_mode>3
 --hide@kd_tz:kd_mode==0
 --hide@kd_tz:kd_mode==2
 --group@grp_kd_mir:鏡像親子設定,true
 --hide@grp_kd_mir:kd_mode~=3
+--hide@grp_kd_mir:kd_mimic==1
 --select@kd_sym:対称モード=0,なし(親子)=0,X面対称=1,Y面対称=2,Z面対称=3,点対称=4
+--hide@kd_sym:kd_mimic==1
 --hide@kd_sym:kd_mode~=3
+--value@kd_shift:親からの移動量XYZ,{0,0,0}
+--hide@kd_shift:kd_legacy==0
+--hide@kd_shift:kd_mimic==1
+--hide@kd_shift:kd_mode~=3
 --track@kd_px:対称中心X,-4000,4000,0,1
+--hide@kd_px:kd_legacy==1
+--hide@kd_px:kd_mimic==1
 --hide@kd_px:kd_mode~=3
 --track@kd_py:対称中心Y,-4000,4000,0,1
+--hide@kd_py:kd_legacy==1
+--hide@kd_py:kd_mimic==1
 --hide@kd_py:kd_mode~=3
 --track@kd_pz:対称中心Z,-4000,4000,0,1
+--hide@kd_pz:kd_legacy==1
+--hide@kd_pz:kd_mimic==1
 --hide@kd_pz:kd_mode~=3
 --trackgroup@kd_px,kd_py,kd_pz:対称中心XYZ
 --check@kd_mpos:座標継承,1
+--hide@kd_mpos:kd_mimic==1
 --hide@kd_mpos:kd_mode~=3
 --check@kd_mrot:回転継承,1
+--hide@kd_mrot:kd_mimic==1
 --hide@kd_mrot:kd_mode~=3
 --check@kd_mzm:拡大継承,1
+--hide@kd_mzm:kd_mimic==1
 --hide@kd_mzm:kd_mode~=3
 --check@kd_malp:透明継承,1
+--hide@kd_malp:kd_mimic==1
 --hide@kd_malp:kd_mode~=3
 --track@kd_maff:適用率,0,100,100,0.5
+--hide@kd_maff:kd_mimic==1
 --hide@kd_maff:kd_mode~=3
 --group@grp_kd_mode4:グループ連動,true
 --hide@grp_kd_mode4:kd_mode~=4
 --select@pg_role:役割=0,親送信=0,子受信=1
 --hide@pg_role:kd_mode~=4
---track@pg_slot:組ID,1,16,1,1
+--track@pg_slot:組ID,1,100,1,1
 --hide@pg_slot:kd_mode~=4
 --group@grp_pg_tx:親送信設定,true
 --hide@grp_pg_tx:kd_mode~=4
@@ -2873,6 +3350,9 @@ return require("aul2box").bus.follow_layout(obj, bf_mode, bf_tslot, bf_row, bf_c
 --track@pg_obj_idx:対象番号(-1:全),-1,128,-1,1
 --hide@pg_obj_idx:kd_mode~=4
 --hide@pg_obj_idx:pg_role~=0
+--value@pg_parents:個別番号と組IDの組,{}
+--hide@pg_parents:kd_mode~=4
+--hide@pg_parents:pg_role~=0
 --group@grp_pg_rx:子受信設定,true
 --hide@grp_pg_rx:kd_mode~=4
 --hide@grp_pg_rx:pg_role==0
@@ -2897,18 +3377,112 @@ return require("aul2box").bus.follow_layout(obj, bf_mode, bf_tslot, bf_row, bf_c
 --select@pg_child_layout:子配置種=0,単体=0,円形配置=1,ランダム配置=2
 --hide@pg_child_layout:kd_mode~=4
 --hide@pg_child_layout:pg_role==0
---track@pg_cl_cnt:子複製数,1,64,6,1
+--track@pg_cl_cnt:子複製数,1,5000,6,1
 --hide@pg_cl_cnt:kd_mode~=4
 --hide@pg_cl_cnt:pg_role==0
 --hide@pg_cl_cnt:pg_child_layout==0
---track@pg_cl_rad:配置半径,0,2000,180,1
+--track@pg_cl_rad:配置半径,-10000,10000,180,1
 --hide@pg_cl_rad:kd_mode~=4
 --hide@pg_cl_rad:pg_role==0
 --hide@pg_cl_rad:pg_child_layout==0
---track@pg_cl_seed:配置シード,0,9999,1,1
+--track@pg_arc:子配置の円周%,0,800,100,0.01
+--hide@pg_arc:kd_mode~=4
+--hide@pg_arc:pg_role==0
+--hide@pg_arc:pg_child_layout~=1
+--track@pg_phase:子配置の回転,-3600,3600,0,0.1
+--hide@pg_phase:kd_mode~=4
+--hide@pg_phase:pg_role==0
+--hide@pg_phase:pg_child_layout~=1
+--track@pg_shift:子配置の軸ずれ,-20000,20000,0,0.1
+--hide@pg_shift:kd_mode~=4
+--hide@pg_shift:pg_role==0
+--hide@pg_shift:pg_child_layout~=1
+--check@pg_reverse:子配置を逆順にする,0
+--hide@pg_reverse:kd_mode~=4
+--hide@pg_reverse:pg_role==0
+--hide@pg_reverse:pg_child_layout~=1
+--check@pg_turn:子を円周に沿わせる,0
+--hide@pg_turn:kd_mode~=4
+--hide@pg_turn:pg_role==0
+--hide@pg_turn:pg_child_layout~=1
+--check@pg_horiz:子配置を水平にする,0
+--hide@pg_horiz:kd_mode~=4
+--hide@pg_horiz:pg_role==0
+--hide@pg_horiz:pg_child_layout~=1
+--check@pg_ind:個別物体を円周に配置,0
+--hide@pg_ind:kd_mode~=4
+--hide@pg_ind:pg_role==0
+--hide@pg_ind:pg_child_layout~=1
+--value@pg_links:子番号と再送先ID,{}
+--hide@pg_links:kd_mode~=4
+--hide@pg_links:pg_role==0
+--hide@pg_links:pg_child_layout==0
+--check@pg_disa:再送する子を非表示,0
+--hide@pg_disa:kd_mode~=4
+--hide@pg_disa:pg_role==0
+--hide@pg_disa:pg_child_layout==0
+--track@pg_cl_seed:配置シード,-99999,99999,1,1
 --hide@pg_cl_seed:kd_mode~=4
 --hide@pg_cl_seed:pg_role==0
 --hide@pg_cl_seed:pg_child_layout~=2
+--check@pg_dynamic:ランダム配置の運動,0
+--select@pg_shape:分布形状=0,矩形・直方体=0,円・球=1,三角・四面体=2
+--check@pg_space:奥行きに分布,0
+--track@pg_speed:拡散の初速,-1000,1000,0,0.1
+--check@pg_angle:初期角度をランダム化,1
+--value@pg_spin:自転速度XYZ(度/秒),{0,0,0}
+--check@pg_bill:子をカメラに向ける,0
+--hide@pg_dynamic:kd_mode~=4
+--hide@pg_dynamic:pg_role==0
+--hide@pg_dynamic:pg_child_layout~=2
+--hide@pg_shape:kd_mode~=4
+--hide@pg_shape:pg_role==0
+--hide@pg_shape:pg_child_layout~=2
+--hide@pg_shape:pg_dynamic==0
+--hide@pg_space:kd_mode~=4
+--hide@pg_space:pg_role==0
+--hide@pg_space:pg_child_layout~=2
+--hide@pg_space:pg_dynamic==0
+--hide@pg_speed:kd_mode~=4
+--hide@pg_speed:pg_role==0
+--hide@pg_speed:pg_child_layout~=2
+--hide@pg_speed:pg_dynamic==0
+--hide@pg_angle:kd_mode~=4
+--hide@pg_angle:pg_role==0
+--hide@pg_angle:pg_child_layout~=2
+--hide@pg_angle:pg_dynamic==0
+--hide@pg_spin:kd_mode~=4
+--hide@pg_spin:pg_role==0
+--hide@pg_spin:pg_child_layout~=2
+--hide@pg_spin:pg_dynamic==0
+--hide@pg_bill:kd_mode~=4
+--hide@pg_bill:pg_role==0
+--hide@pg_bill:pg_child_layout~=2
+--hide@pg_bill:pg_dynamic==0
+--select@pg_prop:子の造形=0,元の画像=0,丸い小物=1,破片=2,立方体=3,結晶=4
+--track@pg_size:小物の寸法,1,4000,20,1
+--color@pg_color:小物の色,0xffffff
+--check@pg_hue:小物をランダム彩色,0
+--hide@pg_prop:kd_mode~=4
+--hide@pg_prop:pg_role==0
+--hide@pg_prop:pg_child_layout~=2
+--hide@pg_prop:pg_dynamic==0
+--hide@pg_size:kd_mode~=4
+--hide@pg_size:pg_role==0
+--hide@pg_size:pg_child_layout~=2
+--hide@pg_size:pg_dynamic==0
+--hide@pg_size:pg_prop==0
+--hide@pg_color:kd_mode~=4
+--hide@pg_color:pg_role==0
+--hide@pg_color:pg_child_layout~=2
+--hide@pg_color:pg_dynamic==0
+--hide@pg_color:pg_prop==0
+--hide@pg_hue:kd_mode~=4
+--hide@pg_hue:pg_role==0
+--hide@pg_hue:pg_child_layout~=2
+--hide@pg_hue:pg_dynamic==0
+--hide@pg_hue:pg_prop==0
+--hide@pg_color:pg_hue==1
 --group@grp_kd_mode5:高度な配置とパラメータ,true
 --hide@grp_kd_mode5:kd_mode~=5
 --select@cl_mode:座標レイアウト槽・役割=0,レイアウト格納(親)=0,個別再配置モーフ(子)=1,パラメータ送信=2,パラメータ受信=3
@@ -2981,12 +3555,207 @@ return require("aul2box").bus.follow_layout(obj, bf_mode, bf_tslot, bf_row, bf_c
 --check@cl_abs_pos:絶対座標で一致,0
 --hide@cl_abs_pos:kd_mode~=5
 --hide@cl_abs_pos:cl_mode~=3
+--group@grp_dl:親レイヤー直結,true
+--hide@grp_dl:kd_mode~=6
+--check@dl_gva:旧GVAから座標を読む,0
+--hide@dl_gva:kd_mode~=6
+--track@dl_src:参照レイヤー番号,1,10000,1,1
+--hide@dl_src:kd_mode~=6
+--hide@dl_src:dl_gva==1
+--track@dl_pos:座標の倍率 (%),-500,500,100,0.1
+--hide@dl_pos:kd_mode~=6
+--track@dl_rot:回転の倍率 (%),-500,500,100,0.1
+--hide@dl_rot:kd_mode~=6
+--hide@dl_rot:dl_gva==1
+--track@dl_layer:10層ごとの増減 (%),-500,500,0,0.1
+--hide@dl_layer:kd_mode~=6
+--check@dl_abs:オフセットを上書き,1
+--hide@dl_abs:kd_mode~=6
+--check@dl_zoom:拡大率も連動,0
+--hide@dl_zoom:kd_mode~=6
+--check@dl_alpha:不透明度も連動,0
+--hide@dl_alpha:kd_mode~=6
+--string@dl_name:旧GVA名,
+--hide@dl_name:kd_mode~=6
+--hide@dl_name:dl_gva==0
+--value@dl_indices:旧GVAの番号列,{}
+--hide@dl_indices:kd_mode~=6
+--hide@dl_indices:dl_gva==0
 
+if kd_mode==7 then
+    local function capture()
+        local B=require("aul2box")
+        local bus=B.bus
+        local layer,id,n=obj.layer or 1,(obj.index or 0)+1,obj.num or 1
+        local name=type(gv_output)=="string" and gv_output~="" and gv_output or tostring(layer)
+        -- Only the explicit capture mode publishes the old GVA aliases.
+        -- Consumers within this pack use a render-local directory.
+        local g=bus.raw()
+        g.gva=g.gva or {}
+        local dir=bus.read_render("gva",obj,0)
+        if not dir then
+            dir=bus.stamp_render({byName={}},obj)
+            g.gva[bus.render_key(obj,0)]=dir
+        end
+        if type(_G.GVA)~="table" then _G.GVA={} end
+        local out=_G.GVA
+        local rec=dir.byName[name]
+        if not rec or id==1 or rec.layer~=layer then
+            rec={layer=layer,params={pos={},POS={},x={},X={},anc={},rot={},alpha={},zoom={},aspect={},wh={}}}
+            dir.byName[name]=rec
+            out["pos"..name]=nil
+        end
+        local p=rec.params
+        local function get(k,default)
+            local v=obj.getvalue(k)
+            return type(v)=="number" and v or default
+        end
+        local zoom=get("zoom",100)*.01
+        local rx,ry,rz=obj.rx or 0,obj.ry or 0,obj.rz or 0
+        local ox,oy,oz=obj.ox or 0,obj.oy or 0,obj.oz or 0
+        local ax,ay,az=obj.cx or 0,obj.cy or 0,obj.cz or 0
+        -- Match V1's Z/Y/X operation order, including the pivot correction.
+        local rad=math.pi/180
+        local sx,cx=math.sin(rx*rad),math.cos(rx*rad)
+        local sy,cy=math.sin(ry*rad),math.cos(ry*rad)
+        local sz,cz=math.sin(rz*rad),math.cos(rz*rad)
+        local function rotate(x,y,z)
+            local x1,y1=x*cz-y*sz,x*sz+y*cz
+            local z1=z*cy-x1*sy
+            return z*sy+x1*cy,y1*cx-z1*sx,y1*sx+z1*cx
+        end
+        if gv_rotate==1 then
+            ox,oy,oz=rotate(ox,oy,oz)
+            obj.ox,obj.oy,obj.oz=ox,oy,oz
+        end
+        p.x[id]={ox,oy,oz}
+        p.X[id]={obj.x,obj.y,obj.z}
+        p.anc[id]={ax,ay,az}
+        p.rot[id]={rx,ry,rz}
+        if gv_center==1 then
+            -- V1 scales the pivot only in the image plane.
+            local dx,dy,dz=rotate(ax*zoom,ay*zoom,az)
+            ox,oy,oz=ox-dx,oy-dy,oz-dz
+        end
+        p.pos[id]={get("x",obj.x or 0)+ox,get("y",obj.y or 0)+oy,get("z",obj.z or 0)+oz}
+        p.alpha[id],p.zoom[id]=get("alpha",1)*(obj.alpha or 1),zoom*(obj.zoom or 1)
+        p.aspect[id],p.wh[id]=obj.aspect or 0,{obj.w,obj.h}
+        out[layer],out["param"..name]=p,p
+        if id==n then
+            local flat={}
+            for i=1,n do
+                local v=p.pos[i]
+                if v then
+                    local j=#flat
+                    flat[j+1],flat[j+2],flat[j+3]=v[1],v[2],v[3]
+                end
+            end
+            rec.flat,out["pos"..name]=flat,flat
+            local merged={}
+            if type(gv_comp)=="table" and #gv_comp>0 then
+                for _,key in ipairs(gv_comp) do
+                    local source=dir.byName[tostring(key)]
+                    if source and source.flat then
+                        for _,v in ipairs(source.flat) do merged[#merged+1]=v end
+                    end
+                end
+                out["comp"..layer]=merged
+            end
+            out.comp=merged
+        end
+        if gv_info==1 then
+            if id==n then
+                local obj=B.bind and B.bind(obj) or obj
+                obj.alpha=1
+                obj.draw(0,0,0,1,.5)
+                obj.setfont("koruri",20)
+                local vars={"GVA.pos"..name,"GVA.param"..name..".pos[index]","GVA.comp"}
+                for i,label in ipairs(vars) do
+                    obj.load("text",label)
+                    obj.draw(0,50*i-200,0,1,1,-get("rx",0),-get("ry",0),-get("rz",0))
+                end
+            else obj.alpha=.3 end
+        end
+        if id==n and (gv_reset==1 or (obj.totaltime and obj.time==obj.totaltime)) then
+            out[layer],out["all"..name],out["pos"..name]=nil,nil,nil
+            dir.byName[name]=nil
+        end
+    end
+    return capture()
+end
+
+if kd_mode == 6 then
+    local get = obj.getvalue
+    local x,y,z, rx,ry,rz, alpha,zoom
+    if dl_gva == 1 then
+        local index = (obj.index or 0)+1
+        local directory = require("aul2box").bus.read_render("gva",obj,0)
+        local record = directory and directory.byName[dl_name]
+        local points = record and record.params.pos or type(_G.GVA)=="table" and _G.GVA[dl_name.."nest"]
+        local key=index
+        -- A literal empty table is a zero map for V1 nest data. New captures
+        -- use sequential indices by default so no mapping table is required.
+        if type(dl_indices)=="table" and (next(dl_indices) or (not record and type(points)=="table")) then
+            key=dl_indices[index] or 0
+        end
+        local point = key==0 and {0,0,0} or type(points)=="table" and points[key]
+        if type(point) ~= "table" then return end
+        x,y,z = point[1],point[2],point[3]
+        rx,ry,rz = 0,0,0
+        if dl_zoom==1 then zoom=obj.zoom end
+        if dl_alpha==1 then alpha=obj.alpha end
+    else
+        local key = "layer"..math.floor(dl_src).."."
+        x,y,z = get(key.."x"),get(key.."y"),get(key.."z")
+        if type(x) ~= "number" then return end
+        rx,ry,rz = get(key.."rx"),get(key.."ry"),get(key.."rz")
+        if dl_zoom == 1 then
+            local value=get(key.."zoom")
+            if type(value)=="number" then zoom=value/100 end
+        end
+        if dl_alpha == 1 then alpha = get(key.."alpha") end
+    end
+    if type(x)~="number" or type(y)~="number" or type(z)~="number" then return end
+    local factor = obj.layer/10*dl_layer/100
+    local pos, rot = dl_pos/100, dl_rot/100
+    pos,rot=pos+pos*factor,rot+rot*factor
+    local add = dl_abs == 1 and 0 or 1
+    obj.ox,obj.oy,obj.oz = obj.ox*add+x*pos, obj.oy*add+y*pos, obj.oz*add+z*pos
+    obj.rx = (get("rx") or 0) + obj.rx*add + (rx or 0)*rot
+    obj.ry = (get("ry") or 0) + obj.ry*add + (ry or 0)*rot
+    obj.rz = (get("rz") or 0) + obj.rz*add + (rz or 0)*rot
+    if type(zoom)=="number" then obj.zoom = obj.zoom*zoom end
+    if type(alpha)=="number" then obj.alpha = obj.alpha*alpha end
+    return
+end
 local _abok, _ablib = pcall(require, "aul2box")
 local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 if kd_mode == 4 then
-    return require("aul2box").bus.virtual_group(obj, pg_role, pg_slot, pg_hide_parent, pg_obj_idx, pg_delay, pg_mult, pg_pos, pg_rot,
-        pg_zoom, pg_alpha, pg_child_layout, pg_cl_cnt, pg_cl_rad, pg_cl_seed)
+    local slot,idx=pg_slot,pg_obj_idx
+    if pg_role==0 then
+        local current=obj.index or 0
+        if type(pg_parents)=="table" and #pg_parents>0 then
+            -- Rikky's P indices are one-based. Later duplicates win.
+            local match
+            for i=#pg_parents,1,-1 do
+                local pair=pg_parents[i]
+                if type(pair)=="table" and pair[1]==current+1 and type(pair[2])=="number"
+                        and pair[2]>0 and pair[2]<=100 then
+                    match=math.ceil(pair[2])
+                    break
+                end
+            end
+            if match then slot,idx=match,-1
+            elseif idx==nil or idx<0 or idx~=current then return end
+        elseif idx and idx>=0 and idx~=current then return end
+    end
+    return require("aul2box").bus.virtual_group(obj, pg_role, slot, pg_hide_parent, idx, pg_delay, pg_mult, pg_pos, pg_rot,
+        pg_zoom, pg_alpha, pg_child_layout, pg_cl_cnt, pg_cl_rad, pg_cl_seed,
+        pg_child_layout==1 and {arc=pg_arc,phase=pg_phase,shift=pg_shift,reverse=pg_reverse,
+            turn=pg_turn,horiz=pg_horiz,individual=pg_ind,links=pg_links,hide=pg_disa}
+        or pg_child_layout==2 and {dynamic=pg_dynamic,shape=pg_shape,spatial=pg_space,speed=pg_speed,
+            random_angle=pg_angle,spin=pg_spin,bill=pg_bill,links=pg_links,hide=pg_disa,
+            prop=pg_prop,size=pg_size,color=pg_color,hue=pg_hue} or nil)
 end
 if kd_mode == 5 then
     return require("aul2box").bus.layout_slot(obj, cl_mode, cl_slot, cl_inc_base, cl_append, cl_hide_src, cl_aff, cl_swap, cl_seed,
@@ -3030,7 +3799,11 @@ local function lerp_kin(a, b, f)
         ax = a.ax + (b.ax - a.ax) * f, ay = a.ay + (b.ay - a.ay) * f, az = a.az + (b.az - a.az) * f,
         accel = a.accel + (b.accel - a.accel) * f,
         rx = a.rx + (b.rx - a.rx) * f, ry = a.ry + (b.ry - a.ry) * f, rz = a.rz + (b.rz - a.rz) * f,
-        zoom = a.zoom + (b.zoom - a.zoom) * f, alpha = a.alpha + (b.alpha - a.alpha) * f
+        zoom = a.zoom + (b.zoom - a.zoom) * f, alpha = a.alpha + (b.alpha - a.alpha) * f,
+        extra = a.extra and b.extra and {
+            a.extra[1]*(1-f)+b.extra[1]*f,a.extra[2]*(1-f)+b.extra[2]*f,
+            a.extra[3]*(1-f)+b.extra[3]*f,a.extra[4]*(1-f)+b.extra[4]*f
+        }
     }
 end
 
@@ -3065,7 +3838,32 @@ local function sample_kin(slot_tbl, f_q)
 end
 
 local function apply_target_val(dst_m, val, is_add)
-    if dst_m == 0 then
+    if kd_legacy==1 and kd_mode==1 and is_add and (dst_m==6 or dst_m==7) then
+        local field=dst_m==6 and "zoom" or "alpha"
+        obj[field]=(obj[field] or 1)+val
+        return
+    end
+    if dst_m == 11 then
+        if kd_link and kd_link >= 1 and kd_link <= 8 then
+            apply_target_val(kd_link-1,val,is_add)
+        end
+        local function clean(s)
+            if raw_type(s)~="string" then return "" end
+            return (s:gsub("^%s+",""):gsub("%s+$",""))
+        end
+        local name,key=clean(kd_fx),clean(kd_target)
+        if name=="" or key=="" or raw_type(obj.effect)~="function" then return end
+        local args={name,key,val}
+        local function fixed(k,v)
+            k=clean(k)
+            if k=="" or k==key or k==args[4] then return end
+            args[#args+1]=k
+            args[#args+1]=safe_clamp(v,-10000,10000,0)
+        end
+        fixed(kd_key1,kd_v1)
+        fixed(kd_key2,kd_v2)
+        pcall(obj.effect,unpack(args))
+    elseif dst_m == 0 then
         obj.ox = is_add and (safe_clamp(obj.ox, -1e6, 1e6, 0.0) + val) or (val - safe_clamp(obj.x, -1e6, 1e6, 0.0))
     elseif dst_m == 1 then
         obj.oy = is_add and (safe_clamp(obj.oy, -1e6, 1e6, 0.0) + val) or (val - safe_clamp(obj.y, -1e6, 1e6, 0.0))
@@ -3103,18 +3901,18 @@ end
 
 local mode   = math_floor(safe_clamp(kd_mode, 0, 3, 0) + 0.5)
 local slot   = math_floor(safe_clamp(kd_slot, 1, 16, 1) + 0.5)
-local src_p  = math_floor(safe_clamp(kd_src, 0, 9, 0) + 0.5)
+local src_p  = math_floor(safe_clamp(kd_src, 0, 19, 0) + 0.5)
 local bin_n  = math_floor(safe_clamp(kd_bins, 4, 128, 32) + 0.5)
 local bin_i  = math_floor(safe_clamp(kd_bin, 1, 128, 4) + 0.5)
 local anorm  = math_max(1.0, safe_clamp(kd_anorm, 10.0, 50000.0, 4000.0))
-local dst_p  = math_floor(safe_clamp(kd_dst, 0, 10, 0) + 0.5)
-local sc_val = safe_clamp(kd_scale, -500.0, 500.0, 100.0) * 0.01
+local dst_p  = math_floor(safe_clamp(kd_dst, 0, 11, 0) + 0.5)
+local sc_val = safe_clamp(kd_scale, -1000, 1000, 100.0) * 0.01
 local off_v  = safe_clamp(kd_off, -2000.0, 2000.0, 0.0)
-local min_v  = safe_clamp(kd_min, -5000.0, 5000.0, -2000.0)
-local max_v  = safe_clamp(kd_max, -5000.0, 5000.0, 2000.0)
+local min_v  = safe_clamp(kd_min, -10000, 10000, -2000.0)
+local max_v  = safe_clamp(kd_max, -10000, 10000, 2000.0)
 if min_v > max_v then min_v, max_v = max_v, min_v end
 local is_add = (safe_clamp(kd_add, 0, 1, 1) >= 0.5)
-local tz_ms  = safe_clamp(kd_tz, -3000.0, 3000.0, 0.0)
+local tz_ms  = safe_clamp(kd_tz, -5000.0, 5000.0, 0.0)
 local sym_m  = math_floor(safe_clamp(kd_sym, 0, 4, 0) + 0.5)
 local piv_x  = safe_clamp(kd_px, -4000.0, 4000.0, 0.0)
 local piv_y  = safe_clamp(kd_py, -4000.0, 4000.0, 0.0)
@@ -3132,7 +3930,123 @@ local t_now  = safe_clamp(obj.time, 0.0, 1e6, cur_f / fps)
 _G._AUL2_BUS = _G._AUL2_BUS or {}
 _G._AUL2_BUS.kinematics = _G._AUL2_BUS.kinematics or {}
 
+-- @ターゲット samples at t±dt but divides by dt, including when one
+-- endpoint is clamped. Keep that gain separate from the modern estimator.
+local legacy = kd_legacy==1 and (mode~=3 or kd_mimic~=1)
+local duration = safe_clamp(obj.totaltime,0,1e6,t_now)
+local function legacy_motion(prefix, record, prev)
+    local dt=safe_clamp(kd_dt,0,10,0)
+    if dt==0 then dt=1/fps end
+    local vv,aa,ov,oa=0,0,0,0
+    for _,axis in ipairs({"x","y","z"}) do
+        local function sample(t)
+            return safe_gv(prefix..axis,math_max(0,math_min(t,duration)),0)
+        end
+        local hi,lo=t_now+dt,t_now-dt
+        local v=(sample(hi)-sample(lo))/dt
+        local a=((sample(hi+dt)-sample(hi-dt))/dt-(sample(lo+dt)-sample(lo-dt))/dt)/dt
+        local vo,ao=0,0
+        if prev then
+            vo=(record["o"..axis]-prev["o"..axis])/(1/fps)
+            ao=(vo-prev["v"..axis])/(1/fps)
+        end
+        record["v"..axis],record["a"..axis]=v+vo,a+ao
+        vv,aa,ov,oa=vv+v*v,aa+a*a,ov+vo*vo,oa+ao*ao
+    end
+    record.speed,record.accel=math_sqrt(vv)+math_sqrt(ov),math_sqrt(aa)+math_sqrt(oa)
+end
+
+-- Old Target effects address each property as OBJ[property][layer].
+-- Publish detached scalar columns. Internal motion histories remain private.
+local function target_columns(layer,record)
+    local g=_G._AUL2_BUS
+    local bus=require("aul2box").bus
+    local published=bus.read_render("target_columns",obj,0)
+    local cols=published and published.columns
+    if not cols and raw_type(_G.OBJ)=="table" and _G.OBJ~=g.target_columns_owner then
+        -- Another script provided the columns directly.
+        cols=_G.OBJ
+    end
+    if not record and not cols then return {} end
+    if record and not published then
+        g.target_columns=g.target_columns or {}
+        cols=cols or {}
+        g.target_columns[bus.render_key(obj,0)]=bus.stamp_render({columns=cols},obj)
+    end
+    local result={}
+    for _,key in ipairs({"ox","oy","oz","vx","vy","vz","v","ax","ay","az","a",
+                         "rx","ry","rz","zoom","alpha","aspect"}) do
+        local prop=key=="v" and "speed" or key=="a" and "accel" or key
+        local col=cols[key]
+        if record then
+            if raw_type(col)~="table" then col={}; cols[key]=col end
+            col[layer]=record[prop]
+        elseif raw_type(col)=="table" then
+            local value=col[layer] or col[tostring(layer)]
+            if raw_type(value)=="number" then result[prop]=value end
+        end
+    end
+    if record then _G.OBJ,g.target_columns_owner=cols,cols end
+    return result
+end
+
+local function source_motion()
+    local layer=math_floor(safe_clamp(kd_layer,-10000,10000,0))
+    if kd_relative==1 then
+        layer=(obj.layer or 0)+layer
+        if layer<1 or layer>10000 then return nil end
+    elseif layer<0 then return nil end
+    if layer==0 or (mode==1 and src_p>=10 and src_p<=13) then
+        local st=_G._AUL2_BUS.kinematics[slot]
+        if raw_type(st)~="table" then return nil end
+        local sfps=safe_clamp(st.fps,1.0,240.0,fps)
+        local frame=require("aul2box").bus.history_frame(st,obj,cur_f)
+        return frame and sample_kin(st,frame+tz_ms*.001*sfps)
+    end
+    local prefix="layer"..layer.."."
+    local t=t_now+tz_ms*.001
+    if legacy then t=math_max(0,math_min(t,duration)) end
+    local function read(key,def) return safe_gv(prefix..key,t,def) end
+    local x=read("x",nil)
+    if x==nil then return nil end
+    local p={x=x,y=read("y",0),z=read("z",0),rx=read("rx",0),ry=read("ry",0),rz=read("rz",0),
+             zoom=read("zoom",100)*.01,alpha=read("alpha",1)}
+    if legacy then
+        local r=require("aul2box").bus.read_render("target_motion",obj,layer) or target_columns(layer)
+        if mode==3 then p.parent=r end
+        for _,axis in ipairs({"x","y","z"}) do
+            p[axis]=p[axis]+(r["o"..axis] or 0)
+            if mode~=3 then p["r"..axis]=p["r"..axis]+(r["r"..axis] or 0) end
+        end
+        if mode==3 then
+            p.zoom,p.alpha,p.aspect=r.zoom or p.zoom,r.alpha or p.alpha,r.aspect or read("aspect",nil)
+        elseif src_p==3 or src_p==4 or src_p>=14 then
+            legacy_motion(prefix,p)
+            for _,key in ipairs({"speed","accel","vx","vy","vz","ax","ay","az"}) do
+                p[key]=p[key]+(r[key] or 0)
+            end
+        else
+            -- The original filter receives raw layer zoom (%) and alpha (0..1).
+            p.zoom=p.zoom+(r.zoom or 0)*.01
+            p.alpha=(p.alpha+(r.alpha or 0))*.01
+        end
+    elseif mode==1 and (src_p==3 or src_p==4 or src_p>=14) then
+        local dt=1/fps
+        for _,axis in ipairs({"x","y","z"}) do
+            local a=safe_gv(prefix..axis,t-dt,p[axis])
+            local b=safe_gv(prefix..axis,t+dt,p[axis])
+            p["v"..axis]=(b-a)*fps*.5
+            p["a"..axis]=(b+a-2*p[axis])*fps*fps
+        end
+        p.speed=math_sqrt(p.vx^2+p.vy^2+p.vz^2)
+        p.accel=math_sqrt(p.ax^2+p.ay^2+p.az^2)
+    end
+    return p
+end
+
 if mode == 0 then
+    -- Isolate recording locals from the panel's host-injected controls.
+    local function record_motion()
     local st = require("aul2box").bus.motion_history(_G._AUL2_BUS.kinematics[slot],obj)
     _G._AUL2_BUS.kinematics[slot] = st
     if raw_type(st.history) ~= "table" then st.history = {} end
@@ -3148,7 +4062,7 @@ if mode == 0 then
 
     local vx, vy, vz, ax, ay, az = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
     local p1 = st.history[cur_f - 1]
-    if raw_type(p1) == "table" then
+    if not legacy and raw_type(p1) == "table" then
         vx = (wx - p1.x) * fps
         vy = (wy - p1.y) * fps
         vz = (wz - p1.z) * fps
@@ -3157,7 +4071,7 @@ if mode == 0 then
             ay = (vy - p1.vy) * fps
             az = (vz - p1.vz) * fps
         end
-    else
+    elseif not legacy then
         local dt = 1.0 / fps
         local tm = math_max(0.0, t_now - dt)
         local tp = t_now + dt
@@ -3184,8 +4098,136 @@ if mode == 0 then
         x = wx, y = wy, z = wz,
         vx = vx, vy = vy, vz = vz, speed = spd,
         ax = ax, ay = ay, az = az, accel = acc,
-        rx = wrx, ry = wry, rz = wrz, zoom = wzm, alpha = wal
+        rx = wrx, ry = wry, rz = wrz, zoom = wzm, alpha = wal,
+        extra = kd_custom==1 and {kd_a or 0,kd_b or 0,kd_c or 0,kd_d or 0} or nil
     }
+    if legacy then
+        local bus=require("aul2box").bus
+        local layer=obj.layer or 0
+        local prefix="layer"..layer.."."
+        rec.ox,rec.oy,rec.oz=obj.ox or 0,obj.oy or 0,obj.oz or 0
+        rec.zoom=(obj.zoom or 1)*safe_gv(prefix.."zoom",t_now,100)/100
+        rec.alpha=wal*safe_gv(prefix.."alpha",t_now,1)
+        rec.aspect=(obj.aspect or 0)*safe_gv(prefix.."aspect",t_now,1)
+        local g=_G._AUL2_BUS
+        g.target_motion=g.target_motion or {}
+        -- Several producers can use the same output slot. Keep their previous
+        -- local offsets separate, and reuse that sample on a repeated render.
+        local key=bus.render_key(obj,layer)
+        local last=g.target_motion[key]
+        bus.stamp_render(rec,obj)
+        rec.producer=obj.id or layer
+        if last and last.producer==rec.producer and last.startFrame==st.start then
+            -- Legacy Target uses the preceding invocation even after a seek.
+            -- Modern recording above continues to use adjacent frames only.
+            if last.frame~=rec.frame then
+                rec.prev={ox=last.ox,oy=last.oy,oz=last.oz,vx=last.vx,vy=last.vy,vz=last.vz}
+            else rec.prev=last.prev end
+        end
+        rec.startFrame=st.start
+        legacy_motion(prefix,rec,rec.prev)
+        g.target_motion[key]=rec
+        target_columns(layer,rec)
+    end
+    if rec.extra then
+        rec.names = {kd_name_a, kd_name_b, kd_name_c, kd_name_d}
+        rec.colors = {kd_color_a, kd_color_b, kd_color_c, kd_color_d}
+        if kd_palette==1 then
+            local c=kd_color_a or 0xffffff
+            if c==0 or c==0xffffff then
+                local a,b=0xffffff,0x494949
+                if c~=0 then a,b=b,a end
+                rec.colors={a,b,a,b}
+            else
+                local r,g,b=math.floor(c/65536),math.floor(c/256)%256,c%256
+                local hi,lo=math.max(r,g,b),math.min(r,g,b)
+                local d,h=hi-lo,0
+                if d>0 then
+                    h=(hi==r and (g-b)/d or hi==g and 2+(b-r)/d or 4+(r-g)/d)*60
+                end
+                for n=1,4 do
+                    local hue=(h-34+17*n)%360/60
+                    local s=math.max(0,d/hi-.025*n)
+                    local v=math.max(0,hi/255-.025*n)
+                    local function channel(k)
+                        local f=(hue+k)%6
+                        return math.floor(255*v*(1-s*math.max(0,math.min(f,4-f,1)))+.5)
+                    end
+                    rec.colors[n]=channel(5)*65536+channel(3)*256+channel(1)
+                end
+            end
+        end
+        local limits = {kd_limits_a, kd_limits_b, kd_limits_c, kd_limits_d}
+        local ratios = {}
+        local suffix = kd_suffix or ""
+        if type(_G.TR) ~= "table" then _G.TR = {} end
+        for i = 1, 4 do
+            local pair = type(limits[i]) == "table" and limits[i] or {}
+            local lo, hi = tonumber(pair[1]) or (i == 4 and -100 or 0), tonumber(pair[2]) or 100
+            ratios[i] = math.max(0, math.min(1, rec.extra[i] / 100))
+            if kd_range == 1 then rec.extra[i] = lo + (hi - lo) * ratios[i] end
+            _G.TR[string.char(i + 64)..suffix] = rec.extra[i]
+        end
+        _G.TR["col"..suffix] = rec.colors
+        -- VariableTrack published two independent arrays under numeric and
+        -- string layer keys. Neither is allowed to mutate the motion history.
+        if raw_type(_G.VT)~="table" then _G.VT={} end
+        local vtGroup=slot
+        if raw_type(kd_vt_group)=="string" and kd_vt_group~="" then
+            local n=tonumber(kd_vt_group)
+            vtGroup=n and n==n and math_abs(n)<math.huge and n or kd_vt_group
+        end
+        for _,key in ipairs({obj.layer or 0,"layer"..(obj.layer or 0)}) do
+            if raw_type(_G.VT[key])~="table" then _G.VT[key]={} end
+            _G.VT[key][vtGroup]={unpack(rec.extra)}
+        end
+        if kd_hud == 1 then
+            (function()
+                local dims = type(kd_size) == "table" and kd_size or {}
+                local w = math_floor(safe_clamp(dims[1], 4, 2048, 220))
+                local h = math_floor(safe_clamp(dims[2], 2, 256, 20))
+                local fs = math_floor(safe_clamp(dims[3], 6, 128, 20))
+                local step = math.max(h, fs) + 12
+                local pad = fs * 5
+                local bus=_G._AUL2_BUS
+                bus.track_images=bus.track_images or {}
+                local id=require("aul2box").bus.render_key(obj,table.concat(
+                    {obj.layer or 0,obj.id or 0,obj.effect_id or 0,obj.index or 0},"_"))
+                local key="cache:aul2_track_image_"..id
+                local stamp=tostring(w+2*pad).."x"..tostring(step*4+8)
+                local active=kd_hud_hold==1 and (obj.time or 0)<(obj.totaltime or math.huge)
+                if not active then bus.track_images[id]=nil end
+                -- Only the image is held. TR, VT and motion history remain live.
+                if active and bus.track_images[id]==stamp and obj.copybuffer("object",key)~=false then
+                    return
+                end
+                obj.setoption("drawtarget", "tempbuffer", w + 2*pad, step*4 + 8)
+                obj.clearbuffer("tempbuffer", w + 2*pad, step*4 + 8)
+                for i = 1, 4 do
+                    local y, color = (i-2.5)*step, rec.colors[i] or 0xffffff
+                    local function rect(f, alpha)
+                        if f <= 0 then return end
+                        local x1, x2, y1, y2 = -w/2, w*f-w/2, y-h/2, y+h/2
+                        obj.drawpoly({{x1,y1,0,0,0},{x2,y1,0,1,0},{x2,y2,0,1,1},{x1,y2,0,0,1}}, 4, alpha)
+                    end
+                    obj.load("figure", "四角形", color, 1)
+                    rect(1, .22)
+                    rect(ratios[i], .95)
+                    obj.setfont(kd_font or "MS UI Gothic", fs, 3, color, 0x101820)
+                    local function label(txt, x)
+                        if txt == "" then return end
+                        obj.load("text", txt)
+                        obj.draw(x, y, 0, math.min(1, (pad-8)/math.max(1,obj.w or 1)), 1)
+                    end
+                    label(rec.names[i] or "", -(w+pad)/2)
+                    label(string.format("%.1f", rec.extra[i]), (w+pad)/2)
+                end
+                obj.setoption("drawtarget", "framebuffer")
+                obj.copybuffer("object", "tempbuffer")
+                if active and obj.copybuffer(key,"object")~=false then bus.track_images[id]=stamp end
+            end)()
+        end
+    end
     if not st.history[cur_f] then
         st.order[st.tail] = cur_f
         st.tail = st.tail + 1
@@ -3201,13 +4243,10 @@ if mode == 0 then
     st.latest_frame = cur_f
     st.fps = fps
     st.layer = obj.layer or 0
-    return
+    end
+    return record_motion()
 elseif mode == 1 then
-    local st = _G._AUL2_BUS.kinematics[slot]
-    if raw_type(st) ~= "table" then return end
-    local sfps = safe_clamp(st.fps, 1.0, 240.0, fps)
-    local source_frame = require("aul2box").bus.history_frame(st,obj,cur_f)
-    local k = source_frame and sample_kin(st, source_frame + tz_ms * 0.001 * sfps)
+    local k = source_motion()
     if not k then return end
     local sval = 0.0
     if src_p == 0 then sval = k.x
@@ -3219,7 +4258,11 @@ elseif mode == 1 then
     elseif src_p == 6 then sval = k.ry
     elseif src_p == 7 then sval = k.rz
     elseif src_p == 8 then sval = k.zoom * 100.0
-    else sval = k.alpha * 100.0 end
+    elseif src_p == 9 then sval = k.alpha * 100.0
+    elseif src_p <= 13 then
+        if not k.extra then return end
+        sval=k.extra[src_p-9]
+    else sval=k[({"vx","vy","vz","ax","ay","az"})[src_p-13]] end
     local out_v = safe_clamp(off_v + sc_val * sval, min_v, max_v, off_v)
     apply_target_val(dst_p, out_v, is_add)
     return
@@ -3240,12 +4283,28 @@ elseif mode == 2 then
     apply_target_val(dst_p, out_v, is_add)
     return
 else
-    local st = _G._AUL2_BUS.kinematics[slot]
-    if raw_type(st) ~= "table" then return end
-    local sfps = safe_clamp(st.fps, 1.0, 240.0, fps)
-    local source_frame = require("aul2box").bus.history_frame(st,obj,cur_f)
-    local p = source_frame and sample_kin(st, source_frame + tz_ms * 0.001 * sfps)
+    local p = source_motion()
     if not p then return end
+    if kd_mimic==1 then
+        obj.ox=p.x*(kd_mix_x or 100)*.01
+        obj.oy=p.y*(kd_mix_y or 100)*.01
+        obj.oz=p.z*(kd_mix_z or 100)*.01
+        obj.zoom=p.zoom*(kd_mix_s or 100)*.01
+        return
+    end
+    if legacy then
+        local shift=raw_type(kd_shift)=="table" and kd_shift or {}
+        for i,axis in ipairs({"x","y","z"}) do
+            local o,r="o"..axis,"r"..axis
+            local sign=(sym_m==4 or sym_m==i) and -1 or 1
+            if m_pos then obj[o]=(obj[o] or 0)+sign*p[axis]*m_aff+safe_clamp(shift[i],-5000,5000,0)*m_aff end
+            if m_rot then obj[r]=(obj[r] or 0)+(p.parent and p.parent[r] or 0)*m_aff+p[r]*m_aff end
+        end
+        if m_zm then obj.zoom=m_aff==1 and p.zoom or obj.zoom+(p.zoom-obj.zoom)*m_aff end
+        if m_alp then obj.alpha=m_aff==1 and p.alpha or obj.alpha+(p.alpha-obj.alpha)*m_aff end
+        if p.aspect then obj.aspect=m_aff==1 and p.aspect or (obj.aspect or 0)+(p.aspect-(obj.aspect or 0))*m_aff end
+        return
+    end
     local dx, dy, dz = p.x - piv_x, p.y - piv_y, p.z - piv_z
     local tx, ty, tz = p.x, p.y, p.z
     local trx, try, trz = p.rx, p.ry, p.rz

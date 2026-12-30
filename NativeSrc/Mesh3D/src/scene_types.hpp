@@ -230,7 +230,9 @@ struct RenderRequest {
     bool media_split = false; // Keep adjoining pieces clamped at their shared edge.
     unsigned media_blend = 0; // Script2 camera plane, precompose in the fragment list.
     unsigned media_billboard = 0; // 1 yaw, 2 yaw + pitch, 3 also cancels camera roll.
+    bool media_script = false;
     bool media_group_projection = false; // Host group outputs carry independent projected cards.
+    bool media_clip_pair = false; // Use raster depth for the two projected clipping images.
     DirectX::XMFLOAT4 media_support_plane{}; // Unit normal and signed world distance.
     int media_prior = -1;
     const ScriptBatch* script_batch = nullptr;

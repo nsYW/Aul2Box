@@ -356,10 +356,15 @@ int main() {
         *pose=*static_cast<OBJECT_IMAGE_PARAM*>(h);
         return true;
     };
-    auto parallel=[&]{return parallel_group_planes(video,&owner);};
+    bool cutout=false;
+    auto parallel=[&]{return parallel_group_planes(video,&owner,cutout);};
     expect(parallel(),"split coplanar group uses the timeline layer key");
+    planes[0].alpha=planes[1].alpha=.6f;
+    expect(parallel() && !cutout,"transparent group preserves stable order");
+    planes[0].alpha=1.f;
+    expect(parallel() && cutout,"opaque coplanar split uses camera coverage");
     planes[1].z=-42;
-    expect(parallel(),"separate parallel grouped planes");
+    expect(parallel() && !cutout,"separate parallel grouped planes");
     planes[1].rx=5;
     expect(!parallel(),"potential camera intersection");
     owner.value="1";

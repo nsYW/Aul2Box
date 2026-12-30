@@ -4,7 +4,7 @@
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=flat-square)](https://github.com/nsYW/Aul2Box)
 [![AviUtl2](https://img.shields.io/badge/AviUtl2-v2.00%20beta35%2B-6C5CE7?style=flat-square)](https://github.com/nsYW/Aul2Box/releases)
-[![Native](https://img.shields.io/badge/C%2B%2B20%20%7C%20AVX2%20%7C%20D3D11%20FP16-316%20Exports%20%2F%20537%20GPU%20Shaders-00B894?style=flat-square)](Docs/ko/API_REFERENCE.md)
+[![Native](https://img.shields.io/badge/C%2B%2B20%20%7C%20AVX2%20%7C%20D3D11%20FP16-318%20Exports%20%2F%20567%20GPU%20Shaders-00B894?style=flat-square)](Docs/ko/API_REFERENCE.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-FDCB6E?style=flat-square)](LICENSE)
 
 Aul2Box는 AviUtl ExEdit2(AviUtl2)용 **네이티브 플러그인 9개**와 **스크립트 항목 156개**를 제공합니다. 합성, 색보정, 텍스트 애니메이션, 3D 렌더링, 입자 시뮬레이션과 오디오 분석에 사용할 수 있습니다.
@@ -41,7 +41,7 @@ Aul2Box의 네이티브 D3D11 FP16 및 HLSL 5.0 파이프라인이 GPU에서 직
 
 1. **`Script/aul2box.lua`** (`local B = require("aul2box")`) — LuaJIT 2.1 수학, 기하, 색채 및 물리 라이브러리입니다. `B.common` (24) / `B.api` (48). `B.pga`, `B.bishop_frame`, `B.nurbs`, `B.clothoid`, `B.spring`, `B.mpm`, `B.opt`, `B.bus`, `B.mixbox`, `B.layout2d`, `B.phys2d` · Oklab/Oklch, JzAzBz, CIEDE2000, AgX, Philox, PCG32, OpenSimplex2S.
 2. **`Script/aul2box_core.mod2`** — C++20/AVX2 코어는 `B.core()`를 통해 함수 **220**개를 제공합니다. Lua를 정적으로 연결하지 않습니다. 곡선 일괄 계산, 모션, Boids, 입자 비행 및 방출 궤적 계산은 이미 로드된 LuaJIT.dll의 독립된 상태를 사용합니다. Lua로도 계산할 수 있습니다.
-3. **`Script/@Aul2Box_Shader.anm2`** — `--hidemenu` 섹션 12개, 셰이더 74개.전체 42개 Script2 파일 합계 **358**개 인라인 HLSL 5.0 셰이더(**343** `ps_5_0` + **15** `cs_5_0`, 전체 합계 **537**개 GPU 셰이더), `fxc.exe /WX /Ges /O3` 전건 0 오류 · 0 경고
+3. **`Script/@Aul2Box_Shader.anm2`** — `--hidemenu` 섹션 12개, 셰이더 75개.전체 42개 Script2 파일 합계 **386**개 인라인 HLSL 5.0 셰이더(**371** `ps_5_0` + **15** `cs_5_0`, 전체 합계 **567**개 GPU 셰이더), `fxc.exe /WX /Ges /O3` 전건 0 오류 · 0 경고
 
 ```mermaid
 flowchart LR
@@ -57,7 +57,7 @@ flowchart LR
         CompS["플러그인 연동 스크립트 8개"]
     end
 
-    subgraph NativeAux["9종 네이티브 .aux2 플러그인 (96개 Lua 브리지 / 179개 DXBC)"]
+    subgraph NativeAux["9종 네이티브 .aux2 플러그인 (96개 Lua 브리지 / 180개 DXBC)"]
         Gfx["GfxCore.aux2<br/>STBN 블루노이즈 / GI / Bloom"]
         Perf["PerfOpt.aux2<br/>고속 필터 / 모니터 / VRAM 제어"]
         Audio["AudioKit.aux2<br/>AVX2 DSP / LUFS / BPM"]
@@ -86,7 +86,7 @@ flowchart LR
 
 ## 네이티브 모듈과 제로 카피 GPU 버스 (v2.0)
 
-x64 모듈 10개가 함수 **316**개를 제공합니다(코어 220개, 플러그인 96개). **537** GPU 셰이더 = **358** HLSL + **179** DXBC.
+x64 모듈 10개가 함수 **318**개를 제공합니다(코어 220개, 플러그인 98개). **567** GPU 셰이더 = **386** HLSL + **181** DXBC.
 
 Mesh3D는 공유 그룹에서 조건을 충족하는 객체를 그립니다. GfxCore는 스크립트의 일부 내장 효과 호출과 오프스크린 입자 묶음을 처리합니다. 프로젝트 실행, 나머지 내장 효과와 Lua 가상 머신은 AviUtl2가 관리합니다.
 
@@ -95,10 +95,10 @@ Mesh3D는 공유 그룹에서 조건을 충족하는 객체를 그립니다. Gfx
 | 파일 | 스크립트 모듈 | 함수 | DXBC | 기능 |
 |---|---|---:|---:|---|
 | `Script/aul2box_core.mod2` | `aul2box_core` | 220 | 0 (AVX2/SSE2) | 3D PBR, BVH, AVX2, XPBD, 2D MLS-MPM, Shewchuk, DCT-II Poisson, Helmholtz, CDT, SVG, FFT, Canny, RANSAC, IK, A*, ORCA, WFC |
-| `Plugin/GfxCore/GfxCore.aux2` | `GfxCore_GPU` | 17 | 17 | 2D Radiance Cascades GI · Jimenez 13-Tap Bloom · MacCormack 유체 · JFA SDF · Kuwahara · 7파장 색수차 · AgX · 3D LUT. **STBN 블루노이즈 & `Aul2AovMeta` 공급** |
+| `Plugin/GfxCore/GfxCore.aux2` | `GfxCore_GPU` | 19 | 17 | 2D Radiance Cascades GI · Jimenez 13-Tap Bloom · MacCormack 유체 · JFA SDF · Kuwahara · 7파장 색수차 · AgX · 3D LUT. **STBN 블루노이즈 & `Aul2AovMeta` 공급** |
 | `Plugin/PerfOpt/PerfOpt.aux2` | `PerfOpt` | 17 | 16 | **실측 D3D11 GPU 타임스탬프(`Aul2GpuTimerRing`) + DXGI `Trim()`** · Bus v2 · 고속 필터 6종 · 1.2 KB GPU 리덕션 · 성능 모니터 도킹 창 · 타임라인 감사 |
 | `Plugin/AudioKit/AudioKit.aux2` | `AudioKit_Bridge` | 7 | 1 | **8밴드 EQ** · **O(1) 4× True-Peak 리미터** · **FFT 컨볼루션 리버브** · **스펙트럼 디노이즈** · **실시간 LUFS 도킹 & MIR 버스(`AudioKit_GetLiveBus`)** · WSOLA · Undo 지원 BPM 자동화 |
-| `Plugin/Mesh3D/Mesh3D.aux2` | `Mesh3D` | 8 | 41 | 4×MSAA PBR · **HDRI IBL** · **PCSS 소프트 그림자** · **Shadow Catcher** · **XeGTAO** · **512본 / VMD / 모프**(`.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx`). **3D Depth & Normal 공급** |
+| `Plugin/Mesh3D/Mesh3D.aux2` | `Mesh3D` | 8 | 43 | 4×MSAA PBR · **HDRI IBL** · **PCSS 소프트 그림자** · **Shadow Catcher** · **XeGTAO** · **512본 / VMD / 모프**(`.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx`). **3D Depth & Normal 공급** |
 | `Plugin/SmartFX/SmartFX.aux2` | `SmartFX` | 10 | 21 | **제로 카피 D3D11↔D3D12 DirectML** · **RVM** 비디오 매팅 · **RIFE** 프레임 보간 · **SAM2** 분할 · **LaMa** 인페인팅 · **4K 타일 초해상도** · Anime4K-v4 · 단안 깊이 3D 리라이팅. **Depth / Normal / Matte 공급** |
 | `Plugin/ParticleFX/ParticleFX.aux2` | `ParticleFX` | 7 | 38 | **100만 기수 정렬 GPU 파티클 + 깊이 충돌** · **256² RGB 픽셀 멜팅 2D MLS-MPM** · Nubis 3D 구름 · 화염/연기 · 갓레이 안개. **Depth & STBN 소비** |
 | `Plugin/CompKit/CompKit.aux2` | `CompKit` | 14 | 34 | **McGuire 타일 최대 속도 RSMB** · **양방향 광류 보간** · **4점 평면 트래커** · **다중 스플라인 Roto** · **Depth-Peel Z-Defocus** · SVGF · IBK · 광학 플레어 · SmartVector · 라플라시안 블렌드. **Flow 공급** |

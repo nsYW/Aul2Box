@@ -52,12 +52,16 @@ static bool prepare_surface(GpuCommand& cmd,SCRIPT_MODULE_PARAM* p) {
         cmd.border_bottom=int16_t(std::round(args[3]*100.));
         return true;
     }
-    if ((args[0]==25 || args[0]==27) && count==5) {
+    // 37/38 are the suite's seeded wave, not the host's hidden random
+    // state. Keep 34/35 available for callers requiring the host profile.
+    const bool seeded=(args[0]==37 || args[0]==38);
+    if ((args[0]==25 || args[0]==27 || seeded) && count==5) {
         if (g_host_version.load(std::memory_order_relaxed)<2011500 ||
             args[1]<0 || args[1]>1000 || args[2]<1 || args[2]>400 ||
             args[3]<0 || args[3]>100 || args[4]<0 || args[4]>1e6) return false;
         cmd.op=GpuOp::Geometry;
-        cmd.border_x=int16_t(args[0]);
+        cmd.border_x=int16_t(seeded ? (args[0]==37 ? 25 : 27) : args[0]);
+        cmd.shift_pair=seeded ? 1 : 0;
         cmd.border_y=int16_t(std::round(args[1]));
         cmd.shift_x=float(std::round(args[2]));
         cmd.shift_y=float(std::fmod(args[4]*(std::round(args[3]*100.)*.01),1.));
@@ -77,7 +81,14 @@ static bool prepare_surface(GpuCommand& cmd,SCRIPT_MODULE_PARAM* p) {
         return true;
     }
     auto pass=std::make_shared<ScriptShader>();
-    if (args[0]==26 && count==7) {
+    if (args[0]==2 && count==4) {
+        if (args[1]<0 || args[1]>0xffffff || std::trunc(args[1])!=args[1] ||
+            (args[2]!=0 && args[2]!=1) || args[3]<0 || args[3]>100) return false;
+        pass->index=shader_index("aul2_builtin_color",false);
+        const unsigned c=unsigned(args[1]);
+        pass->constants={float((c>>16)&255)/255.f,float((c>>8)&255)/255.f,
+                         float(c&255)/255.f,float(args[2]),float(1.-std::round(args[3]*10.)*.001)};
+    } else if (args[0]==26 && count==7) {
         if (args[1]<1 || args[1]>1000 || args[2]<0 || args[2]>400 ||
             std::abs(args[3])>100 || std::abs(args[4])>16384 || std::abs(args[5])>16384 ||
             args[6]<0 || args[6]>1e6) return false;

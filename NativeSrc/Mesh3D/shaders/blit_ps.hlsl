@@ -34,7 +34,7 @@ float4 ps_scene_resolve(FullscreenVSOut pin) : SV_Target {
     uint w,h,n;
     g_scene_ms.GetDimensions(w,h,n);
     // Hardware resolves may round halfway cases away from zero. Use
-    // exactly the same sample order and tie-to-even rounding as ps_planes.
+    // the same sample order and binary16 truncation as ps_planes.
     precise float4 sum=0;
     [loop] for (uint i=0;i<n;++i) sum+=g_scene_ms.Load(pixel,i);
     float4 fg=media_contribution(plane_average(sum,n));

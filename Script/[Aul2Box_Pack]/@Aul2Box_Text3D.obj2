@@ -754,12 +754,17 @@ end
 --label:Aul2Box\文字図形
 --require:2003500
 --text@content:テキスト,Aul2Box Path Text
+--check@word_list:コンマ区切りの語句,0
+--string@word_extra:追加の語句,
+--hide@word_extra:word_list==0
+--select@word_publish:語句画像を共有=0,共有しない=0,共有してパスに描画=1,旧版の語句画像だけを渡す=2
+--hide@word_publish:word_list==0
 --font@font_name:フォント,Meiryo
 --select@path_mode:パス形状=0,円弧=0,円周=1,正弦波=2,ベジェ=3
 --track@canvas_w:画幅,256,3840,1280,8
 --track@canvas_h:高さ,256,2160,720,8
 --trackgroup@canvas_w,canvas_h:出力寸法
---track@font_size:文字寸法,12,256,72,1
+--track@font_size:文字寸法,1,500,72,1
 --track@char_space:字間,-50,200,8,0.5
 --check@font_bold:太字,1
 --color@front_col:文字色,0xf8fafc
@@ -829,12 +834,12 @@ local function safe_clamp(v, lo, hi, def)
     return v
 end
 
-local txt = (type(content) == "string" and content ~= "") and content or "Aul2Box Path Text"
+local txt = type(content)=="string" and (content~="" or word_list==1) and content or "Aul2Box Path Text"
 local fname = (type(font_name) == "string" and font_name ~= "") and font_name or "Meiryo"
 local pmode = math_floor(safe_clamp(path_mode, 0, 3, 0))
 local w = math_floor(safe_clamp(canvas_w, 128, 8192, 1280))
 local h = math_floor(safe_clamp(canvas_h, 128, 8192, 720))
-local fsz = safe_clamp(font_size, 12, 256, 72)
+local fsz = safe_clamp(font_size, 1, 500, 72)
 local csp = safe_clamp(char_space, -50, 200, 8)
 local is_bold = (font_bold ~= 0)
 local fcol_i = math_floor(safe_clamp(front_col, 0, 16777215, 0xf8fafc))
@@ -853,7 +858,21 @@ local flip = (flip_side ~= 0) and -1.0 or 1.0
 local glow_v = safe_clamp(glow_amt, 0.0, 3.0, 0.0)
 
 local chars = {}
-do
+if word_list==1 then
+    if type(word_extra)=="string" and #word_extra>0 then txt=txt..","..word_extra end
+    -- Retain empty fields and their indices, including the final comma.
+    if #txt>0 then
+        local off=1
+        while true do
+            local comma=txt:find(",",off,true)
+            if not comma then chars[#chars+1]=txt:sub(off); break end
+            chars[#chars+1]=txt:sub(off,comma-1):match("^%s*(.-)%s*$")
+            off=txt:find("%S",comma+1) or #txt+1
+        end
+    elseif word_publish~=0 then
+        _G.Line_Text=nil
+    end
+else
     local i, len = 1, #txt
     while i <= len do
         local b = txt:byte(i)
@@ -865,6 +884,27 @@ do
     end
 end
 local n_ch = #chars
+local words=word_list==1 and word_publish~=0
+local function publish_words(legacy)
+    local out={n=n_ch,min=1000,max=1,frame=obj.frame,layer=obj.layer,ready={}}
+    _G.Line_Text=out
+    for i=1,out.n do
+        out[i]=chars[i]
+        if legacy then obj.setfont(fname,fsz,0,fcol_i)
+        else obj.setfont(fname,fsz,3,fcol_i,scol_i,is_bold,false,0) end
+        obj.load("text",chars[i])
+        local cw,ch=obj.getpixel()
+        out.min=math.min(out.min,cw,ch)
+        out.max=math.max(out.max,math.sqrt(cw*cw+ch*ch))
+        out.ready[i]=obj.copybuffer("cache:TXT"..(i-1),"object")~=false
+    end
+end
+if words and word_publish==2 and n_ch>0 then
+    local zoom=obj.zoom
+    publish_words(true)
+    obj.zoom=zoom
+    return
+end
 if n_ch == 0 then
     obj.clearbuffer("object", w, h)
     return
@@ -950,6 +990,9 @@ end
 obj.setoption("drawtarget", "tempbuffer", w, h)
 obj.clearbuffer("tempbuffer", w, h)
 
+-- Publish the actual text images, including words currently outside
+-- the visible path. Existing TXT0-based consumers can use virtual caches.
+if words then publish_words(false) end
 local step_adv = (fsz * 0.68 + csp) / math_max(total_len, 1.0)
 local total_u = math_max(0, n_ch - 1) * step_adv
 local start_s = (pmode == 1) and slide or (0.5 - total_u * 0.5 + slide)
@@ -962,8 +1005,10 @@ for i = 1, n_ch do
             local u = s_to_u(sn)
             local px, py, tx, ty = eval_path(u)
             local rz = do_align and (math_atan2(ty, tx) * RAD2DEG) or 0.0
-            obj.setfont(fname, fsz, 3, fcol_i, scol_i, is_bold, false, 0)
-            obj.load("text", ch)
+            if not (words and _G.Line_Text.ready[i] and obj.copybuffer("object","cache:TXT"..(i-1))) then
+                obj.setfont(fname, fsz, 3, fcol_i, scol_i, is_bold, false, 0)
+                obj.load("text", ch)
+            end
             obj.draw(px, py, 0.0, 1.0, 1.0, 0.0, 0.0, rz)
         end
     end
@@ -2149,28 +2194,46 @@ end
 --information:Aul2Box 自在文字配置 (文字別書体・寸法・色・Z・回転・縦横比上書き＋最大32文字XYアンカー＋漂流)
 --label:Aul2Box\文字図形
 --require:2003500
+--select@ft_mode:文字生成=0,自由配置=0,小文字散布=1,大文字散布=2
 --text@ft_text:テキスト,Aul2Box\n自在配置
+--hide@ft_text:ft_mode~=0
+--track@ft_life:表示秒数,0,10,2,0.01
+--hide@ft_life:ft_mode==0
+--track@ft_interval:発生間隔秒,0.1,10,1,0.01
+--hide@ft_interval:ft_mode==0
 --font@ft_font:基本書体,Meiryo
 --track@ft_size:基本寸法,12,256,72,1
 --track@ft_space:基本字間,-60,200,12,0.5
+--hide@ft_space:ft_mode~=0
 --track@ft_line_h:行間倍率,50,300,130,1
+--hide@ft_line_h:ft_mode~=0
 --select@ft_deco:文字装飾=0,標準=0,影付き=1,影付き(薄)=2,縁取り=3,縁取り(細)=4
 --check@ft_bold:太字,0
 --color@ft_col:基本色,0xf8fafc
 --color@ft_ecol:縁取色,0x1e293b
---group:個別上書き(CSV),true
+--group@grp_ft_override:個別上書き(CSV),true
+--hide@grp_ft_override:ft_mode~=0
 --string@ft_sizes:寸法CSV,
+--hide@ft_sizes:ft_mode~=0
 --string@ft_fonts:書体CSV,
+--hide@ft_fonts:ft_mode~=0
 --string@ft_cols:文字色CSV,
+--hide@ft_cols:ft_mode~=0
 --string@ft_z:Z位置CSV,
+--hide@ft_z:ft_mode~=0
 --string@ft_rz:Z回転CSV,
+--hide@ft_rz:ft_mode~=0
 --string@ft_asp:縦横比CSV,
+--hide@ft_asp:ft_mode~=0
 --group:アンカー・乱数・漂流,true
 --check@ft_use_anc:アンカー配置,1
+--hide@ft_use_anc:ft_mode~=0
 --value@ft_pts:文字座標,{}
 --hide@ft_pts:ft_use_anc==0
+--hide@ft_pts:ft_mode~=0
 --track@ft_zrand:Z乱数幅,0,1500,0,1
 --track@ft_rzrand:回転乱数,0,360,0,0.5
+--hide@ft_rzrand:ft_mode~=0
 --track@ft_vx:漂流X,-500,500,0,1
 --track@ft_vy:漂流Y,-500,500,0,1
 --track@ft_vz:漂流Z,-500,500,0,1
@@ -2288,52 +2351,77 @@ if not ok_motion then B = nil end
 local t_now     = safe_clamp(obj.time, 0.0, 1e6, 0.0)
 if ease_mode ~= 0 and B and B.motion_time then t_now = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) end
 
-local ov_sizes = split_csv(ft_sizes)
-local ov_fonts = split_csv(ft_fonts)
-local ov_cols  = split_csv(ft_cols)
-local ov_z     = split_csv(ft_z)
-local ov_rz    = split_csv(ft_rz)
-local ov_asp   = split_csv(ft_asp)
-
-local lines = utf8_chars_lines(raw_txt)
-local n_lines = #lines
-local step_y = base_sz * line_mul
+local scatter = ft_mode == 1 or ft_mode == 2
 local items = {}
 local def_pts = {}
-
-for li = 1, n_lines do
-    local ln = lines[li]
-    local lcnt = #ln
-    local step_x = base_sz * 0.85 + base_sp
-    local start_x = -((lcnt - 1) * step_x) * 0.5
-    local gy = (li - 0.5 - n_lines * 0.5) * step_y
-    for ci = 1, lcnt do
-        local c_str = ln[ci]
-        if c_str ~= " " and c_str ~= "　" then
-            local k = #items + 1
-            local gx = start_x + (ci - 1) * step_x
-            def_pts[(k - 1) * 2 + 1] = gx
-            def_pts[(k - 1) * 2 + 2] = gy
-
-            local sz_k = tonumber(ov_sizes[k])
-            sz_k = sz_k and safe_clamp(sz_k, 8.0, 512.0, base_sz) or base_sz
-            local fn_k = (ov_fonts[k] and ov_fonts[k] ~= "") and ov_fonts[k] or base_font
-            local col_k = parse_hex_color(ov_cols[k], base_col)
-            local z_k = tonumber(ov_z[k])
-            z_k = (z_k and safe_clamp(z_k, -4000.0, 4000.0, 0.0) or 0.0) + (hash01(k, 11, sd) - 0.5) * 2.0 * z_rand
-            local rz_k = tonumber(ov_rz[k])
-            rz_k = (rz_k and safe_clamp(rz_k, -1440.0, 1440.0, 0.0) or 0.0) + (hash01(k, 17, sd) - 0.5) * 2.0 * rz_rand
-            local asp_k = tonumber(ov_asp[k])
-            asp_k = asp_k and safe_clamp(asp_k, -95.0, 95.0, 0.0) or 0.0
-
-            items[k] = {
-                ch = c_str, x = gx, y = gy, z = z_k, rz = rz_k,
-                sz = sz_k, font = fn_k, col = col_k, asp = asp_k, idx = k
+if scatter then
+    use_anc = false
+    local life = safe_clamp(ft_life, 0, 10, 2)
+    local step = safe_clamp(ft_interval, 0.1, 10, 1)
+    local first = math_max(0, math_floor((t_now - life) / step) + 1)
+    local last = math_floor(t_now / step)
+    -- Stable birth index across seeks. At most 100 visible letters.
+    for i = first, last do
+        local age = t_now - i * step
+        if age >= 0 and age < life then
+            local phase = age / life
+            items[#items+1] = {
+                idx = i, font = base_font, sz = base_sz, col = base_col, asp = 0,
+                ch = string.char((ft_mode == 1 and 97 or 65) + math_floor(hash01(i, 3, sd) * 26)),
+                x = (hash01(i, 5, sd) - .5) * cw,
+                y = (hash01(i, 7, sd) - .5) * ch,
+                z = (hash01(i, 11, sd) * 2 - 1) * z_rand,
+                rz = hash01(i, 17, sd) * 360,
+                scale = phase, alpha = 1 - phase, age = age
             }
         end
     end
-end
+else
+    local ov_sizes = split_csv(ft_sizes)
+    local ov_fonts = split_csv(ft_fonts)
+    local ov_cols  = split_csv(ft_cols)
+    local ov_z     = split_csv(ft_z)
+    local ov_rz    = split_csv(ft_rz)
+    local ov_asp   = split_csv(ft_asp)
 
+    local lines = utf8_chars_lines(raw_txt)
+    local n_lines = #lines
+    local step_y = base_sz * line_mul
+
+    for li = 1, n_lines do
+        local ln = lines[li]
+        local lcnt = #ln
+        local step_x = base_sz * 0.85 + base_sp
+        local start_x = -((lcnt - 1) * step_x) * 0.5
+        local gy = (li - 0.5 - n_lines * 0.5) * step_y
+        for ci = 1, lcnt do
+            local c_str = ln[ci]
+            if c_str ~= " " and c_str ~= "　" then
+                local k = #items + 1
+                local gx = start_x + (ci - 1) * step_x
+                def_pts[(k - 1) * 2 + 1] = gx
+                def_pts[(k - 1) * 2 + 2] = gy
+
+                local sz_k = tonumber(ov_sizes[k])
+                sz_k = sz_k and safe_clamp(sz_k, 8.0, 512.0, base_sz) or base_sz
+                local fn_k = (ov_fonts[k] and ov_fonts[k] ~= "") and ov_fonts[k] or base_font
+                local col_k = parse_hex_color(ov_cols[k], base_col)
+                local z_k = tonumber(ov_z[k])
+                z_k = (z_k and safe_clamp(z_k, -4000.0, 4000.0, 0.0) or 0.0) + (hash01(k, 11, sd) - 0.5) * 2.0 * z_rand
+                local rz_k = tonumber(ov_rz[k])
+                rz_k = (rz_k and safe_clamp(rz_k, -1440.0, 1440.0, 0.0) or 0.0) + (hash01(k, 17, sd) - 0.5) * 2.0 * rz_rand
+                local asp_k = tonumber(ov_asp[k])
+                asp_k = asp_k and safe_clamp(asp_k, -95.0, 95.0, 0.0) or 0.0
+
+                items[k] = {
+                    ch = c_str, x = gx, y = gy, z = z_k, rz = rz_k,
+                    sz = sz_k, font = fn_k, col = col_k, asp = asp_k, idx = k
+                }
+            end
+        end
+    end
+
+end
 local n_items = #items
 if n_items == 0 then
     obj.clearbuffer("object", cw, ch)
@@ -2357,11 +2445,12 @@ end
 
 for k = 1, n_items do
     local it = items[k]
-    local h_d = 0.65 + 0.7 * hash01(k, 29, sd)
-    it.x = it.x + vx_v * t_now * h_d
-    it.y = it.y + vy_v * t_now * h_d
-    it.z = it.z + vz_v * t_now * h_d
-    it.rz = it.rz + vrz_v * t_now * (hash01(k, 37, sd) >= 0.5 and 1.0 or -1.0)
+    local h_d = 0.65 + 0.7 * hash01(it.idx, 29, sd)
+    local time = it.age or t_now
+    it.x = it.x + vx_v * time * h_d
+    it.y = it.y + vy_v * time * h_d
+    it.z = it.z + vz_v * time * h_d
+    it.rz = it.rz + vrz_v * time * (hash01(it.idx, 37, sd) >= 0.5 and 1.0 or -1.0)
 end
 
 if n_items > 1 then
@@ -2401,7 +2490,7 @@ for k = 1, n_items do
                 { x3, y3, z3, 0.0, 1.0 },
             }, 4, 1.0)
         else
-            obj.draw(it.x, it.y, it.z, 1.0, 1.0, 0.0, 0.0, it.rz)
+            obj.draw(it.x, it.y, it.z, it.scale or 1.0, it.alpha or 1.0, 0.0, 0.0, it.rz)
         end
     end
 end

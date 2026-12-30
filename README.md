@@ -4,7 +4,7 @@
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=flat-square)](https://github.com/nsYW/Aul2Box)
 [![AviUtl2](https://img.shields.io/badge/AviUtl2-v2.00%20beta35%2B-6C5CE7?style=flat-square)](https://github.com/nsYW/Aul2Box/releases)
-[![Native](https://img.shields.io/badge/C%2B%2B20%20%7C%20AVX2%20%7C%20D3D11%20FP16-316%20Exports%20%2F%20537%20GPU%20Shaders-00B894?style=flat-square)](Docs/en/API_REFERENCE.md)
+[![Native](https://img.shields.io/badge/C%2B%2B20%20%7C%20AVX2%20%7C%20D3D11%20FP16-318%20Exports%20%2F%20567%20GPU%20Shaders-00B894?style=flat-square)](Docs/en/API_REFERENCE.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-FDCB6E?style=flat-square)](LICENSE)
 
 Aul2Box brings **9 native plugins** and **156 selectable script items** to AviUtl ExEdit2 (AviUtl2) for compositing, color grading, text animation, 3D rendering, particle simulation and audio analysis.
@@ -41,14 +41,14 @@ Real GPU-rendered outputs generated directly by Aul2Box's native D3D11 FP16 & HL
 
 1. **`Script/aul2box.lua` (`local B = require("aul2box")`)** — LuaJIT 2.1 library with **24 common functions (`B.common`) and 48 API groups (`B.api`)** covering NaN-safe math, 3D Vec3/Quat/DualQuat/Dual AD, 3D Projective Geometric Algebra `R_{3,0,1}` Motors (`B.pga`), Oklab/Oklch/JzAzBz/CIEDE2000 & AgX/PBR Neutral tone mapping, Bishop RMF (`B.bishop_frame`), GL5 rational NURBS (`B.nurbs`), Clothoids (`B.clothoid`), AE-grade analytical springs (`B.spring`), 51 motion preset options (00–50), Philox/PCG32/IGN/R2/OpenSimplex2S/Curl/Worley noise, 2D MLS-MPM (`B.mpm`), zero-GC pools & profiler (`B.opt`), cross-layer bus & creative helpers (`B.bus`, `B.caps`, `B.harmony`, `B.utf8`, `B.time`, `B.poly`), plus a **complete 2D Motion-Graphics Suite**: `B.vec2`, `B.mat2d` (with stack), `B.mat3`, `B.aabb2`/`B.obb2`/`B.rect`, `B.bezier2`, `B.hobby_curve`, **36** `B.sdf` IQ 2D primitives & CSG/domain ops, `B.mixbox` Kubelka-Munk spectral pigment mixing, `B.oklch_gamut_clip`, `B.blend2d`, `B.layout2d` (Flexbox/Grid/Anchor), `B.geom2d_extra` (visibility polygon, Truchet, Penrose, secondary motion), and `B.phys2d`.
 2. **`Script/aul2box_core.mod2`** — The C++20/AVX2 core provides **220** exports via `B.core()`. It has no static Lua dependency. Curve sampling, motion, Boids, particle flight and emitter integration use isolated states when LuaJIT.dll is already loaded. The suite can also calculate the curves in Lua.
-3. **`Script/@Aul2Box_Shader.anm2`** — Unified hidden HLSL 5.0 shader library (**12** `--hidemenu` sections, **74** shaders including `@SDF_IQ2D`; **358** embedded HLSL 5.0 shaders across all **42** Script2 files = **343** `ps_5_0` + **15** `cs_5_0`, 100% compiled clean under `fxc.exe /WX /Ges /O3` with IEEE-754 finiteness guards).
+3. **`Script/@Aul2Box_Shader.anm2`** — Unified hidden HLSL 5.0 shader library (**12** `--hidemenu` sections, **75** shaders including `@SDF_IQ2D`; **386** embedded HLSL 5.0 shaders across all **42** Script2 files = **371** `ps_5_0` + **15** `cs_5_0`, 100% compiled clean under `fxc.exe /WX /Ges /O3` with IEEE-754 finiteness guards).
 
 ```mermaid
 flowchart LR
     subgraph ScriptCore["Script core"]
         Lua["aul2box.lua<br/>B.common · 24 / B.api · 48"]
         Mod["aul2box_core.mod2<br/>C++20 / AVX2 · 220"]
-        Shd["@Aul2Box_Shader.anm2<br/>12 / 74 HLSL 5.0"]
+        Shd["@Aul2Box_Shader.anm2<br/>12 / 75 HLSL 5.0"]
     end
 
     subgraph UserScripts["41 user scripts · 156 items"]
@@ -57,7 +57,7 @@ flowchart LR
         CompS["8 companion scripts"]
     end
 
-    subgraph NativeAux["9 .aux2 · 96 Lua / 179 DXBC"]
+    subgraph NativeAux["9 .aux2 · 96 Lua / 181 DXBC"]
         Gfx["GfxCore.aux2<br/>STBN / GI / Bloom"]
         Perf["PerfOpt.aux2<br/>Filters / profiling / VRAM"]
         Audio["AudioKit.aux2<br/>AVX2 DSP / LUFS / BPM"]
@@ -86,7 +86,7 @@ flowchart LR
 
 ## Native modules and the zero-copy GPU bus (v2.0)
 
-The 10 x64 modules export **316** functions (220 in the core and 96 in the plugins). **537** GPU shaders = **358** HLSL + **179** DXBC.
+The 10 x64 modules export **318** functions (220 in the core and 98 in the plugins). **567** GPU shaders = **386** HLSL + **181** DXBC.
 
 Mesh3D can draw eligible objects in a shared group. GfxCore handles selected effect calls and offscreen particle batches. AviUtl2 still runs the project, other built-in effects and the Lua VM.
 
@@ -95,10 +95,10 @@ Mesh3D can draw eligible objects in a shared group. GfxCore handles selected eff
 | Binary | Script module | Exports | DXBC | Features |
 |---|---|---:|---:|---|
 | `Script/aul2box_core.mod2` | `aul2box_core` | 220 | 0 (AVX2/SSE2) | 3D PBR, BVH, AVX2 particles/fluid/XPBD, 2D MLS-MPM, Shewchuk predicates, DCT-II Poisson, Heat Geodesics, Helmholtz, plus **28** 2D vector/CDT/SVG/FFT/Canny/RANSAC/inpaint/seam-carve/IK/A*/ORCA/WFC exports |
-| `Plugin/GfxCore/GfxCore.aux2` | `GfxCore_GPU` | 17 | 17 | Zero-copy HDR 2D Radiance Cascades GI, Jimenez 13-Tap 6-Mip Bloom, MacCormack fluid, JFA+1 SDF, Anisotropic Kuwahara, 3D LUT; exports `STBN` 3D blue-noise bus & `Aul2AovMeta` |
+| `Plugin/GfxCore/GfxCore.aux2` | `GfxCore_GPU` | 19 | 17 | Zero-copy HDR 2D Radiance Cascades GI, Jimenez 13-Tap 6-Mip Bloom, MacCormack fluid, JFA+1 SDF, Anisotropic Kuwahara, 3D LUT; exports `STBN` 3D blue-noise bus & `Aul2AovMeta` |
 | `Plugin/PerfOpt/PerfOpt.aux2` | `PerfOpt` | 17 | 16 | **Real D3D11 hardware GPU Timestamps (`Aul2GpuTimerRing`) + DXGI `Trim()`**, Bus v2 (`Aul2Box_BusRegisterPluginV2` / `PerfOpt_ReportGpuMetrics`), 6 fast DXBC filters, 1.2 KB GPU reduction, live Performance Monitor dock & Timeline Auditor |
 | `Plugin/AudioKit/AudioKit.aux2` | `AudioKit_Bridge` | 7 | 1 | **8-Band Parametric EQ & Tilt**, **O(1) 4× True-Peak Lookahead Limiter** + BS.1770-4 LUFS, **FFT Convolution Reverb** + Hadamard FDN, **Spectral De-Noise**, **Live LUFS Dock & Real-Time MIR Bus** (`AudioKit_GetLiveBus` / `live_bus()`), WSOLA & undoable BPM automation |
-| `Plugin/Mesh3D/Mesh3D.aux2` | `Mesh3D` | 8 | 41 | Hardware D3D11 4×MSAA PBR, **HDRI IBL**, **PCSS soft shadows**, **Shadow Catcher**, **XeGTAO**, **512-bone / VMD motion / Morph targets**, `.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx`; exports `3D Depth` + `Normal` + `Aul2AovMeta` |
+| `Plugin/Mesh3D/Mesh3D.aux2` | `Mesh3D` | 8 | 43 | Hardware D3D11 4×MSAA PBR, **HDRI IBL**, **PCSS soft shadows**, **Shadow Catcher**, **XeGTAO**, **512-bone / VMD motion / Morph targets**, `.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx`; exports `3D Depth` + `Normal` + `Aul2AovMeta` |
 | `Plugin/SmartFX/SmartFX.aux2` | `SmartFX` | 10 | 21 | **Zero-Copy D3D11↔D3D12 DirectML interop**, **RVM** video matting, **RIFE** frame interpolation, **SAM2** segmentation, **LaMa** inpainting, **4K tiled super-resolution**, Anime4K-v4, Monocular Depth & 3D Relight, `inspect_model()`; exports `Depth`/`Normal`/`Matte` |
 | `Plugin/ParticleFX/ParticleFX.aux2` | `ParticleFX` | 7 | 38 | **1M Radix-Sorted GPU Particles + Depth-Buffer Collision**, **256² RGB Pixel-Melting GPU 2D MLS-MPM**, Nubis 3D volumetric clouds, volumetric fire/smoke/god-ray fog; consumes `Depth` & `STBN` |
 | `Plugin/CompKit/CompKit.aux2` | `CompKit` | 14 | 34 | **McGuire Tile-Max RSMB**, **Bidirectional Occlusion-Aware Flow Retime** & Datamosh, **4-Point Planar Tracker**, **Multi-Spline Bezier Roto**, **Depth-Peeling Z-Defocus**, SVGF, IBK keyer, HDR Optical Flares, SmartVector UV, 5-level Laplacian Blend; exports `Flow` |

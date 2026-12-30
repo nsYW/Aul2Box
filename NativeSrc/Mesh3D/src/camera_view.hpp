@@ -30,6 +30,21 @@ inline XMMATRIX look_at(FXMVECTOR eye, FXMVECTOR target) noexcept {
     }
     return XMMatrixLookToRH(eye,dir,XMVectorSet(0,1,0,0));
 }
+// Use the same basis in the single-draw and sorted camera paths. Rounding
+// before the translation dot products can erase a subpixel texture offset.
+inline XMMATRIX texture_view(const float* eye,const float* aim,float tilt) noexcept {
+    const double x=eye[0],y=eye[1],z=eye[2];
+    const double dx=x-aim[0],dy=y-aim[1],dz=z-aim[2];
+    const double side=std::hypot(dx,dz),len=std::hypot(side,dy);
+    if (!(side>0 && len>0))
+        return roll(look_at(XMVectorSet(eye[0],eye[1],eye[2],1),XMVectorSet(aim[0],aim[1],aim[2],1)),tilt);
+    const double a=dz/side,b=-dx/side;
+    const double c=b*dy/len,d=side/len,e=-a*dy/len;
+    return roll(XMMATRIX(float(a),float(c),float(dx/len),0,
+                         0,float(d),float(dy/len),0,
+                         float(b),float(e),float(dz/len),0,
+                         -float(x*a+z*b),-float(x*c+y*d+z*e),-float((x*dx+y*dy+z*dz)/len),1),tilt);
+}
 // Camera axes are columns of the view matrix. Yaw and pitch depend
 // only on the optical axis, which remains defined in rolled edit views.
 inline bool billboard(XMMATRIX& world, FXMMATRIX view, CXMMATRIX group, unsigned mode) noexcept {

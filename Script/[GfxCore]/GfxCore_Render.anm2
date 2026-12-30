@@ -61,7 +61,26 @@
 --hide@g_post_lut_strength:pipeline==0
 
 local _abok, _ablib = pcall(require, "aul2box")
-local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
+if pipeline == 2 and _abok and _ablib.gpu_chain then
+    -- This pair writes the host texture only at the final color pass. If
+    -- preparation or execution fails, retry the original independent filters.
+    local ok, done = pcall(_ablib.gpu_chain, {
+        {"radiance_gi", {
+            cascades=g_rc_cascades, interval=g_rc_interval, gi_intensity=g_rc_gi_intensity,
+            emission_boost=g_rc_emission_boost, absorption=g_rc_absorption, threshold=g_rc_threshold,
+            sky_color=g_rc_sky_color, sky_strength=g_rc_sky_strength
+        }},
+        {"cinematic_post", {
+            bloom=g_post_bloom_int, bloom_threshold=g_post_bloom_thresh, bloom_radius=g_post_bloom_radius,
+            halation=g_post_hal_strength, halation_threshold=g_post_hal_thresh, halation_radius=g_post_hal_radius,
+            halation_tint=g_post_hal_tint, film_stock=g_post_film_stock, gate_weave=g_post_gate_weave,
+            dispersion=g_post_dispersion, exposure=g_post_exposure, contrast=g_post_contrast,
+            saturation=g_post_saturation, vignette=g_post_vignette, grain=g_post_grain, tonemap=g_post_tonemap,
+            lut_slot=g_post_lut_slot, lut_strength=g_post_lut_strength
+        }}
+    })
+    if ok and done then return end
+end
 if pipeline ~= 1 then
     obj.effect("GfxCore HDR Radiance GI",
         "GI Intensity", g_rc_gi_intensity,

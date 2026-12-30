@@ -1,4 +1,4 @@
-"""Check one tokenless presentation per single-object Script2 image path."""
+"""Check tokenless presentation only on camera-linked Script2 image paths."""
 from pathlib import Path
 
 import verify_all as v
@@ -10,6 +10,8 @@ RUNNER = """
 local function host(route)
     local o = __aul2_make_obj(19, 60, 19/30, 2.0, false)
     _G.obj = o
+    local get=o.getoption
+    o.getoption=function(k,...) if k=="camera_mode" then return 1 end return get(k,...) end
     local calls, bad, branch = 0, nil, nil
     local function write(op)
         if calls > 0 then bad="write after present: "..op end
@@ -90,6 +92,10 @@ for _,key in ipairs({"filter","draw_state","multi_object","drawtarget"}) do
     assert(not present(o))
     o[fn]=old
 end
+local get=o.getoption
+o.getoption=function(k) if k=="camera_mode" then return 0 end return get(k) end
+assert(not present(o))
+o.getoption=get
 local provider=o.module
 o.module=function() return nil end
 assert(not present(o))

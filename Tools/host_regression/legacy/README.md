@@ -39,6 +39,28 @@ python -X utf8 "$qa/compare_polygon.py" old new report-polygon
 
 默认检查 93 个旧编号。历史组 10、11 涉及模型转换和渐变编辑器，只有在复测历史清单并设置 `AUL2_QA_INCLUDE_OPTIONAL=1` 时才随整套运行。可在最后一行追加改动前的黑底输出目录名（以 `-0` 结尾），逐字节检查前四种模式。如有对应的 `-1` 目录，同步核对白底。两次运行须使用相同场景和图块排列。测试不会自动删除原始输出。
 
+## 旧版依赖复查
+
+第三方 GradationEditor 不纳入移植。1113–1119 号只检查新版替代用法，旧版标为 `out-of-scope`，不会触发补测。历史组 11 的夹具只用于重现旧记录。
+
+这一步只运行隔离的 AviUtl 1.x、32 位 DLL 参照程序和离线脚本。沿用上面的 `$vc`、`$sdk` 以及四个旧版路径变量。旧宿主目录还须有 `ocv_module.dll` 和 `opencv_{core,imgcodecs,imgproc,photo}300.dll`。准备全新的测试目录，避免覆盖已有报告。
+
+```powershell
+$qa = "Tools/host_regression/legacy"
+$out = $env:AUL2_QA_OUT
+$env:TEMP = $env:TMP = $env:TMPDIR = $out
+& "$qa/build.cmd" $vc $sdk $out
+& Tools/legacy_pixels/build_reference.cmd $vc $out
+python -B -X utf8 Tools/check_legacy_workflows.py $env:AUL2_LEGACY_SOURCE "$out/checks.csv" "$out/budget.dll"
+python -B -X utf8 "$qa/verify_dependencies.py" "$out/checks.csv" "$out/native.csv"
+```
+
+最后一条命令可加 `--review-only` 只核对复查表中的 288 项。工具核对两代脚本内容摘要、映射步骤及顺序，保留原始错误，再对离线失败或用 `pcall` 跳过依赖的脚本补跑两组参数。任一帧缺调用、返回异常、出现非有限物件参数、输出长度不符或进程异常退出都会失败。每批在 `$out` 下独立运行，读完帧摘要就移除该批临时文件。
+
+207、677 号各使用一个旧宿主进程，仅对这两个子进程设置 `OMP_NUM_THREADS=1`。脚本读取种子为 2731 的 64×64 RGB 测试图。工具逐帧检查中心 64×64 区域，排线默认值须产生多级灰度，减色默认值和变参须恰好产生 5、6 种颜色。两种参数的序列摘要必须不同。旧宿主在默认线程设置下曾出现输出完成后异常退出，因此每轮仍须检查进程退出码。
+
+`offline` 记录离线 LuaJIT 状态，`optional` 列出离线触发的外部依赖，`setup` 标明测试副本修正、适配器或独立 DLL 结果。`ref_sha256` 为旧宿主 320×240 BGR 序列摘要，或独立 DLL 的 RGBA 缓冲、导出文件摘要。56 号插值轨道共用 57 号帧。仅做离线调用时该列留空。具体边界见[依赖复查记录](../../../Docs/zh-CN/LEGACY_DEPENDENCIES.md)。
+
 ## 如何解读
 
 - `routes.py` 按组启动真正的 32 位 AviUtl。SDK 滤镜在独立项目中导入 EXO，再逐帧读取过滤后画面。对大多数入口，测试器把入口体、前置逻辑和显式控件值放进动画效果包装器。56 号通过原生轨道插值接口读取 57 号的音频数据。每个入口都检查两组输入和各帧的返回状态，允许宿主对同一帧多次求值。空帧与相同图像不会自动视为行为等价。
@@ -49,6 +71,24 @@ python -X utf8 "$qa/compare_polygon.py" old new report-polygon
 - `observe.py` 复查 30 个曾经输出相同的入口。两组各四帧，记录变化像素、逐帧状态和原生调用结果。木偶变形的 DLL 依赖准确的脚本名和滤镜顺序，测试在副本内按系统 ANSI 代码页映射 CP932 文件名。输出见 `observation-report/observed.csv`。
 - `modern.py` 读取同一批编号的所有候选映射，使用 AviUtl2 输出插件导出 600 帧。默认前 424 帧包含 106 条映射的两组输入。其余帧覆盖 TA 的三类文字动画。`audit.py` 核对归一化工程、帧号、非黑帧与哈希。两代入口的场景并非一一相同，逐项表只证明指定环境和测试数据下的可运行性。
 - `compare_polygon.py` 对黑底亮色及白底暗色各 600 帧分别比较。固定旧版 320×240，AviUtl2 使用 1920×1080 中的 5 个 320×240 图块，无缩放。校验保存后的坐标、颜色、宽度、透明度、重复次数和模式。逐像素数据是合成后 8 位 BGR，包含背景。`above_one` 表示任一通道误差大于 1 的像素数，`mae` 为每通道平均绝对误差。`translucent` 只含 17%、37%、50%、81% 透明度的 960 帧。
+
+## 509 号纯色淡入淡出
+
+按上文配置旧宿主和编译 `legacyqa.auf`。本地原件位于仓库同级的 `[さつき]/@FIGURE.obj`，`AUL2_LEGACY_SOURCE` 指向包含 `exedit.obj` 和 `mathlib.lua` 的旧版整理目录。使用新的工作目录前缀运行以下命令。
+
+```powershell
+python -B Tools/host_regression/legacy/fade.py fade-check --profile $env:AUL2_QA_PORTABLE_BASE
+```
+
+将独立原件分节装入一代自定义物件，二代隔离副本的脚本控制分别执行新版两个分支。比较 36 帧全画面合成 BGR，检查颜色均匀、各段有动画、两条新版分支逐帧摘要相同且对一代最大通道差不超过 1。结果写到本次前缀下的 `comparison.csv`。未覆盖菜单和非默认缓动。
+
+## 989 号单色化强度和淡出
+
+```powershell
+python -B Tools/host_regression/legacy/tint.py tint-check --profile $env:AUL2_QA_PORTABLE_BASE
+```
+
+一代取本机原件 `[テツ]/@フェード+α.scn` 的单色化段落，固定场景进度 0.5，保持淡出不透明度为一半。三组纯色各 11 级，计算强度从 0 到 5,000。检查 100 及以上输出相同，低于 100 时颜色确实变化。使用二代隔离目录时，从工作区提取转场强度计算和共享库效果提交函数。非零强度要求一次成功的插件回执。直接使用 `obj.draw` 的不透明度绘制，提前提交整幅画面会漏掉这一步。逐帧检查 320×240 全部像素，最大通道差超过 1 时失败。工作目录下的 `paired.csv` 保存三组的 BGR 和差异。没有指定 `--profile` 时仅核对一代饱和行为。
 
 ## 缺尾音轨与顶点专项
 

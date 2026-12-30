@@ -23,6 +23,12 @@ from verify_all import (
 
 SCRIPT = Path(__file__).resolve().parents[1] / "Script"
 ROUTES = Path(__file__).with_name("legacy_routes.csv")
+# Keep the lookup IDs and exercise our own alternatives. The external
+# editor itself is outside the V1 port and dependency audit.
+REFERENCE_ONLY = {
+    "[白水]/@グラデーションエディタ.anm": "GradationEditor",
+    "[白水]/@グラデーションエディタ.obj": "GradationEditor",
+}
 
 # v1 effects that read globals written by a preceding filter or object.
 # The parent is executed with its own controls in the same fresh environment.
@@ -268,7 +274,7 @@ function probe(code,init,old,alt,lib,parents)
    env.require=function(k)
      local cache=env.package.loaded
      if cache[k] then return cache[k] end
-     if k=="math" or k=="string" or k=="table" then return env[k] end
+     if k=="math" or k=="string" or k=="table" or k=="bit" then return env[k] end
      if not lib[k] then note("external."..tostring(k)); error("external:"..tostring(k),0) end
      cache[k]=true
      local f=assert(loadstring(lib[k],k))
@@ -364,6 +370,15 @@ def controls(source, alt, extra):
             pre += f"\n{key or 'obj.track' + num}={value}"
         if "--check0:" in source:
             pre += "\nobj.check0=not obj.check0"
+    # Movement methods take positional arguments via obj.getpoint, not Lua
+    # panel bindings. Retain the host implementation for every other query.
+    if extra.startswith("param") and re.fullmatch(r"param\d+=-?[\d.]+(?:;param\d+=-?[\d.]+)*", extra):
+        values = re.findall(r"(?m)^--param:.*?,([-.0-9]+)$", source)
+        for setting in extra.split(";"):
+            index, value = setting[5:].split("=")
+            values[int(index) - 1] = value
+        extra = ("local get=obj.getpoint\nobj.getpoint=function(k,...) "
+                 'if k=="param" then return ' + ",".join(values) + " end return get(k,...) end")
     return pre + "\n" + extra
 
 
@@ -447,8 +462,10 @@ def main(vm, args):
                 if p.parent in Path(key[0]).parents
                 or p.parent == Path(".")
                 or (p.parent.name == "skin" and p.parent.parent in Path(key[0]).parents)
-                or (keys.get(79)[0] == key[0] or keys.get(92)[0] == key[0])
+                or (Path(key[0]).parts[0] == "[93]" or key[0] in (keys[79][0], keys[92][0]))
                 and p.as_posix() == "[Undofish]/easing.lua"
+                or key[0] == keys[158][0]
+                and p.as_posix() in ("[rikky]/easing.lua", "[rikky]/easing_aviutl.lua")
             }
             lib = "{" + ",".join(f"[ {literal(k)} ]=libs[ {literal(p)} ]" for k, p in refs.items()) + "}"
 
@@ -482,6 +499,9 @@ def main(vm, args):
                 extra = {
                     14: 'require("flat_shader")',
                     40: "layer={-10,5,20}",
+                    # 51 reads package.loaded.easing on entry. On a cold
+                    # load its own pcall assigns a boolean to the curve table.
+                    51: 'require("easing")',
                     114: "obj.ox=25;obj.oy=8",
                     104: "name=tostring(obj.layer)",
                     107: "name=tostring(obj.layer)",
@@ -499,17 +519,13 @@ def main(vm, args):
                     879: "tar1=1;tar2=2",
                     1084: 'file="fixture001.png"',
                 }.get(int(candidates[0]["id"]), "")
-                status, trace = one(source, alt, extra, legacy=True, front=front)
-                counts[
-                    "old "
-                    + (
-                        "ran"
-                        if status == "ok"
-                        else "dependency"
-                        if status.startswith("external:")
-                        else "blocked"
-                    )
-                ] += 1
+                if key[0] in REFERENCE_ONLY:
+                    status, trace = "out-of-scope", ""
+                    counts["old excluded"] += 1
+                else:
+                    status, trace = one(source, alt, extra, legacy=True, front=front)
+                    counts["old " + ("ran" if status == "ok" else
+                                     "dependency" if status.startswith("external:") else "blocked")] += 1
                 for row in candidates:
                     title = row["current_section"]
                     target = modern[row["current_file"], title]

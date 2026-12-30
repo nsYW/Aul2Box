@@ -288,7 +288,23 @@ return B.classic_entry(obj, {
 --information:Aul2Box 入場と分割（進行度・時間差・往復・フェード）
 --label:Aul2Box\動き演出
 --require:2003500
---select@km_type:演出種別=0,TV開閉=0,弾性登場=1,伸縮登場=2,分割登場=3,カクカク=4,ループ往復=5,フェード演出=6
+--select@km_type:演出種別=0,TV開閉=0,弾性登場=1,伸縮登場=2,分割登場=3,カクカク=4,ループ往復=5,フェード演出=6,移動と姿勢=7,四辺の切り抜き=8,斜め切り抜き=9,図形マスク変化=10,色ずれ変化=11,図形の成長=12,扇の開閉=13,多点カーブ制御=14,グループアニメーション=15,斜めブラインド=16
+--group@grp_blinds:帯の切り抜き,true
+--hide@grp_blinds:km_type~=16
+--check@bl_time:秒数で開閉,0
+--hide@bl_time:km_type~=16
+--check@bl_strips:旧版の帯で切り抜く,0
+--hide@bl_strips:km_type~=16
+--track@bl_dur:開閉秒数,-5,5,0.5,0.01
+--hide@bl_dur:km_type~=16
+--hide@bl_dur:bl_time==0
+--track@bl_open:表示率,0,100,50,0.1
+--hide@bl_open:km_type~=16
+--hide@bl_open:bl_time==1
+--track@bl_pitch:帯の間隔,10,800,30,1
+--hide@bl_pitch:km_type~=16
+--track@bl_angle:帯の傾き,-360,360,60,0.1
+--hide@bl_angle:km_type~=16
 --group@grp_timing:進行と動き,true
 --hide@grp_timing:km_type>4
 --check@km_auto:自動進行,0
@@ -332,15 +348,71 @@ return B.classic_entry(obj, {
 --hide@km_seed:km_type~=4
 --group@grp_tiles:タイルの分割と変形,true
 --hide@grp_tiles:km_type~=3
---track@sp_cols:横分割数,1,64,8,1
+--track@sp_cols:横分割数,1,100,8,1
 --hide@sp_cols:km_type~=3
 --track@sp_rows:縦分割数,1,64,5,1
 --hide@sp_rows:km_type~=3
---track@sp_span:時間差率,0,95,40,0.1
+--check@sp_oblique:斜め分割,0
+--hide@sp_oblique:km_type~=3
+--hide@sp_rows:sp_oblique==1
+--select@sp_layout:切片の配置=0,全幅に合わせる=0,対角線ピッチ=1,斜めクリップ列=2
+--hide@sp_layout:km_type~=3
+--hide@sp_layout:sp_oblique==0
+--select@sp_canvas:切片の合成=0,通常描画=0,旧版の直接描画=1,仮想画面=2,全面合成=3
+--hide@sp_canvas:km_type~=3
+--hide@sp_canvas:sp_oblique==0
+--hide@sp_canvas:sp_layout==0
+--value@sp_step:切片の幅範囲,{10,200}
+--hide@sp_step:km_type~=3
+--hide@sp_step:sp_oblique==0
+--hide@sp_step:sp_layout~=1
+--check@sp_widthfade:幅を連動,0
+--hide@sp_widthfade:km_type~=3
+--hide@sp_widthfade:sp_oblique==0
+--hide@sp_widthfade:sp_layout~=1
+--track@sp_cut:分割角度,-360,360,45,0.1
+--track@sp_look:切片の向き参照,-1,1000,0,1
+--hide@sp_look:km_type~=3
+--hide@sp_look:sp_oblique==0
+--hide@sp_look:sp_layout~=2
+--track@sp_width:幅のばらつき,0,100,90,1
+--track@sp_cover:切片の幅,0,400,100,0.1
+--hide@sp_cut:km_type~=3
+--hide@sp_cut:sp_oblique==0
+--hide@sp_width:km_type~=3
+--hide@sp_width:sp_oblique==0
+--hide@sp_width:sp_layout==1
+--hide@sp_cover:km_type~=3
+--hide@sp_cover:sp_oblique==0
+--track@sp_soft:切片のぼかし,0,100,0,0.1
+--hide@sp_soft:km_type~=3
+--hide@sp_soft:sp_oblique==0
+--color@sp_color:切片の色,0xff1212
+--hide@sp_color:km_type~=3
+--hide@sp_color:sp_oblique==0
+--value@sp_palette:切片の色列,{}
+--hide@sp_palette:km_type~=3
+--hide@sp_palette:sp_oblique==0
+--hide@sp_palette:sp_layout~=2
+--track@sp_tint:切片の着色率,0,100,0,0.1
+--hide@sp_tint:km_type~=3
+--hide@sp_tint:sp_oblique==0
+--track@sp_rgb:切片の色ずれ,0,200,0,0.1
+--hide@sp_rgb:km_type~=3
+--hide@sp_rgb:sp_oblique==0
+--select@sp_pair:切片の色ずれ方式=6,従来の赤青=6,RG-A=0,RB-A=1,GB-A=2,RG-B=3,RB-B=4,GB-B=5
+--hide@sp_pair:km_type~=3
+--hide@sp_pair:sp_oblique==0
+--track@sp_span:時間差率,0,100,40,0.1
 --hide@sp_span:km_type~=3
 --select@sp_ord:順序=0,順方向=0,逆方向=1,中央から=2,両端から=3,ランダム=4,列ごと=5,行ごと=6
 --hide@sp_ord:km_type~=3
---track@sp_seed:時間差乱数種,0,9999,1,1
+--check@sp_unique:重複なしでシャッフル,0
+--hide@sp_unique:km_type~=3
+--hide@sp_unique:sp_oblique==0
+--hide@sp_unique:sp_layout~=1
+--hide@sp_unique:sp_ord~=4
+--track@sp_seed:時間差乱数種,-9999,9999,1,1
 --hide@sp_seed:km_type~=3
 --group@grp_movement:動きの組み合わせ,true
 --hide@grp_movement:km_type~=3
@@ -356,7 +428,7 @@ return B.classic_entry(obj, {
 --hide@km_tile_z:km_type~=3
 --hide@km_tile_z:sp_move==0
 --trackgroup@km_tile_x,km_tile_y,km_tile_z:タイル移動XYZ
---track@sp_dist:散開距離,0,4000,0,1
+--track@sp_dist:散開距離,-9000,9000,0,1
 --hide@sp_dist:km_type~=3
 --hide@sp_dist:sp_move==0
 --track@sp_ang:方向角,-360,360,0,0.1
@@ -365,6 +437,36 @@ return B.classic_entry(obj, {
 --track@sp_scat:散らばり,0,360,360,1
 --hide@sp_scat:km_type~=3
 --hide@sp_scat:sp_move==0
+--hide@sp_scat:sp_oblique==1
+--track@sp_bias:移動の偏り,-100,100,0,1
+--check@sp_alt:交互に移動,0
+--check@sp_rand_x:X距離を乱数化,0
+--check@sp_rand_y:Y距離を乱数化,0
+--check@sp_rand_z:Z距離を乱数化,0
+--check@sp_origin:切り抜き中心を移動,0
+--hide@sp_origin:km_type~=3
+--hide@sp_origin:sp_oblique==0
+--hide@sp_origin:sp_move==0
+--hide@sp_origin:sp_layout~=2
+--hide@sp_bias:km_type~=3
+--hide@sp_bias:sp_oblique==0
+--hide@sp_bias:sp_move==0
+--hide@sp_alt:km_type~=3
+--hide@sp_alt:sp_oblique==0
+--hide@sp_alt:sp_move==0
+--hide@sp_rand_x:km_type~=3
+--hide@sp_rand_x:sp_oblique==0
+--hide@sp_rand_x:sp_move==0
+--hide@sp_rand_y:km_type~=3
+--hide@sp_rand_y:sp_oblique==0
+--hide@sp_rand_y:sp_move==0
+--hide@sp_rand_z:km_type~=3
+--hide@sp_rand_z:sp_oblique==0
+--hide@sp_rand_z:sp_move==0
+--track@sp_ref:散開の参照層,-1000,1000,0,1
+--hide@sp_ref:km_type~=3
+--hide@sp_ref:sp_oblique==0
+--hide@sp_ref:sp_move==0
 --check@sp_scale:拡大縮小を使う,0
 --hide@sp_scale:km_type~=3
 --track@km_tile_zoom:開始倍率,0,400,0,1
@@ -420,14 +522,17 @@ return B.classic_entry(obj, {
 --hide@km_lp_asp:km_type~=5
 --group@grp_km_fd:フェード演出設定,true
 --hide@grp_km_fd:km_type~=6
---select@km_fd_fx:効果種=0,方向ブラー=0,拡大放射=1,モザイク=2,単色化=3
+--select@km_fd_fx:効果種=0,方向ブラー=0,拡大放射=1,モザイク=2,単色化=3,単色背景フェード=4
 --hide@km_fd_fx:km_type~=6
 --track@km_fd_fr:フレーム,-500,500,15,1
 --hide@km_fd_fr:km_type~=6
+--hide@km_fd_fr:km_fd_fx==4
 --track@km_fd_pct:効果割合,1,100,100,0.1
 --hide@km_fd_pct:km_type~=6
+--hide@km_fd_pct:km_fd_fx==4
 --track@km_fd_str:効果強さ,0,1000,80,1
 --hide@km_fd_str:km_type~=6
+--hide@km_fd_str:km_fd_fx==4
 --track@km_fd_ang:ブラー角,-360,360,0,0.1
 --hide@km_fd_ang:km_type~=6
 --hide@km_fd_ang:km_fd_fx~=0
@@ -436,8 +541,414 @@ return B.classic_entry(obj, {
 --hide@km_fd_zm:km_fd_fx~=1
 --color@km_fd_col:単色色,0x000000
 --hide@km_fd_col:km_type~=6
---hide@km_fd_col:km_fd_fx~=3
+--hide@km_fd_col:km_fd_fx<3
+--track@km_fd_in:背景イン秒,0,10,0.5,0.01
+--hide@km_fd_in:km_type~=6
+--hide@km_fd_in:km_fd_fx~=4
+--track@km_fd_out:背景アウト秒,0,10,0.5,0.01
+--hide@km_fd_out:km_type~=6
+--hide@km_fd_out:km_fd_fx~=4
 
+--group@grp_ad:変化の設定,true
+--hide@grp_ad:km_type<7
+--hide@grp_ad:km_type>14
+--track@ad_time:経過秒数（負で退場）,-60,60,1,0.01
+--hide@ad_time:km_type<7
+--hide@ad_time:km_type>14
+--hide@ad_time:km_type>13
+--track@ad_power:加減速の指数,1,5,2,0.01
+--hide@ad_power:km_type<7
+--hide@ad_power:km_type>14
+--hide@ad_power:km_type>13
+--select@ad_ease:標準の緩急=0,減速のみ=0,加速のみ=1,両端を滑らかに=2
+--hide@ad_ease:km_type<7
+--hide@ad_ease:km_type>14
+--hide@ad_ease:km_type>13
+--track@ad_dir:移動方位,-360,360,0,0.01
+--hide@ad_dir:km_type<7
+--hide@ad_dir:km_type>14
+--hide@ad_dir:km_type~=7
+--track@ad_dist:移動距離（px）,0,20000,300,0.01
+--hide@ad_dist:km_type<7
+--hide@ad_dist:km_type>14
+--hide@ad_dist:km_type~=7
+--track@ad_z:奥行き差,-20000,20000,0,0.01
+--hide@ad_z:km_type<7
+--hide@ad_z:km_type>14
+--hide@ad_z:km_type~=7
+--track@ad_scale:初期倍率%,0,800,100,0.01
+--hide@ad_scale:km_type<7
+--hide@ad_scale:km_type>14
+--hide@ad_scale:km_type~=7
+--track@ad_ratio:縦横比の差,-100,100,0,0.01
+--hide@ad_ratio:km_type<7
+--hide@ad_ratio:km_type>14
+--hide@ad_ratio:km_type~=7
+--track@ad_rx:X回転差,-720,720,0,0.01
+--hide@ad_rx:km_type<7
+--hide@ad_rx:km_type>14
+--hide@ad_rx:km_type~=7
+--track@ad_ry:Y回転差,-720,720,0,0.01
+--hide@ad_ry:km_type<7
+--hide@ad_ry:km_type>14
+--hide@ad_ry:km_type~=7
+--track@ad_rz:Z回転差,-720,720,0,0.01
+--hide@ad_rz:km_type<7
+--hide@ad_rz:km_type>14
+--hide@ad_rz:km_type~=7
+--track@ad_t:上辺,0,4000,0,0.01
+--hide@ad_t:km_type<7
+--hide@ad_t:km_type>14
+--hide@ad_t:km_type~=8
+--track@ad_td:上辺の変化量,-4000,4000,0,0.01
+--hide@ad_td:km_type<7
+--hide@ad_td:km_type>14
+--hide@ad_td:km_type~=8
+--track@ad_b:下辺,0,4000,0,0.01
+--hide@ad_b:km_type<7
+--hide@ad_b:km_type>14
+--hide@ad_b:km_type~=8
+--track@ad_bd:下辺の変化量,-4000,4000,0,0.01
+--hide@ad_bd:km_type<7
+--hide@ad_bd:km_type>14
+--hide@ad_bd:km_type~=8
+--track@ad_l:左辺,0,4000,0,0.01
+--hide@ad_l:km_type<7
+--hide@ad_l:km_type>14
+--hide@ad_l:km_type~=8
+--track@ad_ld:左辺の変化量,-4000,4000,0,0.01
+--hide@ad_ld:km_type<7
+--hide@ad_ld:km_type>14
+--hide@ad_ld:km_type~=8
+--track@ad_r:右辺,0,4000,0,0.01
+--hide@ad_r:km_type<7
+--hide@ad_r:km_type>14
+--hide@ad_r:km_type~=8
+--track@ad_rd:右辺の変化量,-4000,4000,0,0.01
+--hide@ad_rd:km_type<7
+--hide@ad_rd:km_type>14
+--hide@ad_rd:km_type~=8
+--track@ad_x:基準X,-4000,4000,0,0.01
+--hide@ad_x:km_type<7
+--hide@ad_x:km_type>14
+--hide@ad_x:km_type<9
+--hide@ad_x:km_type>10
+--track@ad_xd:基準Xの変化量,-4000,4000,0,0.01
+--hide@ad_xd:km_type<7
+--hide@ad_xd:km_type>14
+--hide@ad_xd:km_type<9
+--hide@ad_xd:km_type>10
+--track@ad_y:基準Y,-4000,4000,0,0.01
+--hide@ad_y:km_type<7
+--hide@ad_y:km_type>14
+--hide@ad_y:km_type<9
+--hide@ad_y:km_type>10
+--track@ad_yd:基準Yの変化量,-4000,4000,0,0.01
+--hide@ad_yd:km_type<7
+--hide@ad_yd:km_type>14
+--hide@ad_yd:km_type<9
+--hide@ad_yd:km_type>10
+--track@ad_ang:基準角度,-720,720,0,0.01
+--hide@ad_ang:km_type<7
+--hide@ad_ang:km_type>14
+--hide@ad_ang:km_type<9
+--hide@ad_ang:km_type>11
+--track@ad_angd:基準角度の変化量,-720,720,0,0.01
+--hide@ad_angd:km_type<7
+--hide@ad_angd:km_type>14
+--hide@ad_angd:km_type<9
+--hide@ad_angd:km_type>11
+--track@ad_width:帯の幅,-4000,4000,0,0.01
+--hide@ad_width:km_type<7
+--hide@ad_width:km_type>14
+--hide@ad_width:km_type~=9
+--track@ad_widthd:帯の幅の変化量,-4000,4000,0,0.01
+--hide@ad_widthd:km_type<7
+--hide@ad_widthd:km_type>14
+--hide@ad_widthd:km_type~=9
+--track@ad_soft:マスクぼかし,0,2000,0,0.01
+--hide@ad_soft:km_type<7
+--hide@ad_soft:km_type>14
+--hide@ad_soft:km_type<9
+--hide@ad_soft:km_type>10
+--track@ad_softd:マスクぼかしの変化量,-2000,2000,0,0.01
+--hide@ad_softd:km_type<7
+--hide@ad_softd:km_type>14
+--hide@ad_softd:km_type<9
+--hide@ad_softd:km_type>10
+--track@ad_size:マスク直径,0,4000,100,0.01
+--hide@ad_size:km_type<7
+--hide@ad_size:km_type>14
+--hide@ad_size:km_type~=10
+--track@ad_sized:マスク直径の変化量,-4000,4000,0,0.01
+--hide@ad_sized:km_type<7
+--hide@ad_sized:km_type>14
+--hide@ad_sized:km_type~=10
+--track@ad_as:マスクの縦横比,-100,100,0,0.01
+--hide@ad_as:km_type<7
+--hide@ad_as:km_type>14
+--hide@ad_as:km_type~=10
+--track@ad_asd:マスクの縦横比の変化量,-100,100,0,0.01
+--hide@ad_asd:km_type<7
+--hide@ad_asd:km_type>14
+--hide@ad_asd:km_type~=10
+--track@ad_mask:マスク番号,0,255,2,1
+--hide@ad_mask:km_type<7
+--hide@ad_mask:km_type>14
+--hide@ad_mask:km_type~=10
+--check@ad_inv:マスクを反転,0
+--hide@ad_inv:km_type<7
+--hide@ad_inv:km_type>14
+--hide@ad_inv:km_type~=10
+--track@ad_shift:色ずれ幅,0,1000,5,0.01
+--hide@ad_shift:km_type<7
+--hide@ad_shift:km_type>14
+--hide@ad_shift:km_type~=11
+--track@ad_shiftd:色ずれ幅の変化量,-1000,1000,0,0.01
+--hide@ad_shiftd:km_type<7
+--hide@ad_shiftd:km_type>14
+--hide@ad_shiftd:km_type~=11
+--track@ad_channel:色ずれ系統,0,2,0,1
+--hide@ad_channel:km_type<7
+--hide@ad_channel:km_type>14
+--hide@ad_channel:km_type~=11
+--figure@ad_figure:成長図形,円
+--hide@ad_figure:km_type<7
+--hide@ad_figure:km_type>14
+--hide@ad_figure:km_type~=12
+--color@ad_color:図形の色,0xffffff
+--hide@ad_color:km_type<7
+--hide@ad_color:km_type>14
+--hide@ad_color:km_type<12
+--hide@ad_color:km_type>13
+--track@ad_diam:外径,0,4000,100,0.01
+--hide@ad_diam:km_type<7
+--hide@ad_diam:km_type>14
+--hide@ad_diam:km_type<12
+--hide@ad_diam:km_type>13
+--track@ad_diamd:外径の変化量,-4000,4000,0,0.01
+--hide@ad_diamd:km_type<7
+--hide@ad_diamd:km_type>14
+--hide@ad_diamd:km_type<12
+--hide@ad_diamd:km_type>13
+--track@ad_stroke:輪郭の太さ,0,4000,4000,0.01
+--hide@ad_stroke:km_type<7
+--hide@ad_stroke:km_type>14
+--hide@ad_stroke:km_type<12
+--hide@ad_stroke:km_type>13
+--track@ad_stroked:輪郭の太さの変化量,-4000,4000,0,0.01
+--hide@ad_stroked:km_type<7
+--hide@ad_stroked:km_type>14
+--hide@ad_stroked:km_type<12
+--hide@ad_stroked:km_type>13
+--track@ad_angle:扇の中心角,0,360,360,0.01
+--hide@ad_angle:km_type<7
+--hide@ad_angle:km_type>14
+--hide@ad_angle:km_type~=13
+--track@ad_angled:扇の中心角の変化量,-360,360,0,0.01
+--hide@ad_angled:km_type<7
+--hide@ad_angled:km_type>14
+--hide@ad_angled:km_type~=13
+--select@ad_prop:曲線の対象=0,座標XYZ=0,回転角XYZ=1,拡大・透明・比率=2
+--hide@ad_prop:km_type<7
+--hide@ad_prop:km_type>14
+--hide@ad_prop:km_type~=14
+--track@ad_n:中間制御点数,1,16,1,1
+--hide@ad_n:km_type<7
+--hide@ad_n:km_type>14
+--hide@ad_n:km_type~=14
+--value@ad_pts:緩急の制御点,{0,0}
+--hide@ad_pts:km_type<7
+--hide@ad_pts:km_type>14
+--hide@ad_pts:km_type~=14
+--check@ad_clamp:曲線を範囲内に制限,1
+--hide@ad_clamp:km_type<7
+--hide@ad_clamp:km_type>14
+--hide@ad_clamp:km_type~=14
+--track@ad_canvas:合成キャンバス倍率(%),0,400,0,1
+--hide@ad_canvas:km_type<7
+--hide@ad_canvas:km_type>14
+--hide@ad_canvas:km_type~=14
+--check@ad_preview:編集中に曲線を表示,0
+--hide@ad_preview:km_type<7
+--hide@ad_preview:km_type>14
+--hide@ad_preview:km_type~=14
+--track@ad_w:グラフの横幅,40,2000,400,1
+--hide@ad_w:km_type<7
+--hide@ad_w:km_type>14
+--hide@ad_w:km_type~=14
+--track@ad_h:グラフの高さ,40,2000,300,1
+--hide@ad_h:km_type<7
+--hide@ad_h:km_type>14
+--hide@ad_h:km_type~=14
+--color@ad_color_line:曲線の表示色,0xffd740
+--hide@ad_color_line:km_type<7
+--hide@ad_color_line:km_type>14
+--hide@ad_color_line:km_type~=14
+--hide@ad_color_line:ad_preview==0
+--track@ad_line:曲線の線幅,1,20,3,0.1
+--hide@ad_line:km_type<7
+--hide@ad_line:km_type>14
+--hide@ad_line:km_type~=14
+--hide@ad_line:ad_preview==0
+--track@ad_sub:区間ごとの分割数,2,64,20,1
+--hide@ad_sub:km_type<7
+--hide@ad_sub:km_type>14
+--hide@ad_sub:km_type~=14
+--hide@ad_sub:ad_preview==0
+--check@ad_enable1:X・拡大,1
+--hide@ad_enable1:km_type<7
+--hide@ad_enable1:km_type>14
+--hide@ad_enable1:km_type~=14
+--track@ad_v1a:X・拡大 始点,-20000,20000,0,0.01
+--hide@ad_v1a:km_type<7
+--hide@ad_v1a:km_type>14
+--hide@ad_v1a:km_type~=14
+--track@ad_v1b:X・拡大 終点,-20000,20000,100,0.01
+--hide@ad_v1b:km_type<7
+--hide@ad_v1b:km_type>14
+--hide@ad_v1b:km_type~=14
+--hide@ad_v1b:ad_enable1==0
+--check@ad_enable2:Y・透明度,1
+--hide@ad_enable2:km_type<7
+--hide@ad_enable2:km_type>14
+--hide@ad_enable2:km_type~=14
+--track@ad_v2a:Y・透明度 始点,-20000,20000,0,0.01
+--hide@ad_v2a:km_type<7
+--hide@ad_v2a:km_type>14
+--hide@ad_v2a:km_type~=14
+--track@ad_v2b:Y・透明度 終点,-20000,20000,0,0.01
+--hide@ad_v2b:km_type<7
+--hide@ad_v2b:km_type>14
+--hide@ad_v2b:km_type~=14
+--hide@ad_v2b:ad_enable2==0
+--check@ad_enable3:Z・縦横比,1
+--hide@ad_enable3:km_type<7
+--hide@ad_enable3:km_type>14
+--hide@ad_enable3:km_type~=14
+--track@ad_v3a:Z・縦横比 始点,-20000,20000,0,0.01
+--hide@ad_v3a:km_type<7
+--hide@ad_v3a:km_type>14
+--hide@ad_v3a:km_type~=14
+--track@ad_v3b:Z・縦横比 終点,-20000,20000,0,0.01
+--hide@ad_v3b:km_type<7
+--hide@ad_v3b:km_type>14
+--hide@ad_v3b:km_type~=14
+--hide@ad_v3b:ad_enable3==0
+--group@grp_ga:グループアニメーション,true
+--hide@grp_ga:km_type~=15
+--select@ga_mode:グループの動き=0,振り子=0,弾む=1,画面外から登場=2,ランダム方向から登場=3,ランダム間隔で落ちながら登場=4,何処からともなく登場=5,反復移動=6,ランダム配置=7
+--hide@ga_mode:km_type~=15
+--select@ga_basis:番号の基準=1,グループ内のレイヤー順=1,個別オブジェクト順=0,指定範囲のレイヤー順=2
+--hide@ga_basis:km_type~=15
+--track@ga_layer:先頭レイヤー,1,10000,1,1
+--hide@ga_layer:km_type~=15
+--hide@ga_layer:ga_basis~=2
+--track@ga_count:配分レイヤー数,1,10000,2,1
+--hide@ga_count:km_type~=15
+--hide@ga_count:ga_mode~=7
+--hide@ga_count:ga_basis~=2
+--track@ga_speed:振り子速度,0,10,2,0.01
+--hide@ga_speed:km_type~=15
+--hide@ga_speed:ga_mode~=0
+--track@ga_swing:振れ角,0,180,30,0.1
+--hide@ga_swing:km_type~=15
+--hide@ga_swing:ga_mode~=0
+--track@ga_rate:反復速度,0.1,100,20,0.1
+--hide@ga_rate:km_type~=15
+--hide@ga_rate:ga_mode<1
+--hide@ga_rate:ga_mode>6
+--hide@ga_rate:ga_mode==2
+--hide@ga_rate:ga_mode==3
+--hide@ga_rate:ga_mode==4
+--hide@ga_rate:ga_mode==5
+--track@ga_height:跳ねる高さ,0,1000,150,0.1
+--hide@ga_height:km_type~=15
+--hide@ga_height:ga_mode~=1
+--track@ga_dist:往復距離,0,1000,100,0.1
+--hide@ga_dist:km_type~=15
+--hide@ga_dist:ga_mode~=6
+--track@ga_dir:動作方向,0,360,0,0.1
+--hide@ga_dir:km_type~=15
+--hide@ga_dir:ga_mode<1
+--hide@ga_dir:ga_mode>6
+--hide@ga_dir:ga_mode==2
+--hide@ga_dir:ga_mode==3
+--hide@ga_dir:ga_mode==4
+--hide@ga_dir:ga_mode==5
+--track@ga_phase:位相ずらし%,0,100,0,0.1
+--hide@ga_phase:km_type~=15
+--hide@ga_phase:ga_mode>6
+--hide@ga_phase:ga_mode==2
+--hide@ga_phase:ga_mode==3
+--hide@ga_phase:ga_mode==4
+--hide@ga_phase:ga_mode==5
+--track@ga_duration:登場秒数（負で退場）,-5,5,0.5,0.01
+--hide@ga_duration:km_type~=15
+--hide@ga_duration:ga_mode<2
+--hide@ga_duration:ga_mode>4
+--hide@ga_duration:ga_mode==3
+--track@ga_angle:進入角度,-360,360,90,0.1
+--hide@ga_angle:km_type~=15
+--hide@ga_angle:ga_mode~=2
+--track@ga_copies:進入方向数,1,16,1,1
+--hide@ga_copies:km_type~=15
+--hide@ga_copies:ga_mode~=2
+--check@ga_random:ランダム方向,0
+--hide@ga_random:km_type~=15
+--hide@ga_random:ga_mode~=2
+--track@ga_spin_time:回転秒数（負で退場）,-5,5,1.5,0.01
+--hide@ga_spin_time:km_type~=15
+--hide@ga_spin_time:ga_mode~=3
+--track@ga_spin:回転の強さ,0,10,3,0.01
+--hide@ga_spin:km_type~=15
+--hide@ga_spin:ga_mode~=3
+--track@ga_light:照明強度,0,100,30,0.1
+--hide@ga_light:km_type~=15
+--hide@ga_light:ga_mode~=3
+--track@ga_delay:最長待ち時間（秒）,0,5,1,0.01
+--hide@ga_delay:km_type~=15
+--hide@ga_delay:ga_mode~=4
+--track@ga_fall:落下距離,0,1000,400,0.1
+--hide@ga_fall:km_type~=15
+--hide@ga_fall:ga_mode~=4
+--check@ga_alpha:旧透明度,1
+--hide@ga_alpha:km_type~=15
+--hide@ga_alpha:ga_mode~=4
+--check@ga_ease:標準の加減速,1
+--hide@ga_ease:km_type~=15
+--hide@ga_ease:ga_mode<3
+--hide@ga_ease:ga_mode>4
+--track@ga_blur_time:ぼかし秒数（負で退場）,-5,5,0.3,0.01
+--hide@ga_blur_time:km_type~=15
+--hide@ga_blur_time:ga_mode~=5
+--track@ga_blur:ぼかし倍率,0,5,1,0.01
+--hide@ga_blur:km_type~=15
+--hide@ga_blur:ga_mode~=5
+--track@ga_spread:位置のばらつき,0,5,1.5,0.01
+--hide@ga_spread:km_type~=15
+--hide@ga_spread:ga_mode~=5
+--track@ga_total:配置総数,0,4000,50,1
+--hide@ga_total:km_type~=15
+--hide@ga_total:ga_mode~=7
+--track@ga_range:配置範囲,0,20000,800,0.1
+--hide@ga_range:km_type~=15
+--hide@ga_range:ga_mode~=7
+--track@ga_turn:配置回転速度,0,20,0,0.01
+--hide@ga_turn:km_type~=15
+--hide@ga_turn:ga_mode~=7
+--track@ga_scatter:配置の拡散,0,20000,0,0.1
+--hide@ga_scatter:km_type~=15
+--hide@ga_scatter:ga_mode~=7
+--check@ga_depth:立体配置,0
+--hide@ga_depth:km_type~=15
+--hide@ga_depth:ga_mode~=7
+--check@ga_rotate:ランダム角度,1
+--hide@ga_rotate:km_type~=15
+--hide@ga_rotate:ga_mode~=7
+--check@ga_face:カメラの方向を向く,0
+--hide@ga_face:km_type~=15
+--hide@ga_face:ga_mode~=7
 --group@grp_easing:動きの緩急,false
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
@@ -455,7 +966,90 @@ return B.classic_entry(obj, {
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
 
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+--[[pixelshader@ps_mot_blinds:
+Texture2D image : register(t0);
+SamplerState smp : register(s0);
+cbuffer constants : register(b0) {
+    float width; float height; float nx; float ny;
+    float pitch; float coverage; float2 pad;
+};
+float4 ps_mot_blinds(float4 pos : SV_Position,float2 uv : TEXCOORD) : SV_Target {
+    float x=dot((uv-.5)*float2(width,height),float2(nx,ny));
+    // Integrate the repeated strip mask over a pixel footprint. At 0 and
+    // 100 percent there are no subpixel seams even for oblique cuts.
+    float fw=max(fwidth(x),1e-5);
+    float2 t=(x+float2(-.5,.5)*fw)/pitch;
+    float2 integral=floor(t)*coverage+max(0,frac(t)+coverage-1);
+    return image.SampleLevel(smp,uv,0)*saturate((integral.y-integral.x)*pitch/fw);
+}
+]]
+--[[pixelshader@ps_mot_slice_color:
+Texture2D image : register(t0);
+SamplerState smp : register(s0);
+cbuffer constants : register(b0) {
+    float2 size; float2 normal;
+    float softness; float shift; float tint; float count;
+    float3 color; float pairIndex;
+    float4 ranges[100];
+    float2 shiftAxis; float clipFirst; float gain;
+};
+float stripAlpha(float x, float4 strip) {
+    float margin=min(x-strip.x,strip.y-x)+strip.w;
+    return softness>0 ? smoothstep(0,softness,margin) : step(0,margin);
+}
+float4 ps_mot_slice_color(float4 pos : SV_Position,float2 uv : TEXCOORD) : SV_Target {
+    float x=dot((uv-.5)*size,normal);
+    int lo=0,hi=(int)count-1;
+    [unroll] for(int j=0;j<7;++j) {
+        int k=(lo+hi)>>1;
+        if (x>ranges[k].y) lo=min(k+1,hi); else hi=k;
+    }
+    float4 strip=ranges[lo];
+    float3 stripColor=color;
+    if (clipFirst>0) {
+        // The legacy intervals already include the expansion. Use the
+        // fourth component for the exactly representable 24-bit colour.
+        uint rgb=(uint)strip.w;
+        stripColor=float3(rgb>>16,(rgb>>8)&255,rgb&255)/255.0;
+        strip.w=0;
+    }
+    float4 src=image.SampleLevel(smp,uv,0);
+    if (clipFirst>0) src*=stripAlpha(x,strip);
+    float mixColor=saturate(abs(strip.z)*tint);
+    if (shift>0 && pairIndex<5.5) {
+        // Multi-Slicer applies monochrome first, then a channel pair
+        // with unsigned travel and strength proportional to displacement.
+        float amount=saturate(abs(strip.z));
+        float2 delta=shiftAxis*(round(amount*shift*10)*.1)/size;
+        float4 a=image.SampleLevel(smp,uv-delta,0);
+        float4 b=image.SampleLevel(smp,uv+delta,0);
+        if (clipFirst>0) {
+            float dx=dot(delta*size,normal);
+            a*=stripAlpha(x-dx,strip);
+            b*=stripAlpha(x+dx,strip);
+        }
+        a.rgb=lerp(a.rgb,stripColor*a.a,mixColor);
+        b.rgb=lerp(b.rgb,stripColor*b.a,mixColor);
+        src.rgb=lerp(src.rgb,stripColor*src.a,mixColor);
+        float alpha=(src.a+a.a+b.a)/3;
+        float pairId=pairIndex>=3 ? pairIndex-3 : pairIndex;
+        float3 channels=pairId<.5 ? float3(a.r,b.g,src.b) :
+                        pairId<1.5 ? float3(a.r,src.g,b.b) : float3(src.r,a.g,b.b);
+        src=lerp(src,float4(pairIndex>=3 ? channels : channels*alpha,alpha),amount);
+    } else if (shift>0) {
+        float2 offset=normal*(strip.z*shift)/size;
+        float4 a=image.SampleLevel(smp,uv+offset,0);
+        float4 b=image.SampleLevel(smp,uv-offset,0);
+        src.r=a.r*src.a/max(a.a,1e-6);
+        src.b=b.b*src.a/max(b.a,1e-6);
+    }
+    if (shift<=0 || pairIndex>=5.5) src.rgb=lerp(src.rgb,stripColor*src.a,mixColor);
+    if (clipFirst==0 && softness>0) src*=stripAlpha(x,strip);
+    return src*gain;
+}
+]]
+
+if ease_mode==4 then ease_mode,ease_id=1,ease_pick end
 local B = package and package.loaded and package.loaded.aul2box
 if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
@@ -470,12 +1064,612 @@ if type(B) ~= "table" then
     end
     B = ok and type(mod)=="table" and mod or nil
 end
+local obj = B and B.bind and B.bind(obj) or obj
 local motion = ease_mode ~= 0 and B and B.motion_ease and function(u)
     return B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+if km_type==16 then return (function()
+    local u=bl_open*.01
+    if bl_time==1 then
+        if bl_dur==0 then return end
+        u=(bl_dur<0 and obj.totaltime-obj.time or obj.time)/math.abs(bl_dur)
+    end
+    u=math.max(0,math.min(1,u))
+    if motion then u=math.max(0,math.min(1,motion(u))) end
+    local a=math.rad(bl_angle)
+    if (bl_strips==1 or bl_strips==true) and u<1 and obj.getoption("drawtarget")~="tempbuffer" then
+        -- V1 rotates the lower endpoints at a fixed radius. Their X
+        -- coordinates therefore change with the aperture as well.
+        local r=.5*math.sqrt(obj.w^2+obj.h^2)
+        local n=math.ceil(r/bl_pitch)+2
+        local y=bl_pitch*(1-u)
+        local k=math.sqrt((r*r+bl_pitch^2)/(r*r+y*y))
+        local s,c=math.sin(a),math.cos(a)
+        local v={}
+        for i=-n,n-1 do
+            local t=i*bl_pitch
+            local x0,y0=s*t,-c*t
+            local x1,y1=s*(t-y*k),-c*(t-y*k)
+            v[#v+1]={x0-c*r,y0-s*r,0,0,0}
+            v[#v+1]={x0+c*r,y0+s*r,0,1,0}
+            v[#v+1]={x1+c*r*k,y1+s*r*k,0,1,1}
+            v[#v+1]={x1-c*r*k,y1-s*r*k,0,0,1}
+        end
+        local target,blend=obj.getoption("drawtarget") or "framebuffer",obj.getoption("blend") or "none"
+        local ok,err=pcall(function()
+            obj.setoption("drawtarget","tempbuffer",obj.w,obj.h)
+            obj.copybuffer("tempbuffer","object")
+            obj.setoption("blend","alpha_sub")
+            obj.load("figure","四角形",0xffffff,2)
+            obj.drawpoly(v,4,1)
+        end)
+        obj.setoption("blend",blend)
+        obj.setoption("drawtarget",target)
+        if not ok then error(err) end
+        obj.copybuffer("object","tempbuffer")
+        return
+    end
+    if u<=0 then obj.alpha=0; return end
+    if u>=1 then return end
+    return B.render.pixel(obj,"ps_mot_blinds","object","object",{
+        obj.w,obj.h,-math.sin(a),math.cos(a),bl_pitch,u,0,0
+    },"copy","clamp")
+end)() end
+if km_type==6 and km_fd_fx==4 then
+    -- Match the last sample of the V1 solid fade, including overlapping ramps.
+    local t=obj.time
+    local last=math.max(0,obj.totalframe-1)/obj.framerate
+    local a=0
+    if km_fd_in>0 and t<km_fd_in then a=1-t/km_fd_in end
+    if km_fd_out>0 and t>last-km_fd_out then a=math.min(1,(km_fd_out+t-last)/km_fd_out) end
+    obj.load("figure","背景",km_fd_col,100)
+    obj.alpha=motion and motion(a) or a
+    return
+end
+if km_type==15 then
+    if not (B and B.ga_motion) then return end
+    local a,b,c,d,flag
+    if ga_mode==0 then a,b,c=ga_speed,ga_swing,ga_phase
+    elseif ga_mode==1 then a,b,c,d=ga_rate,ga_height,ga_dir,ga_phase
+    elseif ga_mode==2 then a,b,c,flag=ga_duration,ga_angle,ga_copies,ga_random
+    elseif ga_mode==3 then a,b,c,flag=ga_spin_time,ga_spin,ga_light,ga_ease
+    elseif ga_mode==4 then a,b,c,flag=ga_duration,ga_delay,ga_fall,ga_ease
+    elseif ga_mode==5 then a,b,c=ga_blur_time,ga_blur,ga_spread
+    elseif ga_mode==6 then a,b,c,d=ga_rate,ga_dist,ga_dir,ga_phase
+    elseif ga_mode==7 then a,b,c,d,flag=ga_total,ga_range,ga_turn,ga_scatter,ga_depth
+    else return end
+    return B.ga_motion(obj,ga_mode,a,b,c,d,flag,{
+        basis=ga_basis,first=ga_layer,count=ga_count,classic=ga_alpha,rotate=ga_rotate,face=ga_face,
+        easing=ease_mode,id=ease_id,slot=ease_slot,x1=ease_x1,y1=ease_y1,x2=ease_x2,y2=ease_y2
+    })
+end
+if km_type>=7 and km_type<=14 then
+    local function on(v) return v==true or v==1 end
+    local function clamp(u) return math.max(0,math.min(1,u)) end
+    if km_type==14 then return (function()
+        -- Uniformly spaced quadratic triplets, blended in the interior.
+        local n=math.min(16,math.max(1,math.floor(ad_n)))+1
+        local points=type(ad_pts)=="table" and ad_pts or {}
+        local values={[0]=0,[n]=1}
+        for i=1,n-1 do
+            points[2*i-1]=(i/n-.5)*ad_w
+            points[2*i]=tonumber(points[2*i]) or (.5-i/n)*ad_h
+        end
+        if obj.setanchor then obj.setanchor("ad_pts",n-1,"line","small","color",0x38bdf8,points) end
+        for i=1,n-1 do values[i]=.5-points[2*i]/ad_h end
+        local function parabola(i,v)
+            local a,b,c=values[i-1],values[i],values[i+1]
+            return b+v*((c-a)+v*(a+c-2*b))*.5
+        end
+        local frame=clamp(obj.frame/math.max(1,obj.totalframe))
+        local function curve(t)
+            local i=math.min(n-1,math.floor(t*n))
+            local u=t*n-i
+            local q
+            if i==0 then q=parabola(1,u-1)
+            elseif i==n-1 then q=parabola(i,u)
+            else q=(1-u)*parabola(i,u)+u*parabola(i+1,u-1) end
+            return on(ad_clamp) and clamp(q) or q
+        end
+        local t=clamp(motion and motion(frame) or frame)
+        local q=curve(t)
+        -- With ADC off on an axis, the first track supplies its animated
+        -- value directly, including intermediate keyframes and host easing.
+        local function amount(a,b,use)
+            if not on(use) then return a end
+            return a+(b-a)*q
+        end
+        local x1=amount(ad_v1a,ad_v1b,ad_enable1)
+        local x2=amount(ad_v2a,ad_v2b,ad_enable2)
+        local x3=amount(ad_v3a,ad_v3b,ad_enable3)
+        local preview=on(ad_preview) and obj.getinfo and obj.getinfo("saving")==false
+        -- The original ADC editor draws into a screen-sized canvas. Keep
+        -- the ordinary direct transform available for nested draw targets.
+        if ad_canvas>0 then
+            local cw,ch=obj.screen_w*ad_canvas/100,obj.screen_h*ad_canvas/100
+            local target=obj.getoption("drawtarget") or "framebuffer"
+            if target~="tempbuffer" and cw>=1 and ch>=1 and cw<=8192 and ch<=8192 then
+                local aspect,blend=obj.aspect,obj.getoption("blend") or "none"
+                local function compose()
+                    obj.clearbuffer("tempbuffer",cw,ch)
+                    if ad_prop==0 then obj.draw(x1,x2,x3)
+                    elseif ad_prop==1 then obj.draw(0,0,0,1,1,x1,x2,x3)
+                    else
+                        obj.aspect=x3/100
+                        obj.draw(0,0,0,x1/100,1-x2/100)
+                    end
+                    if not preview then return end
+                    local w,h,l=ad_w*.5,ad_h*.5,math.floor(ad_line)*.5
+                    local steps=n*math.floor(ad_sub)
+                    local batch={}
+                    local function quad(xa,ya,xb,yb,xc,yc,xd,yd)
+                        local k=#batch
+                        batch[k+1],batch[k+2]={xa,ya,0,0,0},{xb,yb,0,1,0}
+                        batch[k+3],batch[k+4]={xc,yc,0,1,1},{xd,yd,0,0,1}
+                    end
+                    local function flush(alpha)
+                        obj.drawpoly(batch,4,alpha)
+                        batch={}
+                    end
+                    local function segment(x0,y0,x1,y1,r)
+                        local a=math.atan2(y0-y1,x1-x0)
+                        local dx,dy=r*math.sin(a),r*math.cos(a)
+                        quad(x0-dx,y0-dy,x1-dx,y1-dy,x1+dx,y1+dy,x0+dx,y0+dy)
+                    end
+                    local function marker(x,y)
+                        quad(x-l,y-l,x+l,y-l,x+l,y+l,x-l,y+l)
+                    end
+                    local function sample(j) return ad_w*j/steps-w,h-ad_h*curve(j/steps) end
+                    obj.load("figure","四角形",ad_color_line,1)
+                    obj.setoption("blend","none")
+                    local x0,y0=-w,h
+                    for j=1,steps do
+                        local x,y=sample(j)
+                        segment(x0,y0,x,y,l)
+                        x0,y0=x,y
+                    end
+                    flush(1)
+                    segment(-w,h,w,-h,l*.5)
+                    flush(.5)
+                    obj.load("figure","円",ad_color_line,l*8)
+                    for j=0,steps do marker(sample(j)) end
+                    flush(1)
+                    l=l*1.5
+                    obj.load("figure","円",0x0000ff,l*8)
+                    for j=1,n-1 do
+                        local y=points[j*2]
+                        marker(points[j*2-1],on(ad_clamp) and math.min(h,math.max(-h,y)) or y)
+                    end
+                    flush(1)
+                    obj.load("figure","円",0xff0000,l*8)
+                    marker(ad_w*t-w,h-ad_h*q)
+                    flush(1)
+                end
+                obj.setoption("drawtarget","tempbuffer",cw,ch)
+                local ok,err=pcall(compose)
+                obj.aspect=aspect
+                obj.setoption("blend",blend)
+                obj.setoption("drawtarget",target)
+                if not ok then error(err) end
+                obj.copybuffer("object","tempbuffer")
+                return
+            end
+        end
+        local saved
+        if preview then
+            saved={obj.ox,obj.oy,obj.oz,obj.rx,obj.ry,obj.rz,obj.zoom,obj.alpha,obj.aspect}
+        end
+        if ad_prop==0 then
+            obj.ox,obj.oy,obj.oz=obj.ox+x1,obj.oy+x2,obj.oz+x3
+        elseif ad_prop==1 then
+            obj.rx,obj.ry,obj.rz=obj.rx+x1,obj.ry+x2,obj.rz+x3
+        else
+            obj.zoom=obj.zoom*math.max(0,x1*.01)
+            obj.alpha=obj.alpha*clamp(1-x2*.01)
+            obj.aspect=math.min(1,math.max(-1,x3*.01))
+        end
+        if preview then
+            obj.draw()
+            obj.ox,obj.oy,obj.oz,obj.rx,obj.ry,obj.rz,obj.zoom,obj.alpha,obj.aspect=unpack(saved,1,9)
+            local batch={}
+            local function line(x0,y0,x1,y1,width,c,a)
+                local dx,dy=x1-x0,y1-y0
+                local f=width*.5/math.max(1e-6,math.sqrt(dx*dx+dy*dy))
+                local x,y=-dy*f,dx*f
+                local r,g,b=math.floor(c/65536)%256/255,math.floor(c/256)%256/255,c%256/255
+                batch[#batch+1]={x0-x,y0-y,0,r,g,b,a}
+                batch[#batch+1]={x1-x,y1-y,0,r,g,b,a}
+                batch[#batch+1]={x1+x,y1+y,0,r,g,b,a}
+                batch[#batch+1]={x0+x,y0+y,0,r,g,b,a}
+            end
+            local w,h=ad_w*.5,ad_h*.5
+            for i=-2,2 do
+                line(w*i*.5,-h,w*i*.5,h,1,0x94a3b8,.6)
+                line(-w,h*i*.5,w,h*i*.5,1,0x94a3b8,.6)
+            end
+            line(-w,h,w,-h,ad_line*.5,ad_color_line,.5)
+            local steps=n*math.floor(ad_sub)
+            local x0,y0=-w,h
+            for j=1,steps do
+                local x,y=ad_w*j/steps-w,h-ad_h*curve(j/steps)
+                line(x0,y0,x,y,ad_line,ad_color_line,1)
+                x0,y0=x,y
+            end
+            local x,y=ad_w*t-w,h-ad_h*q
+            local marker=math.floor(ad_line)*.75
+            line(x-marker,y,x+marker,y,marker*2,0xff0000,1)
+            obj.drawpoly(batch,4,1)
+        end
+    end)() end
+    if ad_time==0 then return end
+    -- Preserve ADC's operation order. Rearranging to 1-age/duration
+    -- can move a sector radius across an integer before floor().
+    local remain=ad_time-obj.time
+    if ad_time<0 then remain=remain+obj.totaltime end
+    local q=clamp(remain/ad_time)
+    if motion then q=1-motion(1-q)
+    elseif ad_ease==0 then q=q^ad_power
+    elseif ad_ease==1 then q=1-(1-q)^ad_power
+    elseif q<=.5 then q=.5*(2*q)^ad_power
+    else q=(1-(1-(q-.5)*2)^ad_power)*.5+.5 end
+    local function val(base,delta) return base+delta*q end
+    local function pos(base,delta) return math.max(0,val(base,delta)) end
+    if km_type==7 then
+        local r=(ad_dir+90)*math.pi/180
+        obj.ox,obj.oy=obj.ox+ad_dist*math.cos(r)*q,obj.oy+ad_dist*math.sin(r)*q
+        obj.oz=obj.oz+ad_z*q
+        obj.zoom=obj.zoom+(ad_scale/100-1)*q
+        obj.aspect=obj.aspect+ad_ratio/100*q
+        obj.rx,obj.ry,obj.rz=obj.rx+ad_rx*q,obj.ry+ad_ry*q,obj.rz+ad_rz*q
+    elseif km_type==8 then
+        obj.effect("クリッピング","上",val(ad_t,ad_td),"下",val(ad_b,ad_bd),
+            "左",val(ad_l,ad_ld),"右",val(ad_r,ad_rd))
+    elseif km_type==9 then
+        obj.effect("斜めクリッピング","中心X",val(ad_x,ad_xd),"中心Y",val(ad_y,ad_yd),
+            "角度",val(ad_ang,ad_angd),"ぼかし",pos(ad_soft,ad_softd),"幅",val(ad_width,ad_widthd))
+    elseif km_type==10 then
+        obj.effect("マスク","X",val(ad_x,ad_xd),"Y",val(ad_y,ad_yd),"回転",val(ad_ang,ad_angd),
+            "サイズ",pos(ad_size,ad_sized),"縦横比",val(ad_as,ad_asd),"ぼかし",pos(ad_soft,ad_softd),
+            "マスクの反転",on(ad_inv) and 1 or 0,"type",ad_mask)
+    elseif km_type==11 then
+        obj.effect("色ずれ","ずれ幅",val(ad_shift,ad_shiftd),"角度",val(ad_ang,ad_angd),"type",ad_channel)
+    elseif km_type==12 then
+        obj.load("figure",ad_figure or "円",ad_color,pos(ad_diam,ad_diamd),pos(ad_stroke,ad_stroked))
+    else
+        return (function()
+            local half=math.floor(pos(ad_diam,ad_diamd)*.5)
+            local arc=val(ad_angle,ad_angled)*.5
+            obj.load("figure","円",ad_color,half*2,pos(ad_stroke,ad_stroked))
+            obj.effect("斜めクリッピング","角度",180-arc)
+            obj.effect("ミラー","境目調整",-half)
+            obj.rz=-arc-90
+        end)()
+    end
+    return
 end
 if km_type == 3 then
     local function active(v) return v == true or v == 1 end
     local move, scale, turn = active(sp_move), active(sp_scale), active(sp_turn)
+    if active(sp_oblique) then
+        -- Intersect the original rectangle with each strip. No padded frame
+        -- or repeated whole-image effect calls are required for diagonal cuts.
+        return (function()
+            local w,h=obj.w,obj.h
+            if w<1 or h<1 then return end
+            local u=km_prog*.01
+            if active(km_auto) then
+                local t=math.max(0,obj.time)
+                local left=math.max(0,obj.totaltime-t)
+                if km_dir==1 then t=left elseif km_dir==2 then t=math.min(t,left) end
+                u=t/math.max(.01,km_dur)
+            elseif km_dir==1 then u=1-u
+            elseif km_dir==2 then u=1-math.abs(2*u-1) end
+            local pitch,classic=sp_layout==1,sp_layout==2
+            local canvas=(pitch or classic) and (sp_canvas or 0) or 0
+            local target=obj.getoption("drawtarget") or "framebuffer"
+            if canvas>=2 and (target=="tempbuffer" or classic and obj.getoption("multi_object")==true) then canvas=0 end
+            local gainAlpha=pitch and canvas==1 and 1.7 or 1
+            local cw,ch=obj.screen_w,obj.screen_h
+            if canvas==2 and pitch then
+                local dist=math.abs(sp_dist*2)
+                if dist==0 then cw,ch=w,h
+                else
+                    cw,ch=math.min(cw,w+dist),math.min(ch,h+dist)
+                    -- Both axes use the width parity in MultiSlicer_P.
+                    cw,ch=cw+cw%2,ch+cw%2
+                end
+            end
+            if canvas>=2 and (cw<1 or ch<1 or cw>8192 or ch>8192) then canvas=0 end
+            local full=classic and canvas==3
+            local roll=classic and canvas>=2 and (obj.getvalue("rz") or 0) or 0
+            local mag=full and (obj.getvalue("zoom") or 100)*.01 or 1
+            if mag<=0 then obj.alpha=0; return end
+            local cs,sn=math.cos(math.rad(roll)),math.sin(math.rad(roll))
+            if canvas==0 and u>=1 and sp_cover==100 and sp_soft==0 and not (classic and move and
+                (active(sp_origin) or km_tile_x~=0 or km_tile_y~=0 or km_tile_z~=0)) then return end
+            local n=math.max(1,math.min(100,math.floor(sp_cols)))
+            local function reference(layer)
+                if type(obj.getvalue)~="function" then return end
+                local base="layer"..math.floor(math.abs(layer)).."."
+                local okx,x=pcall(obj.getvalue,base.."x")
+                local oky,y=pcall(obj.getvalue,base.."y")
+                if okx and oky and type(x)=="number" and type(y)=="number"
+                    and math.abs(x)<1e7 and math.abs(y)<1e7 then
+                    return x-obj.x-obj.ox,y-obj.y-obj.oy
+                end
+            end
+            local amount=1
+            if move and sp_ref~=0 then
+                local x,y=reference(sp_ref)
+                if x then
+                    amount=math.sqrt(x*x+y*y)/math.max(1,math.min(obj.screen_w,obj.screen_h))
+                    if sp_ref<0 then amount=1-amount end
+                    amount=math.max(0,amount)
+                end
+            end
+            local angle=math.rad(sp_cut)
+            if classic and sp_look and sp_look~=0 then
+                if sp_look<0 then angle=angle-math.atan2(-obj.oy,-obj.ox)
+                else
+                    local x,y=reference(sp_look)
+                    if x then angle=angle+math.atan2(y,x) end
+                end
+            end
+            local drift=angle+math.rad(sp_ang)
+            local nx,ny=math.cos(angle),math.sin(angle)
+            local axisX,axisY=nx,ny
+            if classic then
+                nx,ny=-axisY,axisX
+                drift=drift+math.rad(obj.getvalue("rz") or 0)+math.pi*.5
+            end
+            local extent=(pitch or classic) and math.sqrt(w*w+h*h) or math.abs(nx)*w+math.abs(ny)*h
+            local rect={{-w/2,-h/2},{w/2,-h/2},{w/2,h/2},{-w/2,h/2}}
+            local function clip(poly,d,sign)
+                local last=poly[#poly]
+                if not last then return poly end
+                local out={}
+                local a=(last[1]*nx+last[2]*ny-d)*sign
+                for _,pt in ipairs(poly) do
+                    local b=(pt[1]*nx+pt[2]*ny-d)*sign
+                    if (a<0 and b>0) or (b<0 and a>0) then
+                        local t=a/(a-b)
+                        out[#out+1]={last[1]+(pt[1]-last[1])*t,last[2]+(pt[2]-last[2])*t}
+                    end
+                    if b>=0 then out[#out+1]=pt end
+                    last,a=pt,b
+                end
+                return out
+            end
+            local function rnd(i,k) return obj.rand(-10000,10000,sp_seed+k,i)*.0001 end
+            local cuts,total={},0
+            local randomWidth=classic and sp_width>0
+            if pitch then
+                -- MultiSlicer_P counts boundary lines, including the origin.
+                -- The last line consumes the remainder, even after a short step.
+                local range=type(sp_step)=="table" and sp_step or {}
+                local a=math.floor(math.max(0,math.min(10000,tonumber(range[1]) or 10)))
+                local b=math.floor(math.max(0,math.min(10000,tonumber(range[2]) or 200)))
+                if a>b then a,b=b,a end
+                local lines=math.max(2,n)
+                for i=2,lines do
+                    local step=obj.rand(a,b,sp_seed,i)*extent/lines*.01
+                    total=i==lines and extent or math.min(extent,total+step)
+                    cuts[i-1]=total
+                    if total>=extent then break end
+                end
+                n=#cuts
+            elseif classic then
+                -- Multi-Slicer never normalises its random widths. Overshooting
+                -- the diagonal is allowed and the last band is at least 2px.
+                local step=extent/n
+                for i=1,n do
+                    local d=step
+                    if randomWidth then
+                        local r=math.max(2,obj.rand(step*2,step*.02,sp_seed,i))
+                        d=i==n and math.max(2,extent-total) or math.max(.01,step+(r-step)*(sp_width/90))
+                    end
+                    total=total+d
+                    cuts[i]=total
+                end
+                total=extent
+            else
+                for i=1,n do
+                    total=total+math.max(.01,1+sp_width*.01*rnd(i,0))
+                    cuts[i]=total
+                end
+            end
+            local span=math.min(.95,sp_span*.01)
+            local tris,opacity={},{}
+            local uniforms
+            if sp_soft>0 or sp_rgb>0 or sp_tint>0 or gainAlpha~=1 then
+                uniforms={w,h,nx,ny,sp_soft,sp_rgb,sp_tint*.01,n,
+                    math.floor(sp_color/65536)%256/255,math.floor(sp_color/256)%256/255,sp_color%256/255,sp_pair or 6}
+            end
+            local bands=classic and uniforms and {} or nil
+            local palette=type(sp_palette)=="table" and sp_palette or {}
+            local l=-extent*.5
+            local gain,fadeGain=1,1
+            for i=1,n do
+                local r=extent*(cuts[i]/total-.5)
+                local rank=(i-1)/math.max(1,n-1)
+                if sp_ord==1 then rank=1-rank
+                elseif sp_ord==2 or sp_ord==3 then
+                    rank=math.max(0,(math.abs(2*i-1-n)-(n+1)%2)/math.max(1,n-1-(n+1)%2))
+                    if sp_ord==3 then rank=1-rank end
+                elseif sp_ord==4 then rank=.5+.5*rnd(i,31)
+                elseif sp_ord==6 then rank=0 end
+                if n==1 then rank=0 end
+                local phase=math.max(0,math.min(1,(u-span*rank)/(1-span)))
+                local f
+                if pitch then
+                    local lines=n+1
+                    local order=i-1
+                    if sp_ord==1 then order=n-i
+                    elseif sp_ord==2 then order=math.abs(lines-2*i)
+                    elseif sp_ord==3 then order=lines-math.abs(lines-2*i)
+                    elseif sp_ord==4 then
+                        order=active(sp_unique) and B.legacy_rank(lines,sp_seed,i-1) or obj.rand(0,lines,sp_seed,i)
+                    elseif sp_ord==6 then order=0 end
+                    if sp_dist<0 then order=lines-order end
+                    local delay=sp_span*.01
+                    local t=math.max(0,math.min(1,(1-u)*(1+delay*lines)-delay*order))
+                    f=motion and motion(t) or B.ease(8,t)
+                elseif classic then
+                    f=motion and motion(1-phase) or 1-phase
+                else
+                    f=motion and 1-motion(phase) or (1-phase)^2
+                end
+                if classic then fadeGain=fadeGain*math.min(1,amount) end
+                local alpha=active(sp_fade) and math.min(1,1-sp_alpha*.01*math.abs(f)*fadeGain) or 1
+                if classic and canvas>=2 then alpha=alpha*obj.alpha end
+                local zoom=scale and 1+(km_tile_zoom*.01-1)*f or 1
+                local margin=(r-l)*.005*(sp_cover-100)
+                local bias
+                local center=0
+                local index=randomWidth and i or i-1
+                local jitter=classic and obj.rand(-1000,1000,sp_seed,index)*.001 or 0
+                if classic then
+                    local width=randomWidth and (r-l+4)*sp_cover*.01 or (r-l)+4+4*margin
+                    margin=(math.max(1,width)-(r-l))*.5
+                    if move and active(sp_origin) then
+                        center=km_tile_x*nx*(active(sp_rand_x) and jitter or 1)+km_tile_y*ny*(active(sp_rand_y) and jitter or 1)
+                    end
+                    -- Slice-Option updates the reference factor inside the old
+                    -- draw loop. A random offset uses the previous factor.
+                    local oldGain=gain
+                    gain=math.min(1e4,gain*amount)
+                    if active(sp_alt) then bias=(index%2==1 and 1 or -1)*gain
+                    else bias=obj.rand(math.max(-100,-100-sp_bias),math.min(100,100-sp_bias),sp_seed,index)*.01*oldGain end
+                else
+                    if pitch and active(sp_widthfade) then margin=margin*f end
+                    local random=pitch and obj.rand(-100,100,sp_seed,i)*.01 or rnd(i,41)
+                    bias=math.max(-1,math.min(1,random+sp_bias*.01))
+                    if active(sp_alt) then bias=i%2==1 and -1 or 1 end
+                end
+                local left,right=l+center-margin,r+center+margin
+                if uniforms then
+                    local k=12+(i-1)*4
+                    uniforms[k+1],uniforms[k+2],uniforms[k+3],uniforms[k+4]=l,r,bias*f,margin
+                end
+                if alpha>0 and zoom>0 and right>left and (sp_cover>0 or (pitch and active(sp_widthfade))) then
+                    local poly=clip(clip(rect,left,1),right,-1)
+                    local dx,dy,dz=0,0,0
+                    if move and classic then
+                        local distance=f*sp_dist*bias*(active(sp_alt) and .5 or 1)
+                        dx,dy=cs-distance*math.sin(drift),sn+distance*math.cos(drift)
+                        if full then dx,dy=dx+obj.x,dy+obj.y end
+                        if not active(sp_origin) then
+                            dx=dx+km_tile_x*(active(sp_rand_x) and jitter or 1)
+                            dy=dy+km_tile_y*(active(sp_rand_y) and jitter or 1)
+                        end
+                        dz=km_tile_z*(active(sp_rand_z) and jitter or 1)
+                    elseif move then
+                        dx=f*amount*(km_tile_x*(active(sp_rand_x) and rnd(i,43) or 1)-sp_dist*math.sin(drift)*bias)
+                        dy=f*amount*(km_tile_y*(active(sp_rand_y) and rnd(i,47) or 1)+sp_dist*math.cos(drift)*bias)
+                        dz=f*amount*km_tile_z*(active(sp_rand_z) and rnd(i,53) or 1)
+                    end
+                    local asp=scale and math.min(1,math.max(-1,km_tile_asp*.01*f)) or 0
+                    local a,b,c=0,0,0
+                    if turn then a,b,c=math.rad(km_tile_rx*f),math.rad(km_tile_ry*f),math.rad(km_tile_rot*f) end
+                    local ax,ay,az=math.cos(a),math.cos(b),math.cos(c)
+                    local sx,sy,sz=math.sin(a),math.sin(b),math.sin(c)
+                    local cx,cy=(left+right)*nx*.5,(left+right)*ny*.5
+                    for j,p in ipairs(poly) do
+                        local x=(p[1]-cx)*zoom*math.min(1,1-asp)
+                        local y=(p[2]-cy)*zoom*math.min(1,1+asp)
+                        local px=cx+x*ay*az+y*(sx*sy*az-ax*sz)
+                        local py=cy+x*ay*sz+y*(sx*sy*sz+ax*az)
+                        poly[j]={dx+mag*(px*cs-py*sn),dy+mag*(px*sn+py*cs),
+                            dz-x*sy+y*sx*ay,p[1]/w+.5,p[2]/h+.5}
+                    end
+                    local start=#tris+1
+                    for j=3,#poly do
+                        local k=#tris
+                        tris[k+1],tris[k+2],tris[k+3]=poly[1],poly[j-1],poly[j]
+                        opacity[#opacity+1]=alpha
+                    end
+                    if bands and start<=#tris then
+                        local offset=dx*nx+dy*ny
+                        local rgb=#palette>0 and tonumber(palette[index%#palette+1]) or sp_color
+                        bands[#bands+1]={left,right,bias*f,start,#tris,left+offset,right+offset,math.floor(rgb)%16777216}
+                    end
+                end
+                l=r
+            end
+            if #tris==0 then obj.alpha=0 return end
+            local function submit(vertices,alpha,params)
+                if params then
+                    for k=#params+1,412 do params[k]=0 end
+                    params[413],params[414],params[415],params[416]=axisX,axisY,classic and 1 or 0,gainAlpha
+                    B.render.pixel(obj,"ps_mot_slice_color","object","object",params,"copy","clamp")
+                end
+                if not active(sp_fade) and not (classic and canvas>=2) then obj.drawpoly(vertices,3,1)
+                elseif not B.render.sprites(B.unbind(obj),vertices,alpha,3) then
+                    for i,a in ipairs(alpha) do
+                        local k=i*3
+                        obj.drawpoly({vertices[k-2],vertices[k-1],vertices[k]},3,a)
+                    end
+                end
+            end
+            local function paint()
+                if not bands then return submit(tris,opacity,uniforms) end
+                -- Expanded strips can colour the same source pixel differently.
+                -- Share a pass only for disjoint source intervals. Preserve the
+                -- original draw order wherever the projected bands may overlap.
+                local groups={}
+                local flat=canvas<2 and not (scale or turn) and (not move or km_tile_z==0)
+                for i,b in ipairs(bands) do
+                    local g=1
+                    for j=1,i-1 do
+                        local prev=bands[j]
+                        if not flat or (prev[7]+1>b[6] and prev[6]-1<b[7]) then
+                            g=math.max(g,prev.group)
+                        end
+                    end
+                    while groups[g] and groups[g].edge+1>b[1] do g=g+1 end
+                    local batch=groups[g] or {}
+                    batch[#batch+1],batch.edge,b.group=b,b[2],g
+                    groups[g]=batch
+                end
+                local cache="cache:aul2_mot_slices"
+                if #groups>1 and obj.copybuffer(cache,"object")==false then return submit(tris,opacity,nil) end
+                for g,batch in ipairs(groups) do
+                    if g>1 then obj.copybuffer("object",cache) end
+                    local vertices,alpha,params={},{},{}
+                    for k=1,12 do params[k]=uniforms[k] end
+                    params[8]=#batch
+                    for j,b in ipairs(batch) do
+                        local k=12+4*(j-1)
+                        params[k+1],params[k+2],params[k+3],params[k+4]=b[1],b[2],b[3],b[8]
+                        for p=b[4],b[5] do
+                            vertices[#vertices+1]=tris[p]
+                            if p%3==0 then alpha[#alpha+1]=opacity[p/3] end
+                        end
+                    end
+                    submit(vertices,alpha,params)
+                end
+                if #groups>1 then obj.copybuffer("object",cache) end
+            end
+            if canvas==0 or (pitch and canvas==1) then return paint() end
+            local blend=obj.getoption("blend") or "none"
+            local ok,err=pcall(function()
+                if canvas>=2 then
+                    obj.setoption("drawtarget","tempbuffer",cw,ch)
+                    obj.clearbuffer("tempbuffer",cw,ch)
+                end
+                obj.setoption("blend",pitch and "alpha_add2" or "alpha_add")
+                paint()
+            end)
+            obj.setoption("blend",blend)
+            if canvas>=2 then obj.setoption("drawtarget",target) end
+            if not ok then error(err) end
+            if canvas>=2 then obj.copybuffer("object","tempbuffer") end
+            if full then
+                obj.ox,obj.oy=obj.ox-obj.x,obj.oy-obj.y
+                obj.zoom,obj.rz=obj.zoom/mag,0
+            end
+        end)()
+    end
     return B.grid_entry(obj, {
         ease_parameters = motion and {ease_mode,ease_id,ease_slot,ease_x1,ease_y1,ease_x2,ease_y2},
         ease = motion, progress = km_prog, auto = km_auto, duration = km_dur, dir = km_dir,
@@ -2477,8 +3671,11 @@ for i = 1, #items do obj.drawpoly(items[i].v, 4, items[i].a) end
 --select@ol_type:演出種別=0,領域枠=0,輪郭線=1,輪郭追跡=2,枠棒アニメ=3
 --track@ol_prog:進行度,0,100,100,0.2
 --hide@ol_prog:ol_type==1
---track@ol_size:線幅半径,1,200,14,0.5
+--track@ol_size:線幅半径,1,1000,14,0.1
+--check@ol_pixel:画素輪郭をたどる,0
+--hide@ol_pixel:ol_type~=2
 --track@ol_dens:本数密度,1,64,12,0.5
+--hide@ol_dens:ol_pixel==1
 --hide@ol_dens:ol_type~=2
 --track@ol_soft:角丸柔度,0,100,24,0.5
 --hide@ol_soft:ol_type==3
@@ -2507,6 +3704,41 @@ for i = 1, #items do obj.drawpoly(items[i].v, 4, items[i].a) end
 --hide@ol_shape_n:ol_style<6
 --group@grp_ol_tr:輪郭追跡詳細,true
 --hide@grp_ol_tr:ol_type~=2
+--track@ol_thr:輪郭のアルファ閾値,0,255,128,1
+--hide@ol_thr:ol_type~=2
+--hide@ol_thr:ol_pixel==0
+--track@ol_first:輪郭の開始点%,0,100,0,0.1
+--hide@ol_first:ol_type~=2
+--hide@ol_first:ol_pixel==0
+--track@ol_stride:走査行の間隔,1,128,1,1
+--hide@ol_stride:ol_type~=2
+--hide@ol_stride:ol_pixel==0
+--track@ol_smooth:輪郭の平均点数,0,1000,0,1
+--hide@ol_smooth:ol_type~=2
+--hide@ol_smooth:ol_pixel==0
+--check@ol_only:輪郭のみ,0
+--hide@ol_only:ol_type~=2
+--hide@ol_only:ol_pixel==0
+--check@ol_center:描画中心を維持,1
+--hide@ol_center:ol_type~=2
+--hide@ol_center:ol_pixel==0
+--check@ol_dir:進行方向に回転,0
+--hide@ol_dir:ol_type~=2
+--hide@ol_dir:ol_pixel==0
+--string@ol_marker:輪郭の図形,円
+--hide@ol_marker:ol_type~=2
+--hide@ol_marker:ol_pixel==0
+--check@ol_tip:輪郭の先端を表示,0
+--hide@ol_tip:ol_type~=2
+--hide@ol_tip:ol_pixel==0
+--string@ol_tip_fig:先端図形名,三角形
+--hide@ol_tip_fig:ol_type~=2
+--hide@ol_tip_fig:ol_pixel==0
+--hide@ol_tip_fig:ol_tip==0
+--track@ol_tip_size:先端の大きさ,1,1000,50,1
+--hide@ol_tip_size:ol_type~=2
+--hide@ol_tip_size:ol_pixel==0
+--hide@ol_tip_size:ol_tip==0
 --track@ol_dash_p:破線周期,0,100,0,0.5
 --hide@ol_dash_p:ol_type~=2
 --track@ol_dash_g:破線間隔,0,100,50,0.5
@@ -2516,8 +3748,10 @@ for i = 1, #items do obj.drawpoly(items[i].v, 4, items[i].a) end
 --track@ol_body_a:本体不透明,0,100,100,0.5
 --hide@ol_body_a:ol_type~=2
 --track@ol_z_depth:3D奥行,0,1000,0,1
+--hide@ol_z_depth:ol_pixel==1
 --hide@ol_z_depth:ol_type~=2
 --track@ol_z_num:Z層数,1,32,1,1
+--hide@ol_z_num:ol_pixel==1
 --hide@ol_z_num:ol_type~=2
 --group@grp_ol_bar:枠棒アニメ設定,true
 --hide@grp_ol_bar:ol_type~=3
@@ -2920,6 +4154,124 @@ end
 if motion and (pr == 0 or pr == 2) then
     if pr ~= 2 or timing_scope ~= 1 then prog = motion(prog) end
     if pr == 2 and timing_scope ~= 2 then cur_t = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) end
+end
+
+if pr==2 and ol_pixel==1 then
+    -- The old tracer follows a single 8-connected silhouette in pixel order.
+    -- Terminate on the same directed edge, not simply the first repeated point.
+    local data,pw,ph=obj.getpixeldata("object","rgba")
+    if not data or not pw or not ph or pw<1 or ph<1 then return end
+    local bytes
+    if raw_type(data)=="table" then
+        bytes=data
+    else
+        local ok,ffi=pcall(require,"ffi")
+        if not ok or not ffi then return end
+        _G._AUL2_PIX_PIN=data
+        bytes=ffi.cast("const uint8_t*",data)
+    end
+    local threshold=ol_thr or 128
+    local function inside(x,y)
+        return x>=0 and x<pw and y>=0 and y<ph and (bytes[(y*pw+x)*4+3] or 0)>threshold
+    end
+    local x0,y0
+    for y=0,ph-1,math_max(1,math_floor(ol_stride or 1)) do
+        for x=0,pw-1 do
+            if inside(x,y) then x0,y0=x,y; break end
+        end
+        if x0 then break end
+    end
+    local dx,dy={-1,0,1,1,1,0,-1,-1},{1,1,1,0,-1,-1,-1,0}
+    local xs,ys,len={[0]=x0},{[0]=y0},{}
+    local n,dist,dir,initial=0,0,0,nil
+    if x0 then
+        local cap=math_min(262144,8*pw*ph)
+        while n<cap do
+            local nextdir
+            for d=0,7 do
+                local k=(dir+6+d)%8
+                if inside(xs[n]+dx[k+1],ys[n]+dy[k+1]) then nextdir=k; break end
+            end
+            if not nextdir or (xs[n]==x0 and ys[n]==y0 and initial==nextdir) then break end
+            dir=nextdir
+            initial=initial or dir
+            xs[n+1],ys[n+1]=xs[n]+dx[dir+1],ys[n]+dy[dir+1]
+            n=n+1
+            len[n]=dir%2==0 and math_sqrt(2) or 1
+            dist=dist+len[n]
+        end
+    end
+    if raw_type(data)~="table" then _G._AUL2_PIX_PIN=nil end
+    if n==0 then
+        if ol_only==1 then obj.clearbuffer("object",w,h) end
+        return
+    end
+    local sm=math_floor(ol_smooth or 0)
+    if sm>1 then
+        local function average(a)
+            local out,sum={},0
+            for j=1,sm do sum=sum+a[(j-1)%n+1] end
+            for i=1,n do
+                out[i]=sum/sm
+                sum=sum-a[i]+a[(i+sm-1)%n+1]
+            end
+            out[0]=out[n]
+            return out
+        end
+        xs,ys=average(xs),average(ys)
+    end
+    local lw=math_floor(safe_clamp(ol_size,1,1000,10))
+    local cx,cy=obj.cx,obj.cy
+    local show=ol_only~=1 and body_a>0
+    local cache="cache:aul2_outline_body"
+    if show and ol_keep==1 and obj.copybuffer(cache,"object")==false then return end
+    obj.setoption("drawtarget","tempbuffer",w+lw,h+lw)
+    obj.clearbuffer("tempbuffer",w+lw,h+lw)
+    if show and ol_keep~=1 then obj.draw(0,0,0,1,body_a) end
+    if prog>0 then
+        obj.load("figure",ol_marker~="" and ol_marker or "円",ol_c1,lw)
+        local first=math_floor(n*(ol_first or 0)*.01)
+        local total=0
+        local x,y,angle
+        local quads={}
+        local function stamp(a,b)
+            local r=math.rad(angle)
+            local cs,sn=math.cos(r)*lw*.5,math.sin(r)*lw*.5
+            local j=#quads
+            quads[j+1]={a-cs+sn,b-sn-cs,0,0,0}
+            quads[j+2]={a+cs+sn,b+sn-cs,0,1,0}
+            quads[j+3]={a+cs-sn,b+sn+cs,0,1,1}
+            quads[j+4]={a-cs-sn,b-sn+cs,0,0,1}
+            if #quads>=4096 then obj.drawpoly(quads,4);quads={} end
+        end
+        for i=1,n do
+            local k=(i+first)%n
+            k=rev_tr and k+1 or n-k
+            total=total+len[k]
+            local f=total/dist
+            local period=dash_p>0 and dash_p or 1
+            local gap=dash_p>0 and dash_p*dash_g or 0
+            local group=math_floor(f/period)
+            local on=group*period<f and f<=(group+1)*period-gap
+            x,y=xs[k]-w*.5,ys[k]-h*.5
+            angle=ol_dir==1 and math.deg(math.atan2(ys[k]-ys[k-1],xs[k]-xs[k-1])) or 0
+            if on then stamp(x,y) end
+            if total>=dist*prog then break end
+        end
+        if #quads>0 then obj.drawpoly(quads,4) end
+        if ol_tip==1 and x then
+            obj.load("figure",ol_tip_fig~="" and ol_tip_fig or "三角形",ol_c1,ol_tip_size)
+            obj.draw(x,y,0,1,1,0,0,angle-90)
+        end
+    end
+    if show and ol_keep==1 then
+        obj.copybuffer("object",cache)
+        obj.draw(0,0,0,1,body_a)
+    end
+    obj.copybuffer("object","tempbuffer")
+    obj.setoption("drawtarget","framebuffer")
+    if ol_center==1 then obj.cx,obj.cy=cx,cy end
+    return
 end
 
 if pr == 0 then
@@ -3643,9 +4995,11 @@ require("aul2box").paint_motion(obj,
 --information:Aul2Box ジグザグ塗り・スプリット・注ぎT・オーラ放出
 --label:Aul2Box\動き演出
 --require:2003500
---select@cb_preset:演出種別=0,ジグザグ=0,スプリット=1,注ぎ塗り=2,オーラ放出=3
+--select@cb_preset:演出種別=0,ジグザグ=0,スプリット=1,注ぎ塗り=2,オーラ放出=3,先端座標を追従=4
 --track@cb_prog:進行度,0,100,45,0.1
+--hide@cb_prog:cb_preset==4
 --track@cb_size:太さ半径,1,200,14,0.1
+--hide@cb_size:cb_preset==4
 --track@cb_dens:密度分割,1,64,12,0.1
 --hide@cb_dens:cb_preset>2
 --track@cb_ang:角度,-360,360,45,0.1
@@ -3653,10 +5007,13 @@ require("aul2box").paint_motion(obj,
 --track@cb_soft:波高揺らぎ,0,100,24,0.1
 --hide@cb_soft:cb_preset>2
 --track@cb_glow:発光強度,0,6,1.6,0.01
+--hide@cb_glow:cb_preset==4
 --hide@cb_glow:cb_preset==0
 --hide@cb_glow:cb_preset==2
 --color@cb_c1:主カラー,0x38bdf8
+--hide@cb_c1:cb_preset==4
 --color@cb_c2:発光色,0xf97316
+--hide@cb_c2:cb_preset==4
 --hide@cb_c2:cb_preset==1
 --track@cb_ox:移動X,-400,400,18,0.1
 --hide@cb_ox:cb_preset~=1
@@ -3664,9 +5021,86 @@ require("aul2box").paint_motion(obj,
 --hide@cb_oy:cb_preset~=1
 --trackgroup@cb_ox,cb_oy:移動XY
 --check@cb_keep:元画前面,1
+--hide@cb_keep:cb_preset==4
 --hide@cb_keep:cb_preset==1
 --track@cb_seed:シード,1,9999,101,1
+--hide@cb_seed:cb_preset==4
 --hide@cb_seed:cb_preset==2
+--track@cb_layer:先端の層 (0で直前),0,10000,0,1
+--hide@cb_layer:cb_preset~=4
+--group@grp_cb_map:線だけを変形,false
+--hide@grp_cb_map:cb_preset~=0
+--check@cb_map_on:線の変位マップ,0
+--hide@cb_map_on:cb_preset~=0
+--track@cb_map_layer:変位元レイヤー,1,10000,1,1
+--hide@cb_map_layer:cb_preset~=0
+--hide@cb_map_layer:cb_map_on==0
+--select@cb_map_calc:線の変形方法=0,平行移動=0,拡大縮小=1,回転=2
+--hide@cb_map_calc:cb_preset~=0
+--hide@cb_map_calc:cb_map_on==0
+--track@cb_map_x:線の変位X,-500,500,10,0.1
+--hide@cb_map_x:cb_preset~=0
+--hide@cb_map_x:cb_map_on==0
+--track@cb_map_y:線の変位Y,-500,500,10,0.1
+--hide@cb_map_y:cb_preset~=0
+--hide@cb_map_y:cb_map_on==0
+--trackgroup@cb_map_x,cb_map_y:線の変位
+--track@cb_map_blur:マップのぼかし,0,40,5,0.5
+--hide@cb_map_blur:cb_preset~=0
+--hide@cb_map_blur:cb_map_on==0
+--check@cb_map_center:マップを原寸で中央に配置,0
+--hide@cb_map_center:cb_preset~=0
+--hide@cb_map_center:cb_map_on==0
+--track@cb_pad_x:左右の余白,-500,500,0,1
+--hide@cb_pad_x:cb_preset~=0
+--hide@cb_pad_x:cb_map_on==0
+--track@cb_pad_y:上下の余白,-500,500,0,1
+--hide@cb_pad_y:cb_preset~=0
+--hide@cb_pad_y:cb_map_on==0
+--trackgroup@cb_pad_x,cb_pad_y:線の余白
+--select@cb_mix:線の合成=0,線を手前に=0,原画を手前に=1,原画から線を引く=2,線から原画を引く=3,線の内側に原画=4,原画の内側に線=5
+--hide@cb_mix:cb_preset~=0
+--hide@cb_mix:cb_map_on==0
+--track@cb_base_alpha:原画の不透明度,0,100,100,0.1
+--hide@cb_base_alpha:cb_preset~=0
+--hide@cb_base_alpha:cb_map_on==0
+--track@cb_line_alpha:線の不透明度,0,100,100,0.1
+--hide@cb_line_alpha:cb_preset~=0
+--hide@cb_line_alpha:cb_map_on==0
+--track@cb_line_blur:変形後のぼかし,0,500,0,1
+--hide@cb_line_blur:cb_preset~=0
+--hide@cb_line_blur:cb_map_on==0
+--group@grp_cb_profile:分割の幅,true
+--hide@grp_cb_profile:cb_preset~=1
+--select@cb_shape:幅の指定=0,自動カーブ=0,アンカーから=1,数値ファイル=2
+--hide@cb_shape:cb_preset~=1
+--value@cb_points:幅アンカー,{-100,0,0,-80,100,0}
+--hide@cb_points:cb_preset~=1
+--hide@cb_points:cb_shape~=1
+--track@cb_n:幅アンカー数,2,16,3,1
+--hide@cb_n:cb_preset~=1
+--hide@cb_n:cb_shape~=1
+--file@cb_path:幅データ (.txt)
+--hide@cb_path:cb_preset~=1
+--hide@cb_path:cb_shape~=2
+--text@cb_values:幅の数値列,0 1 0
+--hide@cb_values:cb_preset~=1
+--hide@cb_values:cb_shape~=2
+--track@cb_base:最小幅 %,0,100,30,0.1
+--hide@cb_base:cb_preset~=1
+--hide@cb_base:cb_shape==0
+--track@cb_repeat:曲線反復,1,50,1,1
+--hide@cb_repeat:cb_preset~=1
+--hide@cb_repeat:cb_shape==0
+--track@cb_slope:幅の傾き,-100,100,0,0.1
+--hide@cb_slope:cb_preset~=1
+--hide@cb_slope:cb_shape==0
+--check@cb_smooth:幅を滑らかに,1
+--hide@cb_smooth:cb_preset~=1
+--hide@cb_smooth:cb_shape==0
+--check@cb_data_only:旧版の幅データだけを渡す,0
+--hide@cb_data_only:cb_preset~=1
+--hide@cb_data_only:cb_shape==0
 --group@grp_cb_pour:注ぎ詳細,true
 --hide@grp_cb_pour:cb_preset~=2
 --check@cb_wave2:反転波表示,1
@@ -3694,7 +5128,219 @@ require("aul2box").paint_motion(obj,
 --hide@ease_y2:ease_mode~=3
 
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-require("aul2box").paint_motion(obj,
+--[[pixelshader@ps_mot_split_profile:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float2 sizePx; float progress; float ang;
+    float2 offsetPx; float radiusPx; float wavePx;
+    float waves; float seed; float count; float interpolateProfile;
+    float3 tint; float glow;
+    float4 samples[64];
+};
+float at_profile(int i) {
+    i=clamp(i,0,int(count)-1);
+    return samples[(uint)i>>2][(uint)i&3u];
+}
+float4 ps_mot_split_profile(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 along=float2(cos(ang),sin(ang));
+    float2 across=float2(-along.y,along.x);
+    float2 rel=pos.xy-sizePx*.5f-offsetPx;
+    float x=dot(rel,along);
+    float y=dot(rel,across)-wavePx*sin(x*waves*.015f+seed*.7f);
+    float u=saturate(x/max(1.f,dot(abs(along),sizePx))+.5f)*(count-1);
+    int j=(int)u;
+    float t=frac(u);
+    float a=at_profile(j-1),b=at_profile(j),c=at_profile(j+1),d=at_profile(j+2);
+    float k=interpolateProfile>.5f ? saturate(b+.5f*t*((c-a)+t*((2*a-5*b+4*c-d)+t*(3*(b-c)+d-a)))) : at_profile((int)(u+.5f));
+    float gap=radiusPx*k*progress;
+    float dist=abs(y)-gap;
+    float aa=max(.5f,.5f*fwidth(dist));
+    float2 q=uv-sign(y)*across*gap/sizePx;
+    float4 col=src.SampleLevel(smp,q,0);
+    if(any(q<0)||any(q>1)) return 0;
+    col.rgb+=tint*col.a*glow*.25f*(1-smoothstep(0.f,6.f,max(dist,0.f)));
+    return col*lerp(1.f,smoothstep(-aa,aa,dist),saturate(gap/aa));
+}
+]]
+local B=require("aul2box")
+if cb_preset==4 then
+    local tips=_G._AUL2_BUS and _G._AUL2_BUS.stroke_tip
+    local tip=tips and tips[cb_layer>0 and cb_layer or "latest"]
+    if tip and tip.scene_id==(obj.scene_id or 0) and
+       (tip.matches and tip:matches(obj) or not tip.matches and tip.frame==obj.frame) then
+        obj.ox,obj.oy=obj.ox+tip.x-obj.x,obj.oy+tip.y-obj.y
+    end
+    return
+end
+if cb_preset==0 and cb_map_on==1 and obj.getoption("drawtarget")~="tempbuffer" then
+    -- Reuse the silhouette tracer and its tip publication. Collect the
+    -- quads before changing buffers so the tracer sees the untouched RGBA.
+    local w,h=obj.getpixel()
+    if w<1 or h<1 or w>8192 or h>8192 then return end
+    local vertices
+    local trace={
+        layer=obj.layer,scene_id=obj.scene_id,effect_id=obj.effect_id,
+        frame=obj.frame,originframe=obj.originframe,frame_s=obj.frame_s,time=obj.time,
+        x=obj.x,y=obj.y,getpixel=obj.getpixel,getpixeldata=obj.getpixeldata,getinfo=obj.getinfo,
+        drawpoly=function(v) vertices=v end
+    }
+    local p=cb_prog
+    if ease_mode~=0 then
+        p=B.motion_ease(obj,p*.01,ease_mode,ease_id,ease_slot,ease_x1,ease_y1,ease_x2,ease_y2)*100
+    end
+    B.paint_motion(trace,0,p,(cb_size-1)/1.3,cb_dens,cb_ang,cb_soft,0,
+        cb_c1,cb_c2,0,0,cb_keep,cb_seed,0,0,0,0)
+    local o=B.bind(obj)
+    local base,line="cache:__aul2_zig_original","cache:__aul2_zig_stroke"
+    local target=o.getoption("drawtarget") or "framebuffer"
+    local blend=o.getoption("blend") or "none"
+    -- V1 adds a stroke margin, keeps the source parity and expands
+    -- symmetrically on each axis before applying the displacement.
+    local function size(n,pad)
+        return n+2*math.min(math.floor((8192-n)*.5),math.ceil(cb_size*.5)+math.abs(pad))
+    end
+    local sw,sh=size(w,cb_pad_x),size(h,cb_pad_y)
+    local function copy(dst,src)
+        if o.copybuffer(dst,src)==false then error("Stroke buffer unavailable") end
+    end
+    if o.copybuffer(base,"object")==false then return end
+    local function compose()
+        local map,mw,mh=B.external_map(o,cb_map_layer,"cache:__aul2_zig_map")
+        local function canvas(x,y)
+            o.setoption("drawtarget","tempbuffer",x,y)
+            o.clearbuffer("tempbuffer",x,y)
+            o.setoption("blend","none")
+        end
+        canvas(sw,sh)
+        if vertices then o.drawpoly(vertices,4,1) end
+        copy("object","tempbuffer")
+        o.setoption("drawtarget",target)
+        if map and vertices then
+            B.render.pixel(o,"uv_displace_hdr@光学波紋@Aul2Box_Lens","object",{"object",map},
+                {sw,sh,2,cb_map_x,cb_map_y,0,cb_map_calc,cb_map_blur,
+                 0,0,0,0,1,1,0,0,1,cb_map_center,mw,mh},"copy","clamp")
+        end
+        if cb_line_blur>0 then B.render.effect(o,"ぼかし","範囲",cb_line_blur) end
+        copy(line,"object")
+        local ow,oh=math.min(8192,sw+cb_line_blur),math.min(8192,sh+cb_line_blur)
+        local a,b,aa,ab=base,line,cb_base_alpha*.01,cb_line_alpha*.01
+        if cb_mix%2==1 then a,b,aa,ab=b,a,ab,aa end
+        canvas(ow,oh)
+        if cb_mix>=4 then
+            -- Match alpha_sub with an inverted, canvas-sized mask.
+            local x,y=ow*.5,oh*.5
+            o.drawpoly({{-x,-y,0,1,1,1,1},{x,-y,0,1,1,1,1},{x,y,0,1,1,1,1},{-x,y,0,1,1,1,1}},4,1)
+            o.setoption("blend","alpha_sub")
+            copy("object",b)
+            o.draw()
+            b="cache:__aul2_zig_inverse"
+            copy(b,"tempbuffer")
+            canvas(ow,oh)
+        end
+        copy("object",a)
+        o.draw(0,0,0,1,aa)
+        copy("object",b)
+        if cb_mix>=2 then o.setoption("blend","alpha_sub") end
+        o.draw(0,0,0,1,ab)
+        copy("object","tempbuffer")
+    end
+    local ok,err=pcall(compose)
+    o.setoption("blend",blend)
+    o.setoption("drawtarget",target)
+    if not ok then o.copybuffer("object",base);error(err) end
+    return
+end
+if cb_preset==1 and cb_shape>0 then
+    local data={}
+    _G.T_line_data,_G.T_line_data_fl=nil,nil
+    if cb_shape==1 then
+        if obj.setanchor then obj.setanchor("cb_points",cb_n,"line") end
+        local coords={}
+        for i=1,cb_n do
+            coords[i]={B.safe_num(cb_points[i*2-1],0),-B.safe_num(cb_points[i*2],0),i}
+        end
+        -- Reproduce the original exchange order, including equal X positions
+        -- that move past one another when a smaller X is encountered later.
+        for i=1,#coords-1 do
+            for j=i+1,#coords do
+                if coords[i][1]>coords[j][1] then coords[i],coords[j]=coords[j],coords[i] end
+            end
+        end
+        for i=1,#coords do data[i]=coords[i][2] end
+    else
+        -- The manual field also works when the script host omits io.
+        local limit=math.floor(262144/cb_repeat)
+        local function parse(text)
+            for token in text:gmatch("[^,;%s]+") do
+                local value=tonumber(token)
+                if value and math.abs(value)<1e12 then
+                    if #data==limit then return false end
+                    data[#data+1]=value
+                end
+            end
+            return true
+        end
+        local function stream(f)
+            local tail=""
+            for i=1,1024 do
+                local part=f:read(8192)
+                if not part or #part==0 then return parse(tail) end
+                if i==1 then part=part:gsub("^\239\187\191","") end
+                part=tail..part
+                local trailing=part:reverse():find("[,;%s]")
+                tail=trailing and part:sub(#part-trailing+2) or part
+                if #tail>256 or not parse(part:sub(1,#part-#tail)) then return false end
+            end
+            return false
+        end
+        local loaded=false
+        if cb_path and cb_path~="" and io and io.open then
+            local ok,success=pcall(function()
+                local f=io.open(cb_path,"rb")
+                if not f then return end
+                local read,v=pcall(stream,f)
+                f:close()
+                return read and v and #data>=2
+            end)
+            loaded=ok and success
+        end
+        if not loaded then
+            data={}
+            if not parse((cb_values or ""):gsub("^\239\187\191","")) then return end
+        end
+    end
+    if #data>=2 then
+        local lo=math.huge
+        for i=1,#data do lo=math.min(lo,data[i]) end
+        local n=#data*cb_repeat
+        local function sample(i)
+            return (data[(i-1)%#data+1]-lo)*(1+cb_slope*.01*(2*i/(n+1)-1))
+        end
+        local peak=0
+        -- The slope is linear, so extrema are at the first or last occurrence.
+        for i=1,#data do peak=math.max(peak,sample(i),sample(n-#data+i)) end
+        local line,offset={},cb_base*.01
+        for i=1,n do line[i]=peak>0 and offset+sample(i)/peak*(1-offset) or 1 end
+        _G.T_line_data=line
+        _G.T_line_data_fl=(cb_smooth==1 or cb_smooth==true) and 1 or 2
+        if cb_data_only==1 or cb_data_only==true then return end
+        local count=math.min(n,256)
+        local progress=cb_prog*.01
+        if ease_mode~=0 then progress=B.motion_ease(obj,progress,ease_mode,ease_id,ease_slot,ease_x1,ease_y1,ease_x2,ease_y2) end
+        if progress<=0 then return end
+        local w,h=obj.getpixel()
+        local params={w,h,math.min(1,progress),math.rad(cb_ang),cb_ox,cb_oy,cb_size*3.5,cb_soft*.0008*math.min(w,h),
+            cb_dens,cb_seed,count,cb_smooth,math.floor(cb_c1/65536)%256/255,math.floor(cb_c1/256)%256/255,cb_c1%256/255,cb_glow}
+        for i=1,256 do
+            local j=1+math.floor((i-1)*(n-1)/(count-1)+.5)
+            params[16+i]=line[j] or 0
+        end
+        return B.render.pixel(obj,"ps_mot_split_profile","object","object",params,"copy","clamp")
+    end
+    if cb_data_only==1 or cb_data_only==true then return end
+end
+B.paint_motion(obj,
     cb_preset, cb_prog, cb_size, cb_dens, cb_ang, cb_soft, cb_glow,
     cb_c1, cb_c2, cb_ox, cb_oy, cb_keep, cb_seed, cb_wave2,
     cb_wave2_col, cb_body_a, ease_mode, ease_id, ease_slot, ease_x1, ease_y1,
@@ -3704,27 +5350,35 @@ require("aul2box").paint_motion(obj,
 --information:Aul2Box 背景透過Aeroすり硝子・自画すり硝子・斜線ハッチ影・背景窓切抜(フレームバッファ切抜変換)
 --label:Aul2Box\動き演出
 --require:2003500
---select@gs_mode:種別=0,背景すり硝子=0,自画すり硝子=1,斜線影=2,背景窓切抜=3
---track@gs_size:ぼかし幅,1,200,14,0.5
+--select@gs_mode:種別=0,背景すり硝子=0,自画すり硝子=1,斜線影=2,背景窓切抜=3,文字のすり硝子=4
+--track@gs_text_mix:硝子の強さ%,0,100,70,0.1
+--hide@gs_text_mix:gs_mode~=4
+--track@gs_text_edge:境界のぼかし,0,100,5,0.1
+--hide@gs_text_edge:gs_mode~=4
+--check@gs_text_canvas:旧版の画面合成,0
+--hide@gs_text_canvas:gs_mode~=4
+--track@gs_size:ぼかし幅,0,200,14,0.5
 --hide@gs_size:gs_mode==3
 --track@gs_soft:霞度比率,0,100,24,0.5
---hide@gs_soft:gs_mode==3
+--hide@gs_soft:gs_mode>2
 --track@gs_ang:斜線角度,-360,360,45,0.5
---hide@gs_ang:gs_mode==3
+--hide@gs_ang:gs_mode>2
 --track@gs_glow:光沢濃さ,0,6,1.6,0.05
---hide@gs_glow:gs_mode==3
+--hide@gs_glow:gs_mode>2
 --color@gs_c1:主カラー,0x38bdf8
---hide@gs_c1:gs_mode==3
+--hide@gs_c1:gs_mode>2
 --color@gs_c2:副カラー,0xf97316
---hide@gs_c2:gs_mode==3
+--hide@gs_c2:gs_mode>2
 --track@gs_ox:ずれX,-400,400,18,0.5
 --hide@gs_ox:gs_mode<2
+--hide@gs_ox:gs_mode==4
 --track@gs_oy:ずれY,-400,400,18,0.5
 --hide@gs_oy:gs_mode<2
+--hide@gs_oy:gs_mode==4
 --trackgroup@gs_ox,gs_oy:ずれXY
 --check@gs_keep:元画前面,1
 --hide@gs_keep:gs_mode==1
---hide@gs_keep:gs_mode==3
+--hide@gs_keep:gs_mode>2
 --group@grp_gs_cut:背景窓切抜,true
 --hide@grp_gs_cut:gs_mode~=3
 --track@gs_cut_zoom:窓拡大%,0,800,100,0.5
@@ -3760,8 +5414,8 @@ cbuffer constant0 : register(b0) {
     float c2R;
     float c2G;
     float c2B;
-    float pad0;
-    float pad1;
+    float textEdge;
+    float textMix;
 };
 
 float safe_ag(float x, float lo, float hi) {
@@ -3789,7 +5443,7 @@ float4 ps_mot_aeroglass_bg(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
     float2 invBg = float2(1.0f / SW, 1.0f / SH);
 
     // 25-tap Vogel-disk Gaussian backdrop blur
-    float blurR = max(safe_ag(blurPx, 1.0f, 140.0f), 1.0f);
+    float blurR = textMix >= 0.0f ? safe_ag(blurPx, 0.0f, 200.0f) : safe_ag(blurPx, 1.0f, 140.0f);
     float3 acc = float3(0.0f, 0.0f, 0.0f);
     float wSum = 0.0f;
     [unroll]
@@ -3802,10 +5456,25 @@ float4 ps_mot_aeroglass_bg(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
         float4 s = bgTex.SampleLevel(smp, suv, 0.0f);
         float sa = ((asuint(s.a) & 0x7F800000u) != 0x7F800000u) ? saturate(s.a) : 0.0f;
         float3 srgb = (sa > 1e-5f) ? clamp(s.rgb / sa, 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+        if (textMix >= 0.0f) wgt *= sa;
         acc += srgb * wgt;
         wSum += wgt;
     }
-    float3 frosted = (wSum > 1e-5f) ? (acc / wSum) : float3(0.0f, 0.0f, 0.0f);
+    float3 frosted = (wSum > 1e-5f) ? (acc / wSum) : (textMix >= 0.0f ? origRgb : float3(0.0f, 0.0f, 0.0f));
+
+    if (textMix >= 0.0f) {
+        // Blur backdrop and coverage independently so transparent pixels do
+        // not darken the glyph. Never replace alpha with the backdrop alpha.
+        float2 du = max(textEdge, 0.0f) / float2(W,H);
+        float covered = 4.0f * oa;
+        [unroll] for (int i=0; i<8; ++i) {
+            float a = 0.7853981634f * i;
+            float2 q = uv + du * float2(cos(a), sin(a));
+            float v = src.SampleLevel(smp, saturate(q), 0.0f).a;
+            covered += all(q>=0.0f) && all(q<=1.0f) ? saturate(v) : 0.0f;
+        }
+        return float4(lerp(origRgb, frosted, saturate(textMix * covered / 12.0f))*oa,oa);
+    }
 
     // Alpha-gradient 3D Aero glass bevel & inner rim (works on text & arbitrary shapes)
     float2 invO = float2(1.0f / W, 1.0f / H);
@@ -4019,8 +5688,8 @@ local w, h = obj.getpixel()
 if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 8192 and h >= 1 and h <= 8192) then return end
 if raw_type(obj.pixelshader) ~= "function" then return end
 
-local sub_m  = math_floor(safe_clamp(gs_mode, 0, 3, 0) + 0.5)
-local sz     = safe_clamp(gs_size, 1.0, 200.0, 14.0)
+local sub_m  = math_floor(safe_clamp(gs_mode, 0, 4, 0) + 0.5)
+local sz     = safe_clamp(gs_size, sub_m==4 and 0.0 or 1.0, 200.0, 14.0)
 local soft_v = safe_clamp(gs_soft, 0.0, 100.0, 24.0)
 local ang_r  = safe_clamp(gs_ang, -360.0, 360.0, 45.0) * DEG2RAD
 local glow_v = safe_clamp(gs_glow, 0.0, 6.0, 1.6)
@@ -4030,6 +5699,49 @@ local ox, oy = safe_clamp(gs_ox, -400.0, 400.0, 18.0), safe_clamp(gs_oy, -400.0,
 local keep_f = (gs_keep ~= 0) and 1.0 or 0.0
 local cut_zm = safe_clamp(gs_cut_zoom, 0.0, 800.0, 100.0) * 0.01
 local cut_rz = safe_clamp(gs_cut_rz, -360.0, 360.0, 0.0)
+
+if sub_m==4 and (gs_text_canvas==1 or gs_text_canvas==true) and
+    not obj.getinfo("filter") and obj.getoption("drawtarget")~="tempbuffer" then
+    local sw,sh=obj.screen_w,obj.screen_h
+    local target,blend=obj.getoption("drawtarget") or "framebuffer",obj.getoption("blend") or "none"
+    local src,mask="cache:aul2_text_glass_src","cache:aul2_text_glass_mask"
+    local x,y,zoom,rz=obj.x+obj.ox,obj.y+obj.oy,obj.zoom,obj.rz
+    local c,s=math.cos(rz*DEG2RAD),math.sin(rz*DEG2RAD)
+    local mix=safe_clamp(gs_text_mix,0,100,70)*.01
+    local edge=safe_clamp(gs_text_edge,0,100,5)
+    local fx=_abgpu and _abgpu.render and _abgpu.render.effect
+    if fx and sw>0 and sh>0 and sw<=8192 and sh<=8192 and obj.copybuffer(src,"object")~=false then
+        local ok,err=pcall(function()
+            -- Subtract from opaque white to form the inverse screen mask
+            -- without an extra host inversion filter.
+            obj.setoption("drawtarget","tempbuffer",sw,sh)
+            obj.load("figure","背景",0xffffff,100)
+            obj.copybuffer("tempbuffer","object")
+            obj.copybuffer("object",src)
+            obj.setoption("blend","alpha_sub")
+            obj.draw(x,y,0,zoom,1,0,0,rz)
+            obj.copybuffer(mask,"tempbuffer")
+            obj.clearbuffer("tempbuffer",sw,sh)
+            obj.setoption("blend","none")
+            obj.copybuffer("object","framebuffer")
+            obj.draw(obj.cx,obj.cy,0,zoom)
+            obj.copybuffer("object",mask)
+            obj.setoption("blend","alpha_sub")
+            obj.draw()
+            obj.copybuffer("object","tempbuffer")
+            fx(obj,"境界ぼかし","範囲",edge)
+            fx(obj,"ぼかし","範囲",sz)
+            obj.copybuffer("tempbuffer",src)
+            obj.setoption("blend","none")
+            obj.draw(-c*x-s*y,s*x-c*y,0,zoom,mix,0,0,-rz)
+            obj.copybuffer("object","tempbuffer")
+        end)
+        obj.setoption("blend",blend)
+        obj.setoption("drawtarget",target)
+        if not ok then obj.copybuffer("object",src); error(err) end
+        return
+    end
+end
 
 if sub_m == 3 then
     -- Mode 3: Background Cutout Window (capture framebuffer clipped cleanly to current layer alpha silhouette + transform)
@@ -4056,7 +5768,7 @@ if sub_m == 3 then
     obj.zoom = math_max(0.001, safe_clamp(obj.zoom, 0.01, 100.0, 1.0) * cut_zm)
     obj.rz   = safe_clamp(obj.rz, -1e5, 1e5, 0.0) + cut_rz
     return
-elseif sub_m == 0 then
+elseif sub_m == 0 or sub_m == 4 then
     local is_filter = (raw_type(obj.getinfo) == "function") and obj.getinfo("filter") or false
     local bg_buf = "cache:aul2_aero_bg"
     local has_bg = false
@@ -4076,7 +5788,8 @@ elseif sub_m == 0 then
     local rz_r = safe_clamp(obj.rz, -1e5, 1e5, 0.0) * DEG2RAD
     _ablast(obj,"ps_mot_aeroglass_bg", "object", { "object", bg_buf }, {
         w, h, sw, sh, px, py, cx, cy, zm, math.cos(rz_r), math.sin(rz_r), sz,
-        soft_v, ang_r, glow_v, keep_f, c1r, c1g, c1b, c2r, c2g, c2b, 0.0, 0.0
+        soft_v, ang_r, glow_v, keep_f, c1r, c1g, c1b, c2r, c2g, c2b,
+        safe_clamp(gs_text_edge,0,100,5), sub_m==4 and safe_clamp(gs_text_mix,0,100,70)*.01 or -1
     }, "copy", "clamp")
 elseif sub_m == 1 then
     _ablast(obj,"ps_mot_aeroshad", "object", "object", { w, h, 0.0, sz, soft_v, ang_r, ox, oy, glow_v, keep_f, c1r, c1g, c1b, c2r, c2g, c2b }, "copy", "clamp")
@@ -4140,6 +5853,53 @@ end
 --hide@pc_seed:pc_shape<4
 --hide@pc_seed:pc_shape>5
 --check@pc_isolate:独立化遅延を除外,0
+--group@cd_group:カードダンス,false
+--select@cd_mode:駆動元=0,無効=0,進行波=1,現在の画像=2,マップレイヤー=3,マップ画像=4,フラクタルノイズ=5,音域別=6,拍に同期=7
+--track@cd_layer:参照レイヤー,1,10000,1,1
+--hide@cd_layer:cd_mode~=3
+--file@cd_file:参照画像
+--hide@cd_file:cd_mode~=4
+--check@cd_rgb:RGBをXYZに割り当て,0
+--hide@cd_rgb:cd_mode<2
+--hide@cd_rgb:cd_mode>4
+--track@cd_amount:変形量 (%),0,300,100,0.1
+--hide@cd_amount:cd_mode==0
+--track@cd_speed:変化速度,-10,10,0.8,0.01
+--hide@cd_speed:cd_mode==0
+--hide@cd_speed:cd_mode==2
+--hide@cd_speed:cd_mode==3
+--hide@cd_speed:cd_mode==4
+--hide@cd_speed:cd_mode>5
+--track@cd_freq:空間周波数,0.01,30,2,0.01
+--hide@cd_freq:cd_mode==0
+--hide@cd_freq:cd_mode==2
+--hide@cd_freq:cd_mode==3
+--hide@cd_freq:cd_mode==4
+--hide@cd_freq:cd_mode>5
+--track@cd_phase:位相 (度),-360,360,0,0.1
+--hide@cd_phase:cd_mode~=1
+--track@cd_delay:全体の時差 (秒),-10,10,0,0.01
+--hide@cd_delay:cd_mode==0
+--track@cd_ramp:立上り (秒),0,10,0,0.01
+--hide@cd_ramp:cd_mode==0
+--select@cd_ease:立上り曲線=42,直線=0,滑らか=42,ばね=45,臨界減衰=48
+--hide@cd_ease:cd_mode==0
+--track@cd_x:カード移動X,-8192,8192,0,0.1
+--hide@cd_x:cd_mode==0
+--track@cd_y:カード移動Y,-8192,8192,48,0.1
+--hide@cd_y:cd_mode==0
+--track@cd_z:カード移動Z,-8192,8192,120,0.1
+--hide@cd_z:cd_mode==0
+--track@cd_rx:カード回転X,-1440,1440,45,0.1
+--hide@cd_rx:cd_mode==0
+--track@cd_ry:カード回転Y,-1440,1440,0,0.1
+--hide@cd_ry:cd_mode==0
+--track@cd_rz:カード回転Z,-1440,1440,0,0.1
+--hide@cd_rz:cd_mode==0
+--track@cd_zoom:拡大率の変化 (%),-100,500,0,0.1
+--hide@cd_zoom:cd_mode==0
+--track@cd_fade:不透明度の低下 (%),0,100,0,0.1
+--hide@cd_fade:cd_mode==0
 local B = package and package.loaded and package.loaded.aul2box
 if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
@@ -4154,9 +5914,615 @@ if type(B) ~= "table" then
     end
     B = ok and type(mod)=="table" and mod or nil
 end
-B.split_objects(obj, math.floor(pc_shape), math.floor(pc_x), math.floor(pc_y), math.floor(pc_seed), pc_shape == 13 and 1 or pc_dist*.01,
-    {pattern=pc_pattern, tilt=pc_tilt, gap=pc_gap, brick=pc_brick, aa=pc_aa, isolate=pc_isolate,
-     diagonal=pc_diag, size=pc_size, sides=pc_sides, angle=pc_angle, inner=pc_inner, corner=pc_corner})
+if not B or type(B.split_geometry) ~= "function" then return end
+
+local raw_type   = _G.type
+local math_abs   = math.abs
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local table_sort = table.sort
+local DEG2RAD    = math_pi / 180.0
+local TWO_PI     = math_pi * 2.0
+
+local function finite(v, def)
+    if raw_type(v) == "number" and v >= -1e300 and v <= 1e300 then return v end
+    return def
+end
+
+local function clamp_safe(v, lo, hi)
+    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return lo end
+    if v < lo then return lo end
+    if v > hi then return hi end
+    return v
+end
+
+local o = B.bind(obj)
+local w = finite(o.w, 0)
+local h = finite(o.h, 0)
+if not (w >= 1 and h >= 1) then return end
+
+local kind    = clamp_safe(math_floor(finite(pc_shape, 0)), 0, 13)
+local nx      = clamp_safe(math_floor(finite(pc_x, 6)), 1, 20)
+local ny      = clamp_safe(math_floor(finite(pc_y, 4)), 1, 20)
+local seed    = clamp_safe(math_floor(finite(pc_seed, 1)), 0, 9999)
+local spacing = (kind == 13) and 1.0 or (clamp_safe(finite(pc_dist, 105), 0, 300) * 0.01)
+local quality = clamp_safe(math_floor(finite(pc_aa, 1)), 0, 2)
+local isolate = (pc_isolate == 1 or pc_isolate == true)
+
+local split_opts = {
+    pattern  = clamp_safe(math_floor(finite(pc_pattern, 0)), 0, 3),
+    tilt     = clamp_safe(finite(pc_tilt, 0), -180, 180),
+    gap      = clamp_safe(finite(pc_gap, 2), 0, 64),
+    brick    = clamp_safe(finite(pc_brick, 50), 0, 100),
+    aa       = quality,
+    isolate  = isolate and 1 or 0,
+    diagonal = clamp_safe(math_floor(finite(pc_diag, 0)), 0, 2),
+    size     = clamp_safe(finite(pc_size, 100), 1, 100),
+    sides    = clamp_safe(math_floor(finite(pc_sides, 5)), 3, 24),
+    angle    = clamp_safe(finite(pc_angle, 0), -360, 360),
+    inner    = clamp_safe(finite(pc_inner, 45), 5, 95),
+    corner   = clamp_safe(finite(pc_corner, 28), 1, 100),
+}
+
+local is_filter = raw_type(o.getinfo) == "function" and o.getinfo("filter") == true
+local maxw, maxh = 8192, 8192
+if raw_type(o.getinfo) == "function" then
+    local iw, ih = o.getinfo("image_max")
+    if raw_type(iw) == "number" and iw >= 1 then maxw = iw end
+    if raw_type(ih) == "number" and ih >= 1 then maxh = ih end
+end
+
+local tw, th = w, h
+if not is_filter then
+    local sw_scr = finite(o.screen_w, w)
+    local sh_scr = finite(o.screen_h, h)
+    if w < maxw then tw = w + (w - sw_scr) % 2 end
+    if h < maxh then th = h + (h - sh_scr) % 2 end
+end
+
+local pieces = B.split_geometry(tw, th, kind, math_min(w, nx), math_min(h, ny), seed, split_opts)
+local n_pieces = #pieces
+if n_pieces == 0 then
+    if kind == 13 then o.alpha = 0 end
+    return
+end
+
+-- Sample Card Dance driver ONCE per frame into compact SoA arrays (no per-card load/copybuffer or hash-table churn).
+local d_mode   = clamp_safe(math_floor(finite(cd_mode, 0)), 0, 7)
+local d_amount = clamp_safe(finite(cd_amount, 100), 0, 300)
+local dx, dy, dz, drx, dry, drz, dscale, dalpha
+local has_dance = false
+
+if d_mode ~= 0 and d_amount ~= 0 then
+    local mapped = (d_mode == 3 or d_mode == 4)
+    local source = (d_mode == 3) and math_floor(finite(cd_layer, 0)) or (raw_type(cd_file) == "string" and cd_file or "")
+    local can_sample = true
+    local save_key = nil
+    if mapped then
+        if d_mode == 3 then
+            if not (source >= 1 and source <= 10000) or source == o.layer or source == o.effect_layer then
+                can_sample = false
+            end
+        else
+            if source == "" then can_sample = false end
+        end
+        if can_sample then
+            save_key = "cache:aul2_card_" .. tostring(o.effect_id or 0)
+            if not o.copybuffer(save_key, "object") then
+                can_sample = false
+                save_key = nil
+            elseif not B.load_material(o, source) then
+                o.copybuffer("object", save_key)
+                can_sample = false
+                save_key = nil
+            end
+        end
+    end
+
+    if can_sample then
+        local d_rgb   = (cd_rgb == 1 or cd_rgb == true)
+        local d_speed = clamp_safe(finite(cd_speed, 0.8), -10, 10)
+        local d_freq  = clamp_safe(finite(cd_freq, 2), 0.01, 30)
+        local d_phase = clamp_safe(finite(cd_phase, 0), -360, 360) * DEG2RAD
+        local d_delay = clamp_safe(finite(cd_delay, 0), -10, 10)
+        local d_ramp  = clamp_safe(finite(cd_ramp, 0), 0, 10)
+        local d_ease  = math_floor(finite(cd_ease, 42))
+        local d_x     = clamp_safe(finite(cd_x, 0), -8192, 8192)
+        local d_y     = clamp_safe(finite(cd_y, 48), -8192, 8192)
+        local d_z     = clamp_safe(finite(cd_z, 120), -8192, 8192)
+        local d_rx    = clamp_safe(finite(cd_rx, 45), -1440, 1440)
+        local d_ry    = clamp_safe(finite(cd_ry, 0), -1440, 1440)
+        local d_rz    = clamp_safe(finite(cd_rz, 0), -1440, 1440)
+        local d_zoom  = clamp_safe(finite(cd_zoom, 0), -100, 500)
+        local d_fade  = clamp_safe(finite(cd_fade, 0), 0, 100)
+
+        local cur_time = finite(o.time, 0.0)
+        local band1, band2, band3 = 0.0, 0.0, 0.0
+        if d_mode == 6 then
+            band1 = finite(B.frame_audio_level(o, 2, 0), 0.0)
+            band2 = finite(B.frame_audio_level(o, 3, 0), 0.0)
+            band3 = finite(B.frame_audio_level(o, 4, 0), 0.0)
+        elseif d_mode == 7 then
+            band1 = finite(B.frame_audio_level(o, 5, 0), 0.0)
+            if band1 == 0.0 and not B.media_tempo(o, 0) then
+                band1 = finite(B.frame_audio_level(o, 5, 1), 0.0)
+            end
+        end
+
+        local function sample_all()
+            local inv_tw = 1.0 / tw
+            local inv_th = 1.0 / th
+            local inv_rank = 1.0 / math_max(1, n_pieces - 1)
+            local abs_delay = math_abs(d_delay)
+            local rev_delay = d_delay < 0.0
+            local inv_ramp = (d_ramp > 0.0) and (1.0 / d_ramp) or 0.0
+            local amt_base = d_amount * 0.01
+
+            -- For image-driven modes (2/3/4), acquire the driver map ONCE:
+            -- On native AviUtl2 (userdata) or table buffers, downsample to <=64px and read once via FFI;
+            -- otherwise use coordinate-deduped getpixel for mock / custom-hook compatibility.
+            local sample_r, sample_g, sample_b
+            if d_mode == 2 or mapped then
+                local mw = finite(o.w, 0)
+                local mh = finite(o.h, 0)
+                if not (mw >= 1 and mh >= 1) then return false end
+                sample_r, sample_g, sample_b = {}, {}, {}
+                local used_bulk = false
+
+                if raw_type(o.getpixeldata) == "function" then
+                    local max_dim = (mw > mh) and mw or mh
+                    local ds_scale = (max_dim > 64.0) and (64.0 / max_dim) or 1.0
+                    local sw = math_floor(mw * ds_scale + 0.5)
+                    local sh = math_floor(mh * ds_scale + 0.5)
+                    if sw < 1 then sw = 1 end
+                    if sh < 1 then sh = 1 end
+                    local read_target = "object"
+                    if ds_scale < 1.0 then
+                        local tox, toy, toz = o.ox, o.oy, o.oz
+                        local tcx, tcy, tcz = o.cx, o.cy, o.cz
+                        local trx, try_, trz = o.rx, o.ry, o.rz
+                        local tzm, tal = o.zoom, o.alpha
+                        local tsx, tsy, tsz, tasp = o.sx, o.sy, o.sz, o.aspect
+                        o.ox, o.oy, o.oz = 0, 0, 0
+                        o.cx, o.cy = 0, 0
+                        if raw_type(tcz) == "number" then o.cz = 0 end
+                        o.rx, o.ry, o.rz = 0, 0, 0
+                        o.zoom, o.alpha = 1, 1
+                        if raw_type(tsx) == "number" then o.sx = 1 end
+                        if raw_type(tsy) == "number" then o.sy = 1 end
+                        if raw_type(tsz) == "number" then o.sz = 1 end
+                        if raw_type(tasp) == "number" then o.aspect = 0 end
+                        o.setoption("drawtarget", "tempbuffer", sw, sh)
+                        o.clearbuffer("tempbuffer", sw, sh)
+                        local ok_ds, err_ds = pcall(o.draw, 0, 0, 0, ds_scale, 1.0, 0, 0, 0)
+                        o.setoption("drawtarget", "framebuffer")
+                        o.ox, o.oy, o.oz = tox, toy, toz
+                        o.cx, o.cy = tcx, tcy
+                        if raw_type(tcz) == "number" then o.cz = tcz end
+                        o.rx, o.ry, o.rz = trx, try_, trz
+                        o.zoom, o.alpha = tzm, tal
+                        if raw_type(tsx) == "number" then o.sx = tsx end
+                        if raw_type(tsy) == "number" then o.sy = tsy end
+                        if raw_type(tsz) == "number" then o.sz = tsz end
+                        if raw_type(tasp) == "number" then o.aspect = tasp end
+                        if not ok_ds then error(err_ds, 0) end
+                        read_target = "tempbuffer"
+                    end
+                    local ok_pd, pix_buf, pw, ph = pcall(o.getpixeldata, read_target, "rgba")
+                    local ptype = ok_pd and raw_type(pix_buf) or nil
+                    if (ptype == "userdata" or ptype == "table") and pw == sw and ph == sh then
+                        local bytes = nil
+                        local pinned = false
+                        local prev_pin = nil
+                        if ptype == "table" then
+                            bytes = pix_buf
+                        else
+                            local ok_ffi, ffi = pcall(require, "ffi")
+                            if ok_ffi and ffi then
+                                prev_pin = _G._AUL2_PIX_PIN
+                                _G._AUL2_PIX_PIN = pix_buf
+                                pinned = true
+                                bytes = ffi.cast("const uint8_t*", pix_buf)
+                            end
+                        end
+                        if bytes then
+                            local inv_byte2 = 1.0 / 65025.0
+                            for i = 1, n_pieces do
+                                local p = pieces[i]
+                                local u = clamp_safe(0.5 + (p.x + p.dx) * inv_tw, 0.0, 1.0)
+                                local v = clamp_safe(0.5 + (p.y + p.dy) * inv_th, 0.0, 1.0)
+                                local px = math_floor(u * pw)
+                                local py = math_floor(v * ph)
+                                if px >= pw then px = pw - 1 end
+                                if py >= ph then py = ph - 1 end
+                                local base = (py * pw + px) * 4
+                                local a_byte = bytes[base + 3] or 255
+                                local k_a = a_byte * inv_byte2
+                                sample_r[i] = (bytes[base] or 0) * k_a
+                                sample_g[i] = (bytes[base + 1] or 0) * k_a
+                                sample_b[i] = (bytes[base + 2] or 0) * k_a
+                            end
+                            used_bulk = true
+                        end
+                        if pinned then _G._AUL2_PIX_PIN = prev_pin end
+                    end
+                end
+
+                if not used_bulk then
+                    if raw_type(o.pixeloption) == "function" then o.pixeloption("get", "object") end
+                    local cache_r, cache_g, cache_b = {}, {}, {}
+                    local inv255 = 1.0 / 255.0
+                    for i = 1, n_pieces do
+                        local p = pieces[i]
+                        local u = clamp_safe(0.5 + (p.x + p.dx) * inv_tw, 0.0, 1.0)
+                        local v = clamp_safe(0.5 + (p.y + p.dy) * inv_th, 0.0, 1.0)
+                        local px = math_floor(u * mw)
+                        local py = math_floor(v * mh)
+                        if px >= mw then px = mw - 1 end
+                        if py >= mh then py = mh - 1 end
+                        local ck = py * 65536 + px
+                        local cr = cache_r[ck]
+                        if cr == nil then
+                            local c, a = o.getpixel(px, py, "col")
+                            if raw_type(c) ~= "number" then return false end
+                            local s = finite(a, 1.0) * inv255
+                            cr = (math_floor(c * (1.0 / 65536.0)) % 256) * s
+                            local cg = (math_floor(c * (1.0 / 256.0)) % 256) * s
+                            local cb = (c % 256) * s
+                            cache_r[ck], cache_g[ck], cache_b[ck] = cr, cg, cb
+                        end
+                        sample_r[i] = cr
+                        sample_g[i] = cache_g[ck]
+                        sample_b[i] = cache_b[ck]
+                    end
+                end
+            end
+
+            local ox_a, oy_a, oz_a = {}, {}, {}
+            local rx_a, ry_a, rz_a = {}, {}, {}
+            local sc_a, al_a = {}, {}
+
+            for i = 1, n_pieces do
+                local p = pieces[i]
+                local u = clamp_safe(0.5 + (p.x + p.dx) * inv_tw, 0.0, 1.0)
+                local v = clamp_safe(0.5 + (p.y + p.dy) * inv_th, 0.0, 1.0)
+                local rank = (i - 1) * inv_rank
+                if rev_delay then rank = 1.0 - rank end
+                local t = cur_time - rank * abs_delay
+                local amount = amt_base
+                if t < 0.0 then
+                    amount = 0.0
+                elseif inv_ramp > 0.0 then
+                    local r = t * inv_ramp
+                    if r > 1.0 then r = 1.0 end
+                    if d_ease ~= 0 then r = finite(B.motion_ease(o, r, 1, d_ease), r) end
+                    amount = amount * r
+                end
+
+                local vx, vy, vz, m
+                if d_mode == 1 then
+                    m = math_sin(TWO_PI * (d_speed * t - d_freq * (u + 0.5 * v)) + d_phase)
+                    vx, vy, vz = m, m, m
+                elseif d_mode == 5 then
+                    m = clamp_safe(2.0 * finite(B.fbm3(d_freq * u, d_freq * v, d_speed * t, 4), 0.0), -1.0, 1.0)
+                    vx, vy, vz = m, m, m
+                elseif d_mode == 6 then
+                    local k = math_floor(3.0 * u)
+                    m = (k <= 0) and band1 or ((k == 1) and band2 or band3)
+                    vx, vy, vz = m, m, m
+                elseif d_mode == 7 then
+                    m = band1
+                    vx, vy, vz = m, m, m
+                else
+                    local r = sample_r[i]
+                    local g = sample_g[i]
+                    local b = sample_b[i]
+                    m = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                    if d_rgb then
+                        vx, vy, vz = r, g, b
+                    else
+                        vx, vy, vz = m, m, m
+                    end
+                end
+
+                vx, vy, vz = vx * amount, vy * amount, vz * amount
+                local mag = math_abs(m * amount) * 0.01
+                ox_a[i] = vx * d_x
+                oy_a[i] = vy * d_y
+                oz_a[i] = vz * d_z
+                rx_a[i] = vx * d_rx
+                ry_a[i] = vy * d_ry
+                rz_a[i] = vz * d_rz
+                local sc = 1.0 + d_zoom * mag
+                sc_a[i] = (sc > 0.0) and sc or 0.0
+                al_a[i] = clamp_safe(1.0 - d_fade * mag, 0.0, 1.0)
+            end
+
+            dx, dy, dz = ox_a, oy_a, oz_a
+            drx, dry, drz = rx_a, ry_a, rz_a
+            dscale, dalpha = sc_a, al_a
+            return true
+        end
+
+        local ok_s, done_s = pcall(sample_all)
+        if save_key then
+            assert(o.copybuffer("object", save_key), "Cannot restore card source")
+        end
+        if ok_s and done_s then has_dance = true end
+    end
+end
+
+if not has_dance and n_pieces == 1 and kind < 7 then return end
+
+local factor = (kind >= 3) and ((quality == 2) and 4 or ((quality == 1) and 2 or 1)) or 1
+local solid = (kind < 7 and spacing == 1.0) or (kind == 13 and split_opts.gap == 0)
+if solid and not has_dance then factor = 1 end
+
+local function render_cut(verts, width, height)
+    local n = factor
+    while n > 1 and (width * n > maxw or height * n > maxh) do n = n * 0.5 end
+    local draw_verts = verts
+    if n > 1 then
+        draw_verts = {}
+        for i = 1, #verts do
+            local v = verts[i]
+            draw_verts[i] = { v[1] * n, v[2] * n, 0, v[4], v[5] }
+        end
+    end
+    local rw, rh = width * n, height * n
+    o.setoption("drawtarget", "tempbuffer", rw, rh)
+    o.clearbuffer("tempbuffer", rw, rh)
+    o.drawpoly(draw_verts, 3, 1)
+    o.copybuffer("object", "tempbuffer")
+    while n > 1 do
+        n = n * 0.5
+        local dw, dh = width * n, height * n
+        local a, b = dw * 0.5, dh * 0.5
+        o.setoption("drawtarget", "tempbuffer", dw, dh)
+        o.clearbuffer("tempbuffer", dw, dh)
+        o.drawpoly({ { -a, -b, 0, 0, 0 }, { a, -b, 0, 1, 0 }, { a, b, 0, 1, 1 }, { -a, b, 0, 0, 1 } }, 4, 1)
+        o.copybuffer("object", "tempbuffer")
+    end
+    o.setoption("drawtarget", "framebuffer")
+end
+
+-- Build 3D rotated card triangles around each card's own centroid (p.dx, p.dy) using AviUtl2's Z->Y->X Euler order.
+local function build_card_verts(p, cox, coy, coz, rx_deg, ry_deg, rz_deg, sc)
+    local cx = math_cos(rx_deg * DEG2RAD)
+    local sx = math_sin(rx_deg * DEG2RAD)
+    local cy = math_cos(ry_deg * DEG2RAD)
+    local sy = math_sin(ry_deg * DEG2RAD)
+    local cz = math_cos(rz_deg * DEG2RAD)
+    local sz = math_sin(rz_deg * DEG2RAD)
+    local m11 =  cy * cz * sc
+    local m12 = -cy * sz * sc
+    local m21 = (cx * sz + sx * sy * cz) * sc
+    local m22 = (cx * cz - sx * sy * sz) * sc
+    local m31 = (sx * sz - cx * sy * cz) * sc
+    local m32 = (sx * cz + cx * sy * sz) * sc
+    local pdx, pdy = p.dx, p.dy
+    local pverts = p.verts
+    local nv = #pverts
+    local verts = {}
+    for k = 1, nv do
+        local v = pverts[k]
+        local vx = v[1] - pdx
+        local vy = v[2] - pdy
+        local vz = coz + m31 * vx + m32 * vy
+        if vz < -1000.0 then vz = -1000.0 end
+        verts[k] = {
+            cox + m11 * vx + m12 * vy,
+            coy + m21 * vx + m22 * vy,
+            vz,
+            v[4],
+            v[5],
+        }
+    end
+    return verts
+end
+
+if is_filter then
+    -- Filter / direct-draw mode: keep input dimensions, sort overlapping cards back-to-front
+    -- along the active 3D camera view axis (falling back to +Z when no camera is active),
+    -- and disable backface culling during card submission so rotated cards remain double-sided.
+    if has_dance then
+        local lx, ly, lz = 0.0, 0.0, 1.0
+        local cam_active = false
+        if raw_type(o.getoption) == "function" then
+            local ok_cm, cm = pcall(o.getoption, "camera_mode")
+            if ok_cm and (cm == 1 or cm == 2) then
+                local ok_cp, cp = pcall(o.getoption, "camera_param")
+                if ok_cp and raw_type(cp) == "table" then
+                    local fx = finite(cp.tx, 0.0) - finite(cp.x, 0.0)
+                    local fy = finite(cp.ty, 0.0) - finite(cp.y, 0.0)
+                    local fz = finite(cp.tz, 0.0) - finite(cp.z, -1024.0)
+                    local flen = math_sqrt(fx * fx + fy * fy + fz * fz)
+                    if flen > 1e-6 then
+                        local inv_f = 1.0 / flen
+                        lx, ly, lz = fx * inv_f, fy * inv_f, fz * inv_f
+                        cam_active = true
+                    end
+                end
+            end
+        end
+
+        if cam_active then
+            local orx = finite(o.rx, 0.0)
+            local ory = finite(o.ry, 0.0)
+            local orz = finite(o.rz, 0.0)
+            if orx ~= 0.0 or ory ~= 0.0 or orz ~= 0.0 then
+                local rcx, rsx = math_cos(orx * DEG2RAD), math_sin(orx * DEG2RAD)
+                local rcy, rsy = math_cos(ory * DEG2RAD), math_sin(ory * DEG2RAD)
+                local rcz, rsz = math_cos(orz * DEG2RAD), math_sin(orz * DEG2RAD)
+                local y1 =  ly * rcx + lz * rsx
+                local z1 = -ly * rsx + lz * rcx
+                local x2 =  lx * rcy - z1 * rsy
+                local z2 =  lx * rsy + z1 * rcy
+                lx =  x2 * rcz + y1 * rsz
+                ly = -x2 * rsz + y1 * rcz
+                lz =  z2
+            end
+        end
+
+        local card_ox, card_oy, card_depth, order = {}, {}, {}, {}
+        for i = 1, n_pieces do
+            local p = pieces[i]
+            local cox = (p.x + p.dx) * spacing + dx[i]
+            local coy = (p.y + p.dy) * spacing + dy[i]
+            local coz = dz[i]
+            card_ox[i] = cox
+            card_oy[i] = coy
+            card_depth[i] = cox * lx + coy * ly + coz * lz
+            order[i] = i
+        end
+
+        local function depth_back_to_front(a, b)
+            local da, db = card_depth[a], card_depth[b]
+            if da == db then return a < b end
+            return da > db
+        end
+        table_sort(order, depth_back_to_front)
+
+        local prev_cull = nil
+        if raw_type(o.getoption) == "function" then
+            local ok_c, cv = pcall(o.getoption, "culling")
+            if ok_c and cv ~= nil then prev_cull = cv end
+        end
+        o.setoption("drawtarget", "tempbuffer", w, h)
+        o.clearbuffer("tempbuffer", w, h)
+        o.setoption("culling", 0)
+        for k = 1, n_pieces do
+            local idx = order[k]
+            local al = dalpha[idx]
+            local sc = dscale[idx]
+            local coz = dz[idx]
+            if al > 0.0 and sc > 0.0 and coz > -1020.0 then
+                o.drawpoly(build_card_verts(pieces[idx], card_ox[idx], card_oy[idx], coz, drx[idx], dry[idx], drz[idx], sc), 3, al)
+            end
+        end
+        if prev_cull ~= nil then o.setoption("culling", prev_cull) end
+        o.copybuffer("object", "tempbuffer")
+        o.setoption("drawtarget", "framebuffer")
+        return
+    end
+
+    if solid then return end
+    local batch, bn = {}, 0
+    for i = 1, n_pieces do
+        local p = pieces[i]
+        local px = p.x * spacing + p.dx * (spacing - 1.0)
+        local py = p.y * spacing + p.dy * (spacing - 1.0)
+        local pverts = p.verts
+        for k = 1, #pverts do
+            local v = pverts[k]
+            bn = bn + 1
+            batch[bn] = { v[1] + px, v[2] + py, 0, v[4], v[5] }
+        end
+    end
+    render_cut(batch, w, h)
+    return
+end
+
+-- Multi-object mode: snapshot all transform properties before cutting, give every card
+-- an isolated buffer + its own center pivot (p.dx, p.dy) so subsequent independent filters
+-- (blur, glow, color shift, drop shadow) apply cleanly per card without clipping, drift,
+-- or cross-card state leakage, then strictly restore parent object state after multiobject.
+local ox     = finite(o.ox, 0.0)
+local oy     = finite(o.oy, 0.0)
+local oz     = finite(o.oz, 0.0)
+local cx     = finite(o.cx, 0.0)
+local cy     = finite(o.cy, 0.0)
+local has_cz = raw_type(o.cz) == "number"
+local cz     = has_cz and finite(o.cz, 0.0) or 0.0
+local rx     = finite(o.rx, 0.0)
+local ry     = finite(o.ry, 0.0)
+local rz     = finite(o.rz, 0.0)
+local zoom   = finite(o.zoom, 1.0)
+local alpha  = finite(o.alpha, 1.0)
+
+local src = "cache:aul2_pieces_" .. tostring(o.effect_id or 0)
+if w ~= tw or h ~= th then
+    o.setoption("drawtarget", "tempbuffer", tw, th)
+    o.clearbuffer("tempbuffer", tw, th)
+    o.draw()
+    o.copybuffer(src, "tempbuffer")
+    o.setoption("drawtarget", "framebuffer")
+else
+    o.copybuffer(src, "object")
+end
+
+local function render_piece(idx)
+    local p = pieces[idx]
+    o.copybuffer("object", src)
+    render_cut(p.verts, p.w, p.h)
+    local px = ox + (p.x + p.dx - cx) * spacing
+    local py = oy + (p.y + p.dy - cy) * spacing
+    o.cx = p.dx
+    o.cy = p.dy
+    if has_cz then o.cz = 0.0 end
+    if has_dance then
+        o.ox    = px + dx[idx]
+        o.oy    = py + dy[idx]
+        o.oz    = (oz - cz) + dz[idx]
+        o.rx    = rx + drx[idx]
+        o.ry    = ry + dry[idx]
+        o.rz    = rz + drz[idx]
+        o.zoom  = zoom * dscale[idx]
+        o.alpha = alpha * dalpha[idx]
+    else
+        o.ox    = px
+        o.oy    = py
+        o.oz    = oz - cz
+        o.rx    = rx
+        o.ry    = ry
+        o.rz    = rz
+        o.zoom  = zoom
+        o.alpha = alpha
+    end
+end
+
+local function restore_state()
+    o.ox, o.oy, o.oz = ox, oy, oz
+    o.cx, o.cy = cx, cy
+    if has_cz then o.cz = cz end
+    o.rx, o.ry, o.rz = rx, ry, rz
+    o.zoom, o.alpha = zoom, alpha
+end
+
+if n_pieces == 1 then
+    render_piece(1)
+    if has_dance then return end
+    restore_state()
+    return
+end
+
+-- The next effect runs once per child. Preserve centroids, never image buffers.
+local points = {}
+for i = 1, n_pieces do
+    local p = pieces[i]
+    points[i] = { p.x, p.y, p.w, p.h, p.dx, p.dy }
+end
+B.bus.raw().split_pieces = B.bus.stamp_render({
+    id = o.id, layer = o.layer, num = n_pieces, points = points,
+    kind = kind, spacing = spacing, ox = ox, oy = oy,
+    isolate = isolate,
+}, o)
+
+local function run_child()
+    local idx = math_floor(finite(o.index, 0)) + 1
+    if idx >= 1 and idx <= n_pieces then
+        render_piece(idx)
+    end
+end
+
+local ok_mo, err_mo = pcall(o.multiobject, n_pieces, run_child)
+restore_state()
+if not ok_mo then error(err_mo, 0) end
 
 @分割登場
 --hidemenu
@@ -5886,31 +8252,123 @@ end
 --information:Aul2Box 円移動・複数回転・CRランダム軌道・層間同期多層振動・9スライスパス変形・3D軌跡帯貼付
 --label:Aul2Box\動き演出
 --require:2003500
---select@or_mode:動作種=0,円移動=0,複数回転=1,ランダム軌道=2,振動強化=3,パス変形=4,軌跡帯貼付=5
+--select@or_mode:動作種=0,円移動=0,複数回転=1,ランダム軌道=2,振動強化=3,パス変形=4,軌跡帯貼付=5,円周強調=6,両面ランダム配置=7
 --group@grp_or_mov:基本軌道,true
---track@or_rad:半径振幅,-2000,2000,220,1
+--track@or_rad:半径振幅,-2000,2500,220,1
 --hide@or_rad:or_mode==1
+--hide@or_rad:or_mode==7
 --track@or_spd:速度,-2000,2000,180,1
---hide@or_spd:or_mode>1
---track@or_cnt:個数分割,1,100,12,1
+--hide@or_spd:or_mode==2
+--hide@or_spd:or_mode==3
+--hide@or_spd:or_mode==4
+--hide@or_spd:or_mode==5
+--hide@or_spd:or_mode==6
+--track@or_cnt:個数分割,0,1000,12,1
 --hide@or_cnt:or_mode==0
 --hide@or_cnt:or_mode==3
+--hide@or_cnt:or_mode==6
 --track@or_rng:回転範囲,0,1000,180,1
 --hide@or_rng:or_mode==0
---hide@or_rng:or_mode>3
+--hide@or_rng:or_mode==4
+--hide@or_rng:or_mode==5
+--hide@or_rng:or_mode==6
 --track@or_zamp:Z振幅,0,1000,120,1
 --hide@or_zamp:or_mode<2
---track@or_scmin:最小拡大,5,100,45,1
+--hide@or_zamp:or_mode>5
+--track@or_scmin:最小拡大,0,100,45,1
 --hide@or_scmin:or_mode==0
---hide@or_scmin:or_mode>2
---track@or_int:間隔周期,0.05,5,0.6,0.02
+--hide@or_scmin:or_mode==3
+--hide@or_scmin:or_mode==4
+--hide@or_scmin:or_mode==5
+--hide@or_scmin:or_mode==6
+--track@or_int:間隔周期,0,5,0.6,0.01
 --hide@or_int:or_mode<2
+--hide@or_int:or_mode>5
 --check@or_inw:進行向き,1
 --hide@or_inw:or_mode==1
 --hide@or_inw:or_mode==3
+--hide@or_inw:or_mode==7
+--check@or_classic:旧版の乱数と軌道,0
+--hide@or_classic:or_mode==0
+--hide@or_classic:or_mode==4
+--hide@or_classic:or_mode==5
 --track@or_seed:シード,1,9999,101,1
 --hide@or_seed:or_mode==0
---hide@or_seed:or_mode>3
+--hide@or_seed:or_mode==4
+--hide@or_seed:or_mode==5
+--hide@or_seed:or_mode==6
+--track@or_delay:個別時差秒,-60,60,7.7,0.01
+--hide@or_delay:or_mode~=2
+--track@or_opmin:最小不透明度,0,100,100,1
+--hide@or_opmin:or_mode~=2
+--track@or_roll:揺れ角度,0,360,0,1
+--hide@or_roll:or_mode~=2
+--hide@or_roll:or_inw==1
+--track@or_scope:軌道の範囲 (%),0,100,100,1
+--hide@or_scope:or_mode~=2
+--hide@or_scope:or_inw==1
+--hide@or_scope:or_classic==0
+--group@grp_or_sector:強調範囲,true
+--hide@grp_or_sector:or_mode~=6
+--track@or_offset:配置開始角,-720,720,0,0.1
+--hide@or_offset:or_mode~=6
+--track@or_center:強調中心角,-1280,1280,0,0.1
+--hide@or_center:or_mode~=6
+--track@or_width:強調半幅,0,1280,30,0.1
+--hide@or_width:or_mode~=6
+--track@or_bias:非強調半径差,-1,2000,100,1
+--hide@or_bias:or_mode~=6
+--track@or_mix:適用率,0,100,100,1
+--hide@or_mix:or_mode~=6
+--check@or_alpha:非強調部を透過,1
+--hide@or_alpha:or_mode~=6
+--track@or_fade:非強調透明度,0,100,100,1
+--hide@or_fade:or_mode~=6
+--hide@or_fade:or_alpha==0
+--track@or_turn:個別回転加算,-720,720,0,1
+--hide@or_turn:or_mode~=6
+--hide@or_turn:or_inw==0
+--check@or_opposite:対面も強調,0
+--hide@or_opposite:or_mode~=6
+--hide@or_opposite:or_classic==1
+--check@or_publish:旧版の設定を共有,0
+--hide@or_publish:or_mode~=6
+--hide@or_publish:or_classic==0
+--check@or_col_on:強調色を使う,1
+--hide@or_col_on:or_mode~=6
+--color@or_col:強調色,0xf4deb0
+--hide@or_col:or_mode~=6
+--hide@or_col:or_col_on==0
+--check@or_dim_on:非強調色を使う,0
+--hide@or_dim_on:or_mode~=6
+--color@or_dim:非強調色,0xcc333f
+--hide@or_dim:or_mode~=6
+--hide@or_dim:or_dim_on==0
+--track@or_soft:非強調ぼかし,0,100,0,0.1
+--hide@or_soft:or_mode~=6
+--group@grp_or_cards:両面カード設定,true
+--hide@grp_or_cards:or_mode~=7
+--select@or_card_phase:カードの処理=0,設定と描画=0,旧版A・設定を渡す=1,旧版B・設定を受け取って描画=2
+--hide@or_card_phase:or_mode~=7
+--hide@or_card_phase:or_classic==0
+--track@or_span:全軸の配置範囲,0,1000,100,1
+--hide@or_span:or_mode~=7
+--track@or_range_x:配置範囲X,0,1000,100,1
+--hide@or_range_x:or_mode~=7
+--check@or_spin_x:回転を許可X,0
+--hide@or_spin_x:or_mode~=7
+--track@or_range_y:配置範囲Y,0,1000,100,1
+--hide@or_range_y:or_mode~=7
+--check@or_spin_y:回転を許可Y,0
+--hide@or_spin_y:or_mode~=7
+--track@or_range_z:配置範囲Z,0,1000,0,1
+--hide@or_range_z:or_mode~=7
+--check@or_spin_z:回転を許可Z,1
+--hide@or_spin_z:or_mode~=7
+--file@or_flip_src:カード裏画像
+--hide@or_flip_src:or_mode~=7
+--check@or_mirror:裏画像の左右反転,0
+--hide@or_mirror:or_mode~=7
 --group@grp_or_shk:振動設定,true
 --hide@grp_or_shk:or_mode~=3
 --track@or_th:発動閾値,0,100,0,1
@@ -5921,25 +8379,34 @@ end
 --hide@or_sync:or_mode~=3
 --group@grp_or_pth:パス帯設定,true
 --hide@grp_or_pth:or_mode<4
+--hide@grp_or_pth:or_mode>5
 --check@or_stamp:スタンプ型,0
 --hide@or_stamp:or_mode<4
+--hide@or_stamp:or_mode>5
 --check@or_hist:移動履歴,0
 --hide@or_hist:or_mode<4
+--hide@or_hist:or_mode>5
 --track@or_trim0:前展開,0,100,0,0.2
 --hide@or_trim0:or_mode<4
+--hide@or_trim0:or_mode>5
 --track@or_trim1:後展開,0,100,100,0.2
 --hide@or_trim1:or_mode<4
+--hide@or_trim1:or_mode>5
 --track@or_cap:両端残し,0,40,18,0.5
 --hide@or_cap:or_mode<4
+--hide@or_cap:or_mode>5
 --hide@or_cap:or_mode~=4
 --hide@or_cap:or_stamp==1
 --track@or_tw:ひねり,-720,720,0,0.5
 --hide@or_tw:or_mode<4
+--hide@or_tw:or_mode>5
 --hide@or_tw:or_stamp==1
 --track@or_wid:帯幅倍率,10,400,100,0.5
 --hide@or_wid:or_mode<4
+--hide@or_wid:or_mode>5
 --value@or_pts:軌道点,{-300,60,0,-100,-120,80,120,120,-80,300,-40,0}
 --hide@or_pts:or_mode<4
+--hide@or_pts:or_mode>5
 --hide@or_pts:or_hist==1
 --group@grp_or_bck:裏面設定,false
 --hide@grp_or_bck:or_mode~=5
@@ -5963,6 +8430,25 @@ end
 --hide@or_bcol:or_mode~=5
 --hide@or_bcol:or_stamp==1
 --hide@or_bcol:or_bsrc~=1
+--check@or_gradient:裏面グラデーション,0
+--hide@or_gradient:or_mode~=5
+--hide@or_gradient:or_stamp==1
+--hide@or_gradient:or_bsrc~=1
+--color@or_bcol2:裏面の終端色,0xff0000
+--hide@or_bcol2:or_mode~=5
+--hide@or_bcol2:or_stamp==1
+--hide@or_bcol2:or_bsrc~=1
+--hide@or_bcol2:or_gradient==0
+--track@or_bmid:色の境界位置,1,200,100,0.1
+--hide@or_bmid:or_mode~=5
+--hide@or_bmid:or_stamp==1
+--hide@or_bmid:or_bsrc~=1
+--hide@or_bmid:or_gradient==0
+--track@or_bwidth:色の境界幅,0,200,100,0.1
+--hide@or_bwidth:or_mode~=5
+--hide@or_bwidth:or_stamp==1
+--hide@or_bwidth:or_bsrc~=1
+--hide@or_bwidth:or_gradient==0
 --group@grp_easing:動きの緩急,false
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
@@ -5979,6 +8465,32 @@ end
 --hide@ease_x2:ease_mode~=3
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
+
+--[[pixelshader@ps_mot_sector:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float4 focus;
+    float4 idle;
+    float2 delta;
+    float mirrorU;
+    float padding;
+};
+float4 ps_mot_sector(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    if (mirrorU > 0.5f) uv.x = 1.0f-uv.x;
+    float4 c = src.SampleLevel(smp,uv,0.0f);
+    if (any(delta != 0.0f)) {
+        c *= 0.227027027f;
+        c += 0.316216216f*(src.SampleLevel(smp,uv+delta*1.384615385f,0.0f)
+                         + src.SampleLevel(smp,uv-delta*1.384615385f,0.0f));
+        c += 0.070270270f*(src.SampleLevel(smp,uv+delta*3.230769231f,0.0f)
+                         + src.SampleLevel(smp,uv-delta*3.230769231f,0.0f));
+    }
+    c.rgb = lerp(c.rgb,idle.rgb*c.a,idle.a);
+    c.rgb = lerp(c.rgb,focus.rgb*c.a,focus.a);
+    return c;
+}
+]]
 
 local _abok, _ablib = pcall(require, "aul2box")
 local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
@@ -6041,13 +8553,13 @@ local function safe_gv(name, t_s, def)
     return def
 end
 
-local mode   = math_floor(safe_clamp(or_mode, 0, 5, 0) + 0.5)
-local rad_a  = safe_clamp(or_rad, -2000.0, 2000.0, 220.0)
+local mode   = math_floor(safe_clamp(or_mode, 0, 7, 0) + 0.5)
+local rad_a  = safe_clamp(or_rad, -2000.0, 2500.0, 220.0)
 local spd    = safe_clamp(or_spd, -2000.0, 2000.0, 180.0)
-local cnt    = math_floor(safe_clamp(or_cnt, 1, 100, 12) + 0.5)
+local cnt    = math_floor(safe_clamp(or_cnt, mode==7 and 0 or 1, mode==7 and 1000 or 100, 12) + 0.5)
 local rng_v  = safe_clamp(or_rng, 0.0, 1000.0, 180.0)
 local zamp   = safe_clamp(or_zamp, 0.0, 1000.0, 120.0)
-local scmin  = safe_clamp(or_scmin, 5.0, 100.0, 45.0) * 0.01
+local scmin  = safe_clamp(or_scmin, 0.0, 100.0, 45.0) * 0.01
 local int_s  = safe_clamp(or_int, 0.05, 5.0, 0.6)
 local th_v   = safe_clamp(or_th, 0.0, 100.0, 0.0) * 0.01
 local oct    = math_floor(safe_clamp(or_oct, 1, 6, 3) + 0.5)
@@ -6067,10 +8579,189 @@ local sd     = math_floor(safe_clamp(or_seed, 1, 9999, 101) + 0.5)
 local ok_motion, B = pcall(require, "aul2box")
 if not ok_motion then B = nil end
 local t_now  = safe_clamp(obj.time, 0.0, 1e6, 0.0)
-if (mode <= 3 or use_h) and ease_mode ~= 0 and B and B.motion_time then t_now = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) end
+if (mode <= 3 or mode == 7 or use_h) and ease_mode ~= 0 and B and B.motion_time then t_now = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) end
 local fps    = safe_clamp(obj.framerate, 1.0, 240.0, 60.0)
 
-if mode == 0 then
+local function sector_pixel(values)
+    if raw_type(obj.pixelshader)~="function" then return end
+    local pixel=B and B.render and B.render.pixel or function(o,...) return o.pixelshader(...) end
+    pixel(obj,"ps_mot_sector","object","object",values,"copy","clamp")
+end
+
+local classic=or_classic==1 and (mode==6 or type(obj.rand)=="function")
+-- Restore the legacy interval in hundredths before flooring the sample
+-- index. Dividing by seconds can move an exact knot to the previous span.
+local function old_phase(seconds)
+    local ticks=math_max(.01,or_int)*100
+    local nearest=math_floor(ticks+.5)
+    if math_abs(ticks-nearest)<1e-9 then ticks=nearest end
+    local t=seconds*100/ticks
+    local p=math_floor(t)
+    return p,t-p
+end
+local function old_points(seed,p,a,scale)
+    return obj.rand(-1000,1000,seed,p)/1000*a*scale,
+        obj.rand(-1000,1000,seed,p+1)/1000*a*scale,
+        obj.rand(-1000,1000,seed,p+2)/1000*a*scale,
+        obj.rand(-1000,1000,seed,p+3)/1000*a*scale
+end
+local function old_interp(t,x0,y0,x1,y1,x2,y2,x3,y3,z0,z1,z2,z3)
+    if type(obj.interpolation)=="function" then
+        local x,y,z
+        if z0 then x,y,z=obj.interpolation(t,x0,y0,z0,x1,y1,z1,x2,y2,z2,x3,y3,z3)
+        else x,y=obj.interpolation(t,x0,y0,x1,y1,x2,y2,x3,y3) end
+        if y and (not z0 or z) then return x,y,z end
+        -- Some runtimes expose only the scalar form of interpolation.
+        local interp=obj.interpolation
+        return interp(t,x0,x1,x2,x3),interp(t,y0,y1,y2,y3),z0 and interp(t,z0,z1,z2,z3)
+    end
+    return cr_interp(t,x0,x1,x2,x3),cr_interp(t,y0,y1,y2,y3),z0 and cr_interp(t,z0,z1,z2,z3)
+end
+if classic and mode==1 then
+    for i=0,math_min(cnt,50)-1 do
+        local function rotation(axis)
+            return obj.rand(0,360,i,axis)+obj.rand(-rng_v,rng_v,i,axis+3)*t_now*spd*.01
+        end
+        obj.draw(0,0,0,obj.rand(or_scmin,100,i,6)*.01,1,rotation(0),rotation(1),rotation(2))
+    end
+elseif classic and mode==2 then
+    local scale=inw and 1 or safe_clamp(or_scope,0,100,100)/100
+    local interp=type(obj.interpolation)=="function" and obj.interpolation or cr_interp
+    for i=0,cnt-1 do
+        local p,t=old_phase(t_now+i*or_delay)
+        local x0,x1,x2,x3=old_points(i,p,rad_a,scale)
+        local y0,y1,y2,y3=old_points(i+1,p,rad_a,scale)
+        local x,y,z,r
+        if inw then
+            x,y=old_interp(t,x0,y0,x1,y1,x2,y2,x3,y3)
+            local xx,yy=old_interp(t+1/fps,x0,y0,x1,y1,x2,y2,x3,y3)
+            z,r=0,math_atan2(yy-y,xx-x)*RAD2DEG+90
+        else
+            local z0,z1,z2,z3=old_points(i+2,p,zamp,scale)
+            local r0,r1,r2,r3=old_points(i+3,p,or_roll,scale)
+            x,y,z=old_interp(t,x0,y0,x1,y1,x2,y2,x3,y3,z0,z1,z2,z3)
+            r=interp(t,r0,r1,r2,r3)
+        end
+        local sc=1-obj.rand(0,1000,10+i,10)/1000*(100-or_scmin)/100
+        local alpha=1-obj.rand(0,1000,11+i,11)/1000*(100-or_opmin)/100
+        if not inw then r=r+obj.rand(-rng_v*.5,rng_v*.5,12+i,12) end
+        obj.draw(x,y,z,sc,alpha,0,0,r)
+    end
+elseif classic and mode==3 then
+    local seed=-sd-2-(sync_l and 0 or (obj.layer or 0)*97+(obj.index or 0)*31)
+    local x,y,r
+    if or_int<=0 then
+        x,y,r=obj.rand(-rad_a,rad_a,seed),obj.rand(-rad_a,rad_a,seed+1),obj.rand(-rng_v,rng_v,seed+2)
+    else
+        local p,t=old_phase(t_now)
+        local x0,x1,x2,x3=old_points(seed,p,rad_a,1)
+        local y0,y1,y2,y3=old_points(seed+1,p,rad_a,1)
+        local r0,r1,r2,r3=old_points(seed+2,p,rng_v,1)
+        x,y=old_interp(t,x0,y0,x1,y1,x2,y2,x3,y3)
+        r=(type(obj.interpolation)=="function" and obj.interpolation or cr_interp)(t,r0,r1,r2,r3)
+    end
+    obj.ox,obj.oy,obj.rz=obj.ox+x,obj.oy+y,obj.rz+r
+elseif mode == 6 then
+    if classic and (or_publish==1 or or_publish==true) and obj.layer~=nil then
+        if _G.CA==nil then _G.CA={} end
+        if type(_G.CA)=="table" then
+            _G.CA["layer"..obj.layer]={
+                af=or_mix,alpr=or_fade,dis=or_bias==-1 and "all" or or_bias,
+                blur=or_soft,colmCol=or_dim_on==1 and or_dim or nil,addrz=or_turn,isopp=or_opposite,
+            }
+        end
+    end
+    local angle=360/safe_clamp(obj.num,1,1e6,1)*safe_clamp(obj.index,0,1e6,0)+or_offset
+    -- CycleAffect compares absolute, unwrapped degrees. Its second branch
+    -- shifts both angles by 180, so only the modern mode adds a second peak.
+    local distance=math_abs(angle-or_center)
+    if not classic then
+        distance=math_abs((angle-or_center+180)%360-180)
+        if or_opposite==1 then distance=math_min(distance,180-distance) end
+    end
+    local focus=or_width>0 and math_max(0,1-distance/or_width) or 0
+    local weight=or_mix*0.01
+    local idle=1-focus
+    local radius=(rad_a-idle*(or_bias<0 and rad_a or or_bias))*weight
+    obj.ox=obj.ox*(1-weight)+radius*math_cos(angle*DEG2RAD)
+    obj.oy=obj.oy*(1-weight)+radius*math_sin(angle*DEG2RAD)
+    if or_alpha~=0 then obj.alpha=obj.alpha*(1-idle*weight*or_fade*0.01)
+    elseif classic then obj.alpha=obj.alpha+(1-obj.alpha)*weight end
+    if inw then obj.rz=obj.rz+(angle+90+or_turn)*weight end
+    local blur=idle*(classic and focus>0 and 1 or weight)*or_soft*0.25
+    local a=or_col_on==1 and focus*weight or 0
+    local b=or_dim_on==1 and (not classic or or_col_on==1) and idle*weight or 0
+    if obj.alpha>0 and (a+b+blur)>0 then
+        local fr,fg,fb=hex_rgb01(or_col)
+        local ir,ig,ib=hex_rgb01(or_dim)
+        local w,h=obj.getpixel()
+        if blur>0 then sector_pixel({0,0,0,0,0,0,0,0,blur/math_max(w,1),0,0,0}) end
+        sector_pixel({fr,fg,fb,a,ir,ig,ib,b,0,blur/math_max(h,1),0,0})
+    end
+elseif mode == 7 then
+    -- A is an explicit opt-in for the original global variable names.
+    -- Retain a snapshot for B so intervening effects can reuse short names.
+    if classic and or_card_phase==1 then
+        local function flag(v) return (v==1 or v==true) and 1 or 0 end
+        local p={n=cnt,w=or_span/100,v=spd/100,r=rng_v/100,
+            wx=or_range_x,wy=or_range_y,wz=or_range_z,s_min=100-or_scmin,
+            kx=flag(or_spin_x),ky=flag(or_spin_y),kz=flag(or_spin_z)}
+        for k,v in pairs(p) do _G[k]=v end
+        p.scene,p.frame=obj.scene_id,obj.frame
+        _G._AUL2_card_params=p
+        return
+    elseif classic and or_card_phase==2 then
+        local p=_G._AUL2_card_params
+        if not p or p.scene~=obj.scene_id or p.frame~=obj.frame then return end
+        cnt,or_span,spd,rng_v=p.n,p.w*100,p.v*100,p.r*100
+        or_range_x,or_range_y,or_range_z=p.wx,p.wy,p.wz
+        or_spin_x,or_spin_y,or_spin_z,or_scmin=p.kx,p.ky,p.kz,100-p.s_min
+    end
+    if cnt==0 then obj.alpha=0 return end
+    -- The legacy B pass evaluates the extents after loading the back.
+    -- Modern cards stay aligned even when the two image sizes differ.
+    local w,h=obj.getpixel()
+    local sx,sy=obj.screen_w+w,obj.screen_h+h
+    local function draw_faces(back)
+        local baseRz=obj.rz
+        if back and classic then
+            local bw,bh=obj.getpixel()
+            sx,sy=obj.screen_w+bw,obj.screen_h+bh
+            local ok,angle=pcall(obj.getvalue,"rz")
+            if ok then baseRz=safe_clamp(angle,-1e6,1e6,baseRz) end
+        end
+        for i=1,cnt do
+            local function pos(offset,extent,spread)
+                if classic then
+                    return (obj.rand(-extent,extent,-i,offset)*.005*or_span+obj.rand(-100,100,-i,offset+3)*.01*t_now*spd)*spread*.01
+                end
+                return ((hash01(i,offset,sd)-0.5)*extent*or_span*.01+(hash01(i,offset+3,sd)*2-1)*t_now*spd)*spread*0.01
+            end
+            local function spin(offset,active)
+                if active~=1 then return 0 end
+                if classic then return obj.rand(0,360,-i,offset)+obj.rand(-100,100,-i,offset+3)*t_now*rng_v*.01 end
+                return hash01(i,offset,sd)*360+(hash01(i,offset+3,sd)*2-1)*t_now*rng_v
+            end
+            local scale=classic and obj.rand(or_scmin,100,-i,6)*.01 or scmin+(1-scmin)*hash01(i,6,sd)
+            local rx,ry,rz=spin(7,or_spin_x),spin(8,or_spin_y),spin(9,or_spin_z)
+            if back then ry,rz=ry+180,-rz-2*baseRz end
+            obj.draw(pos(0,sx,or_range_x),pos(1,sy,or_range_y),pos(2,sx,or_range_z),scale,1,rx,ry,rz)
+        end
+    end
+    local buf="cache:aul2_or_card"
+    local saved=obj.getoption("culling")
+    local hasCopy=obj.copybuffer(buf,"object")~=false
+    if not classic then obj.setoption("culling",1) end
+    draw_faces(false)
+    if classic then obj.setoption("culling",1) end
+    if hasCopy and or_flip_src and or_flip_src~="" and B and not B.load_material(obj,or_flip_src) then
+        obj.copybuffer("object",buf)
+    end
+    if hasCopy and or_mirror==1 then sector_pixel({0,0,0,0,0,0,0,0,0,0,1,0}) end
+    draw_faces(true)
+    if hasCopy then obj.copybuffer("object",buf) end
+    obj.setoption("culling",saved or 0)
+elseif mode == 0 then
     -- Circular orbit
     local r = spd * t_now * 0.001
     local ang = TWO_PI * r
@@ -6091,7 +8782,7 @@ elseif mode == 2 then
     -- Smooth Catmull-Rom random 3D path + optional tangent steering
     local n_cp = math_max(1, math_min(100, cnt))
     local function eval_wander(i, t_eval)
-        local u = (t_eval + (i - 1) * 7.7) / math_max(int_s, 0.05)
+        local u = (t_eval + (i - 1) * safe_clamp(or_delay,-60,60,7.7)) / math_max(int_s, 0.05)
         local p = math_floor(u)
         local f = u - p
         local function kpt(k, ax) return (hash01(i * 97 + k, ax, sd) * 2.0 - 1.0) end
@@ -6114,9 +8805,14 @@ elseif mode == 2 then
                 end
             end
         else
+            local u=(t_now+(i-1)*safe_clamp(or_delay,-60,60,7.7))/int_s
+            local p=math_floor(u)
+            local function angle(j) return 2*hash01(i*97+p+j,4,sd)-1 end
             rrz = (hash01(i, 23, sd) * 2.0 - 1.0) * rng_v * 0.5
+                + safe_clamp(or_roll,0,360,0)*cr_interp(u-p,angle(0),angle(1),angle(2),angle(3))
         end
-        obj.draw(x, y, z, sc, 1.0, 0.0, 0.0, rrz)
+        local alpha = 1 - (1-safe_clamp(or_opmin,0,100,100)*0.01)*hash01(i,24,sd)
+        obj.draw(x, y, z, sc, alpha, 0.0, 0.0, rrz)
     end
 elseif mode == 3 then
     -- Multi-octave & Cross-Layer Lockstep Synced 3D Shake
@@ -6287,6 +8983,7 @@ else
     local fv, fvn = {}, 0
     local bv, bvn = {}, 0
     local bcv, bcvn = {}, 0
+    local gradient=bsrc==1 and (or_gradient==1 or or_gradient==true)
     local function get_edge(i)
         local p = sp_pts[i]
         local n, b = norms[i], binorms[i]
@@ -6306,12 +9003,22 @@ else
         local cross_z = (ax1 - ax0) * (bx0 - ax0) - (ay1 - ay0) * (by0 - ay0)
         local is_back = (mode == 5 and bsrc ~= 0 and cross_z < 0.0)
         if is_back then
-            if bsrc == 1 then
-                bcv[bcvn + 1] = { ax0, ay0, az0, br, bg, bb, 1.0 }
-                bcv[bcvn + 2] = { ax1, ay1, az1, br, bg, bb, 1.0 }
-                bcv[bcvn + 3] = { bx1, by1, bz1, br, bg, bb, 1.0 }
-                bcv[bcvn + 4] = { bx0, by0, bz0, br, bg, bb, 1.0 }
-                bcvn = bcvn + 4
+            if gradient then
+                -- V1 uses a 100px gradient texture parameterised by path
+                -- time. Rotate UVs instead of requesting a rotated filter.
+                local t0=trim0+(trim1-trim0)*(i-1)/n_seg
+                local t1=trim0+(trim1-trim0)*i/n_seg
+                bv[bvn+1]={ax0,ay0,az0,0,t0}
+                bv[bvn+2]={ax1,ay1,az1,0,t1}
+                bv[bvn+3]={bx1,by1,bz1,1,t1}
+                bv[bvn+4]={bx0,by0,bz0,1,t0}
+                bvn=bvn+4
+            elseif bsrc==1 then
+                bcv[bcvn+1]={ax0,ay0,az0,br,bg,bb,1}
+                bcv[bcvn+2]={ax1,ay1,az1,br,bg,bb,1}
+                bcv[bcvn+3]={bx1,by1,bz1,br,bg,bb,1}
+                bcv[bcvn+4]={bx0,by0,bz0,br,bg,bb,1}
+                bcvn=bcvn+4
             else
                 bv[bvn + 1] = { ax0, ay0, az0, u_prev, 0.0 }
                 bv[bvn + 2] = { ax1, ay1, az1, u_cur,  0.0 }
@@ -6331,6 +9038,11 @@ else
     if fvn >= 4 then obj.drawpoly(fv, 4, 1.0) end
     if bcvn >= 4 then
         obj.drawpoly(bcv, 4, 1.0)
+    elseif bvn>=4 and gradient then
+        obj.load("figure","四角形",0xffffff,100)
+        obj.effect("グラデーション","color",or_bcol,"color2",or_bcol2,
+            "中心Y",or_bmid-100,"幅",or_bwidth)
+        obj.drawpoly(bv,4,1)
     elseif bvn >= 4 then
         local cid = (raw_type(or_bcid) == "string" and or_bcid ~= "") and or_bcid or "ribbon_back"
         local source = "cache:" .. cid
@@ -6344,37 +9056,74 @@ end
 --information:Aul2Box 15パズル＆10種格子組替・フラット図形バースト・多層幾何ダイヤ切替
 --label:Aul2Box\動き演出
 --require:2003500
---select@pz_mode:演出種=0,パズル組替=0,図形バースト=1,多層幾何切=2
+--select@pz_mode:演出種=0,パズル組替=0,図形バースト=1,多層幾何切=2,ライト配列=3,単体マップ伸縮=4
+--figure@pz_light_shape:ライト形状,円
+--hide@pz_light_shape:pz_mode~=3
+--color@pz_light_col:ライト色,0xffff00
+--hide@pz_light_col:pz_mode~=3
+--track@pz_light_size:ライト直径,4,1024,100,1
+--hide@pz_light_size:pz_mode~=3
+--track@pz_light_gap:ライト間隔,0,500,50,1
+--hide@pz_light_gap:pz_mode~=3
+--track@pz_light_zoom:中央拡大率,0,4,1.5,0.01
+--hide@pz_light_zoom:pz_mode<3
+--track@pz_mesh:単体の分割数,5,50,10,1
+--hide@pz_mesh:pz_mode~=4
+--check@pz_square:旧版の正方形キャンバス,0
+--hide@pz_square:pz_mode~=4
+--check@pz_invert:明暗を反転,0
+--hide@pz_invert:pz_mode<3
+--track@pz_blur:伸縮後のぼかし,-1,100,-1,1
+--hide@pz_blur:pz_mode<3
+--track@pz_light_speed:ライト速度,-1000,1000,0,1
+--hide@pz_light_speed:pz_mode~=3
+--check@pz_light_stagger:段違い,0
+--hide@pz_light_stagger:pz_mode~=3
 --select@pz_pat:組替型=0,15パズル=0,入替=1,全集結=2,3D集結=3,円集結=4,Z波=5,三角抜=6,着色=7,回転列=8,3D反転=9
 --hide@pz_pat:pz_mode~=0
 --select@pz_bst:バースト種=0,四角バースト=0,扇形バースト=1,反復切抜=2
 --hide@pz_bst:pz_mode~=1
 --track@pz_prog:進行度,0,100,50,0.1
---track@pz_nx:横分割,2,16,4,1
---hide@pz_nx:pz_mode~=0
---track@pz_ny:縦分割,2,16,4,1
---hide@pz_ny:pz_mode~=0
+--hide@pz_prog:pz_mode>2
+--track@pz_nx:横分割,2,50,4,1
+--hide@pz_nx:pz_mode==1
+--hide@pz_nx:pz_mode==4
+--hide@pz_nx:pz_mode==2
+--track@pz_ny:縦分割,2,50,4,1
+--hide@pz_ny:pz_mode==1
+--hide@pz_ny:pz_mode==4
+--hide@pz_ny:pz_mode==2
 --track@pz_steps:手数個数,1,64,14,1
+--hide@pz_steps:pz_mode>2
 --hide@pz_steps:pz_mode==2
 --track@pz_amp:振幅距離,0,1000,180,1
+--hide@pz_amp:pz_mode>2
 --track@pz_inlay:内層数,1,12,4,1
 --hide@pz_inlay:pz_mode~=2
 --track@pz_outlay:外層数,1,12,4,1
 --hide@pz_outlay:pz_mode~=2
 --track@pz_ang:角度,-360,360,45,0.5
 --hide@pz_ang:pz_mode==0
+--hide@pz_ang:pz_mode==4
 --track@pz_asp:縦横比,20,300,100,0.5
 --hide@pz_asp:pz_mode==0
+--hide@pz_asp:pz_mode==4
 --select@pz_source:切替元=0,従来の自動選択=0,現在のオブジェクト=1,共有スロット=2,画像ファイル=3,参照レイヤー=4
---hide@pz_source:pz_mode~=2
+--hide@pz_source:pz_mode<2
+--check@pz_light_test:テスト配置（2列×3行）,0
+--hide@pz_light_test:pz_mode~=3
+--hide@pz_light_test:pz_source==0
+--check@pz_light_exact:高密度でも分割数を維持,0
+--hide@pz_light_exact:pz_mode~=3
+--hide@pz_light_exact:pz_source==0
 --track@pz_slot:後槽ID,0,16,0,1
---hide@pz_slot:pz_mode~=2
+--hide@pz_slot:pz_mode<2
 --hide@pz_slot:pz_source~=2
 --file@pz_file:切替画像
---hide@pz_file:pz_mode~=2
+--hide@pz_file:pz_mode<2
 --hide@pz_file:pz_source~=3
 --track@pz_file_layer:切替画像のレイヤー,1,10000,1,1
---hide@pz_file_layer:pz_mode~=2
+--hide@pz_file_layer:pz_mode<2
 --hide@pz_file_layer:pz_source~=4
 --select@pz_lfx:層効果=0,なし=0,ぼかし=1,モザイク=2,色ずらし=3
 --hide@pz_lfx:pz_mode~=2
@@ -6382,6 +9131,7 @@ end
 --hide@pz_lstr:pz_mode~=2
 --hide@pz_lstr:pz_lfx==0
 --colorlist@pz_cols:主色1|主色2|強調1|強調2,0x0f172a|0x38bdf8|0xf43f5e|0xfbbf24,8,position
+--hide@pz_cols:pz_mode>2
 --hide@pz_cols:pz_mode==0
 --check@pz_tint_override:着色用の配色,0
 --hide@pz_tint_override:pz_mode~=0
@@ -6391,28 +9141,40 @@ end
 --hide@pz_tint_cols:pz_pat~=7
 --hide@pz_tint_cols:pz_tint_override==0
 --track@pz_acc:強調比率,0,100,30,1
+--hide@pz_acc:pz_mode>2
 --hide@pz_acc:pz_mode==2
 --check@pz_elas:伸縮弾性,1
 --hide@pz_elas:pz_mode~=0
 --hide@pz_elas:pz_pat~=0
 --check@pz_rev:逆再生,0
+--hide@pz_rev:pz_mode>2
 --track@pz_seed:シード,1,9999,101,1
+--hide@pz_seed:pz_mode>2
 --hide@pz_seed:pz_mode==2
 --group@grp_easing:動きの緩急,false
+--hide@grp_easing:pz_mode>2
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:pz_mode>2
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:pz_mode>2
 --hide@ease_pick:ease_mode~=4
 --track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:pz_mode>2
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:pz_mode>2
 --hide@ease_slot:ease_mode~=2
 --track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:pz_mode>2
 --hide@ease_x1:ease_mode~=3
 --track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:pz_mode>2
 --hide@ease_y1:ease_mode~=3
 --track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:pz_mode>2
 --hide@ease_x2:ease_mode~=3
 --track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:pz_mode>2
 --hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_mot_diamcut:
@@ -6537,6 +9299,7 @@ float4 ps_mot_diamcut(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
 local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
+local _heavyfx = _abgpu and _abgpu.render and _abgpu.render.effect or function(o,...) return o.effect(...) end
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
@@ -6625,6 +9388,226 @@ end
 local w, h = obj.getpixel()
 if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 8192 and h >= 1 and h <= 8192) then return end
 
+if pz_mode == 3 or pz_mode == 4 then
+    local single=pz_mode==4
+    local d = single and w or safe_clamp(pz_light_size,4,1024,100)
+    -- An explicit light map follows the two-pass sampling rule of the
+    -- original light grid. Auto retains the existing radial overlay.
+    if single or (pz_source and pz_source>=1 and pz_source<=4) then
+        local function light_map()
+            if not _abgpu or not obj.getpixeldata then return end
+            local ok,ffi=pcall(require,"ffi")
+            if not ok then return end
+            local slot=math_floor(safe_clamp(pz_slot,0,16,0)+.5)
+            local src=_abgpu.resolve_map(obj,pz_source,slot,pz_file,pz_file_layer,"cache:aul2_pz_light")
+            if not src then return end
+            local anchor=pz_source==2 and _abgpu.bus.render_buffer(obj,slot)
+            local sx,sy=0,0
+            if anchor and anchor.x and anchor.y then
+                sx,sy=(obj.x or 0)-anchor.x,(obj.y or 0)-anchor.y
+            end
+            local sw=math_floor(safe_clamp(obj.screen_w,1,8192,w))
+            local sh=math_floor(safe_clamp(obj.screen_h,1,8192,h))
+            local factor=safe_clamp(pz_light_zoom,0,4,1.5)
+            if single then
+                -- The V1 preset uses width for both dimensions, even for
+                -- portrait sources. New instances retain the source aspect.
+                local expand=math_max(1,factor)
+                sw,sh=math_min(8192,math.ceil(w*expand)),math_min(8192,math.ceil(h*expand))
+                if pz_square==1 then sh=sw end
+            end
+            local exact=not single and (pz_light_exact==1 or pz_light_exact==true)
+            local pitch=d*(1+safe_clamp(pz_light_gap,0,500,50)*.01)
+            if not exact then pitch=math_max(pitch,sw/96,sh/96) end
+            local cols,rows=math.ceil(sw/pitch)+1,math.ceil(sh/pitch)+1
+            if single then cols,rows=1,1 end
+            local periodX,periodY=cols*pitch,rows*pitch
+            -- The old test array reduces the lamp count, not the wrap period.
+            if not single and pz_light_test==1 then cols,rows=2,3 end
+            -- Frame zero cancels in the original. Every later keyframe counts,
+            -- even a single-frame impulse in a long animated composition.
+            local frames=single and 0 or math_floor(safe_clamp(obj.frame,0,1e9,0))
+            local fps=safe_clamp(obj.framerate,1e-6,1e6,30)
+            local one=single or obj.getoption("section_num")==1
+            local fixedSpeed=one and obj.getoption("track_mode","pz_light_speed")==0
+            local fixedAngle=one and obj.getoption("track_mode","pz_ang")==0
+            local fixed=fixedSpeed and fixedAngle
+            local step=safe_clamp(pz_light_speed,-1000,1000,0)/10
+            local a=math.rad(safe_clamp(pz_ang,-360,360,0))
+            local dx,dy=math_cos(a),math_sin(a)
+            local vx,vy=0,0
+            if fixed then
+                vx,vy=step*frames*dx,step*frames*dy
+            else
+                for k=1,frames do
+                    local t=k/fps
+                    if not fixedSpeed then step=safe_clamp(obj.getvalue("track.pz_light_speed",t),-1000,1000,pz_light_speed)/10 end
+                    if not fixedAngle then
+                        a=math.rad(safe_clamp(obj.getvalue("track.pz_ang",t),-360,360,pz_ang))
+                        dx,dy=math_cos(a),math_sin(a)
+                    end
+                    vx,vy=vx+step*dx,vy+step*dy
+                end
+            end
+            local aspect=single and h/w or safe_clamp(pz_asp,20,300,100)*.01
+            local zoom=factor-1
+            local nx=math_floor(safe_clamp(pz_nx,2,50,10)+.5)
+            local ny=math_floor(safe_clamp(pz_ny,2,50,10)+.5)
+            if single then
+                nx=math_floor(safe_clamp(pz_mesh,5,50,10)+.5)
+                ny=nx
+            end
+            -- Limit the vertex scratch space on dense UHD grids.
+            local budget=math_sqrt(262144/(cols*rows*nx*ny))
+            if not exact and budget<1 then nx,ny=math_max(2,math_floor(nx*budget)),math_max(2,math_floor(ny*budget)) end
+            local inc=ny+2
+            local data,pw,ph=obj.getpixeldata(src,"rgba")
+            if not data or not pw or not ph or pw<=0 or ph<=0 or pw>16384 or ph>16384 then return end
+            if raw_type(data)~="userdata" and raw_type(data)~="cdata" then return end
+            local px=ffi.cast("const uint8_t*",data)
+            if px==nil then return end
+            local outer=_G._AUL2_PIX_PIN
+            _G._AUL2_PIX_PIN=data
+            local function sample(x,y)
+                x,y=math_floor(x),math_floor(y)
+                if x<0 or x>=pw or y<0 or y>=ph then return pz_invert==1 and factor or 1 end
+                local j=4*(y*pw+x)
+                if single or pz_invert==1 then
+                    local mono=(px[j]+px[j+1]+px[j+2])/3*(px[j+3]/255)
+                    if pz_invert==1 then mono=255-mono end
+                    return 1+mono*zoom/255
+                end
+                return 1+(px[j]+px[j+1]+px[j+2])*px[j+3]*zoom/(3*255*255)
+            end
+            -- Finish all reads of the host-owned pixel pointer before
+            -- loading the lamp texture. Dense arrays stream one lamp at a
+            -- time so their working memory does not scale with lamp count.
+            local pixels
+            if not single and (cols*rows*(nx+1)*(ny+1)>65536) then
+                pixels=ffi.new("uint8_t[?]",pw*ph*4)
+                ffi.copy(pixels,px,pw*ph*4)
+                px=pixels
+            end
+            local sums={}
+            for j=0,ny+1 do sums[j]=0 end
+            for i=1,nx+1 do sums[i*inc]=0 end
+            local function traverse(emit)
+                for r=1,rows do
+                    local cy=vy+pitch*(r-math.ceil(rows/2))
+                    cy=cy-math_floor(cy/periodY+.5)*periodY
+                    local shift=(pz_light_stagger==1 and r%2==0) and pitch*.5 or 0
+                    for c=1,cols do
+                        local cx=vx+pitch*(c-math.ceil(cols/2))
+                        local x=cx-shift
+                        x=x-math_floor(x/periodX+.5)*periodX+sx+pw*.5
+                        local y=cy+sy+ph*.5
+                        cx=cx-math_floor(cx/periodX+.5)*periodX-shift
+                        -- Integral sums give the clipped 5x5 neighbourhood at
+                        -- each node without special cases for edges or corners.
+                        for i=0,nx do
+                            local u=i*(d/nx)-d*.5
+                            local line=0
+                            for j=0,ny do
+                                local v=single and j*(h/ny)-h*.5 or (j*(d/ny)-d*.5)*aspect
+                                local s
+                                if single then
+                                    s=sample(u+sx+pw*.5,v+sy+ph*.5)
+                                    line=line+sample(s*u+sx+pw*.5,s*v+sy+ph*.5)
+                                else
+                                    s=sample(x+u,y+v)
+                                    line=line+sample(x+s*u,y+s*v)
+                                end
+                                sums[(i+1)*inc+j+1]=line+sums[i*inc+j+1]
+                            end
+                        end
+                        emit(cx,cy)
+                    end
+                end
+            end
+            local function scale(i,j)
+                local l,h=math_max(i-2,0)*inc,math_min(i+3,nx+1)*inc
+                local b,t=math_max(j-2,0),math_min(j+3,ny+1)
+                return (sums[h+t]-sums[h+b]-sums[l+t]+sums[l+b])/((h-l)/inc*(t-b))
+            end
+            local grid,scales={},{}
+            if not pixels then
+                traverse(function(cx,cy)
+                    grid[#grid+1],grid[#grid+2]=cx,cy
+                    for i=0,nx do for j=0,ny do scales[#scales+1]=scale(i,j) end end
+                end)
+            end
+            _G._AUL2_PIX_PIN=outer
+            local oldBlend=obj.getoption("blend") or "none"
+            local oldTarget=obj.getoption("drawtarget") or "framebuffer"
+            if oldTarget=="tempbuffer" then return end
+            if not single then obj.load("figure",pz_light_shape or "円",pz_light_col,d) end
+            obj.setoption("drawtarget","tempbuffer",sw,sh)
+            local function render_grid()
+                obj.clearbuffer("tempbuffer",sw,sh)
+                obj.setoption("blend","alpha_add")
+                local q,nodes,k={},{},0
+                local function lamp(cx,cy)
+                    for i=0,nx do
+                        for j=0,ny do
+                            k=k+1
+                            local r=(pixels and scale(i,j) or scales[k])*d
+                            local u,v=i/nx,j/ny
+                            nodes[i*inc+j]={cx+(u-.5)*r,cy+(v-.5)*r*aspect,0,u,v}
+                        end
+                    end
+                    for i=0,nx-1 do
+                        for j=0,ny-1 do
+                            local p=i*inc+j
+                            q[#q+1],q[#q+2]=nodes[p],nodes[p+inc]
+                            q[#q+1],q[#q+2]=nodes[p+inc+1],nodes[p+1]
+                            if #q>=16384 then obj.drawpoly(q,4,1); q={} end
+                        end
+                    end
+                end
+                if pixels then traverse(lamp)
+                else for n=1,#grid,2 do lamp(grid[n],grid[n+1]) end end
+                if #q>0 then obj.drawpoly(q,4,1) end
+            end
+            local success,err=pcall(render_grid)
+            obj.setoption("blend",oldBlend)
+            obj.setoption("drawtarget",oldTarget)
+            if not success then error(err) end
+            obj.copybuffer("object","tempbuffer")
+            local blur=safe_clamp(pz_blur,0,100,single and 5 or 7)
+            if not pz_blur or pz_blur<0 then blur=single and 5 or 7 end
+            if blur>0 then _heavyfx(obj,"ぼかし","範囲",blur) end
+            if not single then obj.draw() end
+        end
+        light_map()
+        return
+    end
+    local pitch = math.max(d*(1+pz_light_gap/100),w/96,h/96)
+    local a = math.rad(pz_ang)
+    local travel = (obj.frame or 0)*pz_light_speed/10
+    local dx,dy = (travel*math.cos(a))%pitch,(travel*math.sin(a))%(pitch*2)
+    local nx,ny = math.ceil(w/(2*pitch))+2,math.ceil(h/(2*pitch))+3
+    obj.draw()
+    obj.load("figure",pz_light_shape or "円",pz_light_col,d)
+    if pz_blur and pz_blur>0 then _heavyfx(obj,"ぼかし","範囲",pz_blur) end
+    local q={}
+    for j=-ny,ny do
+        local offset = dx-((pz_light_stagger==1 and j%2==0) and pitch/2 or 0)
+        for i=-nx,nx do
+            local x,y=i*pitch+offset,j*pitch+dy
+            local k=math.max(0,1-4*((x/w)^2+(y/h)^2))
+            local r=d*.5*(1+(pz_light_zoom-1)*(pz_invert==1 and 1-k*k or k*k))
+            local ry=r*pz_asp*.01
+            if math.abs(x)<w/2+r and math.abs(y)<h/2+ry then
+                q[#q+1]={x-r,y-ry,0,0,0}
+                q[#q+1]={x+r,y-ry,0,1,0}
+                q[#q+1]={x+r,y+ry,0,1,1}
+                q[#q+1]={x-r,y+ry,0,0,1}
+            end
+        end
+    end
+    if #q>0 then obj.drawpoly(q,4,1) end
+    return
+end
 local mode   = math_floor(safe_clamp(pz_mode, 0, 2, 0) + 0.5)
 local pat    = math_floor(safe_clamp(pz_pat, 0, 9, 0) + 0.5)
 local bst    = math_floor(safe_clamp(pz_bst, 0, 2, 0) + 0.5)
@@ -7018,8 +10001,6 @@ end
 --hide@ease_y2:dm_mode>1
 --hide@ease_y2:ease_mode~=3
 
-local _abok, _ablib = pcall(require, "aul2box")
-local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -7332,9 +10313,9 @@ end
 --track@tla_pos:位置%,0,100,100,0.1
 --hide@tla_pos:tla_mode==0
 --hide@tla_pos:tla_mode~=1
---track@tla_back:後ろ枚数,0,64,0,1
+--track@tla_back:後ろ枚数,0,100,0,1
 --hide@tla_back:tla_mode==0
---track@tla_front:手前枚数,0,64,0,1
+--track@tla_front:手前枚数,0,100,0,1
 --hide@tla_front:tla_mode==0
 --track@tla_gap:枚間隔%,0.2,30,4.0,0.1
 --hide@tla_gap:tla_mode==0
@@ -7343,6 +10324,11 @@ end
 --hide@tla_rel:tla_mode==0
 --group@grp_tla_kin:レイヤ軌跡設定,true
 --hide@grp_tla_kin:tla_mode~=2
+--select@tla_plane:進行平面=0,自動3D=0,XY=1,YX=2,YZ=3,ZY=4,ZX=5,XZ=6
+--hide@tla_plane:tla_mode~=2
+--select@tla_axis:進行回転軸=0,Z=0,X=1,Y=2
+--hide@tla_axis:tla_mode~=2
+--hide@tla_axis:tla_plane==0
 --track@tla_gap_ms:時間間隔ms,1,2000,50,1
 --hide@tla_gap_ms:tla_mode~=2
 --check@tla_mx:X追従,1
@@ -7389,8 +10375,6 @@ end
 --hide@ease_y2:tla_mode==2
 --hide@ease_y2:ease_mode~=3
 
-local _abok, _ablib = pcall(require, "aul2box")
-local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_abs   = math.abs
 local math_atan2 = math.atan2
@@ -7542,8 +10526,8 @@ if mode == 0 then
 elseif mode == 2 then
     -- Mode 2: Cross-Layer Kinematic Trajectory Placement reading _G._AUL2_BUS.kinematics[slot]
     local slot     = safe_int(tla_slot, 1, 16, 1)
-    local n_back   = safe_int(tla_back, 0, 64, 0)
-    local n_front  = safe_int(tla_front, 0, 64, 0)
+    local n_back   = safe_int(tla_back, 0, 100, 0)
+    local n_front  = safe_int(tla_front, 0, 100, 0)
     local gap_ms   = safe_num(tla_gap_ms, 1.0, 2000.0, 50.0)
     local use_rel  = (tla_rel and tla_rel ~= 0)
     local mask_x   = (tla_mx == nil or tla_mx ~= 0)
@@ -7637,7 +10621,15 @@ elseif mode == 2 then
         local orx, ory, orz = krx, kry, krz
         if orient then
             local h2 = vx * vx + vy * vy
-            if h2 > 1e-6 then
+            if tla_plane>0 then
+                local x,y=vx,vy
+                if tla_plane>=5 then x,y=vz,vx
+                elseif tla_plane>=3 then x,y=vy,vz end
+                local angle=(math_atan2(y,x)*RAD2DEG+90)*(tla_plane%2==0 and -1 or 1)+ang_off
+                if tla_axis==1 then orx=angle
+                elseif tla_axis==2 then ory=angle
+                else orz=angle end
+            elseif h2 > 1e-6 then
                 orz = math_atan2(vy, vx) * RAD2DEG + ang_off
                 orx = -math_atan2(vz, math_sqrt(h2)) * RAD2DEG
             end
@@ -7654,6 +10646,7 @@ elseif mode == 2 then
             obj.oz = safe_num(obj.oz, -1e6, 1e6, 0.0) + dz
             if orient then
                 obj.rx = safe_num(obj.rx, -1e5, 1e5, 0.0) + orx
+                obj.ry = safe_num(obj.ry, -1e5, 1e5, 0.0) + ory
                 obj.rz = safe_num(obj.rz, -1e5, 1e5, 0.0) + orz
             end
         end
@@ -7681,17 +10674,105 @@ else
     local slot    = safe_int(tla_slot, 1, 16, 1)
     local pos_f   = safe_num(tla_pos, 0.0, 100.0, 100.0) * 0.01
     if ease_mode ~= 0 and B and B.motion_ease then pos_f = safe_num(B.motion_ease(obj, pos_f, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2), 0.0, 1.0, pos_f) end
-    local n_back  = safe_int(tla_back, 0, 64, 0)
-    local n_front = safe_int(tla_front, 0, 64, 0)
+    local n_back  = safe_int(tla_back, 0, 100, 0)
+    local n_front = safe_int(tla_front, 0, 100, 0)
     local gap_f   = safe_num(tla_gap, 0.2, 30.0, 4.0) * 0.01
     local use_rel = (tla_rel and tla_rel ~= 0)
 
     local bus = _G._AUL2_BUS and _G._AUL2_BUS.trackline and _G._AUL2_BUS.trackline[slot]
-    if raw_type(bus) ~= "table" or raw_type(bus.pts) ~= "table" or #bus.pts < 2 then
-        return
+    -- Use local data directly when the two effects share a Lua environment.
+    -- Otherwise accept only finite numeric fields from this exact render pass.
+    if global then
+        local function path_pass(o)
+            local info=o.getinfo
+            return table.concat({o.scene_id or 0,o.originframe or (o.frame_s or 0)+(o.frame or 0),
+                info and info("rendering_id") or 0,info and info("reference_frame")==true and 1 or 0},":").."|"
+        end
+        local pass=path_pass(obj)
+        local function read_path(data)
+            if raw_type(data)~="string" or #data>8388608 or data:sub(1,#pass)~=pass then return end
+            local first=data:find(";",#pass+1,true)
+            if not first or first>512 then return end
+            local vals={}
+            for v in data:sub(#pass+1,first-1):gmatch("[^,]+") do
+                local x=tonumber(v)
+                if not x or not (x>=-1e18 and x<=1e18) then return end
+                vals[#vals+1]=x
+            end
+            if #vals~=13 then return end
+            local n_vis,dense_n,flag,ox,oy,oz,total_len,s_start,span,wob_amp,wob_frq,grav_v,cur_t=unpack(vals)
+            if dense_n<1 or dense_n>65536 or dense_n%1~=0 or #data-first~=96*(dense_n+1)
+                or n_vis<1 or n_vis%1~=0 or n_vis>1e10 or total_len<1 then return end
+            local is3d=flag==1
+            local math_abs,math_sin,math_cos,math_max=math.abs,math.sin,math.cos,math.max
+            -- Four fixed-width double fields allow random access without
+            -- decoding the full arc table for every attached object.
+            local function number(offset)
+                local x=tonumber(data:sub(offset+1,offset+24))
+                return x and x>=-1e18 and x<=1e18 and x or 0
+            end
+            local function xyz(i)
+                local k=first+i*96
+                return number(k),number(k+24),number(k+48)
+            end
+            local function sample_arc(s)
+                if s<=0 then return xyz(0) end
+                if s>=1 then return xyz(dense_n) end
+                local target=s*total_len
+                local lo,hi=0,dense_n
+                local l0,l1=0,number(first+96*hi+72)
+                while lo+1<hi do
+                    local mid=math_floor((lo+hi)*.5)
+                    local d=number(first+96*mid+72)
+                    if d<=target then lo,l0=mid,d else hi,l1=mid,d end
+                end
+                local mix=l1>l0+1e-6 and (target-l0)/(l1-l0) or 0
+                local x,y,z=xyz(lo)
+                local a,b,c=xyz(hi)
+                return x+(a-x)*mix,y+(b-y)*mix,z+(c-z)*mix
+            end
+            local function sample_visible(i,n)
+                    local frac = i / n
+                    local sf = s_start + frac * span
+                    local x, y, z = sample_arc(sf)
+                    local tail_f = 1.0 - frac
+                    if wob_amp > 1e-3 then
+                        local w1s = math_sin(sf * wob_frq * 12.0 - cur_t * 6.0)
+                        local w2s = math_cos(sf * wob_frq * 19.0 + cur_t * 4.7)
+                        x = x + w1s * wob_amp * tail_f * 0.65
+                        y = y + w2s * wob_amp * tail_f
+                        if is3d then z = z + math_sin(sf * wob_frq * 15.0 + cur_t * 5.2) * wob_amp * tail_f * 0.65 end
+                    end
+                    if math_abs(grav_v) > 1e-3 then
+                        y = y + grav_v * tail_f * tail_f
+                    end
+                    return { x = x, y = y, z = z, t = frac, sf = sf }
+            end
+            local function at(i)
+                if i<1 or i>n_vis+1 then return nil end
+                local a=sample_visible(math_max(0,i-2),n_vis)
+                local p=sample_visible(i-1,n_vis)
+                local b=sample_visible(math_min(i,n_vis),n_vis)
+                local x,y,z=b.x-a.x,b.y-a.y,b.z-a.z
+                local len=math.sqrt(x*x+y*y+z*z)
+                if len<1e-6 then p.tx,p.ty,p.tz=1,0,0
+                else
+                    local inv=1/len
+                    p.tx,p.ty,p.tz=x*inv,y*inv,z*inv
+                end
+                return p
+            end
+            return {at=at,count=n_vis+1,is3d=is3d,ox=ox,oy=oy,oz=oz,pass=pass}
+        end
+        if raw_type(bus)~="table" or bus.pass~=pass then
+            bus=read_path(global["Aul2Box_track_"..slot])
+        end
     end
-    local pts = bus.pts
-    local np = #pts
+    if raw_type(bus)~="table" then return end
+    local pts=bus.pts
+    local at = raw_type(bus.at)=="function" and bus.at or nil
+    if not at and (raw_type(pts)~="table" or #pts<2) then return end
+    local np = at and bus.count or #pts
 
     local function sample_bus(frac)
         if frac < 0.0 then frac = 0.0 elseif frac > 1.0 then frac = 1.0 end
@@ -7699,7 +10780,7 @@ else
         local i0 = math_floor(fi)
         local i1 = math_min(np, i0 + 1)
         local a = fi - i0
-        local p0, p1 = pts[i0], pts[i1]
+        local p0, p1 = at and at(i0) or pts[i0], at and at(i1) or pts[i1]
         local x = p0.x + (p1.x - p0.x) * a
         local y = p0.y + (p1.y - p0.y) * a
         local z = p0.z + (p1.z - p0.z) * a
@@ -7754,6 +10835,121 @@ else
         if drawn == 0 then obj.alpha = 0.0 end
     end
 end
+
+@時間置換
+--information:Aul2Box Time Displacement
+--label:Aul2Box\動き演出
+--require:2003500
+--track@td_span:最大ずれ（フレーム）,0,120,4,1
+--select@td_dir:時間方向=0,過去から未来=0,過去から現在=1,現在から未来=2
+--track@td_step:標本間隔（フレーム）,1,32,1,1
+--select@td_filter:フレーム補間=1,最近傍=0,線形=1
+--group@td_group:時間マップ,true
+--select@td_source:マップ元=5,現在の画像=1,共有スロット=2,画像ファイル=3,別レイヤー=4,左から右=5,上から下=6,中心から外=7
+--track@td_slot:スロット,1,99,1,1
+--hide@td_slot:td_source~=2
+--file@td_file:マップ画像
+--hide@td_file:td_source~=3
+--track@td_layer:参照レイヤー,1,9999,1,1
+--hide@td_layer:td_source~=4
+--select@td_ch:参照成分=0,輝度=0,アルファ=1,赤=2,緑=3,青=4
+--hide@td_ch:td_source>4
+--check@td_inv:マップ反転,0
+--check@td_view:マップを表示,0
+
+--[[pixelshader@aul2_time_displace:
+Texture2D tdMap : register(t0);
+Texture2D previousSum : register(t1);
+Texture2D frameA : register(t2);
+Texture2D frameB : register(t3);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float mapType, channel, inverseMap, preview;
+    float beginIndex, endIndex, pairIndex, interpolateFrames;
+};
+float4 aul2_time_displace(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float m;
+    if (mapType > 6.5) m = length(uv - 0.5) * 1.41421356;
+    else if (mapType > 5.5) m = uv.y;
+    else if (mapType > 4.5) m = uv.x;
+    else {
+        float4 color = tdMap.SampleLevel(smp, uv, 0);
+        float3 rgb = color.rgb / max(color.a, 1e-6);
+        m = channel < 0.5 ? dot(rgb, float3(0.2126,0.7152,0.0722)) :
+            channel < 1.5 ? color.a : channel < 2.5 ? rgb.r : channel < 3.5 ? rgb.g : rgb.b;
+    }
+    m = saturate(inverseMap > 0.5 ? 1.0 - m : m);
+    if (preview > 0.5) return float4(m,m,m,1.0);
+    float idx = lerp(beginIndex, endIndex, m);
+    if (interpolateFrames < 0.5) idx = floor(idx + 0.5);
+    float2 weights = saturate(1.0 - abs(idx - float2(pairIndex, pairIndex + 1.0)));
+    float4 sum = previousSum.Load(int3(int2(pos.xy), 0));
+    if (weights.x > 0) sum += weights.x * frameA.SampleLevel(smp, uv, 0);
+    if (weights.y > 0) sum += weights.y * frameB.SampleLevel(smp, uv, 0);
+    return sum;
+}
+]]
+
+local B = require("aul2box")
+local function int(v,lo,hi,d)
+    v=tonumber(v)
+    if not v or not (v>=lo and v<=hi) then return d end
+    return math.floor(v+.5)
+end
+local function flag(v) return (v==1 or v==true) and 1 or 0 end
+local span, step = int(td_span,0,120,4), int(td_step,1,32,1)
+local w,h = obj.w,obj.h
+local view = flag(td_view)
+if w<1 or h<1 or (span==0 and view==0) then return end
+local src,acc,pair = "cache:__aul2_td_src","cache:__aul2_td_acc","cache:__aul2_td_pair"
+local function render()
+    local mode = int(td_source,1,7,5)
+    local map=src
+    if mode>=2 and mode<=4 then
+        map=B.resolve_map(obj,mode,int(td_slot,1,99,1),td_file,int(td_layer,1,9999,1),"cache:__aul2_td_map")
+        if not map then return false end
+    end
+    local dir = int(td_dir,0,2,0)
+    local n = math.max(1,math.ceil(span/step))
+    local first,last = dir==2 and 0 or -n,dir==1 and 0 or n
+    local params = {mode,int(td_ch,0,4,0),flag(td_inv),view,first,last,first,int(td_filter,0,1,1)}
+    if view==1 then
+        return B.render.pixel(obj,"aul2_time_displace","object",{map,src,src,src},params,"copy","clamp")~=false
+    end
+    local fps = tonumber(obj.framerate)
+    local file = obj.getvalue("動画ファイル","ファイル")
+    if type(file)~="string" or file=="" or not (fps and fps>0) then return false end
+    local t = tonumber(obj.time) or obj.frame/fps
+    local finish = math.max(0,(obj.totalframe-1)/fps)
+    -- Resolve the movie position on the object's own playback curve, including reverse playback.
+    -- The zero offset keeps the incoming image. Other offsets decode the original video.
+    local function fetch(i,save)
+        if i==0 or i>last then return src end
+        local when=math.min(finish,math.max(0,t+i*span/(n*fps)))
+        if math.abs(when-t)<1e-8 then return src end
+        local seconds=tonumber((obj.getvalue("動画ファイル","再生位置",when,0)))
+        if not seconds or not (seconds>=0 and seconds<1e8) then return nil end
+        local duration=obj.load("movie",file,seconds)
+        if not duration or duration==0 or obj.w<1 or obj.h<1 then return nil end
+        if not save then return "object" end
+        if obj.copybuffer(pair,"object")==false then return nil end
+        return pair
+    end
+    if obj.clearbuffer(acc,w,h)==false then return false end
+    -- Stream pairs instead of caching every frame. Only the two nearest indices contribute.
+    for i=first,last,2 do
+        local a=fetch(i,true)
+        if not a then return false end
+        local b=fetch(i+1,false)
+        if not b then return false end
+        params[7]=i
+        if B.render.pixel(obj,"aul2_time_displace",acc,{map,acc,a,b},params,"copy","clamp")==false then return false end
+    end
+    return obj.copybuffer("object",acc)~=false
+end
+if obj.copybuffer(src,"object")==false then return end
+local ok,done=pcall(render)
+if not ok or not done then obj.copybuffer("object",src) end
 
 @残像遅延
 --information:Aul2Box 残像と個別遅延

@@ -377,6 +377,8 @@ void mod_prepare_stabilizer(SCRIPT_MODULE_PARAM* p) {
         cmd.stab.strength      = tbl_f_default(p, "strength", 0.85f);
         cmd.stab.min_cutoff    = tbl_f_default(p, "min_cutoff", 0.45f);
         cmd.stab.beta          = tbl_f_any(p, "beta", 0.05f);
+        cmd.stab.grid_strength = tbl_f_any(p, "grid_strength", 0.f);
+        cmd.stab.automatic = tbl_b_any(p, "automatic", false);
         cmd.stab.stab_rotation = tbl_b_any(p, "stab_rotation", true);
         cmd.stab.stab_scale    = tbl_b_any(p, "stab_scale", false);
         cmd.stab.stab_shear    = tbl_b_any(p, "stab_shear", true);

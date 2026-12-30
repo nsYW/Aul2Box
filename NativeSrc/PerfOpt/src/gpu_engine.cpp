@@ -110,10 +110,21 @@ struct alignas(16) CBNoiseGrain {
     float    chroma;
     uint32_t seed;
     uint32_t frame;
-    float    pad0;
-    float    pad1;
+    uint32_t kind;
+    uint32_t output;
+    float    phase_x;
+    float    phase_y;
+    float    roughness;
+    float    stretch;
+    float    offset_x;
+    float    offset_y;
+    float    contrast;
+    float    threshold;
+    float    softness;
+    uint32_t invert;
+    float    pad[2];
 };
-static_assert(sizeof(CBNoiseGrain) == 48 && sizeof(CBNoiseGrain) % 16 == 0);
+static_assert(sizeof(CBNoiseGrain) == 96);
 
 struct alignas(16) CBReduceStats {
     uint32_t width;
@@ -1054,7 +1065,7 @@ bool OptGpuEngine::run_noise_grain_locked(
     CBNoiseGrain cb{};
     cb.width      = w;
     cb.height     = h;
-    cb.mode       = static_cast<uint32_t>(clamp_i(p.mode, 0, 3));
+    cb.mode       = static_cast<uint32_t>(clamp_i(p.mode, 0, 4));
     cb.octaves    = static_cast<uint32_t>(clamp_i(p.octaves, 1, 6));
     cb.strength   = clamp_f(p.strength, 0.0f, 4.0f);
     cb.scale      = clamp_f(p.scale, 1.0f, 512.0f);
@@ -1062,6 +1073,28 @@ bool OptGpuEngine::run_noise_grain_locked(
     cb.chroma     = clamp_f(p.chroma, 0.0f, 1.0f);
     cb.seed       = static_cast<uint32_t>(p.seed < 0 ? 0 : p.seed);
     cb.frame      = static_cast<uint32_t>(frame < 0 ? 0 : frame);
+    if (cb.mode == 4) {
+        // Reduce time before conversion to float. A seek by exactly N frames
+        // must yield identical phase bits, including for negative frame indices.
+        const int period = clamp_i(p.loop_frames, 0, 100000);
+        const double turns = period > 0
+            ? static_cast<double>((frame % period + period) % period) / period
+            : static_cast<double>(frame) * clamp_f(p.speed, 0.0f, 20.0f) / 180.0;
+        const double angle = 6.283185307179586 * std::fmod(
+            turns + std::fmod(static_cast<double>(p.evolution), 360.0) / 360.0, 1.0);
+        cb.phase_x   = static_cast<float>(std::cos(angle));
+        cb.phase_y   = static_cast<float>(std::sin(angle));
+        cb.kind      = static_cast<uint32_t>(clamp_i(p.kind, 0, 8));
+        cb.output    = static_cast<uint32_t>(clamp_i(p.output, 0, 3));
+        cb.roughness = clamp_f(p.roughness, 0.0f, 1.0f);
+        cb.stretch   = clamp_f(p.stretch, 0.125f, 8.0f);
+        cb.offset_x  = clamp_f(p.offset_x, -16384.0f, 16384.0f);
+        cb.offset_y  = clamp_f(p.offset_y, -16384.0f, 16384.0f);
+        cb.contrast  = clamp_f(p.contrast, 0.0f, 8.0f);
+        cb.threshold = clamp_f(p.threshold, 0.0f, 1.0f);
+        cb.softness  = clamp_f(p.softness, 0.0f, 1.0f);
+        cb.invert    = p.invert ? 1u : 0u;
+    }
 
     ID3D11ShaderResourceView*  srvs[1] = { src_srv };
     ID3D11UnorderedAccessView* uavs[1] = { dst_uav };

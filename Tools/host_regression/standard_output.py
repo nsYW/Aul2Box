@@ -1,6 +1,7 @@
 """Exercise the real group bridge, including descending and interleaved camera callbacks."""
 import argparse
 import contextlib
+import csv
 import hashlib
 import itertools
 import json
@@ -35,9 +36,11 @@ def check_profile(folder):
 
 def capture(folder, project, frames, draws, width=640, height=360, center=None, inspect_frame=None,
             expected_filters=(), expected_blends=(), expected_scripts=None, expected_fallbacks=0,
-            expected_native=None, expected_group=None):
+            expected_native=None, expected_group=None, hf64=False):
     check_profile(folder)
-    size = width * height * 3
+    if hf64 and center is not None:
+        raise ValueError("RGB8 center checks cannot be used with HF64")
+    size = width * height * (8 if hf64 else 3)
     if shutil.disk_usage(folder).free < frames * size + 96 * 1024**2:
         raise OSError("Insufficient free space for the current output")
     source = folder / "project.aup2"
@@ -48,6 +51,9 @@ def capture(folder, project, frames, draws, width=640, height=360, center=None, 
     start.wShowWindow = subprocess.SW_HIDE
     env = dict(os.environ, AUL2_QA_PORTABLE="1", AUL2_QA_SCENE_OUTPUT="1",
                TEMP=str(folder), TMP=str(folder), TMPDIR=str(folder))
+    env.pop("AUL2_QA_HF64", None)
+    if hf64:
+        env["AUL2_QA_HF64"] = "1"
     proc = subprocess.Popen([folder / "aviutl2.exe", source], cwd=folder, env=env, startupinfo=start)
     # A waiting permission dialog or a hung process still owns its output.
     # Never remove its files or terminate another instance of the editor.
@@ -62,6 +68,8 @@ def capture(folder, project, frames, draws, width=640, height=360, center=None, 
         expected = {"complete": frames, "video_frames": frames, "last_frame": frames - 1,
                     "width": width, "height": height, "snapshot": 1, "closed_output": 1,
                     "reset_isolated_scene": 1, "standard": draws, "fallback": expected_fallbacks}
+        if hf64:
+            expected["hf64"] = 1
         if expected_scripts is not None:
             expected["script"] = expected_scripts
         if expected_native is not None:
@@ -268,18 +276,24 @@ def verify_filters(folder):
         print(json.dumps(dict(case=key, changed_pixels=changed, max_channel_delta=peak, **stats)), flush=True)
 
 
-def benchmark(folder, rounds, pixels=False):
+BENCHMARKS = (
+    ("Builtin-Group", 640, 360, 180, 2),
+    ("Moving-Tiles", 1920, 1080, 46, 25),
+    ("Camera-Pair", 640, 360, 180, 2),
+    ("Depth60", 640, 360, 12, 60),
+)
+
+
+def benchmark(folder, rounds, pixels=False, only=None, pixel_report=None):
     check_profile(folder)
+    report = []
     if pixels:
         import numpy as np
     # Only the synthetic native control occupies the first layer. Keep the
     # object order, input and transform tracks identical for each A/B pair.
-    for name, width, height, frames, layers in (
-        ("Builtin-Group", 640, 360, 180, 2),
-        ("Moving-Tiles", 1920, 1080, 46, 25),
-        ("Camera-Pair", 640, 360, 180, 2),
-        ("Depth60", 640, 360, 12, 60),
-    ):
+    for name, width, height, frames, layers in BENCHMARKS:
+        if only and name != only:
+            continue
         auto = (DOCS / f"GfxCore-{name}.aup2").read_text(encoding="utf-8-sig")
         host = re.sub(r"(?m)^layer=(\d+)$", lambda m: f"layer={int(m[1])-1}", auto)
         times = {"host": [], "auto": []}
@@ -328,6 +342,10 @@ def benchmark(folder, rounds, pixels=False):
         pixel_stats = {}
         if pixels:
             counts, maximum, total, over_one = zip(*errors)
+            if len(errors) != frames:
+                raise RuntimeError(f"Incomplete frame comparison for {name}")
+            if pixel_report:
+                report.extend((name, i, *row) for i, row in enumerate(errors))
             pixel_stats = dict(changed_pixels=sum(counts), max_channel_delta=max(maximum),
                                mean_abs_delta=sum(total) / (3 * width * height * frames),
                                over_one=sum(over_one), first_center_rgb=centers)
@@ -335,6 +353,12 @@ def benchmark(folder, rounds, pixels=False):
                           "pixels": pixel_stats, "auto_draws": submitted, "fallback": fallbacks,
                           "video_us": times, "median_us": {
                               k: statistics.median(v) for k, v in times.items()}}), flush=True)
+    if pixel_report:
+        with pixel_report.open("x", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f, lineterminator="\n")
+            writer.writerow(("project", "frame", "changed_pixels", "max_channel_delta",
+                             "total_abs_delta", "over_one"))
+            writer.writerows(report)
 
 
 if __name__ == "__main__":
@@ -342,20 +366,28 @@ if __name__ == "__main__":
     parser.add_argument("--profile", type=Path, required=True, help="Prepared, trusted QA portable folder")
     parser.add_argument("--benchmark", type=int, default=0, metavar="ROUNDS",
                         help="Alternate paired native and automatic exports, then report video time")
+    parser.add_argument("--only", choices=[case[0] for case in BENCHMARKS],
+                        help="Run a single benchmark without changing the paired comparison")
     parser.add_argument("--pixels", action="store_true",
                         help="Measure absolute BGR differences on the first benchmark pair (requires NumPy)")
+    parser.add_argument("--pixel-report", type=Path,
+                        help="Save first-pair BGR differences for each frame to a new CSV (implies --pixels)")
     parser.add_argument("--filters", action="store_true",
                         help="Compare 46 stock effects and an A8 clipping pass (requires NumPy)")
     args = parser.parse_args()
     if args.filters and args.benchmark:
         parser.error("--filters and --benchmark are separate tests")
-    if args.pixels and not args.benchmark:
-        parser.error("--pixels requires --benchmark")
+    if args.pixel_report:
+        if args.pixel_report.exists():
+            parser.error("--pixel-report requires a new file")
+        args.pixels = True
+    if (args.pixels or args.only) and not args.benchmark:
+        parser.error("--pixels and --only require --benchmark")
     if args.benchmark < 0:
         parser.error("Rounds must be non-negative")
     if args.filters:
         verify_filters(args.profile.absolute())
     elif args.benchmark:
-        benchmark(args.profile.absolute(), args.benchmark, args.pixels)
+        benchmark(args.profile.absolute(), args.benchmark, args.pixels, args.only, args.pixel_report)
     else:
         verify(args.profile.absolute())

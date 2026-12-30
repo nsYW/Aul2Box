@@ -2,11 +2,11 @@
 
 ## Unified API quick start
 
-Use `B.common` for 24 common functions and `B.api` for 48 groups. Twelve groups also have direct shortcuts on `B`. Existing Lua functions and all 316 native registrations remain available.
+Use `B.common` for 24 common functions and `B.api` for 48 groups. Twelve groups also have direct shortcuts on `B`. Existing Lua functions and all 318 native registrations remain available.
 
-`local B = require("aul2box")` followed by `local obj = B.bind(obj)` routes supported `draw`, `drawpoly`, `effect`, `pixelshader` and `computeshader` calls through a local proxy. `B.unbind(obj)` returns the original object. Other scripts and the host VM remain unchanged. Unsupported inputs use the original method. A partial write raises an error to prevent a second draw.
+Use `obj.draw(...)` for single draws and `obj.effect(...)` for light effects. For batches, write `local B = require("aul2box")` then `local obj = B.bind(obj)`. Binding preserves these two host functions and handles multi-face `drawpoly` and sampling options. Standalone shader calls go directly to the host. `B.unbind(obj)` returns the host object. Partial native writes raise an error to prevent a second draw.
 
-Bound scripts keep using `obj.draw(...)` and `obj.drawpoly(...)`. Single objects can draw to the framebuffer with group transforms and back-face culling when the camera and clipping are off. Set sampling on the bound object (`clip`, `clamp`, `loop`, `mirror` or `dot`). Pass `"force"` as the third blend argument to override a non-normal object blend. Script-level `obj.setoption("blend", ...)` supports 13 framebuffer modes and five additional temporary-buffer modes. Explicit draws can occur mid-chain and only set `draw_state` on a successful receipt. Call `obj.effect()` first to run downstream effects. Use `B.motion("batch", ...)` for batched tile motion. Lua’s `math` functions still run in the current runtime.
+The six `vm_*` batch functions use C++20 with runtime AVX2 or SSE2 selection. The host runs Lua. Loading the library leaves JIT settings unchanged. Use `B.motion("batch", ...)` for batched easing. Call `B.render.effect(obj, name, ...)` explicitly for glow or large blurs. Native blur starts at range 16. Off-center radial blur requires at least 40 and a suitable image size.
 
 With the camera active, Mesh3D handles single-object `obj.draw` and textured or vertex-colored `obj.drawpoly`. Billboard options 1, 2 and 3 cancel yaw, yaw and pitch, or all three camera angles. A single card or triangle can use the 13 framebuffer modes. Special blends also support front-facing flat batches, disjoint tiles and isolated batches at varying depths. A varying-depth batch accepts up to 128 triangles or 64 quads. If the projected triangles cannot overlap, they share one draw. Otherwise the GPU sorts the fragments at each pixel. As the camera orbits, ordinary coplanar cards on higher-numbered timeline layers stay in front. Later draws win on the same layer. Distinct depths still determine occlusion. The host handles split cards in nested groups when their depth order is uncertain. Colors at coplanar overlaps may differ from the host.
 
@@ -64,7 +64,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.color` / `B.color` | `from_hex`, `to_hex`, `mix`, `delta`, `kelvin`, `lab`, `lch`, `srgb_to_linear`, `linear_to_srgb`, `rgb_to_oklab`, `oklab_to_rgb`, `rgb_to_oklch`, `oklch_to_rgb`, `rgb_to_jzazbz`, `jzazbz_to_rgb`, `ciede2000`, `transfer` |
 | `B.api.noise` / `B.noise` | `texture`, `simplex2`, `simplex3`, `curl2`, `curl3`, `fbm`, `ridged2`, `ridged3`, `worley`, `blue_noise_2d`, `curl_noise_2d`, `curl_noise_3d`, `curl_noise_3d_batch`, `gabor_noise`, `perlin_worley`, `phasor_noise`, `simplex2s_2d`, `simplex2s_2d_batch`, `simplex2s_3d`, `simplex2s_3d_batch`, `simplex2s_4d`, `turb_jordan`, `turb_swiss`, `worley_smin` |
 | `B.api.motion` / `B.motion` | `ease`, `preset`, `bezier`, `time`, `remaining`, `publish`, `slot`, `delay`, `cubic_bezier`, `bezier_lut`, `batch` |
-| `B.api.particle` / `B.particle` | `register`, `plexus`, `links`, `flight`, `boids_batch`, `integrate`, `create`, `emit`, `field`, `clear_fields`, `collider`, `step`, `boids`, `sph`, `ribbons`, `sort`, `stats`, `hash`, `render`, `prepare`, `prepare_clouds`, `prepare_fire_smoke` |
+| `B.api.particle` / `B.particle` | `register`, `plexus`, `animation`, `links`, `flight`, `boids_batch`, `integrate`, `create`, `emit`, `field`, `clear_fields`, `collider`, `step`, `boids`, `sph`, `ribbons`, `sort`, `stats`, `hash`, `render`, `prepare`, `prepare_clouds`, `prepare_fire_smoke` |
 | `B.api.physics` / `B.physics` | `create`, `body`, `plane`, `joint`, `step`, `bodies`, `raycast`, `destroy` |
 | `B.api.scene` / `B.scene` | `create`, `light`, `mesh`, `primitive`, `camera`, `render`, `camera_view`, `draw`, `host_view` |
 | `B.api.material` / `B.material` | `set`, `bake`, `ibl`, `brdf` |
@@ -98,7 +98,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.fluid` | `create`, `inject`, `obstacle`, `step`, `export`, `stats`, `helmholtz`, `vortex`, `frame`, `prepare`, `gpu`, `reaction` |
 | `B.api.mpm` | `create`, `image`, `rect`, `clear`, `info`, `render`, `step`, `prepare` |
 | `B.api.xpbd` | `create`, `cloth`, `rigid`, `soft`, `fracture`, `vertices`, `body`, `hash`, `step` |
-| `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `prepare_spectrum`, `prepare_chain`, `prepare_quads`, `prepare_shader`, `prepare_builtin`, `clear_vram` |
+| `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `prepare_spectrum`, `prepare_chain`, `prepare_quads`, `prepare_shader`, `prepare_builtin`, `lens_preset`, `clear_vram` |
 | `B.api.smart` | `inspect`, `prepare_anime4k`, `prepare_denoise`, `prepare_depth_relight`, `prepare_frame_interp`, `prepare_inpaint`, `prepare_matting` |
 | `B.api.fast` | `prepare_anime4k`, `prepare_cas`, `prepare_glow`, `prepare_outline`, `prepare_noise_grain`, `prepare_oklab_key` |
 | `B.api.metrics` | `histogram`, `stats`, `read`, `prepare`, `purge`, `time`, `alert`, `record` |
@@ -119,7 +119,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 > 1. **`Script/aul2box.lua`** (`local B = require("aul2box")`) — Full **25-section / 271 top-level symbol** LuaJIT 2.1 library including zero-GC `B.opt`, `B.bus`, `B.caps`, `B.harmony`, `B.utf8`, `B.time`, `B.poly`, and the complete 2D math/Bezier/SDF/spectral/layout/native suite (`B.vec2`, `B.mat2d`, `B.mat3`, `B.aabb2`/`B.obb2`/`B.rect`, `B.bezier2`, `B.hobby_curve`, `B.sdf`, `B.mixbox`, `B.oklch_gamut_clip`, `B.blend2d`, `B.layout2d`, `B.geom2d_extra`, `B.phys2d`)
 > 2. **`Script/aul2box_core.mod2`** (`obj.module("aul2box_core")`) — All **220** C++20/AVX2 native script exports
 > 3. **`Script/@Aul2Box_Shader.anm2`** — All **12 `--hidemenu` sections / 73 embedded HLSL 5.0 shaders** (including `@SDF_IQ2D`) with exact per-float `cbuffer constant0` layouts
-> 4. **All 9 `.aux2` Native Plugins** — All **96** `obj.module(...)` exports, zero-copy `::Dispatch` protocol, **`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0**, and **`NativeSrc/PublicSDK/d3d11_state_guard.hpp`**
+> 4. **All 9 `.aux2` Native Plugins** — All **97** `obj.module(...)` exports, zero-copy `::Dispatch` protocol, **`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0**, and **`NativeSrc/PublicSDK/d3d11_state_guard.hpp`**
 
 ---
 
@@ -150,7 +150,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
   - [1.22 Unified 2D Native Core Wrappers (`B.phys2d`, 2D CV/IK/AI/Gen) & `@SDF_IQ2D` GPU Dispatch](#122-unified-2d-native-core-wrappers-bphys2d-2d-cvikaigen--sdf_iq2d-gpu-dispatch)
 - [Section 2 — `obj.module("aul2box_core")` All 220 C++20/AVX2 Native Exports](#section-2--objmoduleaul2box_core-all-220-c20avx2-native-exports)
 - [Section 3 — `@Aul2Box_Shader.anm2` All 73 Embedded HLSL 5.0 Shaders](#section-3--aul2box_shaderanm2-all-73-embedded-hlsl-50-shaders)
-- [Section 4 — All 9 `.aux2` Plugin Bridges (96 Exports), `aul2box_bus.hpp` v2.0 & `D3D11StateGuard`](#section-4--all-9-aux2-plugin-bridges-96-exports-aul2box_bushpp-v20--d3d11stateguard)
+- [Section 4 — All 9 `.aux2` Plugin Bridges (97 Exports), `aul2box_bus.hpp` v2.0 & `D3D11StateGuard`](#section-4--all-9-aux2-plugin-bridges-97-exports-aul2box_bushpp-v20--d3d11stateguard)
 
 ---
 
@@ -464,7 +464,7 @@ local B = load_aul2box()
 | `B.opt.is_saving()` | `boolean` | Detects AviUtl2 export/render mode (`obj.getinfo("saving")`) |
 | `B.opt.cache_gen()` | `number` | Monotonic host cache generation counter from `PerfOpt.aux2` (increments on Clear Cache) |
 | `B.opt.vram_info()` | `table` | `{ available, vram_used_mb, vram_budget_mb, pool_mb, pool_kb, ram_ws_mb, ram_mb, ram_private_mb, pressure, evictions, cache_gen }` |
-| `B.opt.jit_tune(profile)` | `ok, name_or_err` | Applies `"render"` once per JIT-enabled VM loading the library. Scripts sharing that VM share the settings. Also accepts `"balanced"`, `"throughput"`, `"loop_heavy"`, `"default"`, or custom array |
+| `B.opt.jit_tune(profile)` | `ok, name_or_err` | Only explicit calls change shared JIT settings. Accepts `"render"`, `"balanced"`, `"throughput"`, `"loop_heavy"`, `"default"` |
 | `B.opt.info()` | `table` | Complete VM & plugin capability snapshot (`vm`, `is_luajit`, `jit_on`, `jit_flags`, `jit_profile`, `has_ffi`, `has_native`, `has_core`, `has_shader`, `has_computeshader`, ...) |
 
 #### B. Zero-GC Containers & Memory Pools
@@ -1228,7 +1228,7 @@ obj.pixelshader(
 
 ---
 
-## Section 4 — All 9 `.aux2` Plugin Bridges (96 Exports), `aul2box_bus.hpp` v2.0 & `D3D11StateGuard`
+## Section 4 — All 9 `.aux2` Plugin Bridges (97 Exports), `aul2box_bus.hpp` v2.0 & `D3D11StateGuard`
 
 ### 4.1 Two-Stage Zero-Copy `::Dispatch` Pattern
 
@@ -1255,7 +1255,7 @@ end
 
 ---
 
-### 4.2 Complete `obj.module(...)` Export Index for All 9 `.aux2` Plugins (96 Exports)
+### 4.2 Complete `obj.module(...)` Export Index for All 9 `.aux2` Plugins (97 Exports)
 
 All eight GPU modules also export `dispatch_status(token)`. Query it immediately after `obj.effect`. Values 0, 1, 2 and 3 mean unknown, submitted, unavailable and possibly partially written. Avoid applying the effect twice after status 3. GfxCore_GPU also exposes `fluid_frame(id, width, height, paired, multigrid=false)`, returning the last simulated frame or −1 for a cold state.
 
@@ -1300,11 +1300,15 @@ All eight GPU modules also export `dispatch_status(token)`. Query it immediately
 | `clear_cache()` | `int freed_kb`; clears flow/SVGF history and transient pools |
 | `get_capabilities()` | `table { api_version, shader_count, vram_budget_mb, vram_used_kb, has_hidemenu, has_anchor_handle, has_optical_flow, has_mesh3d_depth, has_smartfx_depth, host_version, has_catseye_bokeh, has_smartvector, has_laplacian_blend }` |
 
-#### 3. `obj.module("GfxCore_GPU")` — `GfxCore.aux2` (17 exports, dispatch `GfxCore::Dispatch`)
+#### 3. `obj.module("GfxCore_GPU")` — `GfxCore.aux2` (19 exports, dispatch `GfxCore::Dispatch`)
+
+`B.particle("animation", path)` calls `GfxCore_GPU.particle_animation(path)`. Supply the absolute local path of a regular `.anm`, `.anm2` or `.txt` file up to 32 KiB. The result contains numerical transform statements, section boundaries and parameter defaults. Rejected input returns an empty string. The particle script parses the data without running user code.
+
+`B.api.gpu("lens_preset", path)` / `GfxCore_GPU.lens_preset(path)` Reads a local OFP v3 or AULENS 1 file. The first value is 1 for success or 0 for failure. Each visible element adds 32 values.
 
 `prepare_builtin(kind, a, b, ...) → token`
 
-Use `B.render.effect(obj, name, ...)` in scripts. GfxCore accepts symmetric transparent padding (0) and cropping (1) with integer horizontal and vertical margins per side. Mode 2 takes RGB24 and a preserve-luminance flag (0 or 1). Mode 3 takes brightness (0–200) and zero. Mode 4 takes equal luminance and saturation values (0–200).
+The following mode IDs describe the low-level API. GfxCore accepts symmetric transparent padding (0) and cropping (1) with integer horizontal and vertical margins per side. Mode 2 takes RGB24 and a preserve-luminance flag (0 or 1). Mode 3 takes brightness (0–200) and zero. Mode 4 takes equal luminance and saturation values (0–200).
 
 Blur with expanded or fixed bounds (5/6), diagonal clipping by Y or angle (7/8), edge blur (9), mosaic (10), six channel shifts (11–16), directional blur (17), horizontal mirror seam (18), centered circular mask (19), polar coordinates (20), centered radial blur (21). The mask uses host circle coverage. Mode 13 of `prepare_quads` draws one transformed image into the temporary buffer. The legacy 20-number rows take pixel UVs, while five-number vertices take normalized UVs.
 
@@ -1325,6 +1329,10 @@ gfx.prepare_builtin(26, wavelength, height, speed, centerX, centerY, obj.time)
 `B.render.sprites(obj, vertices, alpha)` accepts 1–4096 ordered quads using one source texture, a scalar or per-quad opacity, and normal blending in `tempbuffer` with culling and billboard disabled. Mode 9 packs each vertex as `x,y,z,u,v,alpha`. Check `sprite_draws` and `sprite_fallbacks` in `get_capabilities()` for GPU submissions and host drawing.
 
 Use `B.render.drawpoly(obj, vertices, arity, alpha)` for ordinary offscreen polygons with up to 16384 vertices per batch. Modes 10 and 11 take colored quads and triangles with straight RGB in `x,y,z,r,g,b,a` order. Mode 12 takes textured triangles in the mode 9 format. Set argument five of `prepare_quads` to 1 to test SDK drawing.
+
+For repeated geometry on the framebuffer, call `B.render.instances(obj, face, xyz, alpha)`. Supply three or four local vertices in `{x,y,z,u,v}` or `{x,y,z,r,g,b,a}` format and translations in a flat `{x1,y1,z1,x2,y2,z2,...}` array. One batch supports 21,845 triangles or 4,096 quads. Opacity defaults to 1. If the call returns `false`, draw the vertices normally.
+
+`B.render.drawpoly(obj, vertices, arity, alpha, order)` preserves submission order for coplanar faces by default. Pass `"camera"` to match the SDK camera queue for the first batch of multiple equal-Z faces with a special blend, default sampling, no culling and no billboarding. Overlapping faces may then change order as the camera moves.
 
 `prepare_shader(name, target, sources, constants, sampler, x, y, z) → token`
 

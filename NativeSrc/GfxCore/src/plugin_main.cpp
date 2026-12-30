@@ -7,6 +7,7 @@
 #include "../../PublicSDK/automatic_output.hpp"
 
 namespace gfxcore {
+namespace lens { void menu(EDIT_SECTION*); }
 
 std::atomic<DWORD> g_host_version{ 0 };
 LOG_HANDLE*        g_logger     = nullptr;
@@ -202,6 +203,8 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             gfxcore::g_filter_dispatch.flag |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;
         }
 
+        if (host->register_edit_menu)
+            host->register_edit_menu(L"GfxCore Lens Studio", &gfxcore::lens::menu);
         if (host->register_filter_plugin) {
             host->register_filter_plugin(aul2box::automatic_dispatch<gfxcore::g_filter_dispatch>(ver));
             host->register_filter_plugin(aul2box::automatic_output<gfxcore::g_filter_radiance_gi>(ver));

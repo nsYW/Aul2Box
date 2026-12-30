@@ -3,6 +3,7 @@
 #include "common_compkit.hpp"
 #include "command_queue.hpp"
 #include "one_euro_filter.hpp"
+#include "motion_grid.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 #include "../../PublicSDK/d3d11_state_guard.hpp"
 
@@ -27,6 +28,7 @@ public:
     static constexpr uint32_t kReduceRingSlots = 3;
     static constexpr uint32_t kPlanarBufBytes  = 64u * 24u; // 64 samples x 6 floats = 1536 bytes
     static constexpr uint32_t kPyrLevels       = 4;
+    static constexpr size_t   kMaxStabCacheEntries = 256;
 
     CompGpuEngine() = default;
     ~CompGpuEngine() = default; // shutdown() MUST be called explicitly from UninitializePlugin()!
@@ -187,6 +189,22 @@ private:
         double svgf_ema_luma = -1.0;
 
         StabilizerTrajectory stab;
+        MotionGrid motion_grid;
+
+        struct StabCacheEntry {
+            int                  frame = (std::numeric_limits<int>::min)();
+            uint64_t             param_hash = 0ULL;
+            uint32_t             width = 0u;
+            uint32_t             height = 0u;
+            uint64_t             last_used_tick = 0ULL;
+            float                inv_H[9]{};
+            float                cb_grid[64][2]{};
+            uint32_t             border_mode = 0u;
+            uint32_t             overlay_mode = 0u;
+            StabilizerTrajectory stab_snapshot;
+            MotionGrid           grid_snapshot;
+        };
+        std::vector<StabCacheEntry> stab_cache;
 
         GpuTex sv_ref_color;
         GpuTex sv_uv[2];
@@ -247,6 +265,8 @@ private:
             planar_init = false;
             mat3_identity(planar_H);
             stab.reset();
+            motion_grid = {};
+            stab_cache.clear();
             width = height = 0;
         }
     };

@@ -2,6 +2,7 @@
 import argparse
 from pathlib import Path
 import sys
+import tempfile
 
 import numpy as np
 
@@ -20,9 +21,9 @@ def verify(folder):
     args = " ".join("local " + line + ";" for line in controls)
     code = " ".join(line.split("--", 1)[0].strip() for line in body.splitlines()
                     if not line.startswith(("@", "--")))
-    script = (args + " p_defer=2; p_prewarm=3; at_x=obj.frame==2 and -160 or 160; "
-              "join_at=obj.frame==0 and 0 or 1; join_wf=obj.frame==3 and 1 or 0; wf_wx=220; "
-              + code).replace("\\", "\\\\")
+    setup = (args + " p_defer=2; p_prewarm=3; at_x=obj.frame==2 and -160 or 160; "
+             "join_at=obj.frame==0 and 0 or 1; join_wf=obj.frame==3 and 1 or 0; wf_wx=220; ")
+    script = (setup + code).replace("\\", "\\\\")
     base = (DOCS / "GfxCore-Layer-Depth.aup2").read_text("utf-8-sig").split("[0]\n")[0]
     scene = base + f"""[0]
 layer=0
@@ -54,6 +55,33 @@ Z=0.00
     print(capture(folder, scene, 4, 0, inspect_frame=measure)[1])
     plain, right, left, wind = centers
     assert left + 40 < plain < right - 40 and wind > right + 20, centers
+
+    # Compare the real file reader to the same expression as an inline
+    # attachment. Script Control has no io library. A Unicode path ensures
+    # that an ANSI-only file reader cannot silently pass this check.
+    example = Path(__file__).resolve().parents[2] / "Examples" / "Particle-Orbit.txt"
+    expr = "\\n".join(line for line in example.read_text("utf8").splitlines()
+                      if line and not line.startswith("--"))
+
+    def variant(params):
+        results = []
+        program = (setup + params + "; " + code).replace("\\", "\\\\")
+        capture(folder, scene.replace(script, program), 4, 0,
+                inspect_frame=lambda i, b: results.append(bytes(b)))
+        assert len(results) == 4 and all(any(b) for b in results)
+        return results
+
+    with tempfile.TemporaryDirectory(dir=folder) as scratch:
+        path = Path(scratch) / "粒子アニメ이션.txt"
+        path.write_bytes(example.read_bytes())
+        base = variant('po_extra=0')
+        extra = variant('po_extra=4')
+        inline = variant(f'po_extra=4; po_stack="{expr}"')
+        external = variant(f'po_extra=4; po_anim="{path.as_posix()}"')
+        for i in range(4):
+            assert base[i] != extra[i] and extra[i] != inline[i], ("inactive animation", i)
+            assert external[i] == inline[i], ("attachment differs", i, external[i] == extra[i])
+        print("Stacked animation and file vs inline particle transforms passed on all 4 frames")
 
 
 if __name__ == "__main__":

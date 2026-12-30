@@ -8,6 +8,8 @@
 #include "builtin_geometry.hpp"
 #include "circular_layout.hpp"
 #include "grid_entry.hpp"
+#include "particle_animation.hpp"
+#include "lens_preset.hpp"
 
 // Script Module Bridge ("GfxCore_GPU")
 // NON-NEGOTIABLE SAFETY RULE:
@@ -199,7 +201,7 @@ void mod_prepare_builtin(SCRIPT_MODULE_PARAM* p) {
             if (a>0xffffff || std::trunc(a)!=a || (b!=0 && b!=1)) return reject();
             const unsigned c=unsigned(a);
             pass->constants={float((c>>16)&255)/255.f,float((c>>8)&255)/255.f,
-                             float(c&255)/255.f,float(b)};
+                             float(c&255)/255.f,float(b),0.f};
         } else if (kind==3) {
             if (a>200 || b!=0) return reject();
             pass->constants={float((a-100.)*.01),0,0,2};
@@ -228,7 +230,9 @@ void mod_prepare_builtin(SCRIPT_MODULE_PARAM* p) {
 void mod_prepare_quads(SCRIPT_MODULE_PARAM* p) {
     AU2_MOD_TRY
     if (!p || !p->push_result_int) return;
-    const int request=arg_i(p,0,-1), w=arg_i(p,2,0), h=arg_i(p,3,0);
+    const int encoded=arg_i(p,0,-1), w=arg_i(p,2,0), h=arg_i(p,3,0);
+    const bool translated=encoded>=80;
+    const int request=translated ? encoded-80 : encoded;
     // +40 signals a nested control. An earlier dispatcher must decline
     // instead of drawing around the wrong pivot.
     const bool nested=request>=54 && request<=79;
@@ -238,7 +242,7 @@ void mod_prepare_quads(SCRIPT_MODULE_PARAM* p) {
     // 30..39 are the layouts 9..18 with a Script2 options word.
     const bool options=raw>=30 && raw<=39;
     const int mode=grid ? 18 : options ? raw-21 : raw>18 ? raw-10 : raw;
-    if (!is_param_table(p,1) || w<1 || w>16384 || h<1 || h>16384 || mode<0 || mode>18 ||
+    if ((translated && (mode<15 || grid)) || !is_param_table(p,1) || w<1 || w>16384 || h<1 || h>16384 || mode<0 || mode>18 ||
         (mode>=4 && mode<=8 && !p->get_param_table_double) ||
         g_host_version.load(std::memory_order_relaxed)<2011500) {
         p->push_result_int(0);
@@ -254,7 +258,7 @@ void mod_prepare_quads(SCRIPT_MODULE_PARAM* p) {
             p->push_result_int(0); return;
         }
         const double depth=p->get_param_double(7), px=p->get_param_double(8), py=p->get_param_double(9);
-        if (!(depth>=1 && depth<=15 && std::trunc(depth)==depth &&
+        if (!(depth>=1 && depth<=65535 && std::trunc(depth)==depth &&
               std::abs(px)<=1e6 && std::abs(py)<=1e6)) {
             p->push_result_int(0); return;
         }
@@ -263,9 +267,9 @@ void mod_prepare_quads(SCRIPT_MODULE_PARAM* p) {
         cmd.outer_y=float(py);
     }
     if (options) {
-        // Bits 0..4 blend, 5..7 sampler, 8 back-face culling, 9 force, 10 camera continuation, 11..12 billboard.
+        // Bits 0..4 blend, 5..7 sampler, 8 back-face culling, 9 force, 10 camera continuation, 11..12 billboard, 13 camera tie order.
         const int word=arg_i(p,6,-1);
-        if (kind || word<0 || word>(mode>=14 ? 8191 : 1023) || !p->get_param_double || p->get_param_double(6)!=word ||
+        if (kind || word<0 || word>(mode>=15 ? 16383 : mode==14 ? 8191 : 1023) || !p->get_param_double || p->get_param_double(6)!=word ||
             (word&31)>(mode>=14 ? 12 : 17) || ((word>>5)&7)>5) {
             p->push_result_int(0); return;
         }
@@ -274,7 +278,8 @@ void mod_prepare_quads(SCRIPT_MODULE_PARAM* p) {
         cmd.sprite_cull=(word&256)!=0;
         cmd.force_blend=(word&512)!=0;
         cmd.continuation=(word&1024)!=0;
-        cmd.sprite_billboard=unsigned(word)>>11;
+        cmd.sprite_billboard=(unsigned(word)>>11)&3;
+        cmd.camera_order=(word&8192)!=0;
     } else if (raw>18 && !grid) {
         const int blend=arg_i(p,6,0);
         if (kind || blend<1 || blend>(mode>=14 ? 12 : 17)) { p->push_result_int(0); return; }
@@ -367,7 +372,9 @@ void mod_prepare_quads(SCRIPT_MODULE_PARAM* p) {
         }
         auto pack=[&]<class V>(std::shared_ptr<const std::vector<V>>& ptr) {
             auto data=std::make_shared<std::vector<V>>();
-            if (!quads::packed_sprites(p,*data,cmd.triangles,options)) return false;
+            if (translated) {
+                if (!quads::translated_sprites(p,*data,cmd.triangles,options)) return false;
+            } else if (!quads::packed_sprites(p,*data,cmd.triangles,options)) return false;
             ptr=std::move(data);
             return true;
         };
@@ -468,6 +475,8 @@ void mod_prepare_radiance_cascades(SCRIPT_MODULE_PARAM* p) {
         r.ambient_g      = clamp_f(arg_f(p, 6, r.ambient_g), 0.0f, 16.0f);
         r.ambient_b      = clamp_f(arg_f(p, 7, r.ambient_b), 0.0f, 16.0f);
         r.luma_threshold = clamp_f(arg_f(p, 8, r.luma_threshold), 0.0f, 16.0f);
+        // The panel supplies an unscaled RGB triplet and independent sky gain.
+        r.sky_strength   = clamp_f(arg_f(p, 9, r.sky_strength), 0.0f, 4.0f);
     }
     push_enqueued(p, cmd);
     AU2_MOD_CATCH(p)
@@ -567,11 +576,20 @@ void mod_prepare_jfa_sdf(SCRIPT_MODULE_PARAM* p) {
     AU2_MOD_CATCH(p)
 }
 
-void mod_prepare_lut3d_impl(SCRIPT_MODULE_PARAM* p, float def_lut_strength, float def_dispersion, int def_agx) {
+void mod_prepare_lut3d_impl(SCRIPT_MODULE_PARAM* p, float def_lut_strength, float def_dispersion,
+                            int def_agx, bool cinematic = false) {
     AU2_MOD_TRY
     GpuCommand cmd{};
-    cmd.op = GpuOp::AgxLut3dSpectral;
-    AgxSpectralParams& a = cmd.agx;
+    cmd.op = cinematic ? GpuOp::CinematicPost : GpuOp::AgxLut3dSpectral;
+    AgxSpectralParams& a = cinematic ? cmd.cinematic.post : cmd.agx;
+    if (cinematic) {
+        // Use CinematicPost's shared bloom/halation resources and the same
+        // five levels, knee and scatter as the direct filter.
+        auto& b = cmd.cinematic.bloom;
+        b.intensity = clamp_f(arg_f(p, 18, 0.65f), 0.0f, 4.0f);
+        b.threshold = clamp_f(arg_f(p, 19, 0.85f), 0.0f, 16.0f);
+        b.radius    = clamp_f(arg_f(p, 20, 1.0f), 0.25f, 4.0f);
+    }
 
     a.lut_slot     = clamp_i(arg_i(p, 0, 0), 0, GpuEngine::kMaxLutSlots - 1);
     a.lut_strength = clamp_f(arg_f(p, 1, def_lut_strength), 0.0f, 1.0f);
@@ -601,7 +619,8 @@ void mod_prepare_lut3d(SCRIPT_MODULE_PARAM* p) {
 }
 
 void mod_prepare_agx_spectral(SCRIPT_MODULE_PARAM* p) {
-    mod_prepare_lut3d_impl(p, 0.0f, 0.015f, 2);
+    const bool cinematic = p && p->get_param_num && p->get_param_num() == 21;
+    mod_prepare_lut3d_impl(p, 0.0f, 0.015f, 2, cinematic);
 }
 
 void mod_set_lut3d(SCRIPT_MODULE_PARAM* p) {
@@ -691,7 +710,7 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         "script_shader_count",
         "render_api", "native_draws", "script_draws", "standard_draws",
         "render_fallbacks", "texture_draws", "raw_shader_passes",
-        "sprite_draws", "sprite_fallbacks"
+        "sprite_draws", "sprite_fallbacks", "has_cinematic_chain"
     };
     int vals[] = {
         static_cast<int>(kGfxCoreApiVersion),
@@ -711,8 +730,10 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         counter(totals.standard_draws),counter(totals.fallbacks),
         counter(totals.texture_draws),counter(totals.shader_passes),
         counter(sprite_draws.load(std::memory_order_relaxed)),
-        counter(sprite_fallbacks.load(std::memory_order_relaxed))
+        counter(sprite_fallbacks.load(std::memory_order_relaxed)),
+        1
     };
+    static_assert(std::size(kKeys) == std::size(vals));
     p->push_result_table_int(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));
     AU2_MOD_CATCH(p)
 }
@@ -726,7 +747,37 @@ void mod_fluid_frame(SCRIPT_MODULE_PARAM* p) {
     AU2_MOD_CATCH(p)
 }
 
+void mod_particle_animation(SCRIPT_MODULE_PARAM* p) {
+    AU2_MOD_TRY
+    if (!p || !p->push_result_string) return;
+    if (!p->get_param_num || p->get_param_num() != 1 || !p->get_param_string) {
+        p->push_result_string("");
+        return;
+    }
+    const auto transform = particle_animation::load(p->get_param_string(0));
+    p->push_result_string(transform.c_str());
+    AU2_MOD_CATCH(p)
+}
+
+void mod_lens_preset(SCRIPT_MODULE_PARAM* p) {
+    AU2_MOD_TRY
+    if (!p || !p->push_result_array_double) return;
+    std::vector<double> data;
+    if (p->get_param_num && p->get_param_num()==1 && p->get_param_string) {
+        auto& stack=lens::read(lens::wide(p->get_param_string(0)));
+        data.push_back(stack.empty()?0.:1.);
+        for (auto& r:lens::visible(stack)) {
+            auto packed=lens::gpu_row(r);
+            data.insert(data.end(),packed.begin(),packed.end());
+        }
+    } else data.push_back(0.);
+    p->push_result_array_double(data.data(),int(data.size()));
+    AU2_MOD_CATCH(p)
+}
+
 SCRIPT_MODULE_FUNCTION g_gfxcore_mod_functions[] = {
+    { L"lens_preset", &mod_lens_preset },
+    { L"particle_animation", &mod_particle_animation },
     { L"fluid_frame", &mod_fluid_frame },
     { L"dispatch_status", &aul2_dispatch::query },
     { L"prepare_shader", &mod_prepare_shader },

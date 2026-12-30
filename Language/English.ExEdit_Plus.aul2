@@ -146,6 +146,11 @@ SubLanguage=Default
 48 Critical damping=48 Settle without overshoot
 49 Bézier In=49 Gradual start
 50 Bézier Out=50 Gradual stop
+番号の基準=Index source
+個別オブジェクト順=Character or piece order
+グループ内のレイヤー順=Layer order in group
+指定範囲のレイヤー順=From first layer
+先頭レイヤー=First layer
 
 [弾む@ExEdit_Plus]
 弾む@ExEdit_Plus=Bound@ExEdit_Plus
@@ -218,6 +223,11 @@ SubLanguage=Default
 48 Critical damping=48 Settle without overshoot
 49 Bézier In=49 Gradual start
 50 Bézier Out=50 Gradual stop
+番号の基準=Index source
+個別オブジェクト順=Character or piece order
+グループ内のレイヤー順=Layer order in group
+指定範囲のレイヤー順=From first layer
+先頭レイヤー=First layer
 
 [座標の拡大縮小(個別オブジェクト)@ExEdit_Plus]
 座標の拡大縮小(個別オブジェクト)@ExEdit_Plus=ZoomCoordinate(Individual)@ExEdit_Plus
@@ -296,6 +306,11 @@ SubLanguage=Default
 48 Critical damping=48 Settle without overshoot
 49 Bézier In=49 Gradual start
 50 Bézier Out=50 Gradual stop
+番号の基準=Index source
+個別オブジェクト順=Character or piece order
+グループ内のレイヤー順=Layer order in group
+指定範囲のレイヤー順=From first layer
+先頭レイヤー=First layer
 
 [ランダム方向から登場@ExEdit_Plus]
 ランダム方向から登場@ExEdit_Plus=FromRandom@ExEdit_Plus
@@ -368,6 +383,11 @@ SubLanguage=Default
 48 Critical damping=48 Settle without overshoot
 49 Bézier In=49 Gradual start
 50 Bézier Out=50 Gradual stop
+番号の基準=Index source
+個別オブジェクト順=Character or piece order
+グループ内のレイヤー順=Layer order in group
+指定範囲のレイヤー順=From first layer
+先頭レイヤー=First layer
 
 [拡大縮小して登場@ExEdit_Plus]
 拡大縮小して登場@ExEdit_Plus=FromReducing@ExEdit_Plus
@@ -512,6 +532,11 @@ SubLanguage=Default
 48 Critical damping=48 Settle without overshoot
 49 Bézier In=49 Gradual start
 50 Bézier Out=50 Gradual stop
+番号の基準=Index source
+個別オブジェクト順=Character or piece order
+グループ内のレイヤー順=Layer order in group
+指定範囲のレイヤー順=From first layer
+先頭レイヤー=First layer
 
 [弾んで登場@ExEdit_Plus]
 弾んで登場@ExEdit_Plus=FromBouncing@ExEdit_Plus
@@ -794,6 +819,11 @@ SubLanguage=Default
 48 Critical damping=48 Settle without overshoot
 49 Bézier In=49 Gradual start
 50 Bézier Out=50 Gradual stop
+番号の基準=Index source
+個別オブジェクト順=Character or piece order
+グループ内のレイヤー順=Layer order in group
+指定範囲のレイヤー順=From first layer
+先頭レイヤー=First layer
 
 [反復移動@ExEdit_Plus]
 反復移動@ExEdit_Plus=RepeatMove@ExEdit_Plus
@@ -866,6 +896,11 @@ SubLanguage=Default
 48 Critical damping=48 Settle without overshoot
 49 Bézier In=49 Gradual start
 50 Bézier Out=50 Gradual stop
+番号の基準=Index source
+個別オブジェクト順=Character or piece order
+グループ内のレイヤー順=Layer order in group
+指定範囲のレイヤー順=From first layer
+先頭レイヤー=First layer
 
 [座標の回転(個別オブジェクト)@ExEdit_Plus]
 座標の回転(個別オブジェクト)@ExEdit_Plus=RotateCoordinate(Individual)@ExEdit_Plus
@@ -1303,6 +1338,12 @@ SubLanguage=Default
 48 Critical damping=48 Settle without overshoot
 49 Bézier In=49 Gradual start
 50 Bézier Out=50 Gradual stop
+番号の基準=Index source
+個別オブジェクト順=Character or piece order
+グループ内のレイヤー順=Layer order in group
+指定範囲のレイヤー順=From first layer
+先頭レイヤー=First layer
+配分レイヤー数=Layers sharing copies
 
 [手ぶれ@ExEdit_Plus]
 手ぶれ@ExEdit_Plus=CameraShake@ExEdit_Plus
@@ -2394,6 +2435,8 @@ SubLanguage=Default
 緩急X2=X sets time. Y sets progress and may overshoot the 0–1 range.
 緩急Y2=X sets time. Y sets progress and may overshoot the 0–1 range.
 曲線プリセット=Numbers match the existing preset IDs. Preview in the Bézier curve editor.
+番号の基準=将效果加到组控制后，选「组内图层顺序」自动跳过空层。
+先頭レイヤー=以此图层为起点，按层号计算相位差。
 
 [Tips.弾む@ExEdit_Plus]
 動きの緩急=Internal timing
@@ -2409,6 +2452,8 @@ SubLanguage=Default
 緩急X2=X sets time. Y sets progress and may overshoot the 0–1 range.
 緩急Y2=X sets time. Y sets progress and may overshoot the 0–1 range.
 曲線プリセット=Numbers match the existing preset IDs. Preview in the Bézier curve editor.
+番号の基準=将效果加到组控制后，选「组内图层顺序」自动跳过空层。
+先頭レイヤー=以此图层为起点，按层号计算相位差。
 
 [Tips.画面外から登場@ExEdit_Plus]
 動きの緩急=Local easing
@@ -2424,6 +2469,8 @@ SubLanguage=Default
 緩急X2=X sets time. Y sets progress and may overshoot the 0–1 range.
 緩急Y2=X sets time. Y sets progress and may overshoot the 0–1 range.
 曲線プリセット=Numbers match the existing preset IDs. Preview in the Bézier curve editor.
+番号の基準=将效果加到组控制后，选「组内图层顺序」自动跳过空层。
+先頭レイヤー=以此图层为起点，按层号计算相位差。
 
 [Tips.ランダム方向から登場@ExEdit_Plus]
 動きの緩急=Local easing
@@ -2439,6 +2486,8 @@ SubLanguage=Default
 緩急X2=X sets time. Y sets progress and may overshoot the 0–1 range.
 緩急Y2=X sets time. Y sets progress and may overshoot the 0–1 range.
 曲線プリセット=Numbers match the existing preset IDs. Preview in the Bézier curve editor.
+番号の基準=将效果加到组控制后，选「组内图层顺序」自动跳过空层。
+先頭レイヤー=以此图层为起点，按层号计算相位差。
 
 [Tips.拡大縮小して登場@ExEdit_Plus]
 動きの緩急=Local easing
@@ -2469,6 +2518,8 @@ SubLanguage=Default
 緩急X2=X sets time. Y sets progress and may overshoot the 0–1 range.
 緩急Y2=X sets time. Y sets progress and may overshoot the 0–1 range.
 曲線プリセット=Numbers match the existing preset IDs. Preview in the Bézier curve editor.
+番号の基準=将效果加到组控制后，选「组内图层顺序」自动跳过空层。
+先頭レイヤー=以此图层为起点，按层号计算相位差。
 
 [Tips.弾んで登場@ExEdit_Plus]
 動きの緩急=Local easing
@@ -2529,6 +2580,8 @@ SubLanguage=Default
 緩急X2=X sets time. Y sets progress and may overshoot the 0–1 range.
 緩急Y2=X sets time. Y sets progress and may overshoot the 0–1 range.
 曲線プリセット=Numbers match the existing preset IDs. Preview in the Bézier curve editor.
+番号の基準=将效果加到组控制后，选「组内图层顺序」自动跳过空层。
+先頭レイヤー=以此图层为起点，按层号计算相位差。
 
 [Tips.反復移動@ExEdit_Plus]
 動きの緩急=Internal timing
@@ -2544,6 +2597,8 @@ SubLanguage=Default
 緩急X2=X sets time. Y sets progress and may overshoot the 0–1 range.
 緩急Y2=X sets time. Y sets progress and may overshoot the 0–1 range.
 曲線プリセット=Numbers match the existing preset IDs. Preview in the Bézier curve editor.
+番号の基準=将效果加到组控制后，选「组内图层顺序」自动跳过空层。
+先頭レイヤー=以此图层为起点，按层号计算相位差。
 
 [Tips.砕け散る@ExEdit_Plus]
 動きの緩急=Internal timing
@@ -2619,6 +2674,9 @@ SubLanguage=Default
 緩急X2=X sets time. Y sets progress and may overshoot the 0–1 range.
 緩急Y2=X sets time. Y sets progress and may overshoot the 0–1 range.
 曲線プリセット=Numbers match the existing preset IDs. Preview in the Bézier curve editor.
+番号の基準=将效果加到组控制后，选「组内图层顺序」自动跳过空层。
+先頭レイヤー=以此图层为起点，按层号计算相位差。
+配分レイヤー数=将副本总数按指定图层数分配。
 
 [Tips.手ぶれ@ExEdit_Plus]
 動きの緩急=Internal timing

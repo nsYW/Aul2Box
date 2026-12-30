@@ -20,10 +20,16 @@ end
 --information:Aul2Box Classic | Film icon, pointer, house, table and teacup
 --hidemenu
 --require:2003500
---select@cg_kind:図形=0,AviUtlアイコン=0,マウスポインタ=1,小屋=2,律部屋テーブル=3,ティーカップ=4
+--select@cg_kind:図形=0,AviUtlアイコン=0,マウスポインタ=1,小屋=2,律部屋テーブル=3,ティーカップ=4,単色フェード=5
 --track@cg_size:サイズ,1,5000,200,1
+--hide@cg_size:cg_kind==5
 --color@cg_main:本体色,0xffffff
 --color@cg_alt:補助色,0x181820
+--hide@cg_alt:cg_kind==5
+--track@cg_in:冒頭の秒数,0,10,0.5,0.01
+--hide@cg_in:cg_kind~=5
+--track@cg_out:末尾の秒数,0,10,0.5,0.01
+--hide@cg_out:cg_kind~=5
 --color@cg_roof:屋根色,0xc53527
 --hide@cg_roof:cg_kind~=2
 --track@cg_width:横幅比,0,100,20,1
@@ -54,7 +60,18 @@ local function finite(x, lo, hi, fallback)
     if type(x) ~= "number" or x ~= x or math.abs(x) == math.huge then return fallback end
     return math.max(lo,math.min(hi,x))
 end
-local shape=math.floor(finite(cg_kind,0,4,0))
+local shape=math.floor(finite(cg_kind,0,5,0))
+if shape==5 then
+    local start,finish=finite(cg_in,0,10,.5),finite(cg_out,0,10,.5)
+    local t=obj.time
+    obj.load("figure","背景",cg_main,100)
+    local a=start>0 and t<start and (start-t)/start or 0
+    -- V1 ended at the last sample. V2 includes its duration in totaltime.
+    local last=math.max(0,obj.totalframe-1)/obj.framerate
+    if finish>0 and t>last-finish then a=math.min(1,(finish+t-last)/finish) end
+    obj.alpha=a
+    return
+end
 local size=finite(cg_size,1,5000,200)
 local function color(c,light,a)
     c=math.floor(finite(c,0,16777215,16777215))
@@ -189,7 +206,8 @@ end
 local layer=math.floor(finite(ci_layer,1,1000,1))
 local bus=_G._AUL2_BUS or {}
 local function fetch(t)
-    local rec=t and t[layer]
+    local key=_abok and _ablib.bus and _ablib.bus.render_key
+    local rec=t and ((key and t[key(obj,layer)]) or t[layer])
     if rec and rec.matches and rec:matches(obj) then return rec end
 end
 local msg,swatches

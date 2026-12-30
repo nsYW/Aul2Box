@@ -1,5 +1,6 @@
 #include "oit_lists.hlsli"
 #include "oit_visible.hlsli"
+#include "plane_blend.hlsli"
 
 // One independently sorted list per MSAA sample. Only deep lists allocate
 // indices and jobs. The original node pool remains intact for later draws.
@@ -167,12 +168,21 @@ void compose_runs(uint3 gid:SV_GroupID, uint lane:SV_GroupIndex) {
                     }
                 }
             }
-            [loop] for (uint k=0;k<info.y && sum.a<1;++k) {
-                uint node=order[srcBase+firstJob.x+k];
-                bool cutout;
-                Layer f=readLayer(node,z,cutout);
-                if (solid.next && (f.depth-solid.depth)*mediaDepthScale>=.5) break;
-                sum+=(1-sum.a)*cameraContribution(f,node,solid,cutout);
+            // The camera stores the target after each translucent plane.
+            // Read the existing sorted job backwards, including across runs.
+            [branch] if (mediaDepthScale>0 && !signedMedia && !solid.next) {
+                [loop] for (uint k=info.y;k>0;--k) {
+                    uint node=order[srcBase+firstJob.x+k-1];
+                    sum=plane_blend(readLayer(node,z).rgba,sum);
+                }
+            } else {
+                [loop] for (uint k=0;k<info.y && sum.a<1;++k) {
+                    uint node=order[srcBase+firstJob.x+k];
+                    bool cutout;
+                    Layer f=readLayer(node,z,cutout);
+                    if (solid.next && (f.depth-solid.depth)*mediaDepthScale>=.5) break;
+                    sum+=(1-sum.a)*cameraContribution(f,node,solid,cutout);
+                }
             }
             jobs[info.w]=asuint(sum+(1-sum.a)*solid.rgba);
         }

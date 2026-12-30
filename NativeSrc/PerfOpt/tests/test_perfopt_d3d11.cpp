@@ -580,6 +580,9 @@ int wmain(int argc, wchar_t** argv) {
     auto fn_getm = find_mod_fn(L"get_metrics");
     auto fn_caps = find_mod_fn(L"get_capabilities");
     CHECK(fn_qpc && fn_rec && fn_getm && fn_caps, "Resolved qpc_us, record_metric, get_metrics, get_capabilities");
+    g_call = MockModCall{};
+    fn_caps(&mp);
+    CHECK(g_call.res_table_int["has_fractal_noise"] == 1, "Fractal noise capability is advertised");
 
     {
         g_call = MockModCall{}; fn_qpc(&mp); double t1 = g_call.res_double;
@@ -1066,6 +1069,85 @@ int wmain(int argc, wchar_t** argv) {
         auto st_s  = analyze_output(out_s, base_scene);
         CHECK(st_s.non_finite_count == 0 && st_s.diff_from_orig > 0.005,
               "OpenSimplex2S fBm verified with 0 NaN/Inf");
+
+        // Exercise the actual module, dispatch bridge, GPU and FP16 readback.
+        // Constant premultiplied source with alpha 0.5 and one HDR component.
+        const std::vector<Pixel4f> plate(kW * kH, {0.25f, 0.5f, 1.0f, 0.5f});
+        bool dispatch_ok = true;
+        auto fractal = [&](const std::vector<double>& args, int frame) {
+            upload_fp16(raw_ctx, hdr_tex.Get(), plate);
+            g_call = MockModCall{};
+            g_call.num_args = args;
+            fn_ng(&mp);
+            if (g_call.res_int <= 0 || !dispatch_token(g_call.res_int, frame)) dispatch_ok = false;
+            return readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+        };
+        auto same = [](const std::vector<Pixel4f>& a, const std::vector<Pixel4f>& b) {
+            return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(Pixel4f)) == 0;
+        };
+        std::vector<std::vector<Pixel4f>> patterns;
+        bool unique = true, repeat = true, animated = true, opaque = true, masks = true, overlay = true;
+        for (int kind = 0; kind < 9; ++kind) {
+            std::vector<double> a = {4, 1, 20, 5, 1, 0, 231, double(kind), 0, 0.61,
+                                     15, 120, 1.6, 8.1, -21.2, 1.25, 0.5, 0, 0};
+            auto tex = fractal(a, 11);
+            for (const auto& prev : patterns) unique &= analyze_output(tex, prev).diff_from_orig > 0.01;
+            patterns.push_back(tex);
+            animated &= analyze_output(fractal(a, 32), tex).diff_from_orig > 0.01;
+            repeat &= same(tex, fractal(a, 120000011)) && same(tex, fractal(a, -109))
+                && same(tex, fractal(a, 11));
+            a[8] = 1;
+            auto over = fractal(a, 11);
+            a[8] = 2;
+            auto mask = fractal(a, 11);
+            a[8] = 3;
+            auto hard = fractal(a, 11);
+            a[18] = 1;
+            auto negative = fractal(a, 11);
+            size_t visible = 0;
+            for (size_t i = 0; i < tex.size(); ++i) {
+                const float n = tex[i].r;
+                opaque &= tex[i].a == 1.0f && n >= 0 && n <= 1 && n == tex[i].g && n == tex[i].b;
+                overlay &= over[i].a == 0.5f && std::abs(over[i].r - n * 0.5f) < 0.001f;
+                masks &= std::abs(mask[i].a - n * 0.5f) < 0.001f
+                    && std::abs(mask[i].r - n * 0.25f) < 0.001f && std::abs(mask[i].b - n) < 0.001f
+                    && (hard[i].a == 0.0f || hard[i].a == 0.5f)
+                    && hard[i].a + negative[i].a == 0.5f && hard[i].b == 2.0f * hard[i].a;
+                visible += hard[i].a > 0;
+            }
+            masks &= visible > 0 && visible < tex.size();
+        }
+        CHECK(unique && opaque, "All nine GPU fractal bases produce distinct finite opaque grayscale textures");
+        CHECK(animated && repeat, "All bases animate and repeat exactly across seeks, negative and far frames");
+        CHECK(overlay && masks, "All bases preserve overlay alpha and premultiplied luma/threshold/inverted masks");
+
+        std::vector<double> still_args = {4, 1, 32, 4, 0, 0, 0, 0, 0, 0.5, 0, 0, 1, 0, 0, 1, 0.5, 0, 0};
+        const auto still = fractal(still_args, 0);
+        CHECK(same(still, fractal(still_args, 150)), "Zero speed holds the pattern when loop is off");
+        bool controls = true;
+        for (int index : {2, 3, 4, 6, 9, 10, 12, 13, 14, 15}) {
+            auto args = still_args;
+            args[index] = index == 9 ? 0.85 : (index == 10 ? 90.0 : 2.0);
+            controls &= analyze_output(fractal(args, 25), still).diff_from_orig > 0.001;
+        }
+        auto soft_args = still_args;
+        soft_args[8] = 3;
+        soft_args[17] = 0.5;
+        auto soft = fractal(soft_args, 0);
+        controls &= std::any_of(soft.begin(), soft.end(), [](const Pixel4f& p){ return p.a > 0 && p.a < 0.5f; });
+        soft_args[16] = 0.75;
+        controls &= analyze_output(fractal(soft_args, 0), soft).diff_from_orig > 0.01;
+        soft_args[1] = 0;
+        CHECK(dispatch_ok && controls && same(plate, fractal(soft_args, 0)),
+              "Fractal scale, octaves, speed, seed, roughness, angle, transform, contrast, threshold, feather and mix");
+        auto* noise_mode = static_cast<FILTER_ITEM_SELECT*>(f_noise->items[0]);
+        noise_mode->value = 4;
+        obj.frame = 0;
+        upload_fp16(raw_ctx, hdr_tex.Get(), plate);
+        CHECK(f_noise->func_proc_video(&fpv)
+              && same(still, readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get()))
+              && same(still, fractal({4}, 0)), "Fractal defaults agree for direct UI and short Lua calls");
+        noise_mode->value = 0;
 
         upload_fp16(raw_ctx, hdr_tex.Get(), base_scene); CHECK(f_blur->func_proc_video(&fpv),    "Direct filter 'PerfOpt Fast Blur' OK");
         upload_fp16(raw_ctx, hdr_tex.Get(), base_scene); CHECK(f_glow->func_proc_video(&fpv),    "Direct filter 'PerfOpt Fast Glow' OK");

@@ -4,27 +4,99 @@
 --require:2003500
 --select@gc_role:動作=1,送信のみ=0,送信と表示=1,受信再着色=2
 --track@gc_ch:バス番号,1,16,1,1
+--check@gc_reflect:反射ポリゴンを使う,0
 --select@gc_pos_src:取色元=0,アンカー座標=0,バス座標群=1
+--hide@gc_pos_src:gc_reflect==1
 --hide@gc_pos_src:gc_role==2
 --track@gc_bus_slot:座標バス槽,1,16,1,1
+--hide@gc_bus_slot:gc_reflect==1
 --hide@gc_bus_slot:gc_role==2
 --hide@gc_bus_slot:gc_pos_src==0
 --track@gc_pts_n:取色点数,1,16,4,1
+--hide@gc_pts_n:gc_reflect==1
 --hide@gc_pts_n:gc_role==2
 --track@gc_pal_k:抽出色数,2,8,5,1
+--hide@gc_pal_k:gc_reflect==1
 --hide@gc_pal_k:gc_role==2
 --value@gc_pts:取色座標,{-160,-80,160,-80,-160,80,160,80,0,-120,0,120,-220,0,220,0,-240,-140,240,-140,-240,140,240,140,-90,-40,90,-40,-90,40,90,40}
+--hide@gc_pts:gc_reflect==1
 --hide@gc_pts:gc_role==2
 --hide@gc_pts:gc_pos_src==1
 --select@gc_recolor:着色方式=2,平均色=0,最近傍置換=1,階調マップ=2,二色調=3
+--hide@gc_recolor:gc_reflect==1
 --hide@gc_recolor:gc_role~=2
 --track@gc_mix:適用率,0,100,85,0.5
+--hide@gc_mix:gc_reflect==1
 --hide@gc_mix:gc_role~=2
 --track@gc_lpow:輝度曲線,0.25,4.0,1.0,0.02
+--hide@gc_lpow:gc_reflect==1
 --hide@gc_lpow:gc_role~=2
 --hide@gc_lpow:gc_recolor==1
 --track@gc_swh:帯の高さ,16,160,44,2
+--hide@gc_swh:gc_reflect==1
 --hide@gc_swh:gc_role~=1
+--check@gc_sphere:球面に配置,0
+--track@gc_width:平面倍率%・球半径,0,2500,300,0.1
+--track@gc_divx:横の頂点数,3,96,12,1
+--track@gc_divy:縦の面数,1,96,12,1
+--track@gc_z:輝度の起伏,-1000,1000,0,0.1
+--track@gc_wave:反射面の波高,-1000,1000,0,0.1
+--track@gc_rand:波の乱れ,-200,200,10,0.1
+--value@gc_freq:波の密度XY%,{100,100}
+--value@gc_rate:波の速度XY%,{100,100}
+--color@gc_light:反射の光源色,0xf9c145
+--value@gc_layers:光源レイヤー番号,{}
+--check@gc_scene:シーンの光源を使う,1
+--track@gc_power:反射光の強さ,0,1000,100,1
+--track@gc_boost:ハイライト増幅%,-100,500,50,1
+--track@gc_shadow:陰の濃さ%,0,100,0,1
+--check@gc_use_alpha:元画像の透明度,0
+--check@gc_cut:透明度を二値化,0
+--track@gc_min:透明度の閾値%,0,99,1,1
+--hide@gc_min:gc_cut==0
+--check@gc_multi:光源ごとに着色,0
+--select@gc_blend:反射の合成方法=0,通常=0,加算=1,スクリーン=2,比較（明）=3
+--hide@gc_blend:gc_multi==0
+--hide@gc_sphere:gc_reflect==0
+--hide@gc_sphere:gc_role==2
+--hide@gc_width:gc_reflect==0
+--hide@gc_width:gc_role==2
+--hide@gc_divx:gc_reflect==0
+--hide@gc_divx:gc_role==2
+--hide@gc_divy:gc_reflect==0
+--hide@gc_divy:gc_role==2
+--hide@gc_z:gc_reflect==0
+--hide@gc_z:gc_role==2
+--hide@gc_wave:gc_reflect==0
+--hide@gc_wave:gc_role==2
+--hide@gc_rand:gc_reflect==0
+--hide@gc_rand:gc_role==2
+--hide@gc_freq:gc_reflect==0
+--hide@gc_freq:gc_role==2
+--hide@gc_rate:gc_reflect==0
+--hide@gc_rate:gc_role==2
+--hide@gc_light:gc_reflect==0
+--hide@gc_light:gc_role==2
+--hide@gc_layers:gc_reflect==0
+--hide@gc_layers:gc_role==2
+--hide@gc_scene:gc_reflect==0
+--hide@gc_scene:gc_role==2
+--hide@gc_power:gc_reflect==0
+--hide@gc_power:gc_role==2
+--hide@gc_boost:gc_reflect==0
+--hide@gc_boost:gc_role==2
+--hide@gc_shadow:gc_reflect==0
+--hide@gc_shadow:gc_role==2
+--hide@gc_use_alpha:gc_reflect==0
+--hide@gc_use_alpha:gc_role==0
+--hide@gc_cut:gc_reflect==0
+--hide@gc_cut:gc_role==0
+--hide@gc_min:gc_reflect==0
+--hide@gc_min:gc_role==0
+--hide@gc_multi:gc_reflect==0
+--hide@gc_multi:gc_role==0
+--hide@gc_blend:gc_reflect==0
+--hide@gc_blend:gc_role==0
 
 --[[pixelshader@ps_pc_recolor_bus:
 Texture2D src    : register(t0);
@@ -210,6 +282,191 @@ local rec_mix = safe_clamp(gc_mix, 0.0, 100.0, 85.0) * 0.01
 local lum_pow = safe_clamp(gc_lpow, 0.25, 4.0, 1.0)
 local sw_h    = math_floor(safe_clamp(gc_swh, 16, 160, 44))
 local hw, hh  = w * 0.5, h * 0.5
+
+if gc_reflect==1 then
+    -- Keep reflection data separate from the Oklab palette, scoped to this scene and frame.
+    local mesh
+    if role==2 then
+        mesh=B.bus.read_render("reflect_mesh",obj,ch,0)
+        if not mesh then return end
+    else
+        local nx,ny=math_floor(safe_clamp(gc_divx,3,96,12)),math_floor(safe_clamp(gc_divy,1,96,12))
+        local scale=safe_clamp(gc_width,0,2500,300)
+        local jitter=safe_clamp(gc_rand,-200,200,10)*.01
+        local function axis(vec,k)
+            return safe_clamp(type(vec)=="table" and vec[k] or vec,-10000,10000,100)*.01
+        end
+        local tm=obj.time or 0
+        local function drift(interval,seed,k)
+            -- Reflection-Getpixel scales the three control vectors before
+            -- interpolation. Keep host inputs in the same units and order.
+            local t=tm*100/interval
+            local left=math_floor(t)
+            local f=t-left
+            local a=obj.rand(-100000,100000,seed,left+k)*.001
+            local b=obj.rand(-100000,100000,seed,left+1+k)*.001
+            if type(obj.interpolation)=="function" then
+                local c=obj.rand(-100000,100000,seed,left+2+k)*.001
+                local ok,v=pcall(obj.interpolation,f,a,a,a,a,b,b,b,b,c,c,c,c)
+                if ok and type(v)=="number" and v>=-1e10 and v<=1e10 then return v end
+            end
+            return a+(b-a)*f*f*(3-2*f)
+        end
+        local fx,fy=axis(gc_freq,1),axis(gc_freq,2)
+        local tx,ty=tm*axis(gc_rate,1),tm*axis(gc_rate,2)
+        local lights={}
+        if gc_scene==1 then
+            local slots=_G._AUL2_BUS.lights3d
+            slots=slots and slots.slots
+            for i=1,8 do
+                local l=slots and slots[i]
+                if l and (not l.frame or l.frame==frame) then lights[#lights+1]=l end
+            end
+        end
+        if type(gc_layers)=="table" then
+            for i=1,math_min(#gc_layers,16) do
+                local layer=math_floor(safe_clamp(gc_layers[i],0,10000,0))
+                if layer>0 then
+                    local function get(k)
+                        local ok,v=pcall(obj.getvalue,"layer"..layer.."."..k)
+                        if ok and type(v)=="number" then return v end
+                    end
+                    local x=get("x")
+                    if x then
+                        lights[#lights+1]={x=x,y=get("y") or 0,z=get("z") or 0,intensity=(get("zoom") or 100)*.01}
+                    end
+                end
+            end
+        end
+        local color=gc_light or 0xf9c145
+        mesh={nx=nx,ny=ny,sphere=gc_sphere==1,lights=lights,
+            r=math_floor(color/65536)/255,g=math_floor(color/256)%256/255,b=color%256/255,
+            power=gc_power*.01,boost=1+gc_boost*.01,shadow=gc_shadow*.01}
+        local data,ptr,pw,ph=get_rgba_ptr("object")
+        if not ptr then pw,ph=w,h end
+        local yc=type(obj.getpixel)=="function"
+        for i=0,nx-1 do
+            local u=i/(nx-1)
+            local sx=math.sin(tx+u*3.1415*fx)*gc_wave
+            local angle=-2*math.pi*i/nx
+            for j=0,ny do
+                local v=j/ny
+                local ix,iy=math_floor((pw-1)/nx*i),math_floor((ph-1)/(ny+1)*j)
+                local r,g,b,a=sample_pixel_rgba(ptr,pw,ph,ix,iy)
+                local lum=.299*r+.587*g+.114*b
+                -- Reflection uses both Y and alpha at the legacy 4096 scale.
+                if yc then
+                    local ok,Y,cb,cr,alpha=pcall(obj.getpixel,ix,iy,"yc")
+                    if ok and type(Y)=="number" and type(alpha)=="number" and alpha%1==0 then
+                        lum,a=Y/4096,alpha/4096
+                    else yc=false end
+                end
+                local sy=math.sin(ty+v*3.1415*fy)*gc_wave
+                local z=sx+sy+lum*a*gc_z*10
+                if jitter~=0 then
+                    local k=i*nx+j
+                    local r1,r2=obj.rand(-100,100,1,k-1000)*.01,obj.rand(-100,100,2,k+2000)*.01
+                    z=z+(sx*r1+sy*r2)*math.abs(jitter)+jitter*(drift(100,i,k)+drift(300,j,k)-sx-sy)
+                end
+                local x,y=(u-.5)*w*scale*.01,(v-.5)*h*scale*.01
+                if mesh.sphere then
+                    local radius,theta=scale+z+lum*lum,v*math.pi
+                    local d=math.sin(theta)*radius
+                    x,y,z=d*math.sin(angle),-math.cos(theta)*radius,d*math.cos(angle)
+                end
+                mesh[#mesh+1]={x,y,z,r,g,b,a}
+            end
+        end
+        _G._AUL2_PIX_PIN,data,ptr=nil,nil,nil
+        local bus=_G._AUL2_BUS
+        bus.reflect_mesh=bus.reflect_mesh or {}
+        bus.reflect_mesh[B.bus.render_key(obj,ch)]=B.bus.stamp_render(mesh,obj)
+        if role==0 then return end
+    end
+    local cam=obj.getoption("camera_param") or {}
+    local function length(x,y,z) return math.sqrt(x*x+y*y+z*z) end
+    local vx,vy,vz=(cam.tx or 0)-(cam.x or 0),(cam.ty or 0)-(cam.y or 0),(cam.tz or 0)-(cam.z or -1000)
+    local len=length(vx,vy,vz)
+    if len<1e-8 then vx,vy,vz=0,0,1 else vx,vy,vz=vx/len,vy/len,vz/len end
+    local ox,oy,oz=(obj.x or 0)+(obj.ox or 0),(obj.y or 0)+(obj.oy or 0),(obj.z or 0)+(obj.oz or 0)
+    local rx,ry,rz=math.rad(obj.rx or 0),math.rad(obj.ry or 0),math.rad(obj.rz or 0)
+    local sx,cx,sy,cy,sz,cz=math.sin(rx),math.cos(rx),math.sin(ry),math.cos(ry),math.sin(rz),math.cos(rz)
+    -- Shade in scene space but draw local geometry so the host applies its transform once.
+    local function world(x,y,z)
+        x,y=x*cz-y*sz,x*sz+y*cz
+        x,z=x*cy+z*sy,z*cy-x*sy
+        return x,y*cx-z*sx,y*sx+z*cx
+    end
+    local verts={}
+    local function flush()
+        if #verts>0 then obj.drawpoly(verts,3); verts={} end
+    end
+    local function blend(base,lit,amount)
+        if gc_blend==1 then lit=base+lit
+        elseif gc_blend==2 then lit=1-(1-base)*(1-lit)
+        elseif gc_blend==3 then lit=math_max(base,lit) end
+        return sat01(base+(lit-base)*amount)
+    end
+    local function face(i,j,k,sample)
+        local a,mid,c=mesh[i],mesh[j],mesh[k]
+        local alpha=gc_use_alpha==1 and sample[7] or 1
+        if gc_cut==1 then alpha=alpha>gc_min*.01 and 1 or 0 end
+        if alpha<=0 then return end
+        local x,y,z=mid[1]-a[1],mid[2]-a[2],mid[3]-a[3]
+        local u,v,w0=c[1]-a[1],c[2]-a[2],c[3]-a[3]
+        local extent=math_max(length(x,y,z),length(u,v,w0),length(x-u,y-v,z-w0))
+        alpha=alpha*sat01((2700-extent)/500)
+        if alpha<=0 then return end
+        local nx,ny,nz=world(y*w0-z*v,z*u-x*w0,x*v-y*u)
+        local d=length(nx,ny,nz)
+        if d<1e-10 then return end
+        nx,ny,nz=nx/d,ny/d,nz/d
+        local px,py,pz=world(a[1]+(x+u)/3,a[2]+(y+v)/3,a[3]+(z+w0)/3)
+        local zoom=obj.zoom or 1
+        px,py,pz=ox+zoom*px,oy+zoom*py,oz+zoom*pz
+        local function tint(t,lr,lg,lb)
+            local level=mesh.boost/(1+16*(1-t)^(2*mesh.power))
+            local shade=1-sat01(level*4.5)
+            local factor=1-shade*mesh.shadow
+            return sat01((sample[4]+lr*level-32/255*shade)*factor),
+                   sat01((sample[5]+lg*level-18/255*shade)*factor),
+                   sat01((sample[6]+lb*level-64/255*shade)*factor)
+        end
+        local r,g,b=sample[4],sample[5],sample[6]
+        local best=0
+        for _,lt in ipairs(mesh.lights) do
+            local directional=lt.kind==1
+            local lx,ly,lz=(lt.x or 0)-px,(lt.y or 0)-py,(lt.z or 0)-pz
+            if directional then lx,ly,lz=-(lt.dx or 0),-(lt.dy or 0),-(lt.dz or 1) end
+            local dist=math_max(length(lx,ly,lz),1e-9)
+            local att=directional and 1 or (1-sat01((dist-(lt.radius or 300))/math_max(lt.falloff or 3000,1)))^2
+            local q=2*(nx*lx+ny*ly+nz*lz)
+            local t=sat01(((lx-q*nx)*vx+(ly-q*ny)*vy+(lz-q*nz)*vz)/dist*att*(lt.intensity or 1))
+            if gc_multi==1 and t>0 then
+                local rr,gg,bb=tint(t,lt.r or mesh.r,lt.g or mesh.g,lt.b or mesh.b)
+                r,g,b=blend(r,rr,t),blend(g,gg,t),blend(b,bb,t)
+            end
+            best=math_max(best,t)
+        end
+        if gc_multi~=1 then r,g,b=tint(best,mesh.r,mesh.g,mesh.b) end
+        local function add(p) verts[#verts+1]={p[1],p[2],p[3],r*alpha,g*alpha,b*alpha,alpha} end
+        add(a);add(mid);add(c)
+        if #verts>=12288 then flush() end
+    end
+    local stride=mesh.ny+1
+    for x=0,mesh.nx-(mesh.sphere and 1 or 2) do
+        for y=1,mesh.ny do
+            local i,j=x*stride+y,((x+1)%mesh.nx)*stride+y
+            if x%2==0 then
+                face(i,j,j+1,mesh[i]);face(i,j+1,i+1,mesh[i])
+            else
+                face(i,j,i+1,mesh[i]);face(j,j+1,i+1,mesh[i])
+            end
+        end
+    end
+    flush()
+    return
+end
 
 if role == 2 then
     local bus = _G._AUL2_BUS.colors[ch]
@@ -952,6 +1209,16 @@ local proj_x, proj_y, proj_sc = {}, {}, {}
 local plane = (md_cam==1 or md_cam==true) and B and B.focus_plane and
     B.focus_plane(obj,md_lock,md_offset,md_near,md_nfade,md_far,md_ffade)
 local blur_radius = plane and safe_clamp(md_radius,0,64,10) or 0
+-- Both text sprites and depth buckets use the bound GfxCore dispatcher.
+-- Keep the bucket's small fractional radii instead of thresholding them twice.
+local function focus_blur(radius)
+    local _abfx = B and B.render and B.render.effect or function(o,...) return o.effect(...) end
+    if md_kernel==1 then
+        _abfx(obj,"レンズブラー","範囲",radius)
+    else
+        _abfx(obj,"ぼかし","範囲",radius)
+    end
+end
 local fade = safe_clamp(md_fade,0,100,0)*.01
 local zoom = safe_clamp(md_scale,0,300,100)*.01-1
 local tint = safe_clamp(md_tint,0,100,0)*.01
@@ -1063,7 +1330,7 @@ if char_toks and raw_type(obj.setfont) == "function" and raw_type(obj.load) == "
             local size=math_max(0.15, psc * (1.0 + dof_b * 0.6))*(d.focus_scale or 1)
             if plane and size>.001 then
                 local radius=math_min(128,math_abs(d.band)*blur_radius*.25/size)
-                if radius>=.5 then obj.effect(md_kernel==1 and "レンズブラー" or "ぼかし","範囲",radius) end
+                if radius>=.5 then focus_blur(radius) end
             end
             if size>.001 then obj.draw(proj_x[i],proj_y[i],0,size,a) end
         end
@@ -1083,7 +1350,7 @@ elseif plane and blur_radius>=.5 then
             obj.setoption("blend","none")
             if band~=0 then
                 obj.copybuffer("object","tempbuffer")
-                obj.effect(md_kernel==1 and "レンズブラー" or "ぼかし","範囲",math_abs(band)*blur_radius*.25)
+                focus_blur(math_abs(band)*blur_radius*.25)
                 obj.setoption("drawtarget","tempbuffer",tw,th)
                 obj.copybuffer("tempbuffer","cache:aul2_md_infocus")
                 obj.draw(0,0,0,1,1)
@@ -1115,8 +1382,8 @@ obj.setoption("drawtarget", "framebuffer")
 --track@gv_noise:3Dノイズ,0,400,35,1
 --track@gv_twist:ねじれ,-360,360,0,1
 --track@gv_push_slot:反発バス槽,0,16,0,1
---track@gv_push_rad:反発半径,10,1500,260,2
---track@gv_push_str:反発強度,-600,600,180,2
+--track@gv_push_rad:反発半径,0,5000,260,1
+--track@gv_push_str:反発強度,-1000,1000,180,1
 --track@gv_rx:回転X,-180,180,24,0.5
 --track@gv_ry:回転Y,-180,180,-18,0.5
 --track@gv_rz:回転Z,-180,180,0,0.5
@@ -1141,7 +1408,158 @@ obj.setoption("drawtarget", "framebuffer")
 --hide@gv_normcol:gv_style~=4
 --track@gv_fog:深度霞,0,3000,1200,1
 --track@gv_pad:余白,0,800,160,1
---track@gv_seed:シード,1,9999,303,1
+--track@gv_seed:シード,0,9999,303,1
+--group@gv_pos_group:成分別移動,false
+--track@gv_pos_x:移動量X,-9000,9000,0,0.1
+--select@gv_pos_map_x:移動成分X=0,定数1=0,色相H=1,彩度S=2,輝度L=3,不透明A=4,横位置U=5,縦位置V=6,奥行W=7,乱数R=8,中心距離D=9
+--select@gv_pos_mode_x:移動変換X=0,通常範囲=0,正負範囲=1,正弦変換=2,余弦変換=3
+--track@gv_pos_y:移動量Y,-9000,9000,0,0.1
+--select@gv_pos_map_y:移動成分Y=0,定数1=0,色相H=1,彩度S=2,輝度L=3,不透明A=4,横位置U=5,縦位置V=6,奥行W=7,乱数R=8,中心距離D=9
+--select@gv_pos_mode_y:移動変換Y=0,通常範囲=0,正負範囲=1,正弦変換=2,余弦変換=3
+--track@gv_pos_z:移動量Z,-9000,9000,0,0.1
+--select@gv_pos_map_z:移動成分Z=0,定数1=0,色相H=1,彩度S=2,輝度L=3,不透明A=4,横位置U=5,縦位置V=6,奥行W=7,乱数R=8,中心距離D=9
+--select@gv_pos_mode_z:移動変換Z=0,通常範囲=0,正負範囲=1,正弦変換=2,余弦変換=3
+--track@gv_pos_r:移動量R,-9000,9000,0,0.1
+--select@gv_pos_map_r:移動成分R=0,定数1=0,色相H=1,彩度S=2,輝度L=3,不透明A=4,横位置U=5,縦位置V=6,奥行W=7,乱数R=8,中心距離D=9
+--select@gv_pos_mode_r:移動変換R=0,通常範囲=0,正負範囲=1,正弦変換=2,余弦変換=3
+--check@gv_pre:回転前に加算,0
+--value@gv_rnd:乱数倍率XYZ,{1,1,1}
+--track@gv_zdiv:奥行分割数,0,20,0,1
+--track@gv_zpitch:奥行の層間隔,-9000,9000,100,0.1
+--group@gv_sca_group:成分別伸縮,false
+--track@gv_sca_x:伸縮量X,-9000,9000,0,0.1
+--select@gv_sca_map_x:伸縮成分X=0,定数1=0,色相H=1,彩度S=2,輝度L=3,不透明A=4,横位置U=5,縦位置V=6,奥行W=7,乱数R=8,中心距離D=9
+--select@gv_sca_mode_x:伸縮変換X=0,通常範囲=0,正負範囲=1,正弦変換=2,余弦変換=3
+--track@gv_sca_y:伸縮量Y,-9000,9000,0,0.1
+--select@gv_sca_map_y:伸縮成分Y=0,定数1=0,色相H=1,彩度S=2,輝度L=3,不透明A=4,横位置U=5,縦位置V=6,奥行W=7,乱数R=8,中心距離D=9
+--select@gv_sca_mode_y:伸縮変換Y=0,通常範囲=0,正負範囲=1,正弦変換=2,余弦変換=3
+--track@gv_sca_z:伸縮量Z,-9000,9000,0,0.1
+--select@gv_sca_map_z:伸縮成分Z=0,定数1=0,色相H=1,彩度S=2,輝度L=3,不透明A=4,横位置U=5,縦位置V=6,奥行W=7,乱数R=8,中心距離D=9
+--select@gv_sca_mode_z:伸縮変換Z=0,通常範囲=0,正負範囲=1,正弦変換=2,余弦変換=3
+--track@gv_sca_r:伸縮量R,-9000,9000,0,0.1
+--select@gv_sca_map_r:伸縮成分R=0,定数1=0,色相H=1,彩度S=2,輝度L=3,不透明A=4,横位置U=5,縦位置V=6,奥行W=7,乱数R=8,中心距離D=9
+--select@gv_sca_mode_r:伸縮変換R=0,通常範囲=0,正負範囲=1,正弦変換=2,余弦変換=3
+--track@gv_sca_all:共通伸縮,-9000,9000,0,0.1
+--check@gv_bias:正方向の乱数,0
+--group@gv_shift_group:成分の調整,false
+--track@gv_shift_h:補正H,-9000,9000,0,0.1
+--track@gv_shift_s:補正S,-9000,9000,0,0.1
+--track@gv_shift_l:補正L,-9000,9000,0,0.1
+--track@gv_shift_a:補正A,-9000,9000,0,0.1
+--track@gv_shift_u:補正U,-9000,9000,0,0.1
+--track@gv_shift_v:補正V,-9000,9000,0,0.1
+--track@gv_shift_w:補正W,-9000,9000,0,0.1
+--check@gv_invert:成分反転,0
+--track@gv_freq:反復周波数,0.01,100,1,0.01
+--track@gv_phase:波の位相,-25,25,0,0.01
+--track@gv_gain:成分倍率,-20,20,1,0.01
+--check@gv_recolor:調整を点の色にも適用,0
+--group@gv_delay_group:点別の時間差,false
+--track@gv_lag:遅延秒数,0,10,0,0.01
+--select@gv_lag_map:遅延成分=0,定数1=0,色相H=1,彩度S=2,輝度L=3,不透明A=4
+--select@gv_lag_dir:遅延方向=0,個別順=0,横位置U=1,縦位置V=2,対角線=3,中心距離D=4,乱数R=5
+--check@gv_lag_inv:遅延反転,0
+--track@gv_lag_r:遅延ばらつき秒,0,10,0,0.01
+--group@gv_field_group:多点空間場,false
+--check@gv_object:物体ごとに場を適用,0
+--check@gv_static:場で位置を変えない,0
+--hide@gv_static:gv_object==0
+--check@gv_follow:アンカーも拡大縮小,0
+--hide@gv_follow:gv_object==0
+--check@gv_match:透明度に合わせて縮小,0
+--hide@gv_match:gv_object==0
+--track@gv_field_count:空間場アンカー数,0,8,0,1
+--value@gv_field_pts:空間場座標,{0,0,0}
+--value@gv_field_layers:参照層の配列,{}
+--value@gv_field_radius:半径の加算値,{}
+--check@gv_field_world:原点基準に固定,0
+--check@gv_outer:球の外から引く,0
+--track@gv_field_zoom:場の拡大率,-100,500,0,1
+--track@gv_field_alpha:場の透明化,-500,500,0,1
+--track@gv_field_tint:場の色強度,-500,500,0,1
+--check@gv_field_gain:強度100超を二乗,0
+--color@gv_field_color:場の色,0xf9344c
+--value@gv_field_noise:場の乱数幅XYZ,{0,0,0}
+--group@gv_depth_group:頂点の被写界深度,false
+--check@gv_depth:頂点ごとに減衰,0
+--track@gv_focus:焦点の補正,-2000,8000,0,0.1
+--track@gv_band:合焦の半幅,0,3000,300,0.1
+--track@gv_fade:減衰の距離,0.1,5000,1000,0.1
+--track@gv_blur:点のぼけ幅,0,100,0,0.1
+--check@gv_dalpha:焦点外を透過,1
+--track@gv_dtint:奥行の着色率,0,100,0,0.1
+--color@gv_dnear:手前の色,0xffffff
+--color@gv_dfar:奥の色,0x000000
+--group@gv_wire_group:輝度ワイヤー3D,false
+--select@gv_wire:ワイヤー出力=0,無効=0,直接描画=1,輝度を送信=2,輝度を受信=3
+--track@gv_wslot:輝度マップ槽,1,16,1,1
+--hide@gv_wslot:gv_wire<2
+--track@gv_wnx:横の分割数,1,100,10,1
+--track@gv_wny:縦の分割数,1,100,10,1
+--track@gv_ww:ワイヤー横幅,0,10000,500,1
+--track@gv_wh:ワイヤー縦幅,0,10000,500,1
+--track@gv_wz:ワイヤー高さ,-5000,5000,150,1
+--track@gv_wbase:高さ基準%,0,100,0,0.01
+--check@gv_wflip:YZ反転,0
+--color@gv_wcolor:ワイヤー線色,0xffffff
+--track@gv_wline:ワイヤー線幅の上書き,0,1000,0,0.1
+--hide@gv_wline:gv_wire==0
+--hide@gv_wline:gv_wire==3
+--check@gv_wstamp:線に図形を並べる,0
+--hide@gv_wstamp:gv_wire==0
+--hide@gv_wstamp:gv_wire==2
+--check@gv_wfill:ワイヤー面を塗る,0
+--color@gv_wface:ワイヤー面色,0x0000ff
+--hide@gv_wface:gv_wfill==0
+--hide@gv_focus:gv_depth==0
+--hide@gv_band:gv_depth==0
+--hide@gv_fade:gv_depth==0
+--hide@gv_blur:gv_depth==0
+--hide@gv_dalpha:gv_depth==0
+--hide@gv_dtint:gv_depth==0
+--hide@gv_dnear:gv_depth==0
+--hide@gv_dfar:gv_depth==0
+--hide@gv_wnx:gv_wire==0
+--hide@gv_wnx:gv_wire==3
+--hide@gv_wny:gv_wire==0
+--hide@gv_wny:gv_wire==3
+--hide@gv_ww:gv_wire==0
+--hide@gv_ww:gv_wire==2
+--hide@gv_wh:gv_wire==0
+--hide@gv_wh:gv_wire==2
+--hide@gv_wz:gv_wire==0
+--hide@gv_wz:gv_wire==2
+--hide@gv_wbase:gv_wire==0
+--hide@gv_wbase:gv_wire==2
+--hide@gv_wflip:gv_wire==0
+--hide@gv_wflip:gv_wire==2
+--hide@gv_wcolor:gv_wire==0
+--hide@gv_wcolor:gv_wire==2
+--hide@gv_wfill:gv_wire==0
+--hide@gv_wfill:gv_wire==2
+--hide@gv_wfill:gv_wstamp==1
+--hide@gv_wface:gv_wire==0
+--hide@gv_wface:gv_wire==2
+--hide@gv_wface:gv_wstamp==1
+--track@gv_wgap:図形の配置間隔,0.5,100,2,0.1
+--hide@gv_wgap:gv_wire==0
+--hide@gv_wgap:gv_wire==2
+--hide@gv_wgap:gv_wstamp==0
+--check@gv_wfixed:指定間隔を維持,0
+--hide@gv_wfixed:gv_wire==0
+--hide@gv_wfixed:gv_wire==2
+--hide@gv_wfixed:gv_wstamp==0
+--figure@gv_wfig:ワイヤーの図形,円
+--hide@gv_wfig:gv_wire==0
+--hide@gv_wfig:gv_wire==2
+--hide@gv_wfig:gv_wstamp==0
+--check@gv_wbill:線の図形をカメラに向ける,1
+--hide@gv_wbill:gv_wire==0
+--hide@gv_wbill:gv_wire==2
+--hide@gv_wbill:gv_wstamp==0
+--check@gv_waa:ワイヤーのアンチエイリアス,1
+--hide@gv_waa:gv_wire==0
+--hide@gv_waa:gv_wire==2
 --group@grp_easing:動きの緩急,false
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
@@ -1159,6 +1577,82 @@ obj.setoption("drawtarget", "framebuffer")
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
 
+-- Avoid exceeding the LuaJIT limit when the host creates all panel locals.
+local function param(v,low,high,default)
+    if type(v)=="boolean" then return v and 1 or 0 end
+    if type(v)~="number" or not (v>=-1e100 and v<=1e100) then return default end
+    return math.max(low,math.min(high,v))
+end
+local settings={
+    pos_x=param(gv_pos_x,-9000,9000,0),
+    pos_map_x=math.floor(param(gv_pos_map_x,0,9,0)),
+    pos_mode_x=math.floor(param(gv_pos_mode_x,0,3,0)),
+    pos_y=param(gv_pos_y,-9000,9000,0),
+    pos_map_y=math.floor(param(gv_pos_map_y,0,9,0)),
+    pos_mode_y=math.floor(param(gv_pos_mode_y,0,3,0)),
+    pos_z=param(gv_pos_z,-9000,9000,0),
+    pos_map_z=math.floor(param(gv_pos_map_z,0,9,0)),
+    pos_mode_z=math.floor(param(gv_pos_mode_z,0,3,0)),
+    pos_r=param(gv_pos_r,-9000,9000,0),
+    pos_map_r=math.floor(param(gv_pos_map_r,0,9,0)),
+    pos_mode_r=math.floor(param(gv_pos_mode_r,0,3,0)),
+    pre=param(gv_pre,0,1,0),
+    rnd=gv_rnd,
+    zdiv=math.floor(param(gv_zdiv,0,20,0)),
+    zpitch=param(gv_zpitch,-9000,9000,100),
+    sca_x=param(gv_sca_x,-9000,9000,0),
+    sca_map_x=math.floor(param(gv_sca_map_x,0,9,0)),
+    sca_mode_x=math.floor(param(gv_sca_mode_x,0,3,0)),
+    sca_y=param(gv_sca_y,-9000,9000,0),
+    sca_map_y=math.floor(param(gv_sca_map_y,0,9,0)),
+    sca_mode_y=math.floor(param(gv_sca_mode_y,0,3,0)),
+    sca_z=param(gv_sca_z,-9000,9000,0),
+    sca_map_z=math.floor(param(gv_sca_map_z,0,9,0)),
+    sca_mode_z=math.floor(param(gv_sca_mode_z,0,3,0)),
+    sca_r=param(gv_sca_r,-9000,9000,0),
+    sca_map_r=math.floor(param(gv_sca_map_r,0,9,0)),
+    sca_mode_r=math.floor(param(gv_sca_mode_r,0,3,0)),
+    sca_all=param(gv_sca_all,-9000,9000,0),
+    bias=param(gv_bias,0,1,0),
+    shift_h=param(gv_shift_h,-9000,9000,0),
+    shift_s=param(gv_shift_s,-9000,9000,0),
+    shift_l=param(gv_shift_l,-9000,9000,0),
+    shift_a=param(gv_shift_a,-9000,9000,0),
+    shift_u=param(gv_shift_u,-9000,9000,0),
+    shift_v=param(gv_shift_v,-9000,9000,0),
+    shift_w=param(gv_shift_w,-9000,9000,0),
+    invert=param(gv_invert,0,1,0),
+    freq=param(gv_freq,0.01,100,1),
+    phase=param(gv_phase,-25,25,0),
+    gain=param(gv_gain,-20,20,1),
+    recolor=param(gv_recolor,0,1,0),
+    lag=param(gv_lag,0,10,0),
+    lag_map=math.floor(param(gv_lag_map,0,4,0)),
+    lag_dir=math.floor(param(gv_lag_dir,0,5,0)),
+    lag_inv=param(gv_lag_inv,0,1,0),
+    lag_r=param(gv_lag_r,0,10,0),
+    field_count=param(gv_field_count,0,8,0),
+    field_pts=gv_field_pts,
+    field_layers=gv_field_layers,
+    field_radius=gv_field_radius,
+    field_world=param(gv_field_world,0,1,0),
+    outer=param(gv_outer,0,1,0),
+    field_zoom=param(gv_field_zoom,-100,500,0),
+    field_alpha=param(gv_field_alpha,-500,500,0),
+    field_tint=param(gv_field_tint,-500,500,0),
+    field_gain=param(gv_field_gain,0,1,0),
+    field_color=param(gv_field_color,0,0xffffff,0xf9344c),
+    field_noise=gv_field_noise,
+    depth=gv_depth==1,focus=param(gv_focus,-2000,8000,0),band=param(gv_band,0,3000,300),
+    fade=param(gv_fade,.1,5000,1000),blur=param(gv_blur,0,100,0),dalpha=gv_dalpha==1,
+    dtint=param(gv_dtint,0,100,0)*.01,dnear=gv_dnear,dfar=gv_dfar,
+    wire=param(gv_wire,0,3,0),slot=param(gv_wslot,1,16,1),wnx=math.floor(param(gv_wnx,1,100,10)),
+    wny=math.floor(param(gv_wny,1,100,10)),ww=param(gv_ww,0,10000,500),wh=param(gv_wh,0,10000,500),
+    wz=param(gv_wz,-5000,5000,150),base=param(gv_wbase,0,100,0)*.01,
+    flip=gv_wflip==1,fill=gv_wfill==1,edge=gv_wcolor,face=gv_wface,
+    wline=param(gv_wline,0,1000,0),stamp=gv_wstamp==1,fixed=gv_wfixed==1,gap=param(gv_wgap,.5,100,2),fig=gv_wfig,bill=gv_wbill==1,aa=gv_waa==1,
+}
+local function render()
 local _abok, _ablib = pcall(require, "aul2box")
 local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
@@ -1267,26 +1761,27 @@ local function sample_pixel_rgba(ptr, pw, ph, px, py)
     return math_floor(col / 65536) / 255, math_floor(col / 256) % 256 / 255, col % 256 / 255, a or 1
 end
 
-local function push_quad_col(verts, vn, x0, y0, x1, y1, x2, y2, x3, y3, z, r, g, b, a)
-    local pr, pg, pb = r * a, g * a, b * a
-    verts[vn + 1] = { x0, y0, z, pr, pg, pb, a }
-    verts[vn + 2] = { x1, y1, z, pr, pg, pb, a }
-    verts[vn + 3] = { x2, y2, z, pr, pg, pb, a }
-    verts[vn + 4] = { x3, y3, z, pr, pg, pb, a }
-    return vn + 4
-end
-
-local function push_line_quad(verts, vn, ax, ay, az, bx, by, bz, half_w, r, g, b, a)
-    local dx, dy = bx - ax, by - ay
-    local len = math_sqrt(dx * dx + dy * dy)
-    if len < 1e-4 then return vn end
-    local nx, ny = -dy * (half_w / len), dx * (half_w / len)
-    local pr, pg, pb = r * a, g * a, b * a
-    verts[vn + 1] = { ax - nx, ay - ny, az, pr, pg, pb, a }
-    verts[vn + 2] = { bx - nx, by - ny, bz, pr, pg, pb, a }
-    verts[vn + 3] = { bx + nx, by + ny, bz, pr, pg, pb, a }
-    verts[vn + 4] = { ax + nx, ay + ny, az, pr, pg, pb, a }
-    return vn + 4
+-- Offscreen quads have a 16,384-vertex limit. Use whole triangles or
+-- quads and only reuse the rows after the synchronous draw has consumed them.
+local function vertex_batch(arity)
+    local rows,used={},0
+    local function flush()
+        if used==0 then return end
+        for i=#rows,used+1,-1 do rows[i]=nil end
+        obj.drawpoly(rows,arity)
+        used=0
+    end
+    local function emit(x,y,z,r,g,b,alpha)
+        used=used+1
+        local row=rows[used]
+        if row then
+            row[1],row[2],row[3],row[4],row[5],row[6],row[7]=x,y,z,r,g,b,alpha
+        else
+            rows[used]={x,y,z,r,g,b,alpha}
+        end
+        if used==12288 then flush() end
+    end
+    return emit,flush
 end
 
 local eval_gv_shape = B.getcolor.grid_shape
@@ -1351,8 +1846,6 @@ local function shade_multi_gv(r, g, b, wx, wy, wz, nx, ny, nz, lights)
     return sat01(dr + sr), sat01(dg + sg), sat01(db + sb)
 end
 
-local function sort_desc_z_gv(a, b) return a.z > b.z end
-
 local w, h = obj.getpixel()
 if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and h >= 1) then return end
 w = math_floor(safe_clamp(w, 1, 8192, 1))
@@ -1370,8 +1863,8 @@ local z_scale  = safe_clamp(gv_zsc, -600.0, 600.0, 140.0)
 local n_amp    = safe_clamp(gv_noise, 0.0, 400.0, 35.0)
 local twist_r  = safe_clamp(gv_twist, -720.0, 720.0, 0.0) * DEG2RAD
 local push_sl  = math_floor(safe_clamp(gv_push_slot, 0, 16, 0))
-local push_rad = safe_clamp(gv_push_rad, 10.0, 1500.0, 260.0)
-local push_str = safe_clamp(gv_push_str, -600.0, 600.0, 180.0)
+local push_rad = safe_clamp(gv_push_rad, 0.0, 5000.0, 260.0)
+local push_str = safe_clamp(gv_push_str, -1000.0, 1000.0, 180.0)
 local rx_r     = safe_clamp(gv_rx, -360.0, 360.0, 24.0) * DEG2RAD
 local ry_r     = safe_clamp(gv_ry, -360.0, 360.0, -18.0) * DEG2RAD
 local rz_r     = safe_clamp(gv_rz, -360.0, 360.0, 0.0) * DEG2RAD
@@ -1409,8 +1902,193 @@ if push_sl > 0 and math_abs(push_str) > 0.1 and raw_type(_G._AUL2_BUS) == "table
     end
 end
 
+if gv_object==1 and settings.wire==0 then
+    -- Whole-object field: update one transform for a media object or each independent piece.
+    local ox,oy,oz=obj.ox or 0,obj.oy or 0,obj.oz or 0
+    local max_gain,strength,index=0,push_str*.01,0
+    local function influence(x,y,z)
+        index=index+1
+        local extra=type(settings.field_radius)=="table" and settings.field_radius[index]
+        local radius=push_rad+param(extra,-5000,5000,0)
+        if radius<=0 then return end
+        local dx,dy,dz=ox-x,oy-y,oz-z
+        local distance=math_sqrt(dx*dx+dy*dy+dz*dz)
+        local gain=math_max(0,1-distance/radius)*math_abs(strength)
+        max_gain=math_max(max_gain,gain)
+        local outer=settings.outer==1
+        if outer and distance<=radius or not outer and distance>=radius then return end
+        local move
+        if strength<0 then move=gain*strength
+        elseif distance>1e-8 then move=(radius/distance-1)*(outer and math_min(strength,1) or strength)
+        else return end
+        ox,oy,oz=ox+dx*move,oy+dy*move,oz+dz*move
+    end
+    local function read(key,def)
+        local ok,x=pcall(obj.getvalue,key)
+        if ok and type(x)=="number" then return x end
+        return def
+    end
+    local anchorN=math_floor(settings.field_count)
+    if anchorN>0 then
+        pcall(obj.setanchor,"gv_field_pts",anchorN,"xyz")
+        local zoom=gv_follow==1 and .01*read("zoom",100) or 1
+        local function axis(k,a)
+            local value=type(settings.field_pts)=="table" and settings.field_pts[k]
+            return zoom*param(value,-1e6,1e6,0)-(settings.field_world==1 and a or 0)
+        end
+        for i=1,anchorN*3,3 do
+            influence(axis(i,obj.x),axis(i+1,obj.y),axis(i+2,obj.z))
+        end
+    end
+    if type(settings.field_layers)=="table" then
+        for j=1,math_min(#settings.field_layers,16) do
+            local layer=math_floor(param(settings.field_layers[j],0,10000,0))
+            local key="layer"..(layer==0 and obj.layer or layer).."."
+            local x=read(key.."x")
+            if x then influence(x-obj.x,read(key.."y",0)-obj.y,read(key.."z",0)-obj.z) end
+        end
+    end
+    if index==0 then return end
+    local function attenuate(value)
+        local f=value*.01
+        return f<0 and math_min(1,1+max_gain+f) or 1-max_gain*f
+    end
+    local fade=attenuate(settings.field_alpha)
+    local tint=settings.field_tint
+    local amount=param(tint>=0 and max_gain*tint or (1-max_gain)*-tint,0,100,0)
+    if amount>=100 then
+        obj.effect("単色化","色",settings.field_color,"輝度を保持する",0)
+    elseif amount>0 then
+        obj.effect("単色化","色",settings.field_color,"輝度を保持する",0,"強さ",amount)
+    end
+    if gv_static~=1 then obj.ox,obj.oy,obj.oz=ox,oy,oz end
+    obj.alpha=obj.alpha*fade
+    obj.zoom=obj.zoom*(gv_match==1 and fade or attenuate(settings.field_zoom))
+    return
+end
+
 local _pix_pin, ptr, pw, ph = get_rgba_ptr("object")
 if pw <= 0 or ph <= 0 then pw, ph = w, h end
+
+if settings.wire>0 then
+    local p=settings
+    local map
+    if p.wire==3 then
+        map=B.bus.read_render("wire_height",obj,p.slot,0)
+    else
+        map={nx=p.wnx,ny=p.wny,line=p.wline>0 and p.wline or line_w*2}
+        local yc=raw_type(obj.getpixel)=="function"
+        for y=0,map.ny do
+            for x=0,map.nx do
+                local ix,iy=math_floor((pw-1)*x/map.nx),math_floor((ph-1)*y/map.ny)
+                local lum
+                if yc then
+                    local ok,Y,cb,cr,alpha=pcall(obj.getpixel,ix,iy,"yc")
+                    if ok and raw_type(Y)=="number" and raw_type(alpha)=="number" and alpha%1==0 then
+                        lum=Y/4096
+                    else yc=false end
+                end
+                if not lum then
+                    local r,g,b=sample_pixel_rgba(ptr,pw,ph,ix,iy)
+                    lum=.299*r+.587*g+.114*b
+                end
+                map[#map+1]=lum
+            end
+        end
+    end
+    _pix_pin,ptr,_G._AUL2_PIX_PIN=nil,nil,nil
+    if p.wire==2 then
+        _G._AUL2_BUS=_G._AUL2_BUS or {}
+        local bus=_G._AUL2_BUS
+        bus.wire_height=bus.wire_height or {}
+        bus.wire_height[B.bus.render_key(obj,p.slot)]=B.bus.stamp_render(map,obj)
+        return
+    end
+    if not map then return end
+    obj.setoption("antialias",p.aa)
+    local verts={}
+    -- The source offsets belong to the wire's axes before the optional YZ flip.
+    local ox,oy,oz=(obj.ox or 0)-p.ww*.5,obj.oy or 0,(obj.oz or 0)+p.wh*.5
+    local dx,dz=p.ww/map.nx,p.wh/map.ny
+    for y=0,map.ny do
+        local z=oz-dz*y
+        for x=0,map.nx do
+            local h=(p.base-map[#verts+1])*p.wz+oy
+            verts[#verts+1]={ox+dx*x,p.flip and h or -z,p.flip and z or h}
+        end
+    end
+    if p.stamp then
+        if p.bill then obj.setoption("billboard",3) end
+        obj.load("figure",p.fig,p.edge,math_max(1,map.line*2))
+        -- Count actual interior stamps first. Total length alone overcounts
+        -- short edges whose endpoints are shared with adjacent segments.
+        local function edges(step)
+            local length,count=0,#verts
+            local function connect(a,b)
+                local x,y,z=b[1]-a[1],b[2]-a[2],b[3]-a[3]
+                local d=math_sqrt(x*x+y*y+z*z)
+                if not step then
+                    length=length+d
+                    count=count+math_max(0,math_floor(d/p.gap)-1)
+                    return
+                end
+                local n=math_floor(d/step)
+                for k=1,n-1 do
+                    local t=k/n
+                    obj.draw(a[1]+x*t,a[2]+y*t,a[3]+z*t)
+                end
+            end
+            -- Match the original order: horizontal segments, vertical
+            -- segments, then their shared junctions, always column first.
+            local stride=map.nx+1
+            for x=1,map.nx do
+                for i=x,#verts,stride do connect(verts[i],verts[i+1]) end
+            end
+            for x=1,stride do
+                for i=x,#verts-stride,stride do connect(verts[i],verts[i+stride]) end
+            end
+            if step then
+                for x=1,stride do
+                    for i=x,#verts,stride do
+                        local v=verts[i]
+                        obj.draw(v[1],v[2],v[3])
+                    end
+                end
+            end
+            return length,count
+        end
+        if p.fixed then
+            -- A stream of individual billboards has no shared vertex buffer.
+            edges(p.gap)
+        else
+            local length,count=edges()
+            edges(count<=65536 and p.gap or length/(65536-#verts))
+        end
+        return
+    end
+    local emit,flush=vertex_batch(4)
+    local function draw_cells()
+        for x=1,map.nx do
+            for y=0,map.ny-1 do
+                local i=y*(map.nx+1)+x
+                local a,b,c,d=verts[i],verts[i+1],verts[i+map.nx+2],verts[i+map.nx+1]
+                emit(a[1],a[2],a[3],0,0)
+                emit(b[1],b[2],b[3],1,0)
+                emit(c[1],c[2],c[3],1,1)
+                emit(d[1],d[2],d[3],0,1)
+            end
+        end
+        flush()
+    end
+    local size=math_max(1,math_ceil(math_max(p.ww/map.nx,p.wh/map.ny)))
+    if p.fill then
+        obj.load("figure","四角形",p.face,size)
+        draw_cells()
+    end
+    obj.load("figure","四角形",p.edge,size,map.line)
+    draw_cells()
+    return
+end
 
 local step = math_max(req_st, math_max(6, math_ceil(math_sqrt((w * h) / 1400.0))))
 local cols = math_max(2, math_floor((w - 1) / step) + 1)
@@ -1423,19 +2101,293 @@ local persp = 1100.0
 local mspan = math_max(1.0 - mdelay, 0.05)
 local inv_cm1 = 1.0 / math_max(cols - 1, 1)
 local inv_rm1 = 1.0 / math_max(rows - 1, 1)
+local legacy_grid = gv_seed==0 or settings.zdiv>0
+
+-- Directional mapping used by Position, Scale and Delay. Keep the old
+-- endpoint convention for non-hue channels (1 maps to 1, not 0).
+local function drive(channel,mode,m,freq,phase,amp)
+    if channel==0 then return 1 end
+    local v=m[channel]
+    if mode==2 then return math_sin(v*math_pi*freq+phase)*amp end
+    if mode==3 then return math_cos(v*math_pi*freq+phase)*amp end
+    if channel==1 then v=v%1
+    elseif channel==8 and mode==1 then return v*amp
+    else
+        if channel==8 then v=(1+v)*0.5 end
+        -- Reducing modulo the reciprocal period preserves GCv2's endpoint
+        -- choice at fractional depth coordinates (e.g. 1 - 14/20).
+        local period=legacy_grid and 1/freq or 1
+        if not legacy_grid then v=v*freq end
+        local dec=v%period
+        v=(v>=period and dec==0) and 1 or dec/period
+    end
+    return (mode==1 and 2*v-1 or v)*amp
+end
+
+local function hsv_luma(r,g,b)
+    local top=math_max(r,g,b)
+    local delta=top-math_min(r,g,b)
+    local hue=0
+    if delta>1e-7 then
+        if top==r then hue=(g-b)/delta
+        elseif top==g then hue=(b-r)/delta+2
+        else hue=(r-g)/delta+4 end
+    end
+    return hue/6%1,top>0 and delta/top or 0,0.298912*r+0.586611*g+0.114477*b
+end
+
+local function shifted_rgb(m)
+    local s=sat01(m[2])
+    local function primary(phase)
+        local p=math_abs((m[1]*6+phase)%6-3)-1
+        return 1-s+s*sat01(p)
+    end
+    local r,g,b=primary(0),primary(4),primary(2)
+    local gain=sat01(m[3])/math_max(1e-6,0.298912*r+0.586611*g+0.114477*b)
+    return sat01(r*gain),sat01(g*gain),sat01(b*gain),sat01(m[4])
+end
+
+local function table_number(t,i,default)
+    return raw_type(t)=="table" and safe_clamp(tonumber(t[i]),-1e5,1e5,default) or default
+end
+
+-- GCv2 divides the distance between the first and last XY planes into N intervals.
+-- Keep the grid in contiguous XY planes, but count random draws in X/Y/Z order.
+local div_z = settings.zdiv
+local pitch_z = settings.zpitch
+local last_id=math_max(total_g*(div_z+1)-1,1)
+local function grid_sequence(i,j,id)
+    if not legacy_grid then return id+1 end
+    return (i*rows+j)*(div_z+1)+math_floor(id/total_g)+1
+end
+
+local field={}
+local function add_field(x,y,z)
+    local radius=push_rad+table_number(settings.field_radius,#field+1,0)
+    if radius>0 then field[#field+1]={x,y,z,radius} end
+end
+local anchor_count=math_floor(safe_clamp(settings.field_count,0,8,0))
+local origin_x,origin_y,origin_z=obj.x or 0,obj.y or 0,obj.z or 0
+if not legacy_grid and (settings.field_world==1 or
+        (raw_type(settings.field_layers)=="table" and #settings.field_layers>0)) then
+    -- GEN-VERTEX resolves world-space fields against the displaced mesh
+    -- origin, including its rotated pivot. Z does not scale with zoom.
+    local ok,zoom=pcall(obj.getvalue,"zoom")
+    zoom=ok and safe_clamp(zoom,-1e6,1e6,100)*.01 or 1
+    local a,b,c,d=quat_from_euler((obj.rx or 0)*DEG2RAD,(obj.ry or 0)*DEG2RAD,(obj.rz or 0)*DEG2RAD)
+    local cx,cy,cz=quat_rot(a,b,c,d,-(obj.cx or 0)*zoom,-(obj.cy or 0)*zoom,-(obj.cz or 0))
+    origin_x=origin_x+(obj.ox or 0)+cx
+    origin_y=origin_y+(obj.oy or 0)+cy
+    origin_z=origin_z+(obj.oz or 0)+cz
+end
+if anchor_count>0 and raw_type(obj.setanchor)=="function" then
+    pcall(obj.setanchor,"gv_field_pts",anchor_count,"xyz","line","color",0xf9344c)
+end
+for j=1,anchor_count*3,3 do
+    local x,y,z=table_number(settings.field_pts,j,0),table_number(settings.field_pts,j+1,0),table_number(settings.field_pts,j+2,0)
+    if settings.field_world==1 then x,y,z=x-origin_x,y-origin_y,z-origin_z
+    else x,y,z=quat_rot(qw,qx,qy,qz,x,y,z) end
+    add_field(x,y,z)
+end
+local function read_axis(key,t,def)
+    local ok,v=pcall(obj.getvalue,key,t)
+    return ok and safe_clamp(v,-1e6,1e6,def) or def
+end
+if raw_type(settings.field_layers)=="table" then
+    for j=1,math_min(#settings.field_layers,16) do
+        local layer=math_floor(table_number(settings.field_layers,j,-1))
+        if layer>=0 then
+            local key="layer"..(layer==0 and obj.layer or layer).."."
+            local x=read_axis(key.."x",obj.time,nil)
+            if x then
+                add_field(x-origin_x,read_axis(key.."y",obj.time,origin_y)-origin_y,read_axis(key.."z",obj.time,origin_z)-origin_z)
+            end
+        end
+    end
+end
+
+local function lag_sample(i,j,id,m,rotation)
+    local seq=grid_sequence(i,j,id)
+    local rnd1,rnd2
+    if raw_type(obj.rand)=="function" then
+        rnd1=obj.rand(0,100,0,seq)*0.01
+        rnd2=obj.rand(0,100,i*(cols-1)+j,seq)*0.01
+    else
+        rnd1=hash01_gv(seq,42,sd)
+        rnd2=hash01_gv(seq,43,sd)
+    end
+    if rotation then rnd1,rnd2=rnd2,rnd1 end
+    local inv=settings.lag_inv==1
+    local p=drive(settings.lag_map,1,m,1,0,1)
+    if inv then p=1-p end
+    local index,n=obj.index or 0,math_max(obj.num or 1,1)
+    local cw,ch=cols-1,rows-1
+    local dx,dy=i-cw*0.5,j-ch*0.5
+    local s,idx1=1+index/n,(index+1)/n
+    if settings.lag_dir==1 then s=(inv and math_abs(dx) or i/cw)*idx1
+    elseif settings.lag_dir==2 then s=(inv and math_abs(dy) or j/ch)*idx1
+    elseif settings.lag_dir==3 then s=inv and (math_abs(dx)+math_abs(dy)) or (i/cw+j/ch)
+    elseif settings.lag_dir==4 then
+        local d=2*math_sqrt((dx*dx+dy*dy)/(cw*cw+ch*ch))
+        s=(inv and 1-d or d)*idx1
+    elseif settings.lag_dir==5 then s=rnd1 end
+    return math_max(0,obj.time-s*settings.lag*p-rnd2*settings.lag_r)
+end
+
+local poses={}
+local function lag_pose(t)
+    t=safe_clamp(t,0,1e8,0)
+    local cached=poses[t]
+    if cached then return cached end
+    local function off(axis)
+        local v=obj[axis] or 0
+        return read_axis(axis,t,v)-v
+    end
+    -- Apply GCv2's delayed Euler components in one Z/Y/X rotation;
+    -- rotating the current mesh by the deltas changes multi-axis motion.
+    local drx,dry,drz=off("rx")*DEG2RAD,off("ry")*DEG2RAD,off("rz")*DEG2RAD
+    if legacy_grid then drx,dry,drz=drx+rx_r,dry+ry_r,drz+rz_r end
+    local a,b,c,d=quat_from_euler(drx,dry,drz)
+    local pose={off("x"),off("y"),off("z"),a,b,c,d}
+    poses[t]=pose
+    return pose
+end
+
+local function apply_fields(x,y,z,r,g,b,a,R)
+    local influence=0
+    for i=1,#field do
+        local f=field[i]
+        local dx,dy,dz=x-f[1],y-f[2],z-f[3]
+        local len=math_max(1e-6,math_sqrt(dx*dx+dy*dy+dz*dz))
+        local radius=f[4]
+        if (settings.outer~=1 and len<radius) or (settings.outer==1 and len>radius) then
+            local push=math_max(-len,(radius-len)*push_str*0.01)/len
+            x,y,z=x+dx*push,y+dy*push,z+dz*push
+            influence=math_max(influence,1-len/radius)
+        end
+    end
+    local tint=settings.field_tint*0.01
+    local alpha=settings.field_alpha*0.01
+    if settings.field_gain==1 then
+        if tint>1 then tint=tint*tint end
+        if alpha>1 then alpha=alpha*alpha end
+    end
+    local mix=sat01(tint<0 and 1+influence*tint or influence*tint)
+    if mix>0 then
+        local color=settings.field_color
+        r=r+mix*(math_floor(color/65536)/255-r)
+        g=g+mix*(math_floor(color/256)%256/255-g)
+        b=b+mix*(color%256/255-b)
+    end
+    if alpha>=0 then a=sat01(a*(1-influence*alpha))
+    else a=sat01(math_max(0,a+(1-influence)*alpha)+math_min(1,-influence*alpha)) end
+    local function jitter(axis)
+        return R[axis]*table_number(settings.field_noise,axis,0)*influence*100
+    end
+    return x+jitter(1),y+jitter(2),z+jitter(3),r,g,b,a,math_max(0,1+settings.field_zoom*0.01*influence)
+end
+
+local pos={settings.pos_x,settings.pos_y,settings.pos_z,settings.pos_r}
+local scale={settings.sca_x,settings.sca_y,settings.sca_z,settings.sca_r}
+local pos_channel={settings.pos_map_x,settings.pos_map_y,settings.pos_map_z,settings.pos_map_r}
+local sca_channel={settings.sca_map_x,settings.sca_map_y,settings.sca_map_z,settings.sca_map_r}
+local pos_mode={settings.pos_mode_x,settings.pos_mode_y,settings.pos_mode_z,settings.pos_mode_r}
+local sca_mode={settings.sca_mode_x,settings.sca_mode_y,settings.sca_mode_z,settings.sca_mode_r}
+local delayed=settings.lag>0 or settings.lag_r>0
+local mapped=delayed or #field>0 or settings.recolor==1 or settings.sca_all~=0
+for j=1,4 do if pos[j]~=0 or scale[j]~=0 then mapped=true end end
+
+local function transform(id,i,j,u,v,r,g,b,a,vx,vy,vz)
+    if not mapped then
+        local x,y,z=quat_rot(qw,qx,qy,qz,vx,vy,vz)
+        return x,y,z,r,g,b,a,1
+    end
+    local layer=math_floor(id/total_g)
+    local R={}
+    if legacy_grid and raw_type(obj.rand)=="function" then
+        local seq=grid_sequence(i,j,id)
+        R[1]=obj.rand(-100,100,i,seq+1000)*.01
+        R[2]=obj.rand(-100,100,j,seq+2000)*.01
+        R[3]=obj.rand(-100,100,layer,seq+3000)*.01
+    else
+        for k=1,3 do R[k]=hash01_gv(id+1,100+k,sd)*2-1 end
+    end
+    local h0,s,l=hsv_luma(r,g,b)
+    local zd=legacy_grid and vz*pitch_z or z_scale
+    local m={h0+settings.shift_h*0.01,s+settings.shift_s*0.01,l+settings.shift_l*0.01,a+settings.shift_a*0.01,
+             u+settings.shift_u*0.01,v+settings.shift_v*0.01,(layer+1)/math_max(1,div_z)+settings.shift_w*0.01,(R[1]+R[2]+R[3])/3,
+             math_sqrt(vx*vx+vy*vy+vz*vz)/math_sqrt(w*w+h*h+zd*zd)}
+    if settings.invert==1 then for k=1,8 do m[k]=1-m[k] end end
+    if settings.recolor==1 then r,g,b,a=shifted_rgb(m) end
+    local function sample(ch,mode,k) return drive(ch[k],mode[k],m,settings.freq,settings.phase,settings.gain) end
+    local prnd=pos[4]*sample(pos_channel,pos_mode,4)
+    local srnd=scale[4]*sample(sca_channel,sca_mode,4)
+    local p,offset={vx,vy,vz},{}
+    for k=1,3 do
+        offset[k]=pos[k]*sample(pos_channel,pos_mode,k)+R[k]*prnd*table_number(settings.rnd,k,1)
+        -- The original scale consumer uses the raw random vector. The
+        -- position multiplier must not also attenuate the scale channel.
+        local size=(scale[k]+settings.sca_all)*sample(sca_channel,sca_mode,k)+(R[k]+settings.bias)*srnd
+        if settings.pre==1 then p[k]=p[k]+offset[k] end
+        p[k]=p[k]*(1+0.01*size)
+        -- GCv2 adds the post-scale position before object rotation.
+        if legacy_grid and settings.pre~=1 then p[k]=p[k]+offset[k] end
+    end
+    local x,y,z=p[1],p[2],p[3]
+    if not (legacy_grid and delayed) then x,y,z=quat_rot(qw,qx,qy,qz,x,y,z) end
+    if not legacy_grid and settings.pre~=1 then x,y,z=x+offset[1],y+offset[2],z+offset[3] end
+    if delayed then
+        local t=lag_pose(lag_sample(i,j,id,m,false))
+        local o=lag_pose(lag_sample(i,j,id,m,true))
+        x,y,z=quat_rot(o[4],o[5],o[6],o[7],x,y,z)
+        x,y,z=x+t[1],y+t[2],z+t[3]
+    end
+    if #field>0 then return apply_fields(x,y,z,r,g,b,a,R) end
+    return x,y,z,r,g,b,a,1
+end
+
+local depth_plane
+if settings.depth then
+    local ok,cam=pcall(obj.getoption,"camera_param")
+    if not ok or raw_type(cam)~="table" then cam={} end
+    local ex,ey,ez=cam.x or 0,cam.y or 0,cam.z or -1024
+    local dx,dy,dz=(cam.tx or 0)-ex,(cam.ty or 0)-ey,(cam.tz or 0)-ez
+    local l=math_sqrt(dx*dx+dy*dy+dz*dz)
+    -- GEN-VERTEX uses a negative Z normal when target and eye coincide.
+    if not (l>1e-6) then dx,dy,dz,l=0,0,-1,1 end
+    dx,dy,dz=dx/l,dy/l,dz/l
+    local bias=((obj.x or 0)-ex)*dx+((obj.y or 0)-ey)*dy+((obj.z or 0)-ez)*dz-1024-settings.focus
+    depth_plane=function(x,y,z,r,g,b,a)
+        local d=x*dx+y*dy+z*dz+bias
+        local f=sat01((math_abs(d)-settings.band)/settings.fade)
+        local amt=f*settings.dtint
+        if amt>0 then
+            local col=d<0 and settings.dnear or settings.dfar
+            r=r+(math_floor(col/65536)/255-r)*amt
+            g=g+(math_floor(col/256)%256/255-g)*amt
+            b=b+(col%256/255-b)*amt
+        end
+        return r,g,b,settings.dalpha and a*(1-f) or a,f*settings.blur
+    end
+end
 
 local grid, active, an = {}, {}, 0
 for gy = 0, rows - 1 do
-    local py = math_min(h - 1, gy * step)
-    local v_uv = gy * inv_rm1
-    local sy = py * (ph / math_max(h, 1))
+    -- GCv2 distributes endpoints over the full source extent. Pixel
+    -- indices end at h-1 / w-1, while geometry ends at h / w.
+    local py = legacy_grid and gy*(h/(rows-1)) or math_min(h - 1, gy * step)
+    local v_uv = legacy_grid and gy/(rows-1) or gy * inv_rm1
+    local sy = legacy_grid and (ph-1)/(rows-1)*gy or py * (ph / math_max(h, 1))
     for gx = 0, cols - 1 do
-        local px = math_min(w - 1, gx * step)
-        local u_uv = gx * inv_cm1
-        local r, g, b, a = sample_pixel_rgba(ptr, pw, ph, px * (pw / math_max(w, 1)), sy)
-        local keep = (a > 0.08) or (shape_a > 0) or (morph_v > 0.01 and shape_b > 0)
+        local px = legacy_grid and gx*(w/(cols-1)) or math_min(w - 1, gx * step)
+        local u_uv = legacy_grid and gx/(cols-1) or gx * inv_cm1
+        local sx = legacy_grid and (pw-1)/(cols-1)*gx or px * (pw / math_max(w, 1))
+        local r, g, b, a = sample_pixel_rgba(ptr, pw, ph, sx, sy)
+        -- A field or channel shift can raise the alpha of a transparent
+        -- sample. Preserve those points and their original RGB in GCv2 mode.
+        local keep = legacy_grid or (a > 0.08) or (shape_a > 0) or (morph_v > 0.01 and shape_b > 0)
         if keep then
-            if a <= 0.08 then r, g, b, a = 0.25 + 0.6 * u_uv, 0.45 + 0.45 * v_uv, 0.85, 0.85 end
+            if not legacy_grid and a <= 0.08 then r, g, b, a = 0.25 + 0.6 * u_uv, 0.45 + 0.45 * v_uv, 0.85, 0.85 end
             local lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
             local id0 = gy * cols + gx
             local ax, ay, az = eval_gv_shape(shape_a, u_uv, v_uv, id0, total_g, px - hw, py - hh, lum, z_scale, base_rad)
@@ -1476,13 +2428,19 @@ for gy = 0, rows - 1 do
                 local ct, st_v = math_cos(tw_a), math_sin(tw_a)
                 vx, vz = vx * ct - vz * st_v, vx * st_v + vz * ct
             end
-            local rx, ry, rz = quat_rot(qw, qx, qy, qz, vx, vy, vz)
-            local psc = persp / math_max(120.0, persp + rz)
-            local fog_f = (fog_d > 1.0 and rz > 0.0) and sat01(1.0 - rz / fog_d) or 1.0
-            local node = { x = rx * psc, y = ry * psc, z = rz, wx = rx, wy = ry, wz = rz, psc = psc, r = r, g = g, b = b, a = sat01(a * fog_f), ord = id0 / math_max(total_g - 1, 1) }
-            grid[id0 + 1] = node
-            an = an + 1
-            active[an] = node
+            for layer=0,div_z do
+                local id=id0+layer*total_g
+                local z=vz+(layer-div_z*.5)*pitch_z
+                local rx,ry,rz,cr,cg,cb,ca,zoom = transform(id,gx,gy,u_uv,v_uv,r,g,b,a,vx,vy,z)
+                local psc = persp / math_max(120.0, persp + rz)
+                local fog_f = (fog_d > 1.0 and rz > 0.0) and sat01(1.0 - rz / fog_d) or 1.0
+                local blur=0
+                if depth_plane then cr,cg,cb,ca,blur=depth_plane(rx,ry,rz,cr,cg,cb,ca) end
+                local node = { x = rx * psc, y = ry * psc, z = rz, wx = rx, wy = ry, wz = rz, psc = psc * zoom, r = cr, g = cg, b = cb, a = sat01(ca * fog_f), blur=blur, ord = id / last_id }
+                grid[id + 1] = node
+                an = an + 1
+                active[an] = node
+            end
         end
     end
 end
@@ -1496,107 +2454,134 @@ obj.clearbuffer("tempbuffer", tw, th)
 if style == 4 then
     -- Blinn-Phong Multi-Light Triangulated Face Render + Normal-Color blend
     local lights = collect_lights3d_gv(cur_f)
-    local tris, tn = {}, 0
-    for gy = 0, rows - 2 do
-        for gx = 0, cols - 2 do
-            local n00 = grid[gy * cols + gx + 1]
-            local n10 = grid[gy * cols + (gx + 1) + 1]
-            local n11 = grid[(gy + 1) * cols + (gx + 1) + 1]
-            local n01 = grid[(gy + 1) * cols + gx + 1]
-            if n00 and n10 and n11 and n01 then
-                local pair = { { n00, n10, n11 }, { n00, n11, n01 } }
-                for pi = 1, 2 do
-                    local a, b, c = pair[pi][1], pair[pi][2], pair[pi][3]
-                    local e1x, e1y, e1z = b.wx - a.wx, b.wy - a.wy, b.wz - a.wz
-                    local e2x, e2y, e2z = c.wx - a.wx, c.wy - a.wy, c.wz - a.wz
-                    local fnx = e1y * e2z - e1z * e2y
-                    local fny = e1z * e2x - e1x * e2z
-                    local fnz = e1x * e2y - e1y * e2x
-                    local fl = math_sqrt(fnx * fnx + fny * fny + fnz * fnz) + 1e-6
-                    fnx, fny, fnz = fnx / fl, fny / fl, fnz / fl
-                    local mr = (a.r + b.r + c.r) / 3.0
-                    local mg = (a.g + b.g + c.g) / 3.0
-                    local mb = (a.b + b.b + c.b) / 3.0
-                    local ma = (a.a + b.a + c.a) / 3.0
-                    local mwx, mwy, mwz = (a.wx + b.wx + c.wx) / 3.0, (a.wy + b.wy + c.wy) / 3.0, (a.wz + b.wz + c.wz) / 3.0
-                    local lr, lg, lb = shade_multi_gv(mr, mg, mb, mwx, mwy, mwz, fnx, fny, fnz, lights)
-                    if norm_mix > 1e-4 then
-                        lr = lr + (sat01(fnx * 0.5 + 0.5) - lr) * norm_mix
-                        lg = lg + (sat01(fny * 0.5 + 0.5) - lg) * norm_mix
-                        lb = lb + (sat01(fnz * 0.5 + 0.5) - lb) * norm_mix
-                    end
-                    tn = tn + 1
-                    tris[tn] = { z = (a.z + b.z + c.z) / 3.0, a = a, b = b, c = c, r = lr * ma, g = lg * ma, b_c = lb * ma, al = ma }
+    -- Sort compact triangle IDs once across all planes, then shade and
+    -- submit in that same order. Never join the bottom and top of two planes.
+    local order,depth,tn={}, {},0
+    local sorted,last=true,math.huge
+    local function queue(id,z)
+        if z>last then sorted=false end
+        last=z
+        tn=tn+1
+        order[tn],depth[id]=id,z
+    end
+    local first,step=0,1
+    if pitch_z>0 then first,step=div_z,-1 end
+    for plane=first,div_z-first,step do
+        local base=plane*total_g
+        for y=0,rows-2 do
+            for x=1,cols-1 do
+                local i=base+y*cols+x
+                local a,b,c,d=grid[i],grid[i+1],grid[i+cols+1],grid[i+cols]
+                if a and b and c and d then
+                    queue(2*i,(a.z+b.z+c.z)/3)
+                    queue(2*i+1,(a.z+c.z+d.z)/3)
                 end
             end
         end
     end
-    if tn > 1 then tbl_sort(tris, sort_desc_z_gv) end
-    local fverts, fvn = {}, 0
-    for i = 1, tn do
-        local tr = tris[i]
-        fverts[fvn + 1] = { tr.a.x, tr.a.y, 0.0, tr.r, tr.g, tr.b_c, tr.al }
-        fverts[fvn + 2] = { tr.b.x, tr.b.y, 0.0, tr.r, tr.g, tr.b_c, tr.al }
-        fverts[fvn + 3] = { tr.c.x, tr.c.y, 0.0, tr.r, tr.g, tr.b_c, tr.al }
-        fvn = fvn + 3
+    if not sorted then
+        tbl_sort(order,function(a,b) return depth[a]>depth[b] or (depth[a]==depth[b] and a<b) end)
     end
-    if fvn >= 3 then obj.drawpoly(fverts, 3) end
+    local emit,flush=vertex_batch(3)
+    for n=1,tn do
+        local id=order[n]
+        local i=math_floor(id/2)
+        local a,b,c=grid[i],grid[i+1],grid[i+cols+1]
+        if id%2==1 then b,c=c,grid[i+cols] end
+        local e1x, e1y, e1z = b.wx - a.wx, b.wy - a.wy, b.wz - a.wz
+        local e2x, e2y, e2z = c.wx - a.wx, c.wy - a.wy, c.wz - a.wz
+        local fnx = e1y * e2z - e1z * e2y
+        local fny = e1z * e2x - e1x * e2z
+        local fnz = e1x * e2y - e1y * e2x
+        local fl = math_sqrt(fnx * fnx + fny * fny + fnz * fnz) + 1e-6
+        fnx, fny, fnz = fnx / fl, fny / fl, fnz / fl
+        local mr = (a.r + b.r + c.r) / 3.0
+        local mg = (a.g + b.g + c.g) / 3.0
+        local mb = (a.b + b.b + c.b) / 3.0
+        local ma = (a.a + b.a + c.a) / 3.0
+        local mwx, mwy, mwz = (a.wx + b.wx + c.wx) / 3.0, (a.wy + b.wy + c.wy) / 3.0, (a.wz + b.wz + c.wz) / 3.0
+        local lr, lg, lb = shade_multi_gv(mr, mg, mb, mwx, mwy, mwz, fnx, fny, fnz, lights)
+        if norm_mix > 1e-4 then
+            lr = lr + (sat01(fnx * 0.5 + 0.5) - lr) * norm_mix
+            lg = lg + (sat01(fny * 0.5 + 0.5) - lg) * norm_mix
+            lb = lb + (sat01(fnz * 0.5 + 0.5) - lb) * norm_mix
+        end
+        -- Script2 takes straight RGB. GfxCore premultiplies it at submission.
+        emit(a.x,a.y,0,lr,lg,lb,ma)
+        emit(b.x,b.y,0,lr,lg,lb,ma)
+        emit(c.x,c.y,0,lr,lg,lb,ma)
+    end
+    flush()
     obj.copybuffer("object", "tempbuffer")
     obj.setoption("drawtarget", "framebuffer")
     return
 end
 
-local lverts, ln = {}, 0
+local emit,flush=vertex_batch(4)
 local lspan = math_max(1.0 - l_delay, 0.05)
+local function edge(a,b,weight)
+    if not b then return end
+    local lt=l_prog<.999 and sat01((l_prog-a.ord*l_delay)/lspan) or 1
+    if lt<=1e-3 then return end
+    local x,y=a.x,a.y
+    local dx,dy=(b.x-x)*lt,(b.y-y)*lt
+    local len=math_sqrt(dx*dx+dy*dy)
+    if len<1e-4 then return end
+    local k=line_w*a.psc/len
+    local nx,ny=-dy*k,dx*k
+    local r,g,blue=(a.r+b.r)*.5,(a.g+b.g)*.5,(a.b+b.b)*.5
+    local alpha=math_min(a.a,b.a)*weight
+    emit(x-nx,y-ny,0,r,g,blue,alpha)
+    emit(x+dx-nx,y+dy-ny,0,r,g,blue,alpha)
+    emit(x+dx+nx,y+dy+ny,0,r,g,blue,alpha)
+    emit(x+nx,y+ny,0,r,g,blue,alpha)
+end
 if (style == 0 or style == 1) and l_prog > 1e-4 then
-    for gy = 0, rows - 1 do
-        for gx = 0, cols - 1 do
-            local n0 = grid[gy * cols + gx + 1]
-            if n0 then
-                local lt = (l_prog < 0.999) and sat01((l_prog - n0.ord * l_delay) / lspan) or 1.0
-                if lt > 1e-3 then
-                    if gx + 1 < cols then
-                        local n1 = grid[gy * cols + (gx + 1) + 1]
-                        if n1 then
-                            local ex, ey = n0.x + (n1.x - n0.x) * lt, n0.y + (n1.y - n0.y) * lt
-                            ln = push_line_quad(lverts, ln, n0.x, n0.y, 0.0, ex, ey, 0.0, line_w * n0.psc,
-                                (n0.r + n1.r) * 0.5, (n0.g + n1.g) * 0.5, (n0.b + n1.b) * 0.5, math_min(n0.a, n1.a) * 0.72)
-                        end
-                    end
-                    if gy + 1 < rows then
-                        local n2 = grid[(gy + 1) * cols + gx + 1]
-                        if n2 then
-                            local ex, ey = n0.x + (n2.x - n0.x) * lt, n0.y + (n2.y - n0.y) * lt
-                            ln = push_line_quad(lverts, ln, n0.x, n0.y, 0.0, ex, ey, 0.0, line_w * n0.psc,
-                                (n0.r + n2.r) * 0.5, (n0.g + n2.g) * 0.5, (n0.b + n2.b) * 0.5, math_min(n0.a, n2.a) * 0.72)
-                        end
-                    end
+    for plane=0,div_z do
+        local base=plane*total_g
+        for y=0,rows-1 do
+            for x=1,cols do
+                local i=base+y*cols+x
+                local a=grid[i]
+                if a then
+                    if x<cols then edge(a,grid[i+1],.72) end
+                    if y+1<rows then edge(a,grid[i+cols],.72) end
                 end
             end
         end
     end
 elseif style == 3 and l_prog > 1e-4 then
-    B.getcolor.nearby(active,an,link_r,knn_k,nil,function(a,b,f)
-        local lt = (l_prog < 0.999) and sat01((l_prog - a.ord * l_delay) / lspan) or 1.0
-        if lt > 1e-3 then
-            local ex, ey = a.x + (b.x - a.x) * lt, a.y + (b.y - a.y) * lt
-            ln = push_line_quad(lverts, ln, a.x, a.y, 0.0, ex, ey, 0.0, line_w * a.psc,
-                (a.r + b.r) * 0.5, (a.g + b.g) * 0.5, (a.b + b.b) * 0.5, math_min(a.a, b.a) * f * 0.75)
-        end
-    end)
+    -- Constellations intentionally use 3D distance across the whole cloud.
+    B.getcolor.nearby(active,an,link_r,knn_k,nil,function(a,b,f) edge(a,b,f*.75) end)
 end
 
 if style == 0 or style == 2 or style == 3 then
+    local function dot(nd,h,alpha)
+        local x,y,r,g,b=nd.x,nd.y,nd.r,nd.g,nd.b
+        emit(x-h,y-h,0,r,g,b,alpha)
+        emit(x+h,y-h,0,r,g,b,alpha)
+        emit(x+h,y+h,0,r,g,b,alpha)
+        emit(x-h,y+h,0,r,g,b,alpha)
+    end
     for i = 1, an do
         local nd = active[i]
-        local rr = math_max(0.7, dot_r * nd.psc)
-        ln = push_quad_col(lverts, ln, nd.x - rr, nd.y - rr, nd.x + rr, nd.y - rr, nd.x + rr, nd.y + rr, nd.x - rr, nd.y + rr, 0.0, nd.r, nd.g, nd.b, nd.a)
+        local rr = nd.psc>0 and math_max(0.7, dot_r * nd.psc) or 0
+        if nd.blur>0 and rr>0 then
+            -- Four area-normalized box footprints give a smooth point spread.
+            for j=4,1,-1 do
+                local h=rr+nd.blur*j*.25
+                dot(nd,h,nd.a*.25*(rr/h)^2)
+            end
+        else
+            dot(nd,rr,nd.a)
+        end
     end
 end
-
-if ln >= 4 then obj.drawpoly(lverts, 4) end
+flush()
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
+end
+return render()
 
 @モザイク画
 --information:Aul2Box プロシージャル・写真フォルダ照合・Perlin多重モザイクアート
@@ -2233,6 +3218,85 @@ if ok and B.getcolor then B.getcolor.collect(obj,"poly",{opacity=gc_p_opacity,di
 --hide@grp_p3_base:p3_preset~=0
 --select@p3_mode:展開形式=0,ボクセル面=0,網目メッシュ=1,プレクサス=2,テクスチャ面=3,図形ドット=4,枠線ボクセル=5
 --hide@p3_mode:p3_preset~=0
+--check@p3_sph:旧球体分解,0
+--hide@p3_sph:p3_preset~=0
+--hide@p3_sph:p3_mode~=3
+--track@p3_curv:球面の屈曲率,10,500,10,0.1
+--track@p3_sx:球面の中心X%,-100,100,0,1
+--track@p3_sy:球面の中心Y%,-100,100,0,1
+--check@p3_flip:球面を反転,0
+--check@p3_tiling:透過判定の図形配置,0
+--hide@p3_tiling:p3_preset~=0
+--hide@p3_tiling:p3_mode~=4
+--figure@p3_figure:並べる図形,円
+--track@p3_tile:タイル寸法,5,2000,50,1
+--check@p3_fixed:指定間隔を維持,0
+--hide@p3_fixed:p3_preset~=0
+--hide@p3_fixed:p3_mode~=4
+--hide@p3_fixed:p3_tiling==0
+--track@p3_mag:タイル倍率%,0,500,100,0.1
+--track@p3_drawscale:図形の個別倍率%,0,500,100,0.1
+--track@p3_turn:タイルの角度,-720,720,0,0.1
+--track@p3_outline:タイルの線幅,0,4000,4000,1
+--track@p3_pitchx:横の間隔倍率,0.1,10,1,0.01
+--track@p3_pitchy:縦の間隔倍率,0.1,10,1,0.01
+--check@p3_stagger:交互にずらす,1
+--check@p3_hex:横六角形配置,0
+--check@p3_neg:透明判定を反転,0
+--check@p3_src:タイルに元色を使う,0
+--color@p3_tcolor:タイルの色,0xffffff
+--hide@p3_tcolor:p3_src==1
+--hide@p3_curv:p3_preset~=0
+--hide@p3_curv:p3_mode~=3
+--hide@p3_curv:p3_sph==0
+--hide@p3_sx:p3_preset~=0
+--hide@p3_sx:p3_mode~=3
+--hide@p3_sx:p3_sph==0
+--hide@p3_sy:p3_preset~=0
+--hide@p3_sy:p3_mode~=3
+--hide@p3_sy:p3_sph==0
+--hide@p3_flip:p3_preset~=0
+--hide@p3_flip:p3_mode~=3
+--hide@p3_flip:p3_sph==0
+--hide@p3_figure:p3_preset~=0
+--hide@p3_figure:p3_mode~=4
+--hide@p3_figure:p3_tiling==0
+--hide@p3_tile:p3_preset~=0
+--hide@p3_tile:p3_mode~=4
+--hide@p3_tile:p3_tiling==0
+--hide@p3_mag:p3_preset~=0
+--hide@p3_mag:p3_mode~=4
+--hide@p3_mag:p3_tiling==0
+--hide@p3_drawscale:p3_preset~=0
+--hide@p3_drawscale:p3_mode~=4
+--hide@p3_drawscale:p3_tiling==0
+--hide@p3_turn:p3_preset~=0
+--hide@p3_turn:p3_mode~=4
+--hide@p3_turn:p3_tiling==0
+--hide@p3_outline:p3_preset~=0
+--hide@p3_outline:p3_mode~=4
+--hide@p3_outline:p3_tiling==0
+--hide@p3_pitchx:p3_preset~=0
+--hide@p3_pitchx:p3_mode~=4
+--hide@p3_pitchx:p3_tiling==0
+--hide@p3_pitchy:p3_preset~=0
+--hide@p3_pitchy:p3_mode~=4
+--hide@p3_pitchy:p3_tiling==0
+--hide@p3_stagger:p3_preset~=0
+--hide@p3_stagger:p3_mode~=4
+--hide@p3_stagger:p3_tiling==0
+--hide@p3_hex:p3_preset~=0
+--hide@p3_hex:p3_mode~=4
+--hide@p3_hex:p3_tiling==0
+--hide@p3_neg:p3_preset~=0
+--hide@p3_neg:p3_mode~=4
+--hide@p3_neg:p3_tiling==0
+--hide@p3_src:p3_preset~=0
+--hide@p3_src:p3_mode~=4
+--hide@p3_src:p3_tiling==0
+--hide@p3_tcolor:p3_preset~=0
+--hide@p3_tcolor:p3_mode~=4
+--hide@p3_tcolor:p3_tiling==0
 --track@p3_vox_lw:枠線率,5,100,22,1
 --hide@p3_vox_lw:p3_preset~=0
 --hide@p3_vox_lw:p3_mode~=5
@@ -3615,7 +4679,7 @@ local function render_volume(w,h,preset,lights,overlays,options)
                         local cap_sc = 1.0 - bev_amt * 0.35
                         obj.copybuffer("cache:aul2_p3_ex", "object")
                         if use_ecol and raw_type(obj.effect) == "function" then
-                            pcall(obj.effect, "単色化", "強さ", 100, "color", edge_col, "輝度を保持する", 1)
+                            pcall(obj.effect, "単色化", "強さ", 100, "色", edge_col, "輝度を保持する", 1)
                             obj.copybuffer("cache:aul2_p3_ex_side", "object")
                             obj.copybuffer("object", "cache:aul2_p3_ex")
                         end
@@ -3678,7 +4742,7 @@ local function render_volume(w,h,preset,lights,overlays,options)
             end
             obj.copybuffer("cache:aul2_p3_ex", "object")
             if use_ecol and raw_type(obj.effect) == "function" then
-                pcall(obj.effect, "単色化", "強さ", 100, "color", edge_col, "輝度を保持する", 1)
+                pcall(obj.effect, "単色化", "強さ", 100, "色", edge_col, "輝度を保持する", 1)
                 obj.copybuffer("cache:aul2_p3_ex_side", "object")
                 obj.copybuffer("object", "cache:aul2_p3_ex")
             end
@@ -4305,7 +5369,127 @@ w = math_floor(safe_clamp(w, 1, 8192, 1))
 h = math_floor(safe_clamp(h, 1, 8192, 1))
 
 local preset = math_floor(safe_clamp(p3_preset, 0, 4, 4))
+if preset==0 and p3_mode==3 and p3_sph==1 then
+    -- Preserve the old 28x28 boundary, including quantized center offsets.
+    (function()
+        local d=math.pi/(28*safe_clamp(p3_curv,10,500,10)*.1)
+        local cx=math.floor(14*safe_clamp(p3_sx,-100,100,0)*.01)-14
+        local cy=math.floor(14*safe_clamp(p3_sy,-100,100,0)*.01)-14
+        local radius=w/(28*math.sin(2*d))
+        local flip=p3_flip==1
+        local pts,quads={},{}
+        for j=0,28 do
+            local r=radius*math.cos(d*(j+cy))
+            local y=-radius*math.sin(d*(j+cy))
+            for i=0,28 do
+                local t=2*d*(i+cx)
+                pts[#pts+1]={r*math.sin(t),y,radius-r*math.cos(t),flip and 1-i/28 or i/28,1-j/28}
+                if i>0 and j>0 then
+                    local n=#pts
+                    quads[#quads+1]=pts[n-30]
+                    quads[#quads+1]=pts[n-29]
+                    quads[#quads+1]=pts[n]
+                    quads[#quads+1]=pts[n-1]
+                end
+            end
+        end
+        if flip then obj.ry=180 end
+        obj.drawpoly(quads,4)
+    end)()
+    return
+end
+if preset==0 and p3_mode==4 and p3_tiling==1 then
+    (function()
+        -- Use the actual input buffer after any preceding crop or padding.
+        local bw,bh=obj.getpixel()
+        local w,h=safe_clamp(bw,1,8192,w),safe_clamp(bh,1,8192,h)
+        local s=math.min(w,h,safe_clamp(p3_tile,5,2000,50))
+        local stagger,hex=p3_stagger==1,p3_hex==1
+        local dx=hex and 1.5 or safe_clamp(p3_pitchx,.1,10,1)
+        local dy=(stagger and math.sin(math.rad(60)) or 1)*safe_clamp(p3_pitchy,.1,10,1)
+        if hex then dy=math.max(.05,dy-math.cos(math.rad(30))*.5) end
+        local drawscale=safe_clamp(p3_drawscale,0,500,100)*.01
+        local function sample(flush)
+            local nx,ny=math.floor(w/s/2/dx)+2,math.floor(h/s/2/dy)+2
+            local points={}
+            for j=-ny,ny do
+                local y=(j*dy+.5)*s
+                local shift=stagger and (.5*j)%2 or 0
+                if y>=-h/2 and y<h/2 then
+                    for i=-nx,nx do
+                        local x=(i+shift)*s*dx+s*.5
+                        if x>=-w/2 and x<w/2 then
+                            local c,a=obj.getpixel(math.floor(x+w/2),math.floor(y+h/2),"col")
+                            if type(a)=="number" and (p3_neg==1 and a<1 or p3_neg~=1 and a>0) then
+                                if flush and #points==8192 then
+                                    if not flush(points) then return nil end
+                                    points={}
+                                elseif not flush and #points>=32768 then return nil end
+                                points[#points+1]={x,y,p3_src==1 and c or p3_tcolor}
+                            end
+                        end
+                    end
+                end
+            end
+            return points
+        end
+        -- Sparse masks can contain many empty cells. Preserve their requested
+        -- pitch when the drawn figures fit, and bound the number of reads.
+        local function candidates()
+            return math.ceil(w/(s*dx))*math.ceil(h/(s*dy))
+        end
+        local exact=p3_fixed==1
+        local points
+        if not exact then
+            points=candidates()<=131072 and sample()
+            if not points then
+                s=math.max(s,math.sqrt(w*h/(32768*dx*dy)))
+                while candidates()>32768 do s=s*1.01 end
+                points=sample()
+            end
+        end
+        local tw,th=math.min(8192,w+math.ceil(s)),math.min(8192,h+math.ceil(s))
+        local sz=s*safe_clamp(p3_mag,0,500,100)*.01
+        local angle=safe_clamp(p3_turn,-720,720,0)+(hex and 30 or 0)
+        local initialized=false
+        local function draw(points)
+            if not initialized then
+                obj.setoption("drawtarget","tempbuffer",tw,th)
+                obj.clearbuffer("tempbuffer",tw,th)
+                initialized=true
+            end
+            if sz==0 or drawscale==0 then return end
+            local color
+            for _,p in ipairs(points) do
+                if p[3]~=color then
+                    color=p[3]
+                    obj.load("figure",p3_figure,color,sz,safe_clamp(p3_outline,0,4000,4000))
+                end
+                obj.draw(p[1],p[2],0,drawscale,1,0,0,angle)
+            end
+        end
+        if exact and sz>0 and drawscale>0 then
+            -- Read the original, never the previous chunk's last figure.
+            -- Only large masks need the extra source copy.
+            local cache="cache:aul2_tile_source_"..tostring(obj.effect_id or obj.layer or 0)
+            points=sample(function(batch)
+                if not initialized and obj.copybuffer(cache,"object")==false then return false end
+                draw(batch)
+                return obj.copybuffer("object",cache)~=false
+            end)
+            if not points then
+                if initialized then obj.setoption("drawtarget","framebuffer") end
+                return
+            end
+        end
+        draw(points or {})
+        obj.copybuffer("object","tempbuffer")
+        obj.setoption("drawtarget","framebuffer")
+    end)()
+    return
+end
 -- Full shared 3D multi-light bus read (_G._AUL2_BUS.lights3d.slots[1..8] + legacy [1] fallback)
+local lights=(function()
 local cur_f_p3 = math_floor(safe_clamp(obj.frame, 0, 1e7, 0))
 local own_x_p3 = safe_clamp(tonumber(obj.x) or 0.0, -1e6, 1e6, 0.0) + safe_clamp(tonumber(obj.ox) or 0.0, -1e6, 1e6, 0.0)
 local own_y_p3 = safe_clamp(tonumber(obj.y) or 0.0, -1e6, 1e6, 0.0) + safe_clamp(tonumber(obj.oy) or 0.0, -1e6, 1e6, 0.0)
@@ -4353,6 +5537,9 @@ end
 if #lights == 0 then
     push_p3_light({ kind = 1, dx = 0.45, dy = 0.58, dz = 0.68, r = 1.0, g = 1.0, b = 1.0, intensity = 1.0 })
 end
+
+return lights
+end)()
 
 local overlays
 if ((preset==0 and p3_mode==4) or preset==4) and B and B.getcolor then

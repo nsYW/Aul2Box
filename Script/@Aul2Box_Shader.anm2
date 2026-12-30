@@ -6243,6 +6243,7 @@ Texture2D<float4> src : register(t0);
 cbuffer constant0 : register(b0) {
     float3 value;
     float mode;
+    float originalWeight;
 };
 
 float4 aul2_builtin_color(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
@@ -6268,6 +6269,7 @@ float4 aul2_builtin_color(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
         rgb = value * pixel.a;
         if (mode > 0.5f)
             rgb += dot(pixel.rgb - rgb, float3(0.299f, 0.587f, 0.114f));
+        rgb = lerp(rgb, pixel.rgb, originalWeight);
     } else {
         // Brightness is an offset in straight alpha space. Equal adjustments
         // of the luminance and saturation controls are a uniform RGB gain.
@@ -6320,6 +6322,45 @@ float4 aul2_builtin_bevel(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
 }
 ]]
 
+--[[pixelshader@aul2_motion_field:
+Texture2D<float4> inputImage : register(t0);
+cbuffer constant0 : register(b0) {
+    float2 period, speed;
+    float evolution, seconds, threshold, strength;
+    float kind, colorMode;
+};
+float hashField(int3 k) {
+    uint n=asuint(k.x)*0x8da6b343u ^ asuint(k.y)*0xd8163841u ^ asuint(k.z)*0xcb1ab31fu;
+    n^=n>>16; n*=0x7feb352du; n^=n>>15; n*=0x846ca68bu; n^=n>>16;
+    return float(n>>8)*(1.0/16777216.0);
+}
+float fieldPlane(int3 p,float2 t) {
+    return lerp(lerp(hashField(p),hashField(p+int3(1,0,0)),t.x),
+                lerp(hashField(p+int3(0,1,0)),hashField(p+int3(1,1,0)),t.x),t.y);
+}
+float field3(float3 p) {
+    int3 cell=int3(floor(p));
+    float3 f=frac(p);
+    f=f*f*f*(f*(6*f-15)+10);
+    return lerp(fieldPlane(cell,f.xy),fieldPlane(cell+int3(0,0,1),f.xy),f.z);
+}
+float4 aul2_motion_field(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target {
+    float4 src=inputImage.Load(int3(pos.xy,0));
+    uint w,h;
+    inputImage.GetDimensions(w,h);
+    // A zero period collapses that axis while its motion still animates
+    // the remaining field. Derive time directly so seeking needs no history.
+    float3 q=float3((pos.xy-.5*float2(w,h))*(period*.01)-seconds*speed,
+                    seconds*evolution);
+    float n=field3(q);
+    if (kind==1) n=.60*n+.28*field3(q*2.03+7.5)+.12*field3(q*4.15+19);
+    if (kind==2) n=hashField(int3(floor(q)));
+    if (kind==3) n=1-abs(n*2-1);
+    float mask=saturate((n-threshold)/max(.0001,1-threshold)*strength);
+    return colorMode ? float4(src.rgb*mask,src.a) : src*mask;
+}
+]]
+
 --[[computeshader@aul2_builtin_raster:
 Texture2D<float4> src : register(t0);
 RWTexture2D<float4> dst : register(u0);
@@ -6328,6 +6369,7 @@ cbuffer constant0 : register(b0) {
     float phase;
     float amplitude;
     float vertical;
+    float randomWave;
 };
 
 int2 rasterPos(int offset, int scanRow) {
@@ -6346,6 +6388,15 @@ void aul2_builtin_raster(uint3 id : SV_DispatchThreadID) {
     // neighboring scan lines set the integration interval, including its ends.
     float2 rows = float(id.y) - h * 0.5f + float2(-1.0f,1.0f);
     float2 wave = sin((rows / wavelength + phase) * 6.283185307179586f);
+    if (randomWave>0) {
+        // Interpolate seeded amplitudes between consecutive wave crests.
+        float2 q=rows/wavelength+phase;
+        uint2 key=asuint(int2(floor(q)))^uint(vertical)*0xd8163841u;
+        uint2 next=asuint(int2(floor(q))+1)^uint(vertical)*0xd8163841u;
+        key*=0x9e3779b9u; key=(key^(key>>16))*0x7feb352du;
+        next*=0x9e3779b9u; next=(next^(next>>16))*0x7feb352du;
+        wave*=.15+.85*lerp(float2(key>>8),float2(next>>8),smoothstep(0,1,frac(q)))/16777216.0;
+    }
     int2 edge = int2(round(wave * amplitude));
     edge += int2(edge < 0);
     int x = first - int(amplitude);
@@ -6497,11 +6548,12 @@ void aul2_builtin_radial(uint3 threadId : SV_DispatchThreadID) {
     dst.GetDimensions(outW,outH);
     if (any(pos >= int2(outW,outH))) return;
     int count = int(clamp(samples,1.0f,23171.0f));
+    float count_f = float(count);
     precise float2 coord = float2(pos)+.5f-padding;
     precise float2 delta = float2(dims)*.5f+focusOffset-coord;
     // Keep the original order for centred calls. At exact texel boundaries
     // the off-axis filter divides by the ray length before scaling.
-    precise float2 stepUV = all(focusOffset==0) ? delta*strength/count : (delta/count)*strength;
+    precise float2 stepUV = all(focusOffset==0) ? delta*strength/count_f : (delta/count_f)*strength;
     // Repeated additions preserve the host's pixel selection on sharp
     // horizontal and vertical stripes. Out-of-bounds samples count as black.
     precise float4 sum = 0;
@@ -6674,14 +6726,15 @@ float4 aul2_builtin_polar(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
 
     // Integrate over the angular footprint of a pixel near the pole.
     int n = min(16,int(1.5f+0.5f*footprint));
+    float n_f = float(n);
     float2 v = (y+float2(-0.25f,0.25f))/h;
     float4 sum = 0.0f;
     [loop] for (int i=0; i<n; ++i) {
-        float t = polar_u(u+((i+0.5f)/n-0.5f)*span,halfPixel);
+        float t = polar_u(u+((float(i)+0.5f)/n_f-0.5f)*span,halfPixel);
         sum += src.SampleLevel(linearBorder,float2(t,v.x),0);
         sum += src.SampleLevel(linearBorder,float2(t,v.y),0);
     }
-    return sum/(2*n);
+    return sum/(2.0f*n_f);
 }
 ]]
 

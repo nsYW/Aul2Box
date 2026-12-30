@@ -508,17 +508,21 @@ std::vector<ShaderCase> build_flagship_cases() {
         { W, H, 0.6f, 1.2f, 20.0f, 4.0f, 0.35f, 0.35f, 1.0f, 0.92f, 0.80f, 0.0f } });
 
     for (float tail : {0.f, 1.f, 2.f, 3.f}) {
-        cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Stylize.anm2", "crush_scan", false, true, true, 0, 0, 0, 0, 0,
-            { W, H, 190.f, .75f, 0.f, .65f, 1.f, tail, .03f, .44f, 0.f, 0.f } });
+        // One 8x8 workgroup per DCT block. Match the default damage and repeat sliders.
+        cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Stylize.anm2", "crush_scan", true, true, true,
+            kTestW, kTestH, (kTestW+7u)/8u, (kTestH+7u)/8u, 1u,
+            { W, H, 190.f, .75f, 0.f, .65f, 1.f, tail, .03f, .44f, .82f, .24f } });
     }
     cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Transition.scn2", "scn_lens_slide", false, true, true, 0, 0, 0, 0, 0,
         { W, H, .48f, .05f, .5f, .5f, -.7f, .1f, -1.f, 0.f, .7f, 0.f, .35f, .55f, .3f, 2.f,
           1.f, .3f, .6f, .684137f, .25f, 8.f, 5.f, 1.f, 0.f, 0.f, 0.f, 0.f } });
-    // At a completed cut, offsets must move only the incoming card by exactly 16 pixels.
+    // Isolate the 16-pixel incoming-card translation using optical compensation
+    // with zero distortion. Plain pan now adds an automatic nonlinear edge stretch.
+    constexpr float half_fov = 1.28f;
     for (float shift : {-.125f, .125f}) {
         cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Transition.scn2", "scn_lens_slide", false, true, true, 0, 0, 0, 0, 0,
             { W,H,1.f,0.f, .5f,.5f,-1.f,0.f, -1.f,0.f,1.f,0.f, 0.f,0.f,0.f,1.f,
-              1.f,0.f,1.f,1.f, 0.f,1.f,0.f,1.f, shift,0.f,0.f,0.f }, shift < 0 ? "lens_bounce" : "lens_elastic" });
+              3.f,0.f,half_fov,std::tan(half_fov), 0.f,1.f,0.f,1.f, shift,0.f,0.f,1.f }, shift < 0 ? "lens_bounce" : "lens_elastic" });
         cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Transition.scn2", "scn_whip_warp", false, true, true, 0, 0, 0, 0, 0,
             { W,H,1.f,0.f, 1.f,0.f,0.f,0.f, 1.f/.65f,0.f,shift,0.f }, shift < 0 ? "whip_bounce" : "whip_elastic" });
     }
@@ -823,6 +827,12 @@ int main(int argc, char** argv) {
                 continue;
             }
             const ShaderSource& ss = fit->second[sc.entry];
+            if ((ss.kind == "computeshader") != sc.is_compute) {
+                std::fprintf(stderr, "  [FAIL] Stage mismatch for %s, script declares %s\n",
+                             sc.entry, ss.kind.c_str());
+                ++failures;
+                continue;
+            }
             const char* profile = sc.is_compute ? "cs_5_0" : "ps_5_0";
 
             auto& sh_blob=bytecode[&ss];
@@ -1053,23 +1063,6 @@ int main(int argc, char** argv) {
                         std::printf("  [INFO] 25%% dot coverage: %.6f\n", sum/4096);
                         exec_ok = exec_ok && std::abs(sum/4096 - 0.25) < 0.015;
                     }
-                    if (std::strcmp(sc.entry, "crush_scan") == 0 && (sc.cbuf[7] == 0.f || sc.cbuf[7] == 3.f)) {
-                        double max_error = 0.0;
-                        unsigned active = 0;
-                        for (unsigned y = kTestH / 2; y < kTestH; ++y) {
-                            const auto* row = reinterpret_cast<const uint16_t*>(
-                                static_cast<const uint8_t*>(mapped.pData) + y*mapped.RowPitch);
-                            for (unsigned x = 0; x < kTestW; ++x) {
-                                const double alpha = f16_to_f32(row[4*x+3]);
-                                if (alpha > 0) ++active;
-                                const double gray = alpha * (128.0 / 255.0);
-                                for (unsigned c = 0; c < 3; ++c) {
-                                    max_error = std::max(max_error, std::abs(f16_to_f32(row[4*x+c])-gray));
-                                }
-                            }
-                        }
-                        exec_ok = exec_ok && max_error < .001 && ((active == 0) == (sc.cbuf[7] == 3.f));
-                    }
                     if (std::strcmp(sc.entry, "ps_polygon_coverage") == 0) {
                         // Brute force in double precision, without shader tile rejection.
                         const auto hit = [&](double x, double y) {
@@ -1183,6 +1176,23 @@ int main(int argc, char** argv) {
                     st = analyze_fp16_buffer(
                         static_cast<const uint16_t*>(mapped.pData), sc.uav_w, sc.uav_h, mapped.RowPitch);
                     exec_ok = exec_ok && save_frame(sc.entry, mapped, sc.uav_w, sc.uav_h);
+                    if (std::strcmp(sc.entry, "crush_scan") == 0 && (sc.cbuf[7] == 0.f || sc.cbuf[7] == 3.f)) {
+                        double max_error = 0.0;
+                        unsigned active = 0;
+                        for (unsigned y = sc.uav_h / 2; y < sc.uav_h; ++y) {
+                            const auto* row = reinterpret_cast<const uint16_t*>(
+                                static_cast<const uint8_t*>(mapped.pData) + y*mapped.RowPitch);
+                            for (unsigned x = 0; x < sc.uav_w; ++x) {
+                                const double alpha = f16_to_f32(row[4*x+3]);
+                                if (alpha > 0) ++active;
+                                const double gray = alpha * (128.0 / 255.0);
+                                for (unsigned c = 0; c < 3; ++c) {
+                                    max_error = std::max(max_error, std::abs(f16_to_f32(row[4*x+c])-gray));
+                                }
+                            }
+                        }
+                        exec_ok = exec_ok && max_error < .001 && ((active == 0) == (sc.cbuf[7] == 3.f));
+                    }
                     // This fixture uses one shared luma CDF. Check every bin,
                     // including its normalization and channel replication.
                     if (std::strcmp(sc.entry, "cs_auto_hist") == 0) {

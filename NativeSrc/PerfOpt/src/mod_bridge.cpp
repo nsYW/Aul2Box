@@ -259,13 +259,29 @@ void mod_prepare_noise_grain(SCRIPT_MODULE_PARAM* p) {
     SOPT_MOD_TRY
     OptGpuCommand cmd{};
     cmd.op             = OptOp::NoiseGrain;
-    cmd.noise.mode     = clamp_i(arg_i(p, 0, cmd.noise.mode), 0, 3);
+    cmd.noise.mode     = clamp_i(arg_i(p, 0, cmd.noise.mode), 0, 4);
+    if (cmd.noise.mode == 4) cmd.noise.strength = 1.0f;
     cmd.noise.strength = clamp_f(arg_f(p, 1, cmd.noise.strength), 0.0f, 4.0f);
     cmd.noise.scale    = clamp_f(arg_f(p, 2, cmd.noise.scale), 1.0f, 512.0f);
     cmd.noise.octaves  = clamp_i(arg_i(p, 3, cmd.noise.octaves), 1, 6);
     cmd.noise.speed    = clamp_f(arg_f(p, 4, cmd.noise.speed), 0.0f, 20.0f);
     cmd.noise.chroma   = clamp_f(arg_f(p, 5, cmd.noise.chroma), 0.0f, 1.0f);
     cmd.noise.seed     = arg_i(p, 6, cmd.noise.seed);
+    if (cmd.noise.mode == 4) {
+        auto& n = cmd.noise;
+        n.kind        = arg_i(p, 7, n.kind);
+        n.output      = arg_i(p, 8, n.output);
+        n.roughness   = arg_f(p, 9, n.roughness);
+        n.evolution   = arg_f(p, 10, n.evolution);
+        n.loop_frames = arg_i(p, 11, n.loop_frames);
+        n.stretch     = arg_f(p, 12, n.stretch);
+        n.offset_x    = arg_f(p, 13, n.offset_x);
+        n.offset_y    = arg_f(p, 14, n.offset_y);
+        n.contrast    = arg_f(p, 15, n.contrast);
+        n.threshold   = arg_f(p, 16, n.threshold);
+        n.softness    = arg_f(p, 17, n.softness);
+        n.invert      = arg_b(p, 18, n.invert);
+    }
     push_enqueued(p, cmd);
     SOPT_MOD_CATCH(p)
 }
@@ -357,7 +373,8 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         "has_read_section",
         "has_event_listener",
         "has_d3d_device",
-        "zero_copy_hdr"
+        "zero_copy_hdr",
+        "has_fractal_noise"
     };
     int vals[] = {
         static_cast<int>(kApiVersion),
@@ -369,8 +386,10 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         (ver >= kVerReadSection)   ? 1 : 0,
         (ver >= kVerEventListener) ? 1 : 0,
         (ver >= kVerGetD3DDevice)  ? 1 : 0,
+        1,
         1
     };
+    static_assert(std::size(kKeys) == std::size(vals));
     p->push_result_table_int(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));
     SOPT_MOD_CATCH(p)
 }

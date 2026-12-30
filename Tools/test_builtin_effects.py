@@ -8,12 +8,12 @@ CHECKS = r"""
 local B=require("aul2box")
 local R=B.render
 local status, calls, sends, host, args, packed = 1,0,0,0
-local expected=9
+local expected,group_depth=9,2
 local gfx={
   dispatch_status=function(token) assert(token==44) return status end,
   prepare_builtin=function(...) calls=calls+1 args={...} return 44 end,
   prepare_quads=function(mode,values,w,h,nx,owner,offset,depth,x,y)
-    if mode==54 then assert(depth==2 and x==34 and y==-8) end
+    if mode==54 then assert(depth==group_depth and x==34 and y==-8) end
     if mode==35 then assert(offset==5*32) end
     if mode==39 then assert(offset==5*32+256) end
     if mode==29 then assert(nx==2 and owner==872 and offset==-4) end
@@ -41,27 +41,12 @@ local function accept(kind,a,b,...)
   assert(sends==before+1 and host==0 and calls==sends)
   assert(args[1]==kind and args[2]==a and args[3]==b)
 end
-accept(0,1,3,"領域拡張","上",3,"右",1,"左",1,"下",3)
-accept(0,1,0,"領域拡張","右",1,"左",1)
-accept(1,0,4,"クリッピング","上",4,"下",4)
-accept(2,0x8134ef,1,"単色化","色",0x8134ef)
-accept(2,0x8134ef,0,"単色化","色",0x8134ef,"輝度を保持する",0)
-accept(3,75.5,0,"色調補正","明るさ",75.5)
-accept(4,35.2,35.2,"色調補正","輝度",35.2,"彩度",35.2)
-accept(5,12,0,"ぼかし","範囲",12)
-accept(6,1.5,83,"ぼかし","サイズ固定",1,"縦横比",83,"範囲",1.5)
-accept(7,-5,40,"斜めクリッピング","中心Y",-5,"ぼかし",40)
-accept(8,90,1,"斜めクリッピング","角度",90)
+o.cx,o.cy=0,3
+accept(5,16,0,"ぼかし","範囲",16)
+accept(6,21.5,83,"ぼかし","サイズ固定",1,"縦横比",83,"範囲",21.5)
 accept(9,22,0,"境界ぼかし","範囲",22)
-accept(10,14,0,"モザイク","サイズ",14)
-accept(11,23,90,"色ずれ","ずれ幅",23,"角度",90)
-accept(16,2,0,"色ずれ","type",5,"角度",0,"ずれ幅",2)
 accept(17,25,45,"方向ブラー","角度",45,"範囲",25)
-o.cy=3
-accept(18,-2,0,"ミラー","境目調整",-2)
-accept(20,0,0,"極座標変換")
-accept(20,15,0,"極座標変換","中心幅",15)
-accept(21,13.25,0,"放射ブラー","Y",0,"範囲",13.25,"X",0)
+accept(21,28,0,"放射ブラー","Y",0,"範囲",28,"X",0)
 do
   local w,h,cx,cy,dispatch=o.w,o.h,o.cx,o.cy,o.effect
   o.w,o.h,o.cx,o.cy=960,540,3,-2
@@ -73,55 +58,12 @@ do
   assert(#args==4 and args[4]==9 and o.cx==24 and o.cy==4)
   o.w,o.h,o.cx,o.cy,o.effect=w,h,cx,cy,dispatch
 end
-o.time = 1.5
-accept(26,40,20,"波紋","幅",40,"速度",10,"高さ",20)
-assert(#args==7 and args[4]==10 and args[5]==0 and args[6]==0 and args[7]==1.5)
-accept(25,30,12,"ラスター","横幅",30,"高さ",12,"周期",.8)
-assert(#args==5 and args[4]==.8 and args[5]==1.5)
-o.time = nil
-accept(22,10,0,"レンズブラー","範囲",10)
 accept(22,100.5,0,"レンズブラー","範囲",100.5)
 accept(22,2000,0,"レンズブラー","範囲",2000)
-accept(23,0xff8888,-1,"グラデーション","幅",140,"中心Y",-20,"color",0xff8888,"no_color2",1)
-assert(#args==5 and args[4]==-20 and args[5]==140)
-accept(23,-1,0,"グラデーション","幅",0,"color2",0,"no_color",1)
-assert(#args==5 and args[4]==0 and args[5]==0)
-accept(24,15,45,"凸エッジ","幅",15,"高さ",.8)
-assert(#args==4 and args[4]==.8)
-o.copybuffer=function(dst,src)
-  if dst=="object" then o.w,o.h=48,16 end
-end
-o.load=function(_,_,_,size) o.w,o.h,o.cy=size,size,0 end
-accept(19,19,0,"マスク","サイズ",19,"type",1)
-assert(o.w==48 and o.h==16 and o.cy==3)
-accept(30,1,0,"領域拡張","左",1,"右",3)
-accept(0,2,0,"領域拡張","左",1.5,"右",1.5)
-accept(32,1,0,"領域拡張","左",1,"右",1,"塗りつぶし",1)
-o.cx,o.cy=11,-7
-accept(31,0,15,"クリッピング","上",14.6)
-assert(o.cx==11 and o.cy==-14.5)
-accept(31,3,4,"クリッピング","左",3,"右",12,"上",4,"下",3)
-assert(o.cx==15.5 and o.cy==-15)
-o.cx,o.cy=0,3
-o.time=1
-accept(27,30,12,"ラスター","横幅",30,"高さ",12,"周期",.8,"縦ラスター",1)
-assert(#args==5 and args[4]==.8 and args[5]==1)
-accept(25,30,12,"ラスター","周期",.8,"横幅",30,"縦ラスター",0,"高さ",12,"ランダム振幅",0)
-o.time=nil
 accept(33,200,15.5,"発光","拡散",15.5,"強さ",200)
 assert(#args==5 and args[4]==80 and args[5]==0)
 accept(33,20,800,"発光","強さ",20,"しきい値",0,"拡散",800,"サイズ固定",1)
 assert(#args==5 and args[4]==0 and args[5]==1)
-do
-  local w,h=o.w,o.h
-  o.w,o.h=3840,2160
-  accept(34,768,4,"ラスター","横幅",768,"高さ",4,"周期",1.37,"ランダム振幅",1)
-  assert(#args==4 and args[4]==1.37)
-  o.w,o.h=2160,3840
-  accept(35,1000,4,"ラスター","横幅",1000,"高さ",4,"周期",1,"ランダム振幅",1,"縦ラスター",1)
-  assert(#args==4 and args[4]==1)
-  o.w,o.h=w,h
-end
 local function fallback(...)
   local before=host
   local actual={R.effect(o,...)}
@@ -129,6 +71,44 @@ local function fallback(...)
   for k=1,#actual do assert(actual[k]==select(k,...)) end
 end
 local no_dispatch=sends
+fallback("領域拡張","上",3,"右",1,"左",1,"下",3)
+fallback("領域拡張","右",1,"左",1)
+fallback("クリッピング","上",4,"下",4)
+fallback("クリッピング","上",4,"下",4,"左",-7.5,"右",-225)
+fallback("単色化","色",0x8134ef)
+fallback("単色化","色",0x8134ef,"輝度を保持する",0)
+fallback("単色化","強さ",35.5,"色",0x8134ef,"輝度を保持する",0)
+fallback("単色化","色",0,"強さ",0)
+fallback("単色化","色",0xff2200,"強さ",42)
+fallback("色調補正","明るさ",75.5)
+fallback("色調補正","輝度",35.2,"彩度",35.2)
+fallback("斜めクリッピング","角度",90)
+fallback("モザイク","サイズ",14)
+fallback("色ずれ","ずれ幅",23,"角度",90)
+fallback("色ずれ","type",5,"角度",0,"ずれ幅",2)
+fallback("ミラー","境目調整",-2)
+fallback("極座標変換")
+fallback("極座標変換","中心幅",15)
+fallback("波紋","幅",40,"速度",10,"高さ",20)
+fallback("ラスター","横幅",30,"高さ",12,"周期",.8)
+fallback("グラデーション","幅",0,"color2",0,"no_color",1)
+fallback("凸エッジ","幅",15,"高さ",.8)
+fallback("マスク","サイズ",19,"type",1)
+fallback("領域拡張","左",1,"右",3)
+fallback("領域拡張","左",1.5,"右",1.5)
+fallback("領域拡張","左",1,"右",1,"塗りつぶし",1)
+fallback("クリッピング","上",14.6)
+fallback("クリッピング","左",3,"右",12,"上",4,"下",3)
+fallback("クリッピング","左",-7.5,"上",-3,"右",21,"下",13)
+fallback("ラスター","横幅",30,"高さ",12,"周期",.8,"縦ラスター",1)
+fallback("ラスター","周期",.8,"横幅",30,"縦ラスター",0,"高さ",12,"ランダム振幅",0)
+fallback("ラスター","横幅",768,"高さ",4,"周期",1.37,"ランダム振幅",1)
+fallback("ラスター","横幅",1000,"高さ",4,"周期",1,"ランダム振幅",1,"縦ラスター",1)
+fallback("ぼかし","範囲",15.99)
+fallback("方向ブラー","範囲",15,"角度",25)
+fallback("レンズブラー","範囲",10)
+fallback("放射ブラー","範囲",10)
+fallback("発光","強さ",0,"拡散",30)
 do
   local w,h=o.w,o.h
   o.w,o.h=3839,2160
@@ -142,6 +122,11 @@ do
   o.w,o.h=w,h
 end
 fallback("発光","強さ",60,"拡散",30,"しきい値",101)
+fallback("単色化","色",0,"強さ",101)
+fallback("単色化","色",0,"強さ",1,"強さ",2)
+fallback("単色化","色",0,"color",0xff4422)
+fallback("単色化","color",0x123456,"unknown",2)
+fallback("custom","color",0x123456,"強さ",2)
 fallback("発光","強さ",100,"拡散",30,"サイズ固定",2)
 fallback("発光","強さ",50,"拡散",30,"強さ",40)
 fallback("ラスター","横幅",30,"高さ",12,"周期",.8)
@@ -185,7 +170,7 @@ fallback("領域拡張","左",-1)
 fallback("領域拡張","左",1,"右",1,"塗りつぶし",2)
 fallback("領域拡張","左",1,"左",1)
 fallback("クリッピング","上",15,"塗りつぶし",1)
-fallback("単色化","色",0xff2200,"強さ",42)
+fallback("単色化","色",0xff2200,"強さ","42")
 fallback("色調補正","明るさ",201)
 fallback("色調補正","輝度",14,"彩度",23)
 fallback("ぼかし","範囲",10,"光の強さ",1)
@@ -195,20 +180,21 @@ fallback("ぼかし","範囲",10,"縦横比",-101)
 fallback("斜めクリッピング","中心Y",13,"角度",25)
 local provider=o.module
 o.module=function() return nil end
-fallback("単色化","色",0x844500)
+fallback("ぼかし","範囲",20)
 o.module=provider
 local prepare=gfx.prepare_builtin
 gfx.prepare_builtin=function() return 0 end
-fallback("単色化","色",0x844500)
+fallback("ぼかし","範囲",20)
 gfx.prepare_builtin=prepare
-assert(sends==no_dispatch)
 status=2
-fallback("クリッピング","上",17)
-assert(o.cx==0 and o.cy==3)
-fallback("単色化","色",0x844500)
 local before=host
+fallback("ぼかし","範囲",20)
+assert(sends==no_dispatch+1 and host==before+1)
+local _,label=R.effect(o,"単色化","color",123)
+assert(label=="色" and sends==no_dispatch+1)
 status=3
-assert(not pcall(R.effect,o,"単色化","色",0x844500) and host==before)
+before=host
+assert(not pcall(R.effect,o,"ぼかし","範囲",20) and host==before)
 local v={{-1,-1,0,0,0},{1,-1,0,1,0},{1,1,0,1,1},{-1,1,0,0,1}}
 for i=1,4 do v[i+4]=v[i] end
 status=1
@@ -216,13 +202,19 @@ assert(R.sprites(o,v,{.25,.625}) and o.alpha==.45)
 assert(#packed==48 and packed[6]==.25 and packed[48]==.625)
 assert(packed[4]==0 and packed[10]==1 and packed[17]==1)
 local c={{-1,-1,0,.25,.5,.75,1},{1,-1,0,.1,.2,.3,.6},{1,1,0,.1,.2,.3,.6},{-1,1,0,.1,.2,.3,.6}}
+assert(not R.sprites(o,c,.5))
+local function twice(q,n)
+  local t={}
+  for i=1,n*2 do t[i]=q[(i-1)%n+1] end
+  return t
+end
 expected=10
-assert(R.sprites(o,c,.5) and #packed==28 and packed[6]==.75 and packed[7]==.5)
+assert(R.sprites(o,twice(c,4),.5) and #packed==56 and packed[6]==.75 and packed[7]==.5)
 expected=11
 c[4]=nil
-assert(R.sprites(o,c,1,3) and #packed==21 and packed[5]==.5)
+assert(R.sprites(o,twice(c,3),1,3) and #packed==42 and packed[5]==.5)
 expected=12
-assert(R.sprites(o,{v[1],v[2],v[3]},1,3) and #packed==18)
+assert(R.sprites(o,twice(v,3),1,3) and #packed==36)
 assert(not R.sprites(o,c,1,4) and not R.sprites(o,c,1,2))
 assert(not R.sprites(o,{c[1],c[2],v[3]},1,3))
 c[2][7]=2
@@ -266,35 +258,32 @@ assert(p.frame==83)
 options.blend="none"
 options.drawtarget="tempbuffer"
 options.culling,options.billboard=0,0
-expected,status=13,1
+assert(p.draw==o.draw and p.effect==o.effect)
 local start=sends
-p.draw()
-p.draw(20,10,64,1,.7,0,0,30)
-assert(packed[1]==20 and packed[3]==1024/1088 and packed[7]==30)
-expected=9
-p.drawpoly(v,4,.8)
-p.effect("単色化","色",0xff)
-assert(sends==start+4 and original_draws==0 and p.alpha==.83)
-local n,hole,x,y=p.draw(1,2,-1024,1,1,40)
-assert(n==6 and hole==nil and x==1 and y==2)
-assert(p.drawpoly(1,2,3,4,5)==5)
-assert(p.drawpoly(v,.5)==2)
 local pix={-1,-1,0,1,-1,0,1,1,0,-1,1,0,0,0,48,0,48,16,0,16}
 local emit=table.unpack or unpack
-local start=sends
-p.drawpoly(v)
-p.drawpoly(v,4)
+for _,target in ipairs({"tempbuffer","framebuffer"}) do
+  options.drawtarget=target
+  o.effect_id=872
+  local save=o.module
+  o.module=function() error("lookup on direct path") end
+  assert(p.draw()==0 and p.draw(20,10,64,1,.7,0,0,30)==8)
+  local n,hole,x,y=p.draw(1,2,-1024,1,1,40)
+  assert(n==6 and hole==nil and x==1 and y==2)
+  assert(p.effect("単色化","色",0xff)=="単色化")
+  assert(p.drawpoly({v[1],v[2],v[3]},3,.75)==3)
+  assert(p.drawpoly({pix},.5)==2)
+  assert(p.drawpoly(emit(pix,1,12))==12 and p.drawpoly(emit(pix))==20)
+  assert(not R.present(o) and sends==start)
+  o.module=save
+end
+options.drawtarget="tempbuffer"
+expected,status=9,1
+p.drawpoly(v,4,.8)
 p.drawpoly({pix,pix},.65)
-assert(#packed==48 and packed[10]==1 and packed[17]==1 and packed[48]==.65)
-p.drawpoly(emit(pix,1,12))
-p.drawpoly(emit(pix))
-pix[21]=.4
-p.drawpoly(emit(pix))
-assert(sends==start+6 and packed[24]==.4)
-pix[21],pix[15]=nil,50
-assert(p.drawpoly({pix},.5)==2 and sends==start+6)
+assert(sends==start+2 and packed[24]==.65)
 options.drawtarget="framebuffer"
-assert(p.draw()==0 and original_draws==5)
+assert(p.draw()==0 and original_draws==15)
 do
   local marks=0
   o.effect_id=872
@@ -302,78 +291,113 @@ do
     if k=="sampler" then return k,v end
     assert(k=="draw_state" and v==true) marks=marks+1
   end
-  expected=14
-  local before=sends
-  p.draw(15,-16,30,1.5,.32,17,35,23)
-  assert(sends==before+1 and marks==1 and original_draws==5)
-  assert(#packed==9 and packed[1]==872 and packed[3]==-16 and packed[6]==.32 and packed[9]==23)
-  p.draw()
-  assert(sends==before+2 and marks==2 and original_draws==5)
-  o.num=2
-  assert(p.draw()==0)
-  o.num=1
-  options.culling=true
-  assert(p.draw()==0)
-  options.culling=false
-  options.multi_object=true
-  assert(p.draw()==0)
-  options.multi_object=false
-  local k,v=p.setoption("sampler","unknown")
-  assert(k=="sampler" and v=="unknown" and p.draw()==0)
-  assert(not R.sprites(p,{{0,0,0,0,0},{1,0,0,1,0},{1,1,0,1,1}},1,3))
-  p.setoption("sampler")
-  o.effect_id=-1
-  assert(p.draw()==0)
-  o.effect_id=872
-  assert(p.draw(1,2,3,4,0)==5 and p.draw(0/0)==1 and p.draw(1,2,-1024)==3)
-  assert(sends==before+2 and marks==2)
-  status=2
-  assert(p.draw(4,5)==2 and sends==before+3 and marks==2)
-  status=3
-  local old=original_draws
-  assert(not pcall(p.draw) and marks==2 and old==original_draws)
-  expected,status=15,1
   local q={{-1,-1,0,0,0},{1,-1,0,1,0},{1,1,0,1,1},{-1,1,0,0,1}}
-  p.drawpoly(q,4,.45)
-  assert(#packed==24 and packed[6]==.45 and marks==3 and original_draws==old)
+  local old=original_draws
+  expected=15
+  p.drawpoly(twice(q,4),4,.45)
+  assert(#packed==48 and packed[6]==.45 and marks==1 and original_draws==old)
   expected=18
-  p.drawpoly({q[1],q[2],q[3]},3,.75)
-  assert(#packed==18 and packed[6]==.75 and marks==4)
+  p.drawpoly(twice(q,3),3,.75)
+  assert(#packed==36 and packed[6]==.75 and marks==2)
   status=2
-  assert(p.drawpoly({q[1],q[2],q[3]},3,.75)==3 and marks==4)
+  assert(p.drawpoly(twice(q,3),3,.75)==3 and marks==2)
   expected,status=29,1
   local grid={0,0,0,1,0,0,0,1,0,1,1,0}
   assert(not R.grid_xyz(p,grid,3,2,-4))
   options.blend='add'
   assert(not R.grid_xyz(p,grid,2,2,-4))
   options.blend='none'
-  assert(R.grid_xyz(p,grid,2,2,-4) and packed==grid and marks==5)
+  assert(R.grid_xyz(p,grid,2,2,-4) and packed==grid and marks==3)
   status=2
-  assert(not R.grid_xyz(p,grid,2,2,-4) and marks==5)
-  status,expected=1,35
+  assert(not R.grid_xyz(p,grid,2,2,-4) and marks==3)
+  status=1
   p.setoption("sampler","dot")
-  p.draw()
-  assert(marks==6)
-  expected=39
   options.culling=1
-  assert(R.sprites(p,{{0,0,0,0,0},{1,0,0,1,0},{1,1,0,1,1}},1,3) and marks==7)
+  expected=39
+  assert(R.sprites(p,twice(q,3),1,3) and marks==4)
   p.setoption("sampler")
   options.culling=0
   local original_get=o.getoption
   o.getoption=function(key,depth)
-    if key=="group_info" then return depth<=2 and 8-depth or 0 end
+    if key=="group_info" then return depth<=group_depth and 6+group_depth-depth or 0 end
     return original_get(key)
   end
   expected=54
   local rollback=original_draws
-  assert(p.draw()==0 and original_draws==rollback+1 and marks==7)
+  assert(p.draw()==0 and original_draws==rollback+1 and marks==4)
+  group_depth=18
   o.getvalue=function(layer,name,key)
     assert(layer==6 and name=="グループ制御")
     return key=="X" and 34 or -8
   end
-  p.draw()
-  assert(marks==8 and original_draws==rollback+1)
+  assert(p.draw()==0 and marks==4 and original_draws==rollback+2)
   o.getoption,o.getvalue=original_get,nil
+  expected=95
+  assert(not R.instances(p,q,{0,0}) and not R.instances(p,q,{1,0,0},2))
+  assert(not R.instances(p,q,{0,0,0/0}) and not R.instances(p,{q[1]}, {0,0,0}))
+  assert(R.instances(p,q,{3,4,5,6,7,8},.5) and marks==5)
+  assert(#packed==30 and packed[1]==-1 and packed[6]==.5 and packed[25]==3 and packed[30]==8)
+  status=2
+  assert(not R.instances(p,q,{0,0,0}) and marks==5)
+  status=1
+  local faces={}
+  for i=1,384 do faces[i]=q[(i-1)%4+1] end
+  assert(R.sprites(p,faces,1,4) and #packed==24+96*3 and marks==6)
+  expected=15
+  faces[384]={-1,1,0,0,.5}
+  assert(R.sprites(p,faces,1,4) and #packed==384*6 and packed[#packed-1]==.5 and marks==7)
+  options.camera_mode=1
+  expected=36
+  assert(R.sprites(p,q,1,4,'camera') and marks==8)
+  assert(not R.sprites(p,q,1,4,'invalid') and marks==8)
+  options.camera_mode=nil
+  local tiles={}
+  for count=63,65 do
+    for i=#tiles/4,count-1 do
+      for j=1,4 do
+        local v=q[j]
+        tiles[i*4+j]={v[1]-i,v[2]+i,v[3]-2*i,v[4],v[5]}
+      end
+    end
+    expected=count==63 and 15 or 95
+    assert(R.sprites(p,tiles,.5,4) and #packed==(count==63 and count*24 or 24+3*count))
+    if count>=64 then
+      assert(packed[24]==.5 and packed[#packed]==-2*(count-1))
+      expected=15
+      for row=count*4-3,count*4 do
+        for col=1,5 do
+          local saved=tiles[row][col]
+          tiles[row][col]=saved+.0625
+          assert(R.sprites(p,tiles,.5,4) and #packed==count*24)
+          tiles[row][col]=saved
+        end
+      end
+    end
+  end
+  -- Only translation may vary. Exercise the exact compact threshold and
+  -- every attribute of the last face, including alpha at global opacity 0.
+  local tris={}
+  for i=0,127 do
+    tris[3*i+1]={i,-i,i,.25,.5,.75,.125}
+    tris[3*i+2]={i+3,-i,i,.5,.75,.25,.375}
+    tris[3*i+3]={i+1,4-i,i+1,.75,.25,.5,.625}
+  end
+  expected=97
+  assert(R.sprites(p,tris,.5,3) and #packed==21+128*3)
+  assert(packed[14]==.1875 and packed[21]==.3125 and packed[#packed]==127)
+  expected=17
+  for row=382,384 do
+    for col=1,7 do
+      local saved=tris[row][col]
+      tris[row][col]=saved+.0625
+      assert(R.sprites(p,tris,col==7 and 0 or 1,3) and #packed==384*7)
+      tris[row][col]=saved
+    end
+  end
+  tris[384][7]=nil
+  assert(not R.sprites(p,tris,1,3))
+  tris[384][7]=0/0
+  assert(not R.sprites(p,tris,1,3))
   o.effect_id,o.setoption,o.num=nil,nil,nil
 end
 options.drawtarget="tempbuffer"
@@ -383,16 +407,17 @@ o.effect=function(...)
 end
 assert(p.effect()==0 and p.effect(nil)==1 and p.effect("unknown",nil,1,nil)==4)
 o.pixelshader,o.computeshader=pass,pass
+assert(p.pixelshader==pass and p.computeshader==pass)
 assert(p.pixelshader("unknown","object",nil,nil,"over")==5)
 assert(p.computeshader("unknown")==1)
 status,expected=2,13
 assert(p.draw(2,3)==2)
 local sent=sends
-assert(R.effect(p,"単色化","色",0xff)==3 and sends==sent+1)
+assert(R.effect(p,"単色化","色",0xff)==3 and sends==sent)
 status=3
 local count=original_draws
-assert(not pcall(p.draw) and original_draws==count)
-assert(not pcall(p.effect,"ぼかし","範囲",15) and original_draws==count)
+assert(p.draw()==0 and p.effect("ぼかし","範囲",15)==3 and original_draws==count+2)
+assert(not pcall(R.effect,p,"ぼかし","範囲",16) and original_draws==count+2)
 local weak=setmetatable({},{__mode="v"})
 do
   local t={draw=pass}
@@ -407,12 +432,12 @@ do
   local b=R.color_batch()
   b.triangle(1,1,2,1,1,2,.4,.5,.6,.7)
   b.draw(p,false)
-  assert(sends==before+1 and original_draws==draws+1)
+  assert(sends==before and original_draws==draws+1)
   obj=p
   expected=12
   local q=B.opt.poly_batch(1):begin(48,16)
   assert(q:sprite(0,0,0,4,2))
-  assert(q:flush(.65)==1 and sends==before+2 and original_draws==draws+2)
+  assert(q:flush(.65)==1 and sends==before and original_draws==draws+2)
   obj=prev
 end
 """

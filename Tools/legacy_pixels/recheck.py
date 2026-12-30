@@ -34,7 +34,6 @@ NOTES = {
     **dict.fromkeys(range(268, 273), "木偶变形 DLL 在独立进程不稳定，需原宿主"),
     **dict.fromkeys((278, 279, 280, 282), "需要 MMD 模型及上游骨骼和纹理数据"),
     **dict.fromkeys((364, 368, 370, 376, 382), "需要 particle_set3 实际粒子场景与交互状态"),
-    **dict.fromkeys(range(1113, 1120), "未找到 GradationEditor 运行模块"),
 }
 VARIANTS = ("default", "changed")
 RETURNED = {"written", "no write", "exported", "host"}
@@ -53,6 +52,8 @@ def save(path, rows):
 
 
 def classify(index, legacy, states):
+    if 1113 <= index <= 1119:
+        return "移植范围外", "第三方 GradationEditor，仅列出自有功能的替代用法"
     if legacy == ["ok", "ok"]:
         return "旧脚本模拟返回", "仅说明无未捕获错误"
     if all(s in RETURNED for s in states):

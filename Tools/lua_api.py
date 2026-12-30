@@ -24,7 +24,7 @@ def native_functions():
             for method in re.findall(r'\{\s*L"(\w+)"\s*,', body):
                 assert (key, method) not in exports, (key, method)
                 exports[key, method] = cls
-    assert len(exports) == 316, f"Review native API changes ({len(exports)} registrations)"
+    assert len(exports) == 318, f"Review native API changes ({len(exports)} registrations)"
     return exports
 
 
@@ -72,6 +72,7 @@ def metadata():
                              re.findall(r"^---@param (\w+|\.\.\.)(\??) (\S+)", doc, re.M)}
     additions = {
         "capture_view": "view", "fluid_frame": "id, width, height, paired, multigrid",
+        "particle_animation": "path", "lens_preset": "path",
         "classic_filter": "data, w, h, op, ...", "palette_quantize": "data, w, h, count, ...",
         "dispatch_status": "token",
         "proximity_links": "xyz, radius, limit",
@@ -89,7 +90,15 @@ def metadata():
         full = f"{cls}.{method}"
         if full not in decl:
             decl[full] = additions[method]
-            if method == "vm_particle_integrate":
+            if method == "particle_animation":
+                annotations[full] = {"path": "path: string"}
+                out += ["---@param path string Absolute local path to an animation file",
+                        "---@return string # Numerical transforms or an empty string on rejection"]
+            elif method == "lens_preset":
+                annotations[full] = {"path": "path: string"}
+                out += ["---@param path string Absolute local .ofp or .aulf path",
+                        "---@return number[] # Success flag followed by visible rows of 32 floats"]
+            elif method == "vm_particle_integrate":
                 annotations[full] = {}
                 for arg in additions[method].split(", "):
                     name = arg + "?" if arg in ("collider", "attractor", "path") else arg
@@ -142,6 +151,10 @@ B.api = {}""".splitlines()
         out.append("")
         for action, (provider, method) in group.items():
             result = "number[]|false" if method == "vm_particle_integrate" else "any"
+            if method == "particle_animation":
+                result = "string|nil"
+            elif method == "lens_preset":
+                result = "number[]|nil"
             if provider == "fx":
                 args = f"options?: Aul2Box{action.title()}Options"
                 result = "boolean|nil, string|nil"
@@ -202,4 +215,4 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true")
     check(parser.parse_args().write)
-    print("24 common functions, 48 groups, 316 native methods covered exactly once")
+    print("24 common functions, 48 groups, 318 native methods covered exactly once")

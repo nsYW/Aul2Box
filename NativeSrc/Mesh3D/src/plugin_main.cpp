@@ -217,6 +217,13 @@ extern "C" ID3D11ShaderResourceView* Aul2Box_AcquireDepth(
     } catch (...) { return nullptr; }
 }
 
+extern "C" ID3D11ShaderResourceView* Mesh3D_AcquireCameraDepthV1(
+        ID3D11Device* dev, const Aul2RenderStamp* stamp, Aul2DepthInfo* info, uintptr_t camera) {
+    try {
+        return camera && mesh3d::g_gpu_renderer ? mesh3d::g_gpu_renderer->acquire_depth(dev,stamp,info,camera) : nullptr;
+    } catch (...) { return nullptr; }
+}
+
 extern "C" bool Aul2Box_GetAovMeta(uint32_t channel_id, Aul2AovMeta* out_meta) {
     try {
         return mesh3d::g_gpu_renderer ? mesh3d::g_gpu_renderer->get_aov_meta(channel_id, out_meta) : false;

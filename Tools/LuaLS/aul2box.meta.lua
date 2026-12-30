@@ -5352,6 +5352,12 @@ function Aul2BoxCore.vm_particle_flight(count, seed, width, height, depth, trave
 function Aul2BoxCore.vm_particle_integrate(emitter, forces, jitter, collider, attractor, path) end
 function GfxCoreGPUModule.dispatch_status(token) end
 function GfxCoreGPUModule.fluid_frame(id, width, height, paired, multigrid) end
+---@param path string Absolute local .ofp or .aulf path
+---@return number[] # Success flag followed by visible rows of 32 floats
+function GfxCoreGPUModule.lens_preset(path) end
+---@param path string Absolute local path to an animation file
+---@return string # Numerical transforms or an empty string on rejection
+function GfxCoreGPUModule.particle_animation(path) end
 function GfxCoreGPUModule.prepare_builtin(kind, a, b, ...) end
 function GfxCoreGPUModule.prepare_shader(name, target, sources, constants, sampler, x, y, z) end
 function Mesh3DModule.capture_view(view) end
@@ -5543,6 +5549,7 @@ function B.api.motion(action, ...) end
 
 ---@overload fun(action: "register", kind: any, id: any, callback: any): any
 ---@overload fun(action: "plexus", opacity: any): any
+---@overload fun(action: "animation", path: string): string|nil
 ---@overload fun(action: "links", xyz: any, radius: any, limit: any): any
 ---@overload fun(action: "flight", count: any, seed: any, width: any, height: any, depth: any, travel: any, path: any, columns: any, sx: any, sy: any): any
 ---@overload fun(action: "boids_batch", px: any, py: any, pz: any, vx: any, vy: any, vz: any, steps: any, dt: any, radius: any, separation: any, alignment: any, cohesion: any, speed: any, hw: any, hh: any, hd: any): any
@@ -5563,7 +5570,7 @@ function B.api.motion(action, ...) end
 ---@overload fun(action: "prepare", ...: any): any
 ---@overload fun(action: "prepare_clouds", ...: any): any
 ---@overload fun(action: "prepare_fire_smoke", ...: any): any
----@param action "register"|"plexus"|"links"|"flight"|"boids_batch"|"integrate"|"create"|"emit"|"field"|"clear_fields"|"collider"|"step"|"boids"|"sph"|"ribbons"|"sort"|"stats"|"hash"|"render"|"prepare"|"prepare_clouds"|"prepare_fire_smoke"
+---@param action "register"|"plexus"|"animation"|"links"|"flight"|"boids_batch"|"integrate"|"create"|"emit"|"field"|"clear_fields"|"collider"|"step"|"boids"|"sph"|"ribbons"|"sort"|"stats"|"hash"|"render"|"prepare"|"prepare_clouds"|"prepare_fire_smoke"
 function B.api.particle(action, ...) end
 
 ---@overload fun(action: "create", scale?: number): any
@@ -5939,8 +5946,9 @@ function B.api.xpbd(action, ...) end
 ---@overload fun(action: "prepare_quads", mode: any, data: any, w: any, h: any, nx: any, ny: any, size: any): any
 ---@overload fun(action: "prepare_shader", name: any, target: any, sources: any, constants: any, sampler: any, x: any, y: any, z: any): any
 ---@overload fun(action: "prepare_builtin", kind: any, a: any, b: any, ...: any): any
+---@overload fun(action: "lens_preset", path: string): number[]|nil
 ---@overload fun(action: "clear_vram"): any
----@param action "dispatch"|"params"|"prepare_agx_spectral"|"prepare_jfa_sdf"|"prepare_kawase_bloom"|"prepare_kuwahara"|"prepare_radiance_cascades"|"prepare_spectrum"|"prepare_chain"|"prepare_quads"|"prepare_shader"|"prepare_builtin"|"clear_vram"
+---@param action "dispatch"|"params"|"prepare_agx_spectral"|"prepare_jfa_sdf"|"prepare_kawase_bloom"|"prepare_kuwahara"|"prepare_radiance_cascades"|"prepare_spectrum"|"prepare_chain"|"prepare_quads"|"prepare_shader"|"prepare_builtin"|"lens_preset"|"clear_vram"
 function B.api.gpu(action, ...) end
 
 ---@overload fun(action: "inspect", model_path: string): any

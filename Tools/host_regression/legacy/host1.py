@@ -91,12 +91,16 @@ audio_ch=2
 """
 
 
-def render(d, src, timeout=10):
+def render(d, src, timeout=10, *, single_thread_omp=False):
     (d / "timeline.exo").write_text(src, encoding="cp932", newline="\r\n")
     start = subprocess.STARTUPINFO()
     start.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     start.wShowWindow = subprocess.SW_HIDE
-    p = subprocess.Popen([d / "aviutl.exe"], cwd=d, startupinfo=start, env=dict(os.environ, AUL2_V1_QA="1"))
+    env = dict(os.environ, AUL2_V1_QA="1")
+    if single_thread_omp:
+        # Scope the legacy OpenMP setting to this one disposable process.
+        env["OMP_NUM_THREADS"] = "1"
+    p = subprocess.Popen([d / "aviutl.exe"], cwd=d, startupinfo=start, env=env)
     print("test", d.name, p.pid, flush=True)
     try:
         p.wait(timeout=timeout)

@@ -525,7 +525,7 @@ All **38 user scripts** (**257** user-selectable Script2 items / **268** total e
 
 | # | Script File & Menu Group | Canonical `@Section` | English Role & Built-In Presets / Modes |
 |---:|---|---|---|
-| 22 | `@Aul2Box_GFX.obj2`<br/>`Aul2Box\図形生成` (19) | `@インク飛沫` | Viscous `smin` Ink Splatter & Paint Splash Generator |
+| 22 | `@Aul2Box_GFX.obj2`<br/>`Aul2Box\図形生成` (20) | `@インク飛沫` | Viscous `smin` Ink Splatter & Paint Splash Generator |
 | | | `@紙飛行機` | 3D Origami Paper Airplane Flock & Multi-Color Confetti Generator |
 | | | `@スマート矢印` | Analytic SDF Smart Arrows: Straight / Cubic Bezier / Arc / Double-Ended / Callout Pointer |
 | | | `@魔法陣HUD` | Procedural Geometric Magic Circle (Ring Text & `{n/m}` Star Polygons) & Sci-Fi Target-Lock HUD |
@@ -533,6 +533,7 @@ All **38 user scripts** (**257** user-selectable Script2 items / **268** total e
 | | | `@装飾枠線` | 6 Decorative Borders: Dashed Box / CODE128 Barcode / Wobbly Frame / Scribble / Ruled Lines / CAD Grid |
 | | | `@分岐稲妻` | Recursive Branching Lightning Plasma with HDR Corona Glow |
 | | | `@時計と図表` | Clock (9 dial styles + step second hand) / Pie & Bar Charts / N-Seed Tournament Bracket / Switchable Fake Window UI / 5×7 Dot Matrix Text |
+| | | `@レンズフレア光源` | Optical Flares (Light Object). Drag the light or link a preceding 3D Light slot or a Mesh3D Scene Light layer. Four looks and nine individual elements. Directional lights are opt-in. |
 | | | `@光学と質感` | 6 HLSL Optical & Atmospheric Generators: Sparkle / Double Rainbow Ring / Sunbeams / Foil Hologram / Old Film Noise / Sunrise |
 | | | `@動的図形` | 7 Dynamic Procedural Shapes: Random Line / Wave Dots / Random Walk / Random Rings / Meter / Star & Brackets / Trembling Polygon |
 | | | `@UI基本図形` | 5 HLSL UI Primitives: Rounded Rect / Diamond / Glossy Aqua Frame / Pill Label / 3D Push Button (Normal/Hover/Pressed/Disabled) |
@@ -666,3 +667,9 @@ AviUtl2 logs live in **`C:\ProgramData\aviutl2\Log\`** (or portable `<aviutl2.ex
 | High VRAM usage during 4K multi-layer export | Concurrent history pools across multiple GPU plugins | Click `Purge VRAM Pool` in `PerfOpt Performance Monitor` or run `Edit -> Clear Cache`; set `Sample Stride` to `2` or `4` in `ColorIO GPU Scopes` |
 
 For bug reports, feature requests, or support, please open an issue on [GitHub Issues (`https://github.com/nsYW/Aul2Box/issues`)](https://github.com/nsYW/Aul2Box/issues) or visit the [Aul2Box Repository](https://github.com/nsYW/Aul2Box).
+
+## Flares, Card Dance and stabilization
+
+- Add **Optical Flares (Light Object)**. Mesh3D camera depth uses models drawn earlier under the same camera. Drive brightness with volume, bass, beats or background luma at the light. Lens files reference locally installed textures. Older names can use approximate matches.
+- Try **Object Split+ → Card Dance → Traveling wave** on a media object. The other drivers are the current image, another layer, a file, fractal noise, frequency bands and beats. Image maps use luminance by default. Enable RGB to map red, green and blue to translation and rotation along X, Y and Z. A negative delay reverses the order. Easing applies during a nonzero ramp.
+- Enable **Auto Stabilize** in the CompKit planar stabilizer and play from the start. It follows steady pans, corrects local shake and crops automatically. Mirrored edges cover any remaining gaps at the zoom limit. Seeking resets tracking.

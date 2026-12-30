@@ -290,6 +290,47 @@ void mod_capture_view(SCRIPT_MODULE_PARAM* p) {
     req->script_camera=true;
 }
 
+void mod_get_depth_camera(SCRIPT_MODULE_PARAM* p) {
+    S3D_MOD_TRY
+    if (!g_gpu_renderer || !p || !p->get_param_num || p->get_param_num() < 4 ||
+        !p->get_param_double || !p->push_result_table_double) return;
+    const double s_id = p->get_param_double(0);
+    const double o_fr = p->get_param_double(1);
+    const double r_id = p->get_param_double(2);
+    const double ref  = p->get_param_double(3);
+    if (!std::isfinite(s_id) || !std::isfinite(o_fr) || !std::isfinite(r_id) || !std::isfinite(ref)) return;
+    Aul2RenderStamp wanted{};
+    wanted.scene_id     = static_cast<int32_t>(s_id);
+    wanted.origin_frame = static_cast<int32_t>(o_fr);
+    wanted.rendering_id = static_cast<int64_t>(r_id);
+    wanted.reference    = (ref != 0.0) ? 1u : 0u;
+    wanted.valid        = 1u;
+    GpuRenderer::DepthCameraView view{};
+    if (!g_gpu_renderer->query_depth_camera(wanted, view)) return;
+    const double x  =  static_cast<double>(view.eye[0]) * 256.0;
+    const double y  = -static_cast<double>(view.eye[1]) * 256.0;
+    const double z  = -static_cast<double>(view.eye[2]) * 256.0;
+    const double fx =  static_cast<double>(view.forward[0]);
+    const double fy = -static_cast<double>(view.forward[1]);
+    const double fz = -static_cast<double>(view.forward[2]);
+    const double d  =  static_cast<double>(view.focal_px);
+    static LPCSTR kKeys[] = {
+        "x", "y", "z", "tx", "ty", "tz", "ux", "uy", "uz", "rz", "d", "editing"
+    };
+    double vals[] = {
+        x, y, z,
+        x + fx * d, y + fy * d, z + fz * d,
+        static_cast<double>(view.up[0]),
+        -static_cast<double>(view.up[1]),
+        -static_cast<double>(view.up[2]),
+        0.0,
+        d,
+        view.editing ? 1.0 : 0.0
+    };
+    p->push_result_table_double(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));
+    S3D_MOD_CATCH(p)
+}
+
 void mod_prepare_render(SCRIPT_MODULE_PARAM* p) { prepare_request(p,false); }
 void mod_prepare_geometry(SCRIPT_MODULE_PARAM* p) { prepare_request(p,true); }
 
@@ -399,6 +440,7 @@ SCRIPT_MODULE_FUNCTION g_s3d_mod_functions[] = {
     { L"prepare_render",   &mod_prepare_render },
     { L"prepare_geometry", &mod_prepare_geometry },
     { L"capture_view",    &mod_capture_view },
+    { L"get_depth_camera", &mod_get_depth_camera },
     { L"preload_mesh",     &mod_preload_mesh },
     { L"get_mesh_info",    &mod_get_mesh_info },
     { L"clear_cache",      &mod_clear_cache },

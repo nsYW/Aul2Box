@@ -58,6 +58,31 @@ GROUPS = [
 INCLUDE_OPTIONAL = os.environ.get("AUL2_QA_INCLUDE_OPTIONAL") == "1"
 SELECTED = {j: ids for j, ids in enumerate(GROUPS) if INCLUDE_OPTIONAL or j not in (10, 11)}
 CASE_IDS = {i for group in SELECTED.values() for i in group} | {56}
+COUNT_NATIVE = {
+    190, 207, 268, 269, 270, 271, 272, 364, 368, 370, 376, 382, 677,
+    697, 708, 722, 729, 730, 733, 1105, 1134,
+}
+# These filters benefit from real color variance. The legacy DLLs can also
+# fail at shutdown when allowed to start multiple OpenMP workers in ExEdit.
+COLOR_FIXTURE = {207, 677}
+# Use the library beside the owner. PixelSorter_s has two distinct copies.
+PIXEL_DLLS = {
+    151: "gradationmapping", 171: "UVmapping", 172: "UVmapping", 173: "UVmapping",
+    185: "imageLoader", 190: "Modulator", 191: "PixelSorter_s",
+    206: "kakeami", 207: "kakeami", 316: "irozure_ri", 317: "irozure_ri",
+    328: "dithering", 343: "mosaic", 346: "LensDistortion", 351: "hagikora",
+    358: "dimensionize",
+    **dict.fromkeys(range(739, 742), "T_RandomBlur_Module"),
+    **dict.fromkeys(range(742, 749), "T_RotBlur_Module"),
+    772: "T_Familiar_Module", 773: "T_Familiar_Module",
+    787: "T_LineFill_Module", 788: "T_LineFill_Module", 870: "T_CrackedGlass_Module",
+    897: "T_LineExtra_Module", 899: "T_RoughLine_Module", 911: "T_PolarConversion_Module",
+    916: "T_Sketch_Module", 917: "T_burning_Module", 926: "T_Framing_Module",
+    931: "T_R_gradation", 933: "T_Alpha_Module", 934: "T_Alpha_Module",
+    **dict.fromkeys(range(1038, 1045), "AviPhysics2D_v1"),
+    1045: "OpticsCompensation_s", 1046: "PixelSorter_s",
+    1047: "RadialWipe_s", 1048: "RadialWipe_s",
+}
 sys.path.insert(0, str(project / "Tools"))
 from check_legacy_workflows import ROUTES, controls, load_sources
 
@@ -142,6 +167,15 @@ def prepare(d, ids):
     (d / "images").mkdir()
     for k in range(3):
         Image.new("RGB", (64, 64), (25 + k * 100, 190, 60)).save(d / "images" / f"im{k}.jpg")
+    if 185 in ids:
+        Image.new("RGBA", (64, 64), (25, 190, 60, 255)).save(d / "texture.png")
+    if 681 in ids:
+        Image.new("RGB", (17, 17), (64, 128, 238)).save(d / "mask.bmp")
+    if COLOR_FIXTURE.intersection(ids):
+        import numpy as np
+
+        pixels = np.random.default_rng(2731).integers(0, 256, (64, 64, 3), dtype="uint8")
+        Image.fromarray(pixels).save(d / "read.bmp")
     (d / "video").mkdir()
     os.link(d / "base.avi", d / "video" / "clip.avi")
     (d / "camera.vmd").write_bytes(
@@ -163,6 +197,18 @@ def prepare(d, ids):
     (d / "script").mkdir()
     for name in ["rikky_memory.auf", "rikky_module.dll"]:
         shutil.copyfile(legacy / name, d / name)
+    if any(665 <= i <= 691 for i in ids):
+        for f in ("ocv_module", "opencv_core300", "opencv_imgcodecs300", "opencv_imgproc300", "opencv_photo300"):
+            shutil.copyfile(legacy / (f + ".dll"), d / (f + ".dll"))
+    for i in ids:
+        if i in PIXEL_DLLS:
+            name = PIXEL_DLLS[i] + ".dll"
+            src = (original / keys[i][0]).with_name(name)
+            if not src.exists():
+                (src,) = original.rglob(name)
+            if (d / name).exists() and (d / name).read_bytes() != src.read_bytes():
+                raise ValueError(f"Incompatible legacy libraries in one group: {name}")
+            shutil.copyfile(src, d / name)
     for name in [
         "rikky_tekisuto.dll",
         "aviutl_puppet.dll",
@@ -181,6 +227,8 @@ def prepare(d, ids):
     for p in modules:
         if p.name.isascii() and p.name not in ("mathlib.lua",) and not (d / p.name).exists():
             shutil.copyfile(original / p, d / p.name)
+    if {1129, 1133}.intersection(ids):
+        shutil.copyfile(d / "hkBlend.lua", d / "script/hkBlend.lua")
 
 
 def fx(i, alt):
@@ -244,6 +292,11 @@ end""",
         )
     if i == 156:
         swap("local vX, vY, vZ=0", "local vX, vY, vZ=0,0,0")
+    if i == 185:
+        # The input is a 64 px fixture. Avoid allocating the entire editor
+        # maximum in the old image loader's temporary buffer.
+        swap('local sw, sh = obj.getinfo("image_max")', 'local sw, sh = 128, 128')
+        swap('local DEBUG = true', 'local DEBUG = false')
     if i == 160:
         start = s.index("local depth = n")
         end = s.index("local z = 0", start)
@@ -370,6 +423,16 @@ def script(i, alt, d, smooth=False):
         return "[[" + str(d / p) + "]]"
 
     extra = {
+        51: 'require("easing")',
+        151: 'imagepath=[[.\\images\\im0.jpg]]; obj.copybuffer("cache:GM"..obj.track0,"obj")',
+        681: 'file="mask.bmp"',
+        735: 'require("T_Filter_Module")',
+        1121: 'require("hkmod")',
+        1126: 'require("hkmod")',
+        1128: 'require("hkmod")',
+        1142: 'str="A"' if alt else "",
+        185: r'file=[[.\texture.png]]',
+        186: "Aodaruma_kerning_pos={-.8,0,-.4,.1,.4,.1,.8,0}",
         188: "path=" + label("images"),
         236: "file=" + label("video/clip.avi"),
         249: "path=" + label("images/im0.jpg"),
@@ -383,16 +446,20 @@ def script(i, alt, d, smooth=False):
         203: 'img1="1"',
         200: "obj.track0=70" if alt else "",
         180: 'require("rikky_module");rikky_module.image("w",obj.track0)',
+        178: 'require("rikky_module");rikky_module.image("w",obj.track0)',
+        181: 'require("rikky_module");rikky_module.image("w",obj.track0)',
         179: 'require("rikky_module")',
         153: "bp={-150,0,-50,0,50,0,150,0,210,0,250,0}",
         125: 'require("rikky_module")',
         284: "LINE_R_A_S_POS={}",
+        287: "ex={2,1}" if alt else "ex={1}",
         883: 'require("extbuffer");extbuffer.write(1)',
         862: 'require("extbuffer");extbuffer.write(1)',
     }.get(i, "")
     parents = {
         85: [83],
         157: [154],
+        164: [163],
         249: [246],
         250: [246],
         265: [336],
@@ -411,9 +478,25 @@ def script(i, alt, d, smooth=False):
         281: [342],
         282: [342],
         287: [286],
+        172: [171],
+        173: [171, 172],
+        207: [206],
+        726: [724, 725],
+        788: [787],
+        1038: [1044],
+        1039: [1044, 1038, 1044],
+        1040: [1044],
+        1041: [1044, 1040],
+        1042: [1044, 1040, 1041],
+        1043: [1044, 1040, 1041, 1042, 1044],
     }
     front = ""
     for j in parents.get(i, []):
+        if j == 1044 and front:
+            # Reuse the controller body. Inlining it twice exceeds the
+            # 32 KiB size limit in the legacy script reader.
+            front += "_qa_world()\n"
+            continue
         setup = controls(
             code(j),
             bool(alt),
@@ -435,13 +518,21 @@ def script(i, alt, d, smooth=False):
         if j == 816:
             setup += "\ninum=1"
             parent = parent[: parent.rindex('if obj.getoption("script_name"')]
+        if j == 1044:
+            # The controller ends by replacing the texture with a debug
+            # guide. Keep the measured object's pixels for the next stage.
+            setup += '\nobj.copybuffer("cache:qa_body","obj"); obj.check0=false'
+            front += ('local function _qa_world()\n' + setup + '\n' + parent
+                      + '\nobj.copybuffer("obj","cache:qa_body")\nend\n_qa_world()\n')
+            continue
         front += "do\n" + setup + "\n" + parent + "\nend\n"
 
     body = repair(i, code(i))
     # Invoke the actual native entry point and record a successful return.
-    if i in (268, 269, 270, 271, 272, 364, 368, 370, 376, 382, 733, 1134):
+    if i in COUNT_NATIVE:
         body, n = re.subn(
-            r"(?m)^(\s*(?:[a-z0-9_,]+\s*=\s*)?)((?:aviutl_puppet|particle_set3|T_Filter_Module|hkmod)\.\w+)\(",
+            r"(?m)^(\s*(?:[\w,]+\s*=\s*|obj\.putpixeldata\(\s*)?)"
+            r"((?:aviutl_puppet|particle_set3|T_Filter_Module|T_Color_Module|hkmod|Modulator|kakeami|ocv_module)\.\w+)\(",
             r"\1_qa_invoke(\2,",
             body,
         )
@@ -470,6 +561,9 @@ end"""
         front += 'require("GradationEditor")\n'
         if alt:
             front += "for k=1,3 do GradationEditor.SetGradationData(k,{{point=0,value=0xff3366},{point=100,value=0x33ccff}},{{point=0,value=100},{point=100,value=42}}) end\n"
+        if i in (1116, 1119) and alt:
+            front += "local previousWrites=GradationEditor.writes\n"
+            body += "\nassert(GradationEditor.writes==previousWrites+1)"
     if i == 57:
         extra = "obj.track2=0;smooth=" + str(int(smooth))
         if smooth:
@@ -493,6 +587,48 @@ out:close()
 return AUDIOBUF.mean
 """
     prefix = front + controls(body, bool(alt), extra)
+    if i in COLOR_FIXTURE:
+        prefix = ('obj.load("image","read.bmp")\nlocal rw,rh=obj.getpixel()\n'
+                  'assert(rw==64 and rh==64)\n' + prefix)
+    if i == 170:
+        body += '\nassert(ST[l].data.light_num==1 and ST[l].size==obj.track1)'
+    if i in (45, 51, 52, 161, 162, 164, 165, 186, 259, 260, 273, 274, 275):
+        # Several scripts use pcall(require,...). Fail closed on the
+        # optional library too instead of counting the no-module branch.
+        prefix = 'require("rikky_module")\nassert(rikky_module)\n' + prefix
+    if i == 172:
+        body += '\nif obj.check0 then assert(UVMR[obj.track0].d and UVMR[obj.track0].w>0) end'
+    if i == 185:
+        # The old cache restores the image buffer before updating obj.w/h.
+        body += """
+local rw,rh=obj.getpixel()
+local red,green,blue,alpha=obj.getpixel(32,32,"rgb")
+assert(status1 and status2 and rw==128 and rh==128)
+assert(red==25 and green==190 and blue==60 and alpha==255)
+"""
+    if i in (592, 604):
+        body += '\nassert(ok and tcm and tcm.binarization)'
+    if i == 284:
+        body += '\nlocal x,y,z=LINE_R_A_S_POS.get(obj.totaltime*0.5)\nassert(x and y and z)'
+    if i in (286, 287):
+        body += '\nassert(LINE_R_P.n>0 and LINE_R_P.path[1][2]~="")'
+    if i == 1130:
+        body += '\nassert(data and dw>0 and dh>0)'
+    if i == 788:
+        body += '\nassert(tonumber(_T_LineFill_last_x) and tonumber(_T_LineFill_last_y))'
+    if 1038 <= i <= 1043:
+        expected = "ap21_OBJECT_DYNAMIC" if i <= 1039 else "ap21_OBJECT_STATIC"
+        body += f"""
+local shapeData=assert(ap21Objects[tostring(obj.layer)])
+assert(shapeData.shape==ap21_SHAPE_BOX and shapeData.type=={expected})
+assert(shapeData.sizeX>0 and shapeData.sizeY>0 and shapeData.rz==shapeData.rz)
+"""
+    if i == 1135:
+        body += '\nassert(Mojibake("ABC")=="ABC")'
+    if i == 190:
+        # The Modulator dialog variable is named type. It must not shadow
+        # the Lua builtin in the following effect on the same timeline.
+        prefix = "local type=type\n" + prefix
     return f"""local _qa_native=0
 local function _qa_invoke(fn,...)
     _qa_native=_qa_native+1
@@ -503,7 +639,7 @@ local function _test()
 {body}
 end
 local _ok, _err=pcall(_test)
-if {int(i in (268, 269, 270, 271, 272, 364, 368, 370, 376, 382, 733, 1134))}==1 and _qa_native==0 then _ok=false; _err="native entry not called" end
+if _ok and {int(i in COUNT_NATIVE)}==1 and _qa_native==0 then _ok=false; _err="native entry not called" end
 local _f=io.open("calls.tsv","a")
 if _f then
   _f:write("{i}\\t{alt}\\t",obj.frame,"\\t",tostring(_ok),"\\t",tostring(_err):gsub("[%c]"," "),"\\t",obj.w,"\\t",obj.h,"\\t",obj.alpha,"\\t",obj.ox,"\\t",obj.oy,"\\t",tostring(rikky_module~=nil),"\\n")
@@ -538,7 +674,7 @@ Z=0.0
 回転=0.00
 blend=0
 """
-    if i in (200, 201, 202, 203, 204, 205, 263, 264, 265, 305, 308):
+    if i in (186, 200, 201, 202, 203, 204, 205, 263, 264, 265, 305, 308):
         out = (
             out[: out.index("_name=図形")]
             + "_name=テキスト\nサイズ=32\n表示速度=0.0\n文字毎に個別オブジェクト=1\nfont=MS UI Gothic\ncolor=ffffff\ntext="
@@ -640,7 +776,7 @@ def trial(name, ids, length=2, smooth=False):
                 src += sub.replace("layer=1", "layer=2").replace("X=0.0", f"X=-100.0,100.0,15@qa56,{alt}")
                 count += 1
                 (d / "script" / "qa56.tra").write_text(track(), encoding="cp932", newline="\r\n")
-    render(d, src, 25)
+    render(d, src, 25, single_thread_omp=bool(COLOR_FIXTURE.intersection(ids)))
     calls = evidence(d, ids, length)
     print("Verified", sorted(calls))
     if ids == [57] and not smooth:

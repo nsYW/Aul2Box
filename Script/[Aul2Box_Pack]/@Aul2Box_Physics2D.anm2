@@ -7,7 +7,7 @@
 --hide@grp_rb_base:p2d_engine~=0
 --track@p2_world_id:物理場ID,1,16,1,1
 --hide@p2_world_id:p2d_engine~=0
---select@p2_btype:剛体種別=0,動的=0,静的=1,移動体=2,公転地形=3,自転地形=4
+--select@p2_btype:剛体種別=0,動的=0,静的=1,移動体=2,公転地形=3,自転地形=4,二重楕円=5
 --hide@p2_btype:p2d_engine~=0
 --select@p2_shape:衝突形状=0,矩形=0,円形=1,角丸=2,カプセル=3,三角形=4
 --hide@p2_shape:p2d_engine~=0
@@ -30,6 +30,40 @@
 --track@p2_spin_v:自転速度,-1440,1440,120,1
 --hide@p2_spin_v:p2d_engine~=0
 --hide@p2_spin_v:p2_btype<3
+--hide@p2_spin_v:p2_btype==5
+--track@p2_rev_angle:公転基準角,-3600,3600,0,0.01
+--hide@p2_rev_angle:p2d_engine~=0
+--hide@p2_rev_angle:p2_btype~=5
+--track@p2_rev_dx:公転偏心X,-2000,2000,0,0.1
+--hide@p2_rev_dx:p2d_engine~=0
+--hide@p2_rev_dx:p2_btype~=5
+--track@p2_rev_dy:公転偏心Y,-2000,2000,0,0.1
+--hide@p2_rev_dy:p2d_engine~=0
+--hide@p2_rev_dy:p2_btype~=5
+--track@p2_rev_scale:公転楕円比,0,1000,1,0.01
+--hide@p2_rev_scale:p2d_engine~=0
+--hide@p2_rev_scale:p2_btype~=5
+--track@p2_rot_angle:自転基準角,-360,360,0,0.01
+--hide@p2_rot_angle:p2d_engine~=0
+--hide@p2_rot_angle:p2_btype~=5
+--track@p2_rot_dx:自転偏心X,-2000,2000,0,0.1
+--hide@p2_rot_dx:p2d_engine~=0
+--hide@p2_rot_dx:p2_btype~=5
+--track@p2_rot_dy:自転偏心Y,-2000,2000,0,0.1
+--hide@p2_rot_dy:p2d_engine~=0
+--hide@p2_rot_dy:p2_btype~=5
+--track@p2_rot_scale:自転楕円比,0,1000,1,0.01
+--hide@p2_rot_scale:p2d_engine~=0
+--hide@p2_rot_scale:p2_btype~=5
+--track@p2_rev_rate:公転角速度,-3600,3600,0,0.01
+--hide@p2_rev_rate:p2d_engine~=0
+--hide@p2_rev_rate:p2_btype~=5
+--check@p2_rev_history:地形の過去の軌道を読む,0
+--hide@p2_rev_history:p2d_engine~=0
+--hide@p2_rev_history:p2_btype~=5
+--track@p2_rot_rate:自転角速度,-3600,3600,0,0.01
+--hide@p2_rot_rate:p2d_engine~=0
+--hide@p2_rot_rate:p2_btype~=5
 --group@grp_custom:手動寸法,true
 --hide@grp_custom:p2d_engine~=0
 --hide@grp_custom:p2_auto~=0
@@ -310,6 +344,25 @@ local function hex_rgb01(col)
            (c % 256) / 255.0
 end
 
+-- AP21: the two eccentricities use different Y scales. Preserve
+-- the original sign of the rotation term in the second row.
+local function eccentric_pose(f,t)
+    if f.poses then
+        local frame=math.min(#f.poses,t*f.fps)
+        local i=math.floor(frame)
+        local a,b=f.poses[i],f.poses[i+1]
+        if not b then return a[1],a[2],a[3] end
+        local u=frame-i
+        return a[1]+(b[1]-a[1])*u,a[2]+(b[2]-a[2])*u,a[3]+(b[3]-a[3])*u
+    end
+    local theta=(f[1]+t*f[9])*math.pi/180
+    local phi=(f[5]+t*f[10])*math.pi/180
+    local st,ct,sp,cp=math.sin(theta),math.cos(theta),math.sin(phi),math.cos(phi)
+    local dx=f[2]*ct-f[3]*st+f[6]*(ct*cp-f[8]*st*sp)+f[7]*(-ct*sp-f[8]*st*cp)
+    local dy=f[4]*(f[2]*st+f[3]*ct+f[6]*(st*cp-f[8]*ct*sp)+f[7]*(-st*sp+f[8]*ct*cp))
+    return dx,dy,f[1]+f[5]+t*(f[9]+f[10])
+end
+
 local function local_step_world(world, target_frame, fps)
     if raw_type(world.step_fn) == "function" then
         return world.step_fn(world, target_frame, fps)
@@ -407,7 +460,7 @@ local function local_step_world(world, target_frame, fps)
             id = sp.id, btype = sp.body_type, shape = sp.shape,
             x = sp.px, y = sp.py, angle = sp.angle,
             base_x = sp.base_px or sp.px, base_y = sp.base_py or sp.py, base_angle = sp.base_angle or sp.angle,
-            kin_mode = sp.kin_mode or 0, orb_w = sp.orb_w or 0.0, orb_rx = sp.orb_rx or 0.0, orb_ry = sp.orb_ry or 0.0, spin_w = sp.spin_w or 0.0,
+            eccentric = sp.eccentric, kin_mode = sp.kin_mode or 0, orb_w = sp.orb_w or 0.0, orb_rx = sp.orb_rx or 0.0, orb_ry = sp.orb_ry or 0.0, spin_w = sp.spin_w or 0.0,
             vx = sp.vx, vy = sp.vy, angvel = sp.angvel,
             hw = sp.sx * 0.5, hh = sp.sy * 0.5, r = math_min(sp.sx, sp.sy) * 0.5,
             mass = sp.mass, rest = sp.restitution, fric = sp.friction,
@@ -424,7 +477,13 @@ local function local_step_world(world, target_frame, fps)
             sim_t = sim_t + dt
             for i = 1, n_ids do
                 local b = bodies[i]
-                if b.kin_mode == 3 then
+                if b.kin_mode == 5 and b.eccentric then
+                    local dx,dy,angle=eccentric_pose(b.eccentric,sim_t)
+                    local x,y=b.base_x+dx,b.base_y+dy
+                    b.vx,b.vy=(x-b.x)/dt,(y-b.y)/dt
+                    b.angvel=b.eccentric.poses and (b.base_angle+angle-b.angle)/dt or b.eccentric[9]+b.eccentric[10]
+                    b.x,b.y,b.angle=x,y,b.base_angle+angle
+                elseif b.kin_mode == 3 then
                     local ox, oy = b.x, b.y
                     local a_rad = b.orb_w * sim_t * deg2rad
                     b.x = b.base_x + math_cos(a_rad) * b.orb_rx
@@ -842,7 +901,7 @@ w = math_floor(safe_clamp(w, 1, 8192, 1))
 h = math_floor(safe_clamp(h, 1, 8192, 1))
 
 local wid        = math_floor(safe_clamp(p2_world_id, 1, 16, 1))
-local btype_ui   = math_floor(safe_clamp(p2_btype, 0, 4, 0))
+local btype_ui   = math_floor(safe_clamp(p2_btype, 0, 5, 0))
 local shape_ui   = math_floor(safe_clamp(p2_shape, 0, 4, 0))
 local auto_sz    = (safe_clamp(p2_auto, 0, 1, 1) >= 0.5)
 local sz_mult    = safe_clamp(p2_scale_pct, 10.0, 300.0, 100.0) * 0.01
@@ -943,6 +1002,38 @@ if common then
     end
 end
 local kin_mode = (btype_ui >= 3) and btype_ui or 0
+local eccentric
+if kin_mode==5 then
+    eccentric={
+        safe_clamp(p2_rev_angle,-3600,3600,0),
+        safe_clamp(p2_rev_dx,-2000,2000,0),
+        safe_clamp(p2_rev_dy,-2000,2000,0),
+        safe_clamp(p2_rev_scale,0,1000,1),
+        safe_clamp(p2_rot_angle,-360,360,0),
+        safe_clamp(p2_rot_dx,-2000,2000,0),
+        safe_clamp(p2_rot_dy,-2000,2000,0),
+        safe_clamp(p2_rot_scale,0,1000,1),
+        safe_clamp(p2_rev_rate,-3600,3600,0),
+        safe_clamp(p2_rot_rate,-3600,3600,0),
+    }
+    if p2_rev_history==1 and not batch then
+        -- Resolve while this object's track API is in scope. The physics
+        -- world stores only numbers and can safely be evaluated by a peer.
+        local names={"p2_rev_angle","p2_rev_dx","p2_rev_dy","p2_rev_scale",
+                     "p2_rot_angle","p2_rot_dx","p2_rot_dy","p2_rot_scale","p2_rev_rate","p2_rot_rate"}
+        local poses,values={},{}
+        for k=0,math_min(1800,math_max(0,frame-eff_start)) do
+            for i=1,10 do
+                values[i]=(k+eff_start>=frame) and eccentric[i] or
+                    safe_gv("track."..names[i],(k+eff_start)/fps,eccentric[i])
+            end
+            poses[k]={eccentric_pose(values,k/fps)}
+        end
+        eccentric.poses,eccentric.fps=poses,fps
+        -- A previous key may have changed without changing today's values.
+        world.last_sig=nil
+    end
+end
 local cur_scene = obj.scene_id or 0
 if not batch then
     local scene_frame = obj.originframe or (obj.frame_s or 0) + frame
@@ -1011,11 +1102,16 @@ if not batch then
         end
         local sig = tbl_concat({id,nat_btype,shape,kin_mode,x,y,sx,sy,init_rz,
             vx,vy,spin,m,fric,rest,gx,gy,orb_ang_w,orb_rx,orb_ry,spin_w},":")
+        local dx0,dy0,r0=0,0,0
+        if eccentric then
+            sig=sig..":"..tbl_concat(eccentric,":")
+            dx0,dy0,r0=eccentric_pose(eccentric,0)
+        end
         specs[id] = {
-            id=id, owner=owner, index=i, split=p~=nil, body_type=nat_btype, shape=shape+1,
+            eccentric=eccentric, id=id, owner=owner, index=i, split=p~=nil, body_type=nat_btype, shape=shape+1,
             kin_mode=kin_mode, base_px=x, base_py=y, base_angle=init_rz,
             orb_w=orb_ang_w, orb_rx=orb_rx, orb_ry=orb_ry, spin_w=spin_w,
-            px=kin_mode==3 and x+orb_rx or x, py=y, sx=sx, sy=sy, angle=init_rz,
+            px=kin_mode==3 and x+orb_rx or x+dx0, py=y+dy0, sx=sx, sy=sy, angle=init_rz+r0,
             vx=vx, vy=vy, angvel=spin, mass=m, friction=fric, restitution=rest,
             gx=gx, gy=gy, sig=sig, scene_id=cur_scene, epoch=epoch
         }
@@ -1051,7 +1147,7 @@ if btype_ui == 0 and st then
     if apply_rot then
         obj.rz = cur_rz + (st.angle - init_rz)
     end
-elseif btype_ui == 3 and st then
+elseif (btype_ui == 3 or btype_ui == 5) and st then
     obj.ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0) + (st.x - cur_x)
     obj.oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0) + (st.y - cur_y)
     obj.rz = cur_rz + (st.angle - init_rz)

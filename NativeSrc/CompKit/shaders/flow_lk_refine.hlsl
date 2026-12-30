@@ -276,9 +276,10 @@ void cs_flow_reduce(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThread
         }
 
         float fmag = length(fl);
-        if (w > 0.05 && fmag < max(g_max_disp, 1.0)) {
+        float max_d = clamp(g_max_disp, 64.0, 512.0);
+        if (w > 0.05 && fmag < max_d) {
             const float kScale = 4.0;
-            float2 fl_c = clamp(fl, -64.0, 64.0);
+            float2 fl_c = clamp(fl, -max_d, max_d);
             v0 = int4(
                 (int)round(w * kScale),
                 (int)round(w * u * kScale),

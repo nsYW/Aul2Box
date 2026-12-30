@@ -244,22 +244,33 @@ end
 --information:Aul2Box 自動画面フィット・9方向整列・整数倍率スナップ・割合配置(%)
 --label:Aul2Box\便利機能
 --require:2003500
---select@ft_mode:収め方=0,全体収め=0,全面カバー=1,縦横伸縮=2,余白収め=3,幅に合せ=4,高さ合せ=5,割合配置(%)=6
+--select@ft_mode:収め方=0,全体収め=0,全面カバー=1,縦横伸縮=2,余白収め=3,幅に合せ=4,高さ合せ=5,割合配置(%)=6,寸法指定=7,固定枠内回転=8
 --select@ft_align:整列位置=0,中央=0,左上=1,上中央=2,右上=3,左中央=4,右中央=5,左下=6,下中央=7,右下=8
---hide@ft_align:ft_mode==6
+--hide@ft_align:ft_mode>5
 --track@ft_mx:左右余白,-1000,1000,0,1
---hide@ft_mx:ft_mode==6
+--hide@ft_mx:ft_mode>5
 --track@ft_my:上下余白,-1000,1000,0,1
---hide@ft_my:ft_mode==6
+--hide@ft_my:ft_mode>5
 --trackgroup@ft_mx,ft_my:余白XY
 --check@ft_snap:整数倍率,0
---hide@ft_snap:ft_mode==6
+--hide@ft_snap:ft_mode>5
+--track@ft_w:指定幅,1,8190,320,1
+--hide@ft_w:ft_mode<7
+--track@ft_h:指定高さ,1,8190,180,1
+--hide@ft_h:ft_mode<7
+--track@ft_angle:事前回転,-3600,3600,0,0.1
+--hide@ft_angle:ft_mode~=8
+--track@ft_zoom:事前拡大率,0,5000,100,0.1
+--hide@ft_zoom:ft_mode~=8
 --group@grp_ft_pct:割合配置設定,true
---hide@grp_ft_pct:ft_mode~=6
+--hide@grp_ft_pct:ft_mode<6
+--hide@grp_ft_pct:ft_mode==8
 --track@ft_px:位置X%,-100,100,0,0.5
---hide@ft_px:ft_mode~=6
+--hide@ft_px:ft_mode<6
+--hide@ft_px:ft_mode==8
 --track@ft_py:位置Y%,-100,100,0,0.5
---hide@ft_py:ft_mode~=6
+--hide@ft_py:ft_mode<6
+--hide@ft_py:ft_mode==8
 --trackgroup@ft_px,ft_py:割合XY%
 --select@ft_ref:基準=0,内側=0,中央=1,外側=2
 --hide@ft_ref:ft_mode~=6
@@ -286,8 +297,25 @@ if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 81
 
 local sw = safe_clamp(obj.screen_w, 1.0, 8192.0, w)
 local sh = safe_clamp(obj.screen_h, 1.0, 8192.0, h)
-local fit_m   = math_floor(safe_clamp(ft_mode, 0, 6, 0) + 0.5)
-if fit_m == 6 then
+local fit_m   = math_floor(safe_clamp(ft_mode, 0, 8, 0) + 0.5)
+if fit_m >= 7 then
+    local fw,fh = math_floor(safe_clamp(ft_w,1,8190,320)),math_floor(safe_clamp(ft_h,1,8190,180))
+    local pad = fit_m == 7 and 2 or 0
+    local target = obj.getoption("drawtarget") or "framebuffer"
+    obj.setoption("drawtarget","tempbuffer",fw+pad,fh+pad)
+    obj.clearbuffer("tempbuffer",fw+pad,fh+pad)
+    if fit_m == 7 then
+        local x,y = fw*.5,fh*.5
+        obj.drawpoly({{-x,-y,0,0,0},{x,-y,0,1,0},{x,y,0,1,1},{-x,y,0,0,1}},4,1)
+        obj.cx = x * safe_clamp(ft_px,-100,100,0) * .01
+        obj.cy = y * safe_clamp(ft_py,-100,100,0) * .01
+    else
+        obj.draw(0,0,0,safe_clamp(ft_zoom,0,5000,100)*.01,1,0,0,safe_clamp(ft_angle,-3600,3600,0))
+    end
+    obj.copybuffer("object","tempbuffer")
+    obj.setoption("drawtarget",target)
+    return
+elseif fit_m == 6 then
     local px_f = safe_clamp(ft_px, -100.0, 100.0, 0.0) * 0.01
     local py_f = safe_clamp(ft_py, -100.0, 100.0, 0.0) * 0.01
     local ref_m = math_floor(safe_clamp(ft_ref, 0, 2, 0) + 0.5)
@@ -346,6 +374,18 @@ obj.drawpoly({
 --information:Aul2Box 独立XYスケール(反転/100÷N)・ピボット・端塗拡張・個別切抜・軸別上書き位置回転
 --label:Aul2Box\便利機能
 --require:2003500
+--group@grp_xy_fig:図形入力,false
+--check@xy_fig_on:図形を使う,0
+--figure@xy_fig:入力図形,円
+--hide@xy_fig:xy_fig_on==0
+--track@xy_fig_size:図形寸法,0,2000,100,1
+--hide@xy_fig_size:xy_fig_on==0
+--track@xy_fig_r:図形の赤,0,255,255,1
+--hide@xy_fig_r:xy_fig_on==0
+--track@xy_fig_g:図形の緑,0,255,255,1
+--hide@xy_fig_g:xy_fig_on==0
+--track@xy_fig_b:図形の青,0,255,255,1
+--hide@xy_fig_b:xy_fig_on==0
 --group:拡縮中心,true
 --check@xy_lock:縦横比固定,0
 --track@xy_sx:拡大X,-1000,1000,100,0.5
@@ -357,11 +397,17 @@ obj.drawpoly({
 --track@xy_py:中心Y,-100,100,0,0.5
 --trackgroup@xy_px,xy_py:中心XY
 --group:切抜反転,false
---track@xy_cl:切抜左,-500,2000,0,1
---track@xy_cr:切抜右,-500,2000,0,1
---track@xy_ct:切抜上,-500,2000,0,1
---track@xy_cb:切抜下,-500,2000,0,1
+--track@xy_cl:切抜左,-2000,2000,0,1
+--track@xy_cr:切抜右,-2000,2000,0,1
+--track@xy_ct:切抜上,-2000,2000,0,1
+--track@xy_cb:切抜下,-2000,2000,0,1
 --check@xy_pad_edge:端塗拡張,0
+--select@xy_anchor:端の拡張ハンドル=0,ハンドルなし=0,片側に拡張=1,中心から対称に拡張=2,対角の二点で指定=3
+--value@xy_pad_pts:拡張ハンドル座標,{0,0,0,0}
+--hide@xy_pad_pts:xy_anchor==0
+--check@xy_pair_y:上下を連動,0
+--check@xy_pair_x:左右を連動,0
+--value@xy_pad_bias:追加拡張量,{0,0,0,0}
 --select@xy_cclip_type:個別切抜=0,なし=0,順方向=1,逆方向=2,中央から=3,乱数=4,交互反転=5
 --track@xy_cclip_inf:個別影響%,0,100,100,1
 --hide@xy_cclip_inf:xy_cclip_type==0
@@ -381,14 +427,35 @@ obj.drawpoly({
 --hide@xy_ov_ry:xy_op~=1
 --check@xy_ov_rz:RZ上書,1
 --hide@xy_ov_rz:xy_op~=1
---track@xy_dx:位置X,-4000,4000,0,0.5
---track@xy_dy:位置Y,-4000,4000,0,0.5
---track@xy_dz:位置Z,-4000,4000,0,0.5
+--track@xy_dx:位置X,-5000,5000,0,0.5
+--track@xy_dy:位置Y,-5000,5000,0,0.5
+--track@xy_dz:位置Z,-5000,5000,0,0.5
 --trackgroup@xy_dx,xy_dy,xy_dz:位置XYZ
 --track@xy_rx:回転X,-3600,3600,0,0.5
 --track@xy_ry:回転Y,-3600,3600,0,0.5
 --track@xy_rz:回転Z,-3600,3600,0,0.5
 --trackgroup@xy_rx,xy_ry,xy_rz:回転XYZ
+--group@grp_xy_link:親連動とスナップ,false
+--select@xy_parent_mode:親から継承=0,連動なし=0,位置のみ=1,回転のみ=2,位置と回転=3
+--track@xy_parent:親レイヤー,-9999,9999,1,1
+--hide@xy_parent:xy_parent_mode==0
+--track@xy_mx:継承率X%,-1000,1000,100,0.1
+--hide@xy_mx:xy_parent_mode==0
+--track@xy_my:継承率Y%,-1000,1000,100,0.1
+--hide@xy_my:xy_parent_mode==0
+--track@xy_mz:継承率Z%,-1000,1000,100,0.1
+--hide@xy_mz:xy_parent_mode==0
+--check@xy_drag_lock:位置を固定,0
+--track@xy_snap_x:X吸着間隔,0,5000,0,0.1
+--track@xy_snap_y:Y吸着間隔,0,5000,0,0.1
+--track@xy_snap_z:Z吸着間隔,0,5000,0,0.1
+--track@xy_snap_r:角度吸着間隔,0,360,0,0.1
+--value@xy_extra_pos:追加位置XYZ,{0,0,0}
+--value@xy_extra_rot:追加回転XYZ,{0,0,0}
+--check@xy_show_v:変数Vを表示,0
+--track@xy_v:確認値V,-5000,5000,100,0.1
+--hide@xy_v:xy_show_v==0
+--track@xy_zoom:相対倍率%,-1000,1000,100,0.1
 
 --[[pixelshader@ps_utl_cropflip:
 Texture2D src    : register(t0);
@@ -416,10 +483,10 @@ float safe_f(float x, float lo, float hi) {
 float4 ps_utl_cropflip(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float W = max(safe_f(srcW, 1.0f, 8192.0f), 1.0f);
     float H = max(safe_f(srcH, 1.0f, 8192.0f), 1.0f);
-    float cl = safe_f(cropL, -2000.0f, 4000.0f);
-    float cr = safe_f(cropR, -2000.0f, 4000.0f);
-    float ct = safe_f(cropT, -2000.0f, 4000.0f);
-    float cb = safe_f(cropB, -2000.0f, 4000.0f);
+    float cl = safe_f(cropL, -8192.0f, 8192.0f);
+    float cr = safe_f(cropR, -8192.0f, 8192.0f);
+    float ct = safe_f(cropT, -8192.0f, 8192.0f);
+    float cb = safe_f(cropB, -8192.0f, 8192.0f);
 
     float2 suv = uv;
     if (flipH > 0.5f) suv.x = 1.0f - suv.x;
@@ -464,6 +531,15 @@ end
 if raw_type(obj.effect) == "function" and not ((raw_type(obj.getinfo) == "function") and (obj.getinfo("filter") == true)) then
     obj.effect()
 end
+if xy_fig_on == 1 then
+    local color = math_floor(xy_fig_r)*65536 + math_floor(xy_fig_g)*256 + math_floor(xy_fig_b)
+    if xy_fig_size==0 then
+        local ok,result=pcall(obj.load,"figure",xy_fig,color,0,1000)
+        if not ok or result==false then obj.alpha=0;return end
+    else
+        obj.load("figure",xy_fig,color,xy_fig_size,1000)
+    end
+end
 local w, h = obj.getpixel()
 if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 8192 and h >= 1 and h <= 8192) then return end
 
@@ -477,11 +553,16 @@ if recip_n >= 1 then
 end
 local piv_x = safe_clamp(xy_px, -100.0, 100.0, 0.0) * 0.01
 local piv_y = safe_clamp(xy_py, -100.0, 100.0, 0.0) * 0.01
-local cl = safe_clamp(xy_cl, -500.0, 2000.0, 0.0)
-local cr = safe_clamp(xy_cr, -500.0, 2000.0, 0.0)
-local ct = safe_clamp(xy_ct, -500.0, 2000.0, 0.0)
-local cb = safe_clamp(xy_cb, -500.0, 2000.0, 0.0)
+local cl = safe_clamp(xy_cl, -2000.0, 2000.0, 0.0)
+local cr = safe_clamp(xy_cr, -2000.0, 2000.0, 0.0)
+local ct = safe_clamp(xy_ct, -2000.0, 2000.0, 0.0)
+local cb = safe_clamp(xy_cb, -2000.0, 2000.0, 0.0)
 local pad_edge = (xy_pad_edge ~= 0) and 1.0 or 0.0
+local bias=raw_type(xy_pad_bias)=="table" and xy_pad_bias or {}
+ct,cb=ct-safe_clamp(bias[1],-2000,2000,0),cb-safe_clamp(bias[2],-2000,2000,0)
+cl,cr=cl-safe_clamp(bias[3],-2000,2000,0),cr-safe_clamp(bias[4],-2000,2000,0)
+if xy_pair_y==1 then cb=ct end
+if xy_pair_x==1 then cr=cl end
 local cclip_t = math_floor(safe_clamp(xy_cclip_type, 0, 5, 0) + 0.5)
 local cclip_i = safe_clamp(xy_cclip_inf, 0.0, 100.0, 100.0) * 0.01
 if cclip_t >= 1 then
@@ -511,21 +592,67 @@ end
 local fh = (xy_fh ~= 0) and 1.0 or 0.0
 local fv = (xy_fv ~= 0) and 1.0 or 0.0
 
-local has_crop = (math_abs(cl) > 1e-3 or math_abs(cr) > 1e-3 or math_abs(ct) > 1e-3 or math_abs(cb) > 1e-3)
-local dw = math_max(1, math_min(8192, math_floor(w - cl - cr + 0.5)))
-local dh = math_max(1, math_min(8192, math_floor(h - ct - cb + 0.5)))
-
-if (has_crop or fh > 0.5 or fv > 0.5) and has_ps then
-    obj.copybuffer("cache:aul2_crop_src", "object")
-    obj.clearbuffer("object", dw, dh)
-    _abpx(obj,"ps_utl_cropflip", "object", "cache:aul2_crop_src", { w, h, cl, cr, ct, cb, fh, fv, pad_edge, 0.0, 0.0, 0.0 }, "copy", "clamp")
-    w, h = dw, dh
+local function crop(left,right,top,bottom,mx,my)
+    if not has_ps or (left==0 and right==0 and top==0 and bottom==0 and mx==0 and my==0) then return end
+    local dw=math_max(1,math_min(8192,math_floor(w-left-right+0.5)))
+    local dh=math_max(1,math_min(8192,math_floor(h-top-bottom+0.5)))
+    local src="cache:aul2_crop_src"
+    if obj.copybuffer(src,"object")==false then return end
+    obj.clearbuffer("object",dw,dh)
+    if _abpx(obj,"ps_utl_cropflip","object",src,{w,h,left,right,top,bottom,mx,my,pad_edge,0,0,0},"copy","clamp")==false then
+        obj.copybuffer("object",src)
+        return
+    end
+    w,h=dw,dh
 end
+-- The two steps must remain separate: cropping a padded edge differs from canceling out both margins.
+if xy_anchor and xy_anchor>0 then
+    if raw_type(xy_pad_pts)~="table" then xy_pad_pts={} end
+    for i=1,4 do xy_pad_pts[i]=safe_clamp(xy_pad_pts[i],-8192,8192,0) end
+    if raw_type(obj.setanchor)=="function" then
+        if xy_anchor==3 then obj.setanchor("xy_pad_pts",2,"line","color",0x38bdf8)
+        else obj.setanchor("xy_pad_pts",1,"color",0x38bdf8) end
+    end
+    local x,y=xy_pad_pts[1],xy_pad_pts[2]
+    if xy_anchor==3 then
+        local u,v=xy_pad_pts[3],xy_pad_pts[4]
+        crop(math_min(x,u),-math_max(x,u),math_min(y,v),-math_max(y,v),0,0)
+    elseif xy_anchor==2 then
+        crop(-math_abs(x),-math_abs(x),-math_abs(y),-math_abs(y),0,0)
+    else
+        crop(math_min(0,x),-math_max(0,x),math_min(0,y),-math_max(0,y),0,0)
+    end
+end
+crop(cl,cr,ct,cb,fh,fv)
 
 local adj_op = math_floor(safe_clamp(xy_op, 0, 1, 0) + 0.5)
-local dx, dy, dz = safe_clamp(xy_dx, -4000, 4000, 0), safe_clamp(xy_dy, -4000, 4000, 0), safe_clamp(xy_dz, -4000, 4000, 0)
+local dx, dy, dz = safe_clamp(xy_dx, -5000, 5000, 0), safe_clamp(xy_dy, -5000, 5000, 0), safe_clamp(xy_dz, -5000, 5000, 0)
 local rx, ry, rz = safe_clamp(xy_rx, -3600, 3600, 0), safe_clamp(xy_ry, -3600, 3600, 0), safe_clamp(xy_rz, -3600, 3600, 0)
 
+local function extra(v,i)
+    return safe_clamp(raw_type(v)=="table" and v[i] or nil,-1e6,1e6,0)
+end
+dx,dy,dz=dx+extra(xy_extra_pos,1),dy+extra(xy_extra_pos,2),dz+extra(xy_extra_pos,3)
+rx,ry,rz=rx+extra(xy_extra_rot,1),ry+extra(xy_extra_rot,2),rz+extra(xy_extra_rot,3)
+if xy_show_v==1 and obj.getinfo("filter")~=true then
+    obj.setfont("Meiryo",40)
+    obj.load("text","V="..tostring(xy_v or 100))
+    w,h=obj.w,obj.h
+end
+local parent = math_floor(safe_clamp(xy_parent_mode,0,3,0))
+if parent > 0 and raw_type(obj.getvalue) == "function" then
+    local layer = math_floor(math.abs(safe_clamp(xy_parent,-9999,9999,1)))
+    local function linked(key, weight)
+        if layer == 0 or layer == obj.layer then return 0 end
+        local ok,v = pcall(obj.getvalue,"layer"..layer.."."..key)
+        return ok and safe_clamp(v,-1e7,1e7,0)*safe_clamp(weight,-1000,1000,100)*.01 or 0
+    end
+    if parent~=2 then dx,dy,dz = dx+linked("x",xy_mx),dy+linked("y",xy_my),dz+linked("z",xy_mz) end
+    if parent~=1 then rx,ry,rz = rx+linked("rx",xy_mx),ry+linked("ry",xy_my),rz+linked("rz",xy_mz) end
+end
+if xy_drag_lock == 1 or xy_drag_lock == true then
+    obj.ox,obj.oy,obj.oz = -obj.x,-obj.y,-obj.z
+end
 if adj_op == 0 then
     obj.ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0) + dx
     obj.oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0) + dy
@@ -541,6 +668,19 @@ else
     if xy_ov_ry ~= 0 then obj.ry = ry end
     if xy_ov_rz ~= 0 then obj.rz = rz end
 end
+
+local function snap_delta(value, step)
+    step = safe_clamp(step,0,5000,0)
+    if step <= 0 then return 0 end
+    return math_floor(value / step) * step - value
+end
+if xy_snap_x and xy_snap_x > 0 then obj.ox = obj.ox + snap_delta(obj.x,xy_snap_x) end
+if xy_snap_y and xy_snap_y > 0 then obj.oy = obj.oy + snap_delta(obj.y,xy_snap_y) end
+if xy_snap_z and xy_snap_z > 0 then obj.oz = obj.oz + snap_delta(obj.z,xy_snap_z) end
+if xy_snap_r and xy_snap_r > 0 then
+    obj.rx,obj.ry,obj.rz = obj.rx+snap_delta(obj.rx,xy_snap_r),obj.ry+snap_delta(obj.ry,xy_snap_r),obj.rz+snap_delta(obj.rz,xy_snap_r)
+end
+if xy_zoom and xy_zoom ~= 100 then obj.zoom = obj.zoom * safe_clamp(xy_zoom,-1000,1000,100)*.01 end
 
 if math_abs(sx) <= 1e-4 or math_abs(sy) <= 1e-4 then obj.alpha = 0.0; return end
 
@@ -1406,9 +1546,18 @@ if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 --information:Aul2Box フォルダ画像動画スロット回転・10種シームレス遷移・乱数クリップ切替
 --label:Aul2Box\便利機能
 --require:2003500
---select@sl_mode:方式=0,スロット=0,シームレス=1,乱数切替=2
+--select@sl_mode:方式=0,スロット=0,シームレス=1,乱数切替=2,連番ループ=3
 --folder@sl_dir:フォルダ
 --select@sl_ext:拡張子=0,すべて=0,画像のみ=1,動画のみ=2
+--hide@sl_ext:sl_mode==3
+--track@sl_hold:保持フレーム,1,500,2,1
+--hide@sl_hold:sl_mode~=3
+--select@sl_order:連番順=0,ファイル順=0,乱数反復=1,毎周乱数=2
+--hide@sl_order:sl_mode~=3
+--string@sl_suffix:指定拡張子,
+--hide@sl_suffix:sl_mode~=3
+--check@sl_show:パスを表示する,0
+--hide@sl_show:sl_mode~=3
 --group@grp_sl0:回転設定,true
 --hide@grp_sl0:sl_mode~=0
 --track@sl_prog:進行度,0,100,50,0.1
@@ -1429,8 +1578,10 @@ if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 --hide@sl_mid_a:sl_mode~=0
 --group@grp_sl1:遷移設定,true
 --hide@grp_sl1:sl_mode==0
+--hide@grp_sl1:sl_mode==3
 --track@sl_dur:切替秒,0.1,30,1.5,0.05
 --hide@sl_dur:sl_mode==0
+--hide@sl_dur:sl_mode==3
 --track@sl_fade:遷移秒,0.02,10,0.35,0.01
 --hide@sl_fade:sl_mode~=1
 --select@sl_fx:遷移効果=0,ディゾルブ=0,ぼかし=1,方向暈=2,放射暈=3,輝度反転=4,発光=5,輝度ワイプ=6,輪郭=7,色ずれ=8,加算=9
@@ -1439,35 +1590,73 @@ if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 --hide@sl_norepeat:sl_mode~=2
 --group:共通設定,false
 --select@sl_dirm:方向=0,下=0,上=1,右=2,左=3,ランダム=4
---hide@sl_dirm:sl_mode==2
+--hide@sl_dirm:sl_mode>1
 --track@sl_vblur:速度暈し,0,100,45,0.5
---hide@sl_vblur:sl_mode==2
+--hide@sl_vblur:sl_mode>1
 --color@sl_fcol:枠色,0x1e293b
+--hide@sl_fcol:sl_mode==3
 --track@sl_fw:枠幅,0,64,6,0.5
+--hide@sl_fw:sl_mode==3
 --track@sl_spd:動画速度,10,400,100,1
+--hide@sl_spd:sl_mode==3
 --track@sl_vstart:動画開始秒,0,3600,0,0.1
+--hide@sl_vstart:sl_mode==3
 --track@sl_vend:動画終了秒,0,3600,0,0.1
+--hide@sl_vend:sl_mode==3
 --check@sl_fit:自動収め,1
---hide@sl_fit:sl_ext==2
+--hide@sl_fit:sl_mode==3
 --track@sl_seed:シード,1,9999,101,1
+--group@grp_slot_filter:素材別フィルタ,false
+--hide@grp_slot_filter:sl_mode==3
+--track@sl_item:対象番号,0,9999,0,1,無効
+--hide@sl_item:sl_mode==3
+--string@sl_effect:フィルタ名,単色化
+--hide@sl_effect:sl_mode==3
+--string@sl_key1:項目1,色
+--hide@sl_key1:sl_mode==3
+--track@sl_val1:値1,-100000,16777215,255,0.1
+--hide@sl_val1:sl_mode==3
+--string@sl_key2:項目2,輝度を保持する
+--hide@sl_key2:sl_mode==3
+--track@sl_val2:値2,-100000,16777215,1,0.1
+--hide@sl_val2:sl_mode==3
+--string@sl_key3:項目3,
+--hide@sl_key3:sl_mode==3
+--track@sl_val3:値3,-100000,16777215,0,0.1
+--hide@sl_val3:sl_mode==3
+--string@sl_key4:項目4,
+--hide@sl_key4:sl_mode==3
+--track@sl_val4:値4,-100000,16777215,0,0.1
+--hide@sl_val4:sl_mode==3
+--string@sl_chain:追加フィルタ列,
+--hide@sl_chain:sl_mode==3
 --group@grp_easing:動きの緩急,false
+--hide@grp_easing:sl_mode==3
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:sl_mode==3
 --select@timing_scope:緩急の対象=0,時間と進行度=0,時間だけ=1,進行度だけ=2
 --hide@timing_scope:ease_mode==0
 --hide@timing_scope:sl_mode~=0
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:sl_mode==3
 --hide@ease_pick:ease_mode~=4
 --track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:sl_mode==3
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:sl_mode==3
 --hide@ease_slot:ease_mode~=2
 --track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:sl_mode==3
 --hide@ease_x1:ease_mode~=3
 --track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:sl_mode==3
 --hide@ease_y1:ease_mode~=3
 --track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:sl_mode==3
 --hide@ease_x2:ease_mode~=3
 --track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:sl_mode==3
 --hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_utl_slot_fx:
@@ -1755,7 +1944,7 @@ if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 81
 
 local nat    = B and B.core() or nil
 local has_ps = (raw_type(obj.pixelshader) == "function")
-local mode   = math_floor(safe_clamp(sl_mode, 0, 2, 0) + 0.5)
+local mode   = math_floor(safe_clamp(sl_mode, 0, 3, 0) + 0.5)
 local ext_m  = math_floor(safe_clamp(sl_ext, 0, 2, 0) + 0.5)
 local prog   = safe_clamp(sl_prog, 0.0, 100.0, 50.0) * 0.01
 local spins  = math_floor(safe_clamp(sl_spins, 1, 60, 12) + 0.5)
@@ -1779,6 +1968,7 @@ local norep  = (sl_norepeat ~= 0)
 local sd     = math_floor(safe_clamp(sl_seed, 1, 9999, 101) + 0.5)
 local t_now  = safe_clamp(motion_time, 0.0, 1e6, 0.0)
 
+local suffix = raw_type(sl_suffix) == "string" and str_lower(sl_suffix):match("^%s*%.?(%w+)%s*$")
 local files = {}
 local dir_p = sanitize_path(sl_dir)
 if dir_p and nat and raw_type(nat.dir_list) == "function" then
@@ -1786,15 +1976,104 @@ if dir_p and nat and raw_type(nat.dir_list) == "function" then
     for i = 1, #list do
         local fp = sanitize_path(list[i])
         local fk = fp and file_kind(fp)
-        if fk and (ext_m == 0 or (ext_m == 1 and fk == "img") or (ext_m == 2 and fk == "vid")) then
+        local accept
+        if mode == 3 then
+            accept = fk == "img" and (not suffix or str_lower(fp):match("%.([%w]+)$") == suffix)
+        else
+            accept = fk and (ext_m == 0 or (ext_m == 1 and fk == "img") or (ext_m == 2 and fk == "vid"))
+        end
+        if accept then
             files[#files + 1] = {path=fp, kind=fk}
         end
     end
 end
 
 local nf = #files
+if mode == 3 then
+    if nf < 1 then return end
+    local step = math_floor(safe_clamp(obj.frame,0,1e9,0)/math_floor(safe_clamp(sl_hold,1,500,2)))
+    local index = step % nf
+    if sl_order == 1 or sl_order == 2 then
+        -- V1 LoopTextures uses ceil(step/count), including step 0.
+        -- Keep its seed and phase at the default, and reserve a distinct
+        -- seed interval per user-selected sequence.
+        local cycle = sl_order == 2 and math.ceil(step/nf) or 0
+        local pick
+        if raw_type(obj.rand)=="function" then
+            local ok,r=pcall(obj.rand,1,nf,index+(sd-101)*nf,cycle)
+            if ok and raw_type(r)=="number" and r>=1 and r<=nf and r%1==0 then pick=r-1 end
+        end
+        index = pick or math_floor(hash01(index+1, cycle+19, sd)*nf) % nf
+    end
+    local fp = files[index+1].path
+    if sl_show and sl_show ~= 0 and not obj.getinfo("saving") then
+        obj.load("text",fp)
+    else
+        obj.load("image",fp)
+    end
+    return
+end
+
 obj.copybuffer("cache:aul2_slot_orig", "object")
 
+-- V1 allowed multiple B filters per selected movie. Build independent
+-- ordered lists once, before loading either input of a dissolve. Extra
+-- entries contain plain text and numbers, never executable expressions.
+local function slot_filters()
+    if nf==0 or raw_type(obj.effect)~="function" then return end
+    local filters
+    local function append(index,call)
+        if not index or index%1~=0 or index<1 or index>nf or call[1]=="" then return end
+        if call[1]=="単色化" then
+            for i=2,#call,2 do if call[i]=="color" then call[i]="色" end end
+        end
+        if not filters then filters={} end
+        local entries=filters[index] or {}
+        entries[#entries+1]=call
+        filters[index]=entries
+    end
+    if raw_type(sl_item)=="number" and sl_item>0 and raw_type(sl_effect)=="string" and sl_effect~="" then
+        local names,values={sl_key1,sl_key2,sl_key3,sl_key4},{sl_val1,sl_val2,sl_val3,sl_val4}
+        local call={sl_effect}
+        for k=1,4 do
+            local name=names[k]
+            if raw_type(name)=="string" and name~="" and name~="未設定" then
+                call[#call+1],call[#call+2]=name,safe_clamp(values[k],-100000,16777215,0)
+            end
+        end
+        append(sl_item,call)
+    end
+    if raw_type(sl_chain)~="string" or sl_chain=="" then return filters end
+    local alias={blur={"ぼかし","範囲"},mosaic={"モザイク","サイズ"},tint={"単色化","色"}}
+    local function parse(row)
+        local fields={}
+        for part in (row..","):gmatch("([^,]*),") do
+            if #fields==10 then return end
+            local value=part:match("^%s*(.-)%s*$")
+            if value=="" then return end
+            fields[#fields+1]=value
+        end
+        if #fields<2 then return end
+        local index=tonumber(fields[1])
+        local short=alias[fields[2]]
+        if short and #fields==3 then
+            fields[2],fields[3],fields[4]=short[1],short[2],fields[3]
+        end
+        if #fields%2~=0 then return end
+        local call={fields[2]}
+        for i=3,#fields,2 do
+            local value=tonumber(fields[i+1])
+            if not value or not (value>=-100000 and value<=16777215) then return end
+            call[#call+1],call[#call+2]=fields[i],value
+        end
+        append(index,call)
+    end
+    for row in sl_chain:gmatch("[^;]+") do
+        parse(row)
+    end
+    return filters
+end
+local filters=slot_filters()
 local function load_item_into(cache_name, idx1, clip_t)
     if nf <= 0 then
         obj.copybuffer(cache_name, "cache:aul2_slot_orig")
@@ -1841,6 +2120,18 @@ local function load_item_into(cache_name, idx1, clip_t)
             obj.copybuffer(cache_name, "object")
             ok_ld = true
         end
+    end
+    if ok_ld and filters and filters[ii] then
+        obj.copybuffer("object",cache_name)
+        for _,call in ipairs(filters[ii]) do
+            local called,applied=pcall(obj.effect,unpack(call))
+            if not called or applied==false then
+                -- A failed filter may leave a partial write. Skip this
+                -- input's chain, retaining its complete unfiltered cache.
+                return true
+            end
+        end
+        obj.copybuffer(cache_name,"object")
     end
     if not ok_ld then obj.copybuffer(cache_name, "cache:aul2_slot_orig") end
     return ok_ld
@@ -1897,7 +2188,7 @@ elseif mode == 1 then
 else
     local seg = math_floor(t_now / dur_s)
     local local_t = t_now - seg * dur_s
-    local pool_n = math_max(nf, 8)
+    local pool_n = nf > 0 and nf or 8
     local pick
     if norep and pool_n >= 2 then
         local cyc = math_floor(seg / pool_n)
@@ -1938,23 +2229,53 @@ end
 --label:Aul2Box\便利機能
 --require:2003500
 --filter
---select@pb_ratio:元比率=0,4対3=0,9対16=1,1対1=2,自由幅=3
---track@pb_cw:自由幅率,10,95,75,0.5
---hide@pb_cw:pb_ratio~=3
 --group:端埋設定,true
---select@pb_fill:端埋種別=0,拡大暈し=0,鏡像暈し=1,端延長=2,グラデ暈=3
+--select@pb_fill:端埋種別=0,拡大暈し=0,鏡像暈し=1,端延長=2,グラデ暈=3,斜めミラー=4
+--track@pb_mid:鏡面中心Y,-5000,5000,0,0.5
+--hide@pb_mid:pb_fill~=4
+--track@pb_deg:鏡面角度,-360,360,0,0.1
+--hide@pb_deg:pb_fill~=4
+--track@pb_fade:鏡面ぼかし,0,1000,100,0.5
+--hide@pb_fade:pb_fill~=4
+--check@pb_mx:鏡面左右反転,1
+--hide@pb_mx:pb_fill~=4
+--select@pb_ratio:元比率=0,4対3=0,9対16=1,1対1=2,自由幅=3
+--hide@pb_ratio:pb_fill==4
+--track@pb_cw:自由幅率,10,95,75,0.5
+--hide@pb_cw:pb_fill==4
+--hide@pb_cw:pb_ratio~=3
 --track@pb_scale:端拡大率,100,500,145,1
+--hide@pb_scale:pb_fill==4
 --hide@pb_scale:pb_fill==1
 --hide@pb_scale:pb_fill==2
 --track@pb_blur:ぼかし幅,0,120,24,0.5
+--hide@pb_blur:pb_fill==4
 --track@pb_bright:明るさ,0,200,65,0.5
+--hide@pb_bright:pb_fill==4
 --track@pb_shift:ずらし,-300,300,0,1
+--hide@pb_shift:pb_fill==4
 --hide@pb_shift:pb_fill==2
 --track@pb_seam:境界柔度,0,64,4,0.5
+--hide@pb_seam:pb_fill==4
 --color@pb_gcol:暗色調,0x0f172a
 --hide@pb_gcol:pb_fill~=3
 --check@pb_vert:上下端埋,0
+--hide@pb_vert:pb_fill==4
 
+--[[pixelshader@ps_soft_mirror:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {float2 size; float centerY; float angle; float feather; float flip;};
+float4 ps_soft_mirror(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 q = float2(flip > .5 ? 1.0-uv.x : uv.x, 1.0-uv.y);
+    float2 p = (q-.5)*size - float2(0,centerY);
+    float dist = dot(p,float2(sin(angle),-cos(angle)));
+    float mask = saturate(.5 + dist / max(feather,1.0));
+    float4 bg = src.SampleLevel(smp, uv, 0);
+    float4 fg = src.SampleLevel(smp, q, 0) * mask;
+    return fg + bg*(1.0-fg.a);
+}
+]]
 --[[pixelshader@ps_utl_pb_prep:
 Texture2D src    : register(t0);
 SamplerState smp : register(s0);
@@ -2154,6 +2475,11 @@ local w, h = obj.getpixel()
 if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 8192 and h >= 1 and h <= 8192) then return end
 if raw_type(obj.pixelshader) ~= "function" then return end
 
+if pb_fill == 4 then
+    local final = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+    final(obj,"ps_soft_mirror","object","object",{w,h,pb_mid,math.rad(pb_deg),pb_fade,pb_mx},"copy","clamp")
+    return
+end
 local rmode  = math_floor(safe_clamp(pb_ratio, 0, 3, 0) + 0.5)
 local cw_pct = safe_clamp(pb_cw, 10.0, 95.0, 75.0) * 0.01
 local fmode  = math_floor(safe_clamp(pb_fill, 0, 3, 0) + 0.5)
@@ -2212,6 +2538,8 @@ _ablast(obj,"ps_utl_pb_comp", "object", { "cache:aul2_pb_orig", "cache:aul2_pb_t
 --track@vm_step:コマ落秒,0,5,0,0.01
 --select@vm_loop:ループ=0,ループ=0,往復=1,停止=2
 --check@vm_intg:速度積分,1
+--check@vm_load:旧LOADの加速度,0
+--hide@vm_load:vm_intg==1
 --check@vm_alpha:透過読込,0
 --group@grp_vm_seq:連番設定,true
 --hide@grp_vm_seq:vm_src~=1
@@ -2278,7 +2606,6 @@ local math_ceil  = math.ceil
 local math_floor = math.floor
 local math_max   = math.max
 local math_min   = math.min
-local str_format = string.format
 local str_upper  = string.upper
 
 local B = package and package.loaded and package.loaded.aul2box
@@ -2322,10 +2649,11 @@ local spd0   = safe_clamp(vm_speed, -1000.0, 1000.0, 100.0) * 0.01
 local acc    = safe_clamp(vm_accel, -100.0, 100.0, 0.0) * 0.01
 local step_s = safe_clamp(vm_step, 0.0, 5.0, 0.0)
 local lmode  = math_floor(safe_clamp(vm_loop, 0, 2, 0) + 0.5)
-local alpha_f = (vm_alpha ~= 0) and 1 or 0
+local alpha_f = (vm_alpha == 1 or vm_alpha == true) and 1 or 0
 local seq_fps = safe_clamp(vm_seqfps, 1.0, 120.0, 30.0)
 local seq_cnt = math_floor(safe_clamp(vm_seqcnt, 1, 100000, 100) + 0.5)
-local do_intg = (vm_intg ~= 0)
+local do_intg = vm_intg ~= 0 and vm_intg ~= false
+local legacy_load = not do_intg and (vm_load == 1 or vm_load == true)
 
 local fps = safe_clamp(obj.framerate, 1.0, 240.0, 60.0)
 local cur_f = math_floor(safe_clamp(obj.frame, 0, 10000000, 0) + 0.5)
@@ -2341,21 +2669,33 @@ else
 end
 if do_intg then
     local stride = (cur_f > 1800) and math_ceil(cur_f / 1800) or 1
-    local accum = 0.0
+    -- Accumulate in frames. Repeated fractional seconds put a nominal loop
+    -- boundary just before the end of the previous cycle at 30 fps.
+    local accum, compensation = 0.0, 0.0
     for fi = 0, math.ceil(cur_f) - 1, stride do
         local count = math_min(stride, cur_f - fi)
         local ts = (fi + count * 0.5) / fps
         local ok_v, sv = pcall(obj.getvalue, "track.vm_speed", ts)
         local v_eff = (ok_v and raw_type(sv) == "number" and sv >= -1000.0 and sv <= 1000.0) and (sv * 0.01) or spd0
-        local rem = count / fps
-        accum = accum + v_eff * rem
+        local term = v_eff * count - compensation
+        local next_sum = accum + term
+        compensation = (next_sum - accum) - term
+        accum = next_sum
     end
-    pos_sec = start0 + accum + 0.5 * acc * cur_t * cur_t
+    pos_sec = start0 + accum / fps + 0.5 * acc * cur_t * cur_t
+elseif legacy_load then
+    -- @LOAD uses a*t^2, freezes a decelerating movie at its turning point,
+    -- and quantizes elapsed displacement before adding the initial offset.
+    local t = cur_t
+    if src_m == 0 and acc < 0 and spd0 >= 0 then t = math_min(t, -spd0 / (2 * acc)) end
+    local displacement = t * (spd0 + acc * t)
+    if step_s > 1e-4 then displacement = math_floor(displacement / step_s) * step_s end
+    pos_sec = start0 + displacement
 else
     pos_sec = start0 + spd0 * cur_t + 0.5 * acc * cur_t * cur_t
 end
 
-if step_s > 1e-4 then
+if not legacy_load and step_s > 1e-4 then
     pos_sec = math_floor(pos_sec / step_s) * step_s
 end
 
@@ -2380,14 +2720,17 @@ if src_m == 0 then
     local ok_d, dur = pcall(obj.load, "movie", fpath)
     local d = (ok_d and raw_type(dur) == "number" and dur > 1e-4 and dur < 1e7) and dur or 3600.0
     local t_play = wrap_range(pos_sec, d, lmode)
+    -- The movie interval is half-open. Holding or reflecting exactly at the
+    -- duration would otherwise request the frame after the last one.
+    t_play = math_min(t_play, d - 1e-5)
     pcall(obj.load, "movie", fpath, t_play)
 else
     local prefix, digits, ext = fpath:match("^(.-)(%d+)(%.[^%.\\]+)$")
     if not prefix or not digits or not ext then
         if raw_type(obj.load) == "function" then pcall(obj.load, "image", fpath) end
     else
-        local base_num = tonumber(digits) or 0
-        local dig_len = #digits
+        -- Keep zero padding even if a filename contains more digits than
+        -- Lua's integer formatter accepts. Increment the suffix in decimal.
         local raw_idx = math_floor(pos_sec * seq_fps + 0.0001)
         local idx0 = 0
         if seq_cnt > 1 then
@@ -2399,8 +2742,16 @@ else
                 idx0 = math_max(0, math_min(seq_cnt - 1, raw_idx))
             end
         end
-        local fmt = "%0" .. tostring(dig_len) .. "d"
-        local seq_path = prefix .. str_format(fmt, base_num + idx0) .. ext
+        local carry = idx0
+        local pos = #digits
+        local suffix = ""
+        while pos > 0 and carry > 0 do
+            local v = digits:byte(pos) - 48 + carry
+            suffix = string.char(48 + v % 10) .. suffix
+            carry = math_floor(v / 10)
+            pos = pos - 1
+        end
+        local seq_path = prefix .. (carry > 0 and tostring(carry) or "") .. digits:sub(1,pos) .. suffix .. ext
         local loaded = false
         local nat = B and B.core() or nil
         if nat and raw_type(nat.load_image_wic) == "function" then
@@ -2454,7 +2805,7 @@ local function safe_clamp(v, lo, hi, def)
 end
 
 local slot   = math_floor(safe_clamp(im_slot, 1, 16, 1) + 0.5)
-local all_on = (im_all ~= 0 and im_all ~= false)
+local all_on = im_all == 1 or im_all == true
 local ease_m = math_floor(safe_clamp(im_ease, 0, 8, 0) + 0.5)
 local pen_id = math_floor(safe_clamp(im_penner, 1, 41, 12) + 0.5)
 local frame  = math_floor(safe_clamp(obj.frame, 0, 10000000, 0) + 0.5)
@@ -2490,7 +2841,9 @@ local cfg = {
     penner = pen_id,
     frame  = frame
 }
-_G._AUL2_BUS.ignore_mid[slot] = cfg
+local loaded, lib = pcall(require, "aul2box")
+local scope = loaded and lib.bus and lib.bus.render_key
+_G._AUL2_BUS.ignore_mid[scope and scope(obj, slot) or slot] = cfg
 if obj and obj.layer then
-    _G._AUL2_BUS.ignore_mid_layer[obj.layer] = cfg
+    _G._AUL2_BUS.ignore_mid_layer[scope and scope(obj, obj.layer) or obj.layer] = cfg
 end

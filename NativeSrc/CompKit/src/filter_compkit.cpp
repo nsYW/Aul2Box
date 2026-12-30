@@ -555,6 +555,8 @@ FILTER_ITEM_SELECT::ITEM g_stab_border_opts[] = {
 FILTER_ITEM_TRACK  g_stab_str    = { L"Smooth Strength",       0.85, 0.0,  1.0,  0.01  };
 FILTER_ITEM_TRACK  g_stab_cutoff = { L"Min Cutoff (Hz)",       0.45, 0.05, 8.0,  0.02  };
 FILTER_ITEM_TRACK  g_stab_beta   = { L"Pan Speed Beta",        0.05, 0.0,  2.0,  0.005 };
+FILTER_ITEM_TRACK  g_stab_grid   = { L"Local Mesh Strength",  0.0,  0.0,  1.0,  0.01  };
+FILTER_ITEM_CHECK  g_stab_auto   = { L"Auto Stabilize", false };
 FILTER_ITEM_CHECK  g_stab_rot    = { L"Stabilize Rotation",    true                    };
 FILTER_ITEM_CHECK  g_stab_scale  = { L"Stabilize Scale",       false                   };
 FILTER_ITEM_CHECK  g_stab_shear  = { L"Stabilize Shear (6DOF)",true                    };
@@ -565,7 +567,7 @@ FILTER_ITEM_CHECK  g_stab_reset  = { L"Reset Trajectory",      false            
 
 void* g_stab_items[] = {
     &g_stab_str, &g_stab_cutoff, &g_stab_beta, &g_stab_rot,
-    &g_stab_scale, &g_stab_shear, &g_stab_zoom, &g_stab_maxz, &g_stab_border, &g_stab_reset, nullptr
+    &g_stab_scale, &g_stab_shear, &g_stab_zoom, &g_stab_maxz, &g_stab_border, &g_stab_reset, &g_stab_grid, &g_stab_auto, nullptr
 };
 
 bool proc_video_stabilizer(FILTER_PROC_VIDEO* video) {
@@ -579,6 +581,8 @@ bool proc_video_stabilizer(FILTER_PROC_VIDEO* video) {
     cmd.stab.strength      = safe_finite_f(g_stab_str.value, 0.85f);
     cmd.stab.min_cutoff    = safe_finite_f(g_stab_cutoff.value, 0.45f);
     cmd.stab.beta          = safe_finite_f(g_stab_beta.value, 0.05f);
+    cmd.stab.grid_strength = safe_finite_f(g_stab_grid.value, 0.0f);
+    cmd.stab.automatic = g_stab_auto.value;
     cmd.stab.stab_rotation = g_stab_rot.value;
     cmd.stab.stab_scale    = g_stab_scale.value;
     cmd.stab.stab_shear    = g_stab_shear.value;

@@ -9,6 +9,14 @@
 --hide@lp_angle:lp_shape~=0
 --track@lp_feather:遷移幅,2,100,24,0.5
 --hide@lp_feather:lp_shape==2
+--select@lp_mat:中間素材=0,標準背景=0,静止画像=1,動画ファイル=2,別レイヤー=3
+--file@lp_path:中間ファイル
+--hide@lp_path:lp_mat==0
+--hide@lp_path:lp_mat==3
+--track@lp_start:中間開始秒,0,86400,0,0.01
+--hide@lp_start:lp_mat~=2
+--track@lp_layer:中間レイヤー,1,10000,1,1
+--hide@lp_layer:lp_mat~=3
 --group@grp_easing:動きの緩急,false
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
@@ -31,6 +39,14 @@
 Texture2D texA : register(t0);
 Texture2D texB : register(t1);
 SamplerState smp : register(s0);
+Texture2D backing : register(t2);
+float4 sample_backdrop(float2 uv,float2 viewport) {
+    uint bw, bh;
+    backing.GetDimensions(bw,bh);
+    float2 span=viewport / max(float2(bw,bh),1.0);
+    float2 q=(uv-.5)*span/max(max(span.x,span.y),1e-6)+.5;
+    return backing.SampleLevel(smp,q,0);
+}
 
 cbuffer constant0 : register(b0) {
     float w;
@@ -40,7 +56,7 @@ cbuffer constant0 : register(b0) {
     float shapeMode;
     float cosA;
     float sinA;
-    float pad0;
+    float useBacking;
 };
 
 float sf_lap(float x, float lo, float hi) {
@@ -68,6 +84,11 @@ float4 scn_lap_mix(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
         m = 1.0f - smoothstep(cut - fw, cut + fw, r / max(maxR, 1e-4f));
     }
     float4 outC = lerp(ca, cb, m);
+    if (useBacking > .5) {
+        float4 bg = sample_backdrop(uv,float2(w,h));
+        bg += outC * (1-bg.a);
+        outC = lerp(outC, bg, 1-abs(m*2-1));
+    }
     return float4(sf_lap(outC.r, 0.0f, 65000.0f), sf_lap(outC.g, 0.0f, 65000.0f), sf_lap(outC.b, 0.0f, 65000.0f), sf_lap(outC.a, 0.0f, 1.0f));
 }
 ]]
@@ -123,19 +144,34 @@ if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
 -- The incoming scene stays in the framebuffer until obj.draw(). Script2
 -- duplicates aliased input and GfxCore uses scratch for the final object write.
 local buf_a, buf_b = "object", "framebuffer"
+local function backdrop(kind,path,layer,start)
+    local cache="cache:__aul2_scene_bg"
+    if kind==3 and B and B.external_map then return B.external_map(obj,layer,cache) end
+    if type(path)~="string" or path=="" then return end
+    if kind==1 and B and B.external_map then return B.external_map(obj,path,cache) end
+    if kind~=2 then return end
+    local source="cache:__aul2_scene_saved"
+    if not obj.copybuffer(source,"object") then return end
+    local ok,loaded=pcall(obj.load,"movie",path,math.max(0,(obj.time or 0)+(start or 0)))
+    local copied,success=false,false
+    if ok and loaded and obj.w>0 and obj.h>0 then copied,success=pcall(obj.copybuffer,cache,"object") end
+    assert(obj.copybuffer("object",source),"Could not restore scene")
+    if copied and success then return cache end
+end
+local background=lp_mat~=0 and backdrop(lp_mat,lp_path,lp_layer,lp_start) or nil
 
 local shp = math_floor(clamp(lp_shape, 0, 2, 0))
 local fth = clamp(lp_feather, 2.0, 100.0, 24.0) * 0.01
 local ang = clamp(lp_angle, -180.0, 180.0, 0.0)
 
-if shp ~= 2 and B and type(B.laplacian_blend) == "function" then
+if not background and shp ~= 2 and B and type(B.laplacian_blend) == "function" then
     B.laplacian_blend("object", buf_b, buf_a, {
         w = w, h = h, progress = t, feather = fth, angle_deg = ang, mask_mode = shp
     })
 else
     local rad = ang * DEG2RAD
-    _abpx(obj,"scn_lap_mix", "object", { buf_a, buf_b }, {
-        w, h, t, fth, shp, math_cos(rad), math_sin(rad), 0.0
+    _abpx(obj,"scn_lap_mix", "object", { buf_a, buf_b, background or buf_b }, {
+        w, h, t, fth, shp, math_cos(rad), math_sin(rad), background and 1.0 or 0.0
     }, "copy", "clamp")
 end
 obj.draw()
@@ -352,6 +388,15 @@ float sf_lm(float x, float lo, float hi) {
 
 float4 scn_luma_dissolve(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float4 ca = texA.SampleLevel(smp, uv, 0.0f);
+    if (lumaMode > 2.5f) {
+        // Legacy luma key uses 0..4096 units and a zero-width hard edge.
+        float Y = dot(ca.rgb,float3(.299f,.587f,.114f))/max(ca.a,1e-7f);
+        float key = round(saturate(Y)*4096.f);
+        if (invertFlag>.5f) key=4096.f-key;
+        if (prog>=4096.f+softness) return 0.f;
+        float keep = softness>0.f ? saturate(.5f+(key-prog)/(2.f*softness)) : step(prog,key);
+        return ca*keep;
+    }
     float4 cb = texB.SampleLevel(smp, uv, 0.0f);
     float p = saturate(prog);
     float lumA = dot(max(ca.rgb, 0.0f), float3(0.2126f, 0.7152f, 0.0722f));
@@ -1358,9 +1403,9 @@ obj.draw()
 
 --group@grp_chv:山形帯設定,true
 --hide@grp_chv:sub_mode~=6
---track@chv_width:帯幅,8,1000,100,1
+--track@chv_width:帯幅,5,1000,100,1
 --hide@chv_width:sub_mode~=6
---track@chv_angle:角度,-360,360,0,0.5
+--track@chv_angle:角度,-3600,3600,0,0.5
 --hide@chv_angle:sub_mode~=6
 --track@chv_tip:先端幅%,0,50,35,0.5
 --hide@chv_tip:sub_mode~=6
@@ -1653,7 +1698,7 @@ float4 scn_chevron_t(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     float ry = -cp.x * sinA + cp.y * cosA;
 
     float h2 = (H * abs(cosA) + W * abs(sinA)) * 0.5f;
-    float S0 = max(stripW, 8.0f);
+    float S0 = max(stripW, 5.0f);
     float S2 = S0 * clamp(tipFrac, 0.0f, 0.5f);
     float S1 = max(S0 - S2, 1.0f);
     float D0 = max(chevH, 4.0f);
@@ -1678,7 +1723,9 @@ float4 scn_chevron_t(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     float inBotBand = smoothstep(yLim - D0h - aa, yLim - D0h + aa, ry) * (1.0f - smoothstep(yLim + D0h - aa, yLim + D0h + aa, ry));
     float inBotTooth = inBotBand * (1.0f - smoothstep(hwBot - aa, hwBot + aa, uBot));
 
-    float cutM = saturate(max(max(inTopRect, inTopTooth), max(inBotRect, inBotTooth)));
+    // The outgoing alpha is subtracted once per row. Complementary
+    // trapezoids must cover their shared edge without a dark seam.
+    float cutM = saturate(inTopRect + inTopTooth + inBotRect + inBotTooth);
     if (p <= 0.001f) cutM = 0.0f;
     if (p >= 0.999f) cutM = 1.0f;
     float4 ca = texA.SampleLevel(smp, uv, 0.0f);
@@ -1768,10 +1815,10 @@ elseif sm == 5 then
         0.0, 0.0, 0.0
     }, "copy", "clamp")
 elseif sm == 6 then
-    local rad = clamp(chv_angle, -360.0, 360.0, 0.0) * DEG2RAD
+    local rad = clamp(chv_angle, -3600.0, 3600.0, 0.0) * DEG2RAD
     _abpx(obj,"scn_chevron_t", "object", { buf_a, buf_b }, {
         w, h, t,
-        clamp(chv_width, 8.0, 1000.0, 100.0),
+        clamp(chv_width, 5.0, 1000.0, 100.0),
         math_cos(rad), math_sin(rad),
         clamp(chv_tip, 0.0, 50.0, 35.0) * 0.01,
         clamp(chv_height, 4.0, 400.0, 50.0)
@@ -1870,6 +1917,18 @@ obj.draw()
 --hide@dot_ang:sub_mode~=3
 --track@dot_iris:虹彩比率,0,100,75,1
 --hide@dot_iris:sub_mode~=3
+--select@dot_mat:幕素材=0,標準背景=0,静止画像=1,動画ファイル=2,別レイヤー=3
+--hide@dot_mat:sub_mode~=3
+--file@dot_path:幕ファイル
+--hide@dot_path:sub_mode~=3
+--hide@dot_path:dot_mat==0
+--hide@dot_path:dot_mat==3
+--track@dot_start:幕開始秒,0,86400,0,0.01
+--hide@dot_start:sub_mode~=3
+--hide@dot_start:dot_mat~=2
+--track@dot_layer:幕レイヤー,1,10000,1,1
+--hide@dot_layer:sub_mode~=3
+--hide@dot_layer:dot_mat~=3
 --color@dot_bg:幕背景色,0xf472b6
 --hide@dot_bg:sub_mode~=3
 --color@dot_col:水玉色,0xffffff
@@ -2170,10 +2229,61 @@ float4 scn_flash_blink(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
 }
 ]]
 
+--[[pixelshader@scn_polka_classic:
+Texture2D texA : register(t0);
+Texture2D texB : register(t1);
+Texture2D bg : register(t2);
+SamplerState smp : register(s0);
+cbuffer constants : register(b0) {
+    float2 size; float t; float n;
+    float3 fill; float hasBg;
+    float3 color; float fade;
+    float2 aOffset; float2 center;
+    float2 bOffset; float radiusA; float radiusB;
+    float4 dots[320];
+};
+float2 mirror_uv(float2 uv) { return 1-abs(frac(uv*.5)*2-1); }
+float4 scn_polka_classic(float4 pos : SV_Position,float2 uv : TEXCOORD) : SV_Target {
+    float2 pointPx=(uv-.5)*size;
+    float3 base=fill;
+    if (hasBg>.5) {
+        uint w,h;
+        bg.GetDimensions(w,h);
+        float2 ratio=size/max(float2(w,h),1);
+        float4 c=bg.SampleLevel(smp,(uv-.5)*ratio/max(ratio.x,ratio.y)+.5,0);
+        base=c.rgb+(1-c.a)*base;
+    }
+    float ink=0;
+    [loop] for (uint j=0;j<(uint)n;++j) {
+        float2 delta=pointPx-dots[j].xy;
+        float d2=dot(delta,delta);
+        if (d2<dots[j].w) ink=max(ink,saturate(dots[j].z+.5-sqrt(d2)));
+        if (ink>=1) break;
+    }
+    base=lerp(base,color,ink);
+    float4 a=texA.SampleLevel(smp,mirror_uv(uv-aOffset/size),0);
+    float ma=saturate(radiusA+.5-length(pointPx-aOffset-center));
+    base=base*(1-ma*a.a)+lerp(a.rgb,color*a.a,saturate(t/.3))*ma;
+    if (t>.2) {
+        float4 b=texB.SampleLevel(smp,mirror_uv(uv-bOffset/size),0);
+        float mb=saturate(radiusB+.5-length(pointPx-bOffset));
+        base=base*(1-mb*b.a)+lerp(color*b.a,b.rgb,fade)*mb;
+    }
+    return float4(base,1);
+}
+]]
 --[[pixelshader@scn_polka_iris:
 Texture2D texA : register(t0);
 Texture2D texB : register(t1);
 SamplerState smp : register(s0);
+Texture2D backing : register(t2);
+float4 sample_backdrop(float2 uv,float2 viewport) {
+    uint bw, bh;
+    backing.GetDimensions(bw,bh);
+    float2 span=viewport / max(float2(bw,bh),1.0);
+    float2 q=(uv-.5)*span/max(max(span.x,span.y),1e-6)+.5;
+    return backing.SampleLevel(smp,q,0);
+}
 
 cbuffer constant0 : register(b0) {
     float w;
@@ -2187,7 +2297,7 @@ cbuffer constant0 : register(b0) {
     float seedVal;
     float driftCos;
     float driftSin;
-    float pad2;
+    float useBacking;
 };
 
 float sf_pi(float x, float lo, float hi) {
@@ -2238,7 +2348,12 @@ float4 scn_polka_iris(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
     float irisR = lerp(maxR * 1.15f, openFrac * maxR, im);
     float insideScene = 1.0f - smoothstep(irisR - aaRad, irisR + aaRad, r);
     float4 sceneC = lerp(polkaC, (p < 0.5f) ? ca : cb, im);
-    float3 curtainRgb = lerp(float3(bgR, bgG, bgB), float3(dtR, dtG, dtB), dotM);
+    float3 backdropColor = float3(bgR,bgG,bgB);
+    if (useBacking > .5) {
+        float4 bg = sample_backdrop(uv,float2(w,h));
+        backdropColor = bg.rgb + (1-bg.a)*backdropColor;
+    }
+    float3 curtainRgb = lerp(backdropColor, float3(dtR, dtG, dtB), dotM);
     float curtainW = (1.0f - insideScene) * im;
     float4 outC = lerp(sceneC, float4(curtainRgb, 1.0f), curtainW);
     return float4(sf_pi(outC.r, 0.0f, 65000.0f), sf_pi(outC.g, 0.0f, 65000.0f), sf_pi(outC.b, 0.0f, 65000.0f), sf_pi(outC.a, 0.0f, 1.0f));
@@ -2426,10 +2541,25 @@ elseif sm == 2 then
         0.0, 0.0
     }, "copy", "clamp")
 elseif sm == 3 then
+    local function backdrop(kind,path,layer,start)
+        local cache="cache:__aul2_scene_bg"
+        if kind==3 and B and B.external_map then return B.external_map(obj,layer,cache) end
+        if type(path)~="string" or path=="" then return end
+        if kind==1 and B and B.external_map then return B.external_map(obj,path,cache) end
+        if kind~=2 then return end
+        local source="cache:__aul2_scene_saved"
+        if not obj.copybuffer(source,"object") then return end
+        local ok,loaded=pcall(obj.load,"movie",path,math.max(0,(obj.time or 0)+(start or 0)))
+        local copied,success=false,false
+        if ok and loaded and obj.w>0 and obj.h>0 then copied,success=pcall(obj.copybuffer,cache,"object") end
+        assert(obj.copybuffer("object",source),"Could not restore scene")
+        if copied and success then return cache end
+    end
+    local background=dot_mat~=0 and backdrop(dot_mat,dot_path,dot_layer,dot_start) or nil
     local bgr, bgg, bgb = safe_hex_rgb(dot_bg, 0.96, 0.45, 0.71)
     local dtr, dtg, dtb = safe_hex_rgb(dot_col, 1.0, 1.0, 1.0)
     local dang = clamp(dot_ang, -180.0, 180.0, 35.0) * DEG2RAD
-    _abpx(obj,"scn_polka_iris", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_polka_iris", "object", { buf_a, buf_b, background or buf_b }, {
         w, h, t,
         clamp(dot_count, 3.0, 32.0, 10.0),
         clamp(dot_drift, -200.0, 200.0, 60.0),
@@ -2437,7 +2567,7 @@ elseif sm == 3 then
         bgr, bgg, bgb,
         dtr, dtg, dtb,
         math_floor(clamp(dot_seed, 1, 99999, 101)),
-        math_cos(dang), -math_sin(dang), 0.0
+        math_cos(dang), -math_sin(dang), background and 1.0 or 0.0
     }, "copy", "clamp")
 else
     _abpx(obj,"scn_multi_ripple", "object", { buf_a, buf_b }, {
@@ -2775,7 +2905,7 @@ obj.draw()
 --information:Aul2Box 複合トランジション
 --label:Aul2Box\切替演出
 --require:2003500
---select@family_mode:効果の種類=6,多帯域切替=0,網点ディザ切=1,シャッター切=2,3D回転切替=3,モザイク切替=4,波紋と閃光切=5,レンズスライド=6
+--select@family_mode:効果の種類=6,多帯域切替=0,網点ディザ切=1,シャッター切=2,3D回転切替=3,モザイク切替=4,波紋と閃光切=5,レンズスライド=6,フェード演出=7
 --group@grp_easing:動きの緩急,false
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
@@ -2804,6 +2934,30 @@ obj.draw()
 --track@lp_feather:遷移幅,2,100,24,0.1
 --hide@lp_feather:family_mode~=0
 --hide@lp_feather:lp_shape==2
+--select@lp_mat:中間素材=0,標準背景=0,静止画像=1,動画ファイル=2,別レイヤー=3,共有画像=4,処理済みの前後景=5
+--hide@lp_mat:family_mode~=0
+--file@lp_path:中間ファイル
+--hide@lp_path:family_mode~=0
+--hide@lp_path:lp_mat==0
+--hide@lp_path:lp_mat>2
+--string@lp_cache:共有画像名,SCRY2
+--hide@lp_cache:family_mode~=0
+--hide@lp_cache:lp_mat~=4
+--track@lp_base:元背景スロット,1,300,2,1
+--hide@lp_base:family_mode~=0
+--hide@lp_base:lp_mat~=5
+--track@lp_post:処理後の背景スロット,1,300,1,1
+--hide@lp_post:family_mode~=0
+--hide@lp_post:lp_mat~=5
+--track@lp_front:処理後の前景スロット,0,300,3,1
+--hide@lp_front:family_mode~=0
+--hide@lp_front:lp_mat~=5
+--track@lp_start:中間開始秒,0,86400,0,0.01
+--hide@lp_start:family_mode~=0
+--hide@lp_start:lp_mat~=2
+--track@lp_layer:中間レイヤー,1,10000,1,1
+--hide@lp_layer:family_mode~=0
+--hide@lp_layer:lp_mat~=3
 --hide@tr_ease:ease_mode~=0
 --group@grp_page1:網点ディザ切,true
 --hide@grp_page1:family_mode~=1
@@ -2888,7 +3042,7 @@ obj.draw()
 --hide@p2_tr_ease:ease_mode~=0
 --group@grp_page3:3D回転切替,true
 --hide@grp_page3:family_mode~=3
---select@cub_type:回転種=0,横立方体=0,縦立方体=1,深度入替=2,円筒回転=3,N角柱=4,格子立方=5,分割スライド=6,スリットロール2=7
+--select@cub_type:回転種=0,横立方体=0,縦立方体=1,深度入替=2,円筒回転=3,N角柱=4,格子立方=5,分割スライド=6,スリットロール2=7,巻き上げ=8,ページ巻き上げ=9
 --hide@cub_type:family_mode~=3
 --select@p3_tr_ease:3D回転切替・緩急種=2,直線=0,滑らか=1,3次緩急=2,4次緩急=3,指数=4
 --hide@p3_tr_ease:family_mode~=3
@@ -2921,12 +3075,19 @@ obj.draw()
 --track@cub_roll_r:巻取半径,4,60,18,0.1
 --hide@cub_roll_r:family_mode~=3
 --hide@cub_roll_r:cub_type~=7
+--track@cub_curve:巻取半径px,10,300,100,1
+--hide@cub_curve:family_mode~=3
+--hide@cub_curve:cub_type<8
+--hide@cub_strips:cub_type>7
+--hide@cub_stagger2:cub_type>7
+--hide@cub_fov:cub_type>7
+--hide@cub_shade:cub_type>7
 --check@cub_dir:方向反転,0
 --hide@cub_dir:family_mode~=3
 --color@cub_bg:余白色,0x090d16
 --hide@cub_bg:family_mode~=3
 --hide@cub_bg:cub_type==6
---hide@cub_bg:cub_type==7
+--hide@cub_bg:cub_type>6
 --hide@p3_tr_ease:ease_mode~=0
 --group@grp_page4:モザイク切替,true
 --hide@grp_page4:family_mode~=4
@@ -3004,10 +3165,10 @@ obj.draw()
 --group@grp_chv:山形帯設定,true
 --hide@grp_chv:family_mode~=4
 --hide@grp_chv:p4_sub_mode~=6
---track@chv_width:帯幅,8,1000,100,1
+--track@chv_width:帯幅,5,1000,100,1
 --hide@chv_width:family_mode~=4
 --hide@chv_width:p4_sub_mode~=6
---track@chv_angle:角度,-360,360,0,0.1
+--track@chv_angle:角度,-3600,3600,0,0.1
 --hide@chv_angle:family_mode~=4
 --hide@chv_angle:p4_sub_mode~=6
 --track@chv_tip:先端幅%,0,50,35,0.1
@@ -3110,18 +3271,38 @@ obj.draw()
 --group@grp_dot:水玉設定,true
 --hide@grp_dot:family_mode~=5
 --hide@grp_dot:p5_sub_mode~=3
+--select@dot_classic:水玉の動き=0,整列した虹彩=0,散乱と移動=1,散乱と場面切替=2
+--hide@dot_classic:family_mode~=5
+--hide@dot_classic:p5_sub_mode~=3
 --track@dot_count:水玉密度,3,32,10,1
 --hide@dot_count:family_mode~=5
 --hide@dot_count:p5_sub_mode~=3
 --track@dot_drift:流れ量,-200,200,60,1
 --hide@dot_drift:family_mode~=5
 --hide@dot_drift:p5_sub_mode~=3
---track@dot_ang:水玉角度,-180,180,35,0.1
+--track@dot_ang:水玉角度,-360,360,35,0.1
 --hide@dot_ang:family_mode~=5
 --hide@dot_ang:p5_sub_mode~=3
 --track@dot_iris:虹彩比率,0,100,75,1
 --hide@dot_iris:family_mode~=5
 --hide@dot_iris:p5_sub_mode~=3
+--hide@dot_iris:dot_classic~=0
+--select@dot_mat:幕素材=0,標準背景=0,静止画像=1,動画ファイル=2,別レイヤー=3
+--hide@dot_mat:family_mode~=5
+--hide@dot_mat:p5_sub_mode~=3
+--file@dot_path:幕ファイル
+--hide@dot_path:family_mode~=5
+--hide@dot_path:p5_sub_mode~=3
+--hide@dot_path:dot_mat==0
+--hide@dot_path:dot_mat==3
+--track@dot_start:幕開始秒,0,86400,0,0.01
+--hide@dot_start:family_mode~=5
+--hide@dot_start:p5_sub_mode~=3
+--hide@dot_start:dot_mat~=2
+--track@dot_layer:幕レイヤー,1,10000,1,1
+--hide@dot_layer:family_mode~=5
+--hide@dot_layer:p5_sub_mode~=3
+--hide@dot_layer:dot_mat~=3
 --color@dot_bg:幕背景色,0xf472b6
 --hide@dot_bg:family_mode~=5
 --hide@dot_bg:p5_sub_mode~=3
@@ -3232,6 +3413,172 @@ obj.draw()
 --track@ls_boost:音で動きを強める%,0,300,100,1
 --hide@ls_boost:family_mode~=6
 --hide@ls_boost:ls_signal==0
+--group@grp_tr_fd:フェード演出,true
+--hide@grp_tr_fd:family_mode~=7
+--select@tr_fd_fx:効果種=0,方向ブラー=0,拡大放射=1,モザイク=2,単色化=3,方向ワイプ=4,輝度キー=5,ブラースライド=6
+--hide@tr_fd_fx:family_mode~=7
+--track@tr_fd_ang:ブラー角,0,360,0,0.1
+--hide@tr_fd_ang:family_mode~=7
+--hide@tr_fd_ang:tr_fd_fx~=0
+--track@tr_fd_dir:方向ブラー量,0,1000,100,1
+--hide@tr_fd_dir:family_mode~=7
+--hide@tr_fd_dir:tr_fd_fx~=0
+--track@tr_fd_zoom:フェード拡大差%,0,10000,500,1
+--hide@tr_fd_zoom:family_mode~=7
+--hide@tr_fd_zoom:tr_fd_fx~=1
+--track@tr_fd_rad:放射ブラー量,0,100,0,1
+--hide@tr_fd_rad:family_mode~=7
+--hide@tr_fd_rad:tr_fd_fx~=1
+--track@tr_fd_size:モザイクサイズ,0,500,20,1
+--hide@tr_fd_size:family_mode~=7
+--hide@tr_fd_size:tr_fd_fx~=2
+--track@tr_fd_tint:単色化の強さ,0,100,100,1
+--hide@tr_fd_tint:family_mode~=7
+--hide@tr_fd_tint:tr_fd_fx~=3
+--track@tr_fd_pct:効果割合,1,100,100,0.1
+--hide@tr_fd_pct:family_mode~=7
+--hide@tr_fd_pct:tr_fd_fx~=3
+--color@tr_fd_col:単色色,0x000000
+--hide@tr_fd_col:family_mode~=7
+--hide@tr_fd_col:tr_fd_fx~=3
+--track@tr_fd_wipe:ワイプ角度,-360,360,240,0.1
+--hide@tr_fd_wipe:family_mode~=7
+--hide@tr_fd_wipe:tr_fd_fx~=4
+--track@tr_fd_edge:ワイプ境界幅,0,1000,100,1
+--hide@tr_fd_edge:family_mode~=7
+--hide@tr_fd_edge:tr_fd_fx~=4
+--track@tr_fd_soft:輝度ぼかし (%),0,100,10,0.1
+--hide@tr_fd_soft:family_mode~=7
+--hide@tr_fd_soft:tr_fd_fx~=5
+--check@tr_fd_inv:透過反転,1
+--hide@tr_fd_inv:family_mode~=7
+--hide@tr_fd_inv:tr_fd_fx~=5
+--select@tr_fd_axis:流れ方向=0,横=0,縦=1
+--hide@tr_fd_axis:family_mode~=7
+--hide@tr_fd_axis:tr_fd_fx~=6
+--track@tr_fd_blur:スライドブラー量,0,5000,50,1
+--hide@tr_fd_blur:family_mode~=7
+--hide@tr_fd_blur:tr_fd_fx~=6
+--track@tr_fd_parts:スライド分割数,1,256,20,1
+--hide@tr_fd_parts:family_mode~=7
+--hide@tr_fd_parts:tr_fd_fx~=6
+
+--[[pixelshader@scn_classic_slide:
+Texture2D sceneA : register(t0);
+Texture2D sceneB : register(t1);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float extent;
+    float vertical;
+    float radius;
+    float parts;
+    float first;
+    float last;
+    float2 pad;
+    float4 knots[65];
+};
+float atKnot(uint i) {
+    return knots[i >> 2][i & 3u];
+}
+float4 halfScene(float2 uv, float s) {
+    float x = saturate(s);
+    float q = x < .5f ? 2.f*x : 2.f*x-1.f;
+    float2 src = vertical > .5f ? float2(uv.x,q) : float2(q,uv.y);
+    float4 value;
+    [branch] if (x < .5f) value = sceneA.SampleLevel(smp,src,0);
+    else value = sceneB.SampleLevel(smp,src,0);
+    return value;
+}
+float4 scn_classic_slide(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float p = vertical > .5f ? uv.y : uv.x;
+    float u = saturate(p)*parts;
+    uint k = (uint)min(floor(u),parts-1.f);
+    float center = lerp(atKnot(k),atKnot(k+1u),u-(float)k);
+    float4 outC = halfScene(uv,center);
+    // Blur the split image before the moving strip samples it. Keep a
+    // fixed upper bound per pixel, even at the original 5000 px maximum.
+    int count = min(32,(int)ceil(radius));
+    float delta = radius / (max(extent,1.f)*max(1,count));
+    [loop] for (int i=1; i<=count; ++i) {
+        outC += halfScene(uv,center-delta*i) + halfScene(uv,center+delta*i);
+    }
+    outC /= (float)(2*count+1);
+    if (first>.5f || last>.5f) {
+        float d = first>.5f ? 1.f/3.f-p : p-2.f/3.f;
+        float m = smoothstep(-.5f,.5f,d*extent/(1.f+round(extent/3.f)));
+        float4 edge = first>.5f ? sceneA.SampleLevel(smp,uv,0) : sceneB.SampleLevel(smp,uv,0);
+        outC = edge*m + outC*(1.f-edge.a*m);
+    }
+    return outC;
+}
+]]
+
+if family_mode == 7 then
+    -- The outgoing scene fades directly over the incoming framebuffer.
+    local B=require("aul2box")
+    local obj=B.bind(obj)
+    local t=B.safe_num(obj.getvalue("scenechange"),0)
+    if ease_mode~=0 then
+        t=B.motion_ease(obj,t,ease_mode==4 and 1 or ease_mode,ease_mode==4 and ease_pick or ease_id,
+            ease_slot,ease_x1,ease_y1,ease_x2,ease_y2)
+    end
+    t=math.max(0,math.min(1,t))
+    local zoom=1
+    if tr_fd_fx==0 then
+        local radius=tr_fd_dir*t
+        if radius>0 then B.render.effect(obj,"方向ブラー","角度",tr_fd_ang,"範囲",radius) end
+    elseif tr_fd_fx==1 then
+        local radius=tr_fd_rad*t
+        if radius>0 then B.render.effect(obj,"放射ブラー","範囲",radius) end
+        zoom=1+tr_fd_zoom/100*t
+    elseif tr_fd_fx==2 then
+        local size=tr_fd_size*t
+        if size>=1 then obj.effect("モザイク","サイズ",size) end
+    elseif tr_fd_fx==3 then
+        -- Only the tint clock is accelerated. Opacity always spans the cut.
+        local amount=math.min(100,tr_fd_tint*(t/math.max(1,tr_fd_pct)*100))
+        if amount>0 then obj.effect("単色化","強さ",amount,"色",tr_fd_col) end
+    else
+        if tr_fd_fx==4 then
+            local angle=tr_fd_wipe*math.pi/180
+            local x,y=math.sin(angle),-math.cos(angle)
+            local travel=math.sqrt(obj.screen_w^2+obj.screen_h^2)*((t-.5)*2)
+            -- The GPU clip kernel takes the signed plane offset.
+            B.render.pixel(obj,"aul2_builtin_color@SDF_IQ2D@Aul2Box_Shader","object","object",
+                {x,y,-travel,4+tr_fd_edge,0},"copy","clamp")
+        elseif tr_fd_fx==5 then
+            local blur=4096*tr_fd_soft*.01
+            local level=(4096+2*blur)*t-blur
+            B.render.pixel(obj,"scn_luma_dissolve@網点ディザ切@Aul2Box_Transition","object",
+                {"object","framebuffer"},{level,blur,3,0,tr_fd_inv,0,0,0},"copy","clamp")
+        else
+            if t<=0 then obj.draw();return end
+            if t>=1 then obj.load("framebuffer");obj.draw();return end
+            local w,h=obj.getpixel()
+            local frames=math.max(1,obj.totalframe)
+            local n=(frames+2)*.5
+            local step=math.floor(t*(frames+2)-.5)
+            local parts=math.min(256,math.max(1,math.floor(tr_fd_parts+.5)))
+            local function phase(x)
+                if n<=2 then return x/n end
+                local mirror=x>n*.5
+                local q=mirror and n-x or x
+                local v=q*.5
+                if q>.5 then v=.25+(math.sqrt((8*q-4)*(n-2)+1)-1)/(8*(n-2)) end
+                return mirror and 1-v or v
+            end
+            local u={tr_fd_axis==0 and w or h,tr_fd_axis,tr_fd_blur*.5,parts,
+                step==0 and 1 or 0,step==frames and 1 or 0,0,0}
+            for j=0,parts do u[9+j]=phase(step*.5+j*(1/parts)) end
+            while #u%4~=0 do u[#u+1]=0 end
+            B.render.pixel(obj,"scn_classic_slide","object",{"object","framebuffer"},u,"copy","clamp")
+        end
+        obj.draw()
+        return
+    end
+    obj.draw(0,0,0,zoom,1-t)
+    return
+end
 
 if family_mode == 0 then
     return (function()
@@ -3283,20 +3630,72 @@ local w, h = obj.w, obj.h
 if not w or not h or w <= 0 or h <= 0 or t <= 1e-4 then obj.draw(); return end
 if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
 
+-- The incoming scene stays in the framebuffer until obj.draw(). Script2
+-- duplicates aliased input and GfxCore uses scratch for the final object write.
 local buf_a, buf_b = "object", "framebuffer"
+local function backdrop(kind,path,layer,start)
+    local cache="cache:__aul2_scene_bg"
+    if kind==4 and type(lp_cache)=="string" and lp_cache~="" then
+        local key="cache:"..lp_cache:gsub("^cache:","")
+        local ok,valid=pcall(obj.copybuffer,cache,key)
+        if ok and valid then return cache end
+        return
+    end
+    if kind==3 and B and B.external_map then return B.external_map(obj,layer,cache) end
+    if type(path)~="string" or path=="" then return end
+    if kind==1 and B and B.external_map then return B.external_map(obj,path,cache) end
+    if kind~=2 then return end
+    local source="cache:__aul2_scene_saved"
+    if not obj.copybuffer(source,"object") then return end
+    local ok,loaded=pcall(obj.load,"movie",path,math.max(0,(obj.time or 0)+(start or 0)))
+    local copied,success=false,false
+    if ok and loaded and obj.w>0 and obj.h>0 then copied,success=pcall(obj.copybuffer,cache,"object") end
+    assert(obj.copybuffer("object",source),"Could not restore scene")
+    if copied and success then return cache end
+end
+-- V1 #235: SCRY2, processed SCRY, then the processed foreground.
+-- Resolve all slots for this scene/frame/pass before touching the output.
+if lp_mat==5 and B and B.bus and B.bus.render_buffer then
+    local function shared(slot)
+        local index=math_floor(slot)
+        local rec=B.bus.render_buffer(obj,index)
+        if rec then return rec.name end
+        if not global then return end
+        local key=B.bus.render_key(obj,index)
+        local pass=B.bus.stamp_render({},obj)
+        if global["Aul2Box_shared_"..key]==pass.frame..":"..pass.batch then
+            return "cache:aul2_bus_"..key
+        end
+    end
+    local base,post=shared(lp_base),shared(lp_post)
+    local front=lp_front==0 and buf_a or shared(lp_front)
+    if base and post and front then
+        local over="ps_lb_buf_blend@共有バッファ@Aul2Box_LayerBus"
+        local scratch="cache:__aul2_scene_processed"
+        local cb={0,1,0,0}
+        -- A named render target must already have a texture in this pass.
+        if obj.copybuffer(scratch,base) and
+           _abpx(obj,over,scratch,{base,post},cb,"copy","clamp")~=false and
+           _abpx(obj,over,"object",{scratch,front},cb,"copy","clamp")~=false then
+            obj.draw()
+            return
+        end
+    end
+end
+local background=lp_mat~=0 and backdrop(lp_mat,lp_path,lp_layer,lp_start) or nil
 
 local shp = math_floor(clamp(lp_shape, 0, 2, 0))
 local fth = clamp(lp_feather, 2.0, 100.0, 24.0) * 0.01
 local ang = clamp(lp_angle, -180.0, 180.0, 0.0)
 
-if shp ~= 2 and B and type(B.laplacian_blend) == "function" then
+if not background and shp ~= 2 and B and type(B.laplacian_blend) == "function" then
     B.laplacian_blend("object", buf_b, buf_a, {
         w = w, h = h, progress = t, feather = fth, angle_deg = ang, mask_mode = shp
     })
 else
     local rad = ang * DEG2RAD
-    _abpx(obj,"scn_lap_mix@多帯域切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
-        w, h, t, fth, shp, math_cos(rad), math_sin(rad), 0.0
+    _abpx(obj,"scn_lap_mix@多帯域切替@Aul2Box_Transition", "object", { buf_a, buf_b, background or buf_b }, {
+        w, h, t, fth, shp, math_cos(rad), math_sin(rad), background and 1.0 or 0.0
     }, "copy", "clamp")
 end
 obj.draw()
@@ -3306,6 +3705,7 @@ if family_mode == 1 then
     return (function(tr_ease)
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_cos   = math.cos
@@ -3453,6 +3853,7 @@ if family_mode == 2 then
     return (function(sub_mode,tr_ease)
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_cos   = math.cos
@@ -3535,6 +3936,7 @@ if family_mode == 3 then
     return (function(tr_ease)
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_floor = math.floor
@@ -3587,12 +3989,72 @@ if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
 local buf_a, buf_b = "object", "framebuffer"
 
 local br, bg, bb = safe_hex_rgb(cub_bg, 0.035, 0.05, 0.086)
-local ctype = math_floor(clamp(cub_type, 0, 7, 0) + 0.5)
+local ctype = math_floor(clamp(cub_type, 0, 9, 0) + 0.5)
 local fov_v = clamp(cub_fov, 0.2, 2.5, 1.0)
 local sh_v  = clamp(cub_shade, 0.0, 1.0, 0.45)
 local dir_s = (cub_dir ~= 0) and -1.0 or 1.0
 
-if ctype <= 3 then
+if ctype>=8 then
+    -- Rotate the cutting axis. Clip strips against the source rectangle
+    -- before wrapping them so their UVs never leave the image.
+    local a=math.rad(cub_angle)
+    local c,s=math.cos(a),math.sin(a)
+    local span=w*math.abs(c)+h*math.abs(s)
+    local strips=math.max(1,math.ceil(w/12.8))
+    local radius=cub_curve
+    local page=ctype==9
+    if dir_s<0 then
+        local cache="cache:__aul2_roll_incoming"
+        if not obj.copybuffer(cache,"framebuffer") then obj.draw(); return end
+        obj.draw()
+        if not obj.copybuffer("object",cache) then return end
+        t=1-t
+    end
+    local function curl(u)
+        local dt=math.max(0,t-u)
+        local theta=dt*span/radius
+        local dx=(span+3*radius)*dt
+        if page and theta>math.pi then return dx+radius*(theta-math.pi),-2*radius end
+        return dx-radius*math.sin(theta),radius*(math.cos(theta)-1)
+    end
+    local rect={{-w/2,-h/2},{w/2,-h/2},{w/2,h/2},{-w/2,h/2}}
+    for _,v in ipairs(rect) do v[3]=.5+(v[1]*c-v[2]*s)/span end
+    local function clip(poly,u,sgn)
+        local out={}
+        local prev=poly[#poly]
+        if not prev then return out end
+        local d=(prev[3]-u)*sgn
+        for _,v in ipairs(poly) do
+            local q=(v[3]-u)*sgn
+            if d*q<0 then
+                local r=d/(d-q)
+                out[#out+1]={prev[1]+r*(v[1]-prev[1]),prev[2]+r*(v[2]-prev[2]),u}
+            end
+            if q>=0 then out[#out+1]=v end
+            prev,d=v,q
+        end
+        return out
+    end
+    local batch={}
+    for i=strips,1,-1 do
+        local l,r=(i-1)/strips,i/strips
+        if not page and span*(t-l)>=radius*math.pi*1.5 then break end
+        local poly=clip(clip(rect,l,1),r,-1)
+        local x0,z0=curl(l)
+        local x1,z1=curl(r)
+        for k,v in ipairs(poly) do
+            local weight=(v[3]-l)*strips
+            local dx=x0+weight*(x1-x0)
+            poly[k]={v[1]+dx*c,v[2]-dx*s,z0+weight*(z1-z0),v[1]/w+.5,v[2]/h+.5}
+        end
+        for k=3,#poly do
+            local n=#batch
+            batch[n+1],batch[n+2],batch[n+3]=poly[1],poly[k-1],poly[k]
+        end
+    end
+    if #batch>0 then obj.drawpoly(batch,3,1) end
+    return
+elseif ctype <= 3 then
     _abpx(obj,"scn_cube_swap_roll@3D回転切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
         t, ctype, fov_v, sh_v, dir_s,
         br, bg, bb
@@ -3622,6 +4084,7 @@ if family_mode == 4 then
     return (function(sub_mode,tr_ease)
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_cos   = math.cos
@@ -3699,10 +4162,10 @@ elseif sm == 5 then
         0.0, 0.0, 0.0
     }, "copy", "clamp")
 elseif sm == 6 then
-    local rad = clamp(chv_angle, -360.0, 360.0, 0.0) * DEG2RAD
+    local rad = clamp(chv_angle, -3600.0, 3600.0, 0.0) * DEG2RAD
     _abpx(obj,"scn_chevron_t@モザイク切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
         w, h, t,
-        clamp(chv_width, 8.0, 1000.0, 100.0),
+        clamp(chv_width, 5.0, 1000.0, 100.0),
         math_cos(rad), math_sin(rad),
         clamp(chv_tip, 0.0, 50.0, 35.0) * 0.01,
         clamp(chv_height, 4.0, 400.0, 50.0)
@@ -3726,6 +4189,7 @@ if family_mode == 5 then
     return (function(sub_mode,tr_ease)
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_cos   = math.cos
@@ -3827,10 +4291,57 @@ elseif sm == 2 then
         0.0, 0.0
     }, "copy", "clamp")
 elseif sm == 3 then
+    local function backdrop(kind,path,layer,start)
+        local cache="cache:__aul2_scene_bg"
+        if kind==3 and B and B.external_map then return B.external_map(obj,layer,cache) end
+        if type(path)~="string" or path=="" then return end
+        if kind==1 and B and B.external_map then return B.external_map(obj,path,cache) end
+        if kind~=2 then return end
+        local source="cache:__aul2_scene_saved"
+        if not obj.copybuffer(source,"object") then return end
+        local ok,loaded=pcall(obj.load,"movie",path,math.max(0,(obj.time or 0)+(start or 0)))
+        local copied,success=false,false
+        if ok and loaded and obj.w>0 and obj.h>0 then copied,success=pcall(obj.copybuffer,cache,"object") end
+        assert(obj.copybuffer("object",source),"Could not restore scene")
+        if copied and success then return cache end
+    end
+    local background=dot_mat~=0 and backdrop(dot_mat,dot_path,dot_layer,dot_start) or nil
     local bgr, bgg, bgb = safe_hex_rgb(dot_bg, 0.96, 0.45, 0.71)
     local dtr, dtg, dtb = safe_hex_rgb(dot_col, 1.0, 1.0, 1.0)
-    local dang = clamp(dot_ang, -180.0, 180.0, 35.0) * DEG2RAD
-    _abpx(obj,"scn_polka_iris@波紋と閃光切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
+    local dang = clamp(dot_ang, -360.0, 360.0, 35.0) * DEG2RAD
+    if dot_classic~=0 then
+        local seed=math_floor(dot_seed)
+        local dx,dy=math_cos(dang),-math_sin(dang)
+        local diagonal=math.sqrt(w*w+h*h)
+        local approach=diagonal*.5*(1-clamp((t-.2)/.7,0,1,0))
+        local close=math.min(1,t/.3)
+        local start=dot_classic==1 and diagonal or w*.5
+        local u={w,h,t,0,bgr,bgg,bgb,background and 1 or 0,dtr,dtg,dtb,clamp((t-.5)/.42,0,1,0),
+            0,0,obj.rand(-w*6/11,w*6/11,seed,0),obj.rand(-h*6/11,h*6/11,seed,0),
+            -dx*approach,-dy*approach,start*(1-close)+obj.rand(300,400,seed,0)*.5*close,
+            150+(math.max(w,h)*2/3-150)*math.max(0,(t-.7)/.3)}
+        local speed=0
+        -- Cull before uploading. The seed sequence still includes off-screen dots.
+        for i=1,math.floor(dot_count)*10 do
+            speed=(dot_drift+obj.rand(0,math.abs(dot_ang),i,seed))*5
+            local x=obj.rand(-w*2,w*2,i,seed*3)+dx*t*speed
+            local y=obj.rand(-h*2,h*2,i,seed*7)+dy*t*speed
+            local r=obj.rand(100,400,i,seed*11)*.5
+            if math.abs(x)<=w*.5+r+1 and math.abs(y)<=h*.5+r+1 then
+                local k=#u
+                u[k+1],u[k+2],u[k+3],u[k+4]=x,y,r,(r+.5)^2
+                u[4]=u[4]+1
+            end
+        end
+        local slide=speed*math.max(0,(t-.2)/.8)
+        u[13],u[14]=dx*slide,dy*slide
+        for k=#u+1,1300 do u[k]=0 end
+        _abpx(obj,"scn_polka_classic@波紋と閃光切@Aul2Box_Transition","object",
+            {buf_a,buf_b,background or buf_b},u,"copy","clamp")
+        obj.draw()
+        return
+    end
+    _abpx(obj,"scn_polka_iris@波紋と閃光切@Aul2Box_Transition", "object", { buf_a, buf_b, background or buf_b }, {
         w, h, t,
         clamp(dot_count, 3.0, 32.0, 10.0),
         clamp(dot_drift, -200.0, 200.0, 60.0),
@@ -3838,7 +4349,7 @@ elseif sm == 3 then
         bgr, bgg, bgb,
         dtr, dtg, dtb,
         math_floor(clamp(dot_seed, 1, 99999, 101)),
-        math_cos(dang), -math_sin(dang), 0.0
+        math_cos(dang), -math_sin(dang), background and 1.0 or 0.0
     }, "copy", "clamp")
 else
     _abpx(obj,"scn_multi_ripple@波紋と閃光切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
@@ -3859,6 +4370,7 @@ if family_mode == 6 then
     return (function()
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local B = package and package.loaded and package.loaded.aul2box

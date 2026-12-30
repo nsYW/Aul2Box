@@ -2443,6 +2443,30 @@ if tvn >= 3 then obj.drawpoly(tex_v, 3, 1.0) end
 --hide@ml_visc:bm_mode~=1
 --track@ml_pad:領域拡張,0,400,64,1
 --hide@ml_pad:bm_mode~=1
+--check@ml_local:起点から溶かす,0
+--hide@ml_local:bm_mode~=1
+--track@ml_cx:溶解の起点X,-2000,2000,0,0.1
+--hide@ml_cx:bm_mode~=1
+--hide@ml_cx:ml_local==0
+--track@ml_cy:溶解の起点Y,-2000,2000,0,0.1
+--hide@ml_cy:bm_mode~=1
+--hide@ml_cy:ml_local==0
+--trackgroup@ml_cx,ml_cy:溶解の起点
+--track@ml_rate:溶解速度,0,100,10,0.1
+--hide@ml_rate:bm_mode~=1
+--hide@ml_rate:ml_local==0
+--track@ml_growth:溶解半径の倍率,0,20,1,0.01
+--hide@ml_growth:bm_mode~=1
+--hide@ml_growth:ml_local==0
+--track@ml_fall:液滴の速度,0,50,2,0.1
+--hide@ml_fall:bm_mode~=1
+--hide@ml_fall:ml_local==0
+--track@ml_soft:溶解境界のぼかし,0,200,15,0.1
+--hide@ml_soft:bm_mode~=1
+--hide@ml_soft:ml_local==0
+--track@ml_layers:液滴の重ね数,1,10,2,1
+--hide@ml_layers:bm_mode~=1
+--hide@ml_layers:ml_local==0
 --group@grp_ccl:連通設定,true
 --hide@grp_ccl:bm_mode~=2
 --track@ccl_ath:透明閾値,1,255,16,1
@@ -2453,8 +2477,14 @@ if tvn >= 3 then obj.drawpoly(tex_v, 3, 1.0) end
 --hide@ccl_spread:bm_mode~=2
 --track@ccl_rot:乱数回転,-360,360,45,0.5
 --hide@ccl_rot:bm_mode~=2
---track@ccl_target:対象番号,0,100,0,1
+--check@ccl_alpha_only:透明度のみで分割,0
+--hide@ccl_alpha_only:bm_mode~=2
+--track@ccl_target:対象番号,0,500,0,1
 --hide@ccl_target:bm_mode~=2
+--check@ccl_children:個別オブジェクトに分ける,0
+--hide@ccl_children:bm_mode~=2
+--select@ccl_order:パーツの順番=0,検出順=0,左から右へ=1,上から下へ=2,面積の大きい順=3
+--hide@ccl_order:bm_mode~=2
 --group@grp_easing:動きの緩急,false
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
@@ -2665,9 +2695,13 @@ cbuffer constant0 : register(b0) {
     float dirY;
     float viscosity;
     float seedVal;
-    float pad0;
-    float pad1;
-    float pad2;
+    float originX;
+    float originY;
+    float meltRadius;
+    float dropDistance;
+    float edgeSoft;
+    float layerCount;
+    float localMelt;
 };
 
 float hash21_ml(float2 p, float sd) {
@@ -2719,6 +2753,34 @@ float4 fbm_melt_advect(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
     float nWarp = fbm_ml(float2(uPerp * 1.4f + nCol * 1.6f, uFlow * 1.2f), seedVal + 29.0f);
 
     float finger = pow(max(nCol * 0.65f + nCol2 * 0.35f, 0.0f), lerp(1.8f, 0.85f, visc));
+    if (localMelt > 0.5f) {
+        float4 original = src.SampleLevel(smp, uv, 0.0f);
+        if (meltRadius <= 0.0f) return original;
+        float2 center = 0.5f * float2(W,H) + float2(originX, originY);
+        float feather = max(edgeSoft * 0.5f, 0.5f);
+        float inner = meltRadius - feather;
+        float outer = meltRadius + feather;
+        float active = 1.0f - smoothstep(inner, outer, length(pos.xy - center));
+        float4 result = original * (1.0f - active);
+        if (active == 0.0f && length(pos.xy-center)>outer+dropDistance*2.0f+sc) return original;
+        // Trace the droplet back to the growing source disk. The destination
+        // may be outside that disk, even on a transparent input.
+        uint count = (uint)clamp(layerCount,1.0f,10.0f);
+        [loop] for (uint i=0u; i<count; ++i) {
+            float seed = seedVal + 37.0f * (float)i;
+            float stripe = vnoise_ml(float2(uPerp*1.8f,(float)i),seed);
+            float travel = dropDistance * (0.08f + finger * (0.65f + stripe));
+            float offset = (nWarp + stripe - 1.0f)*turb*min(sc,travel);
+            float2 pointPx = pos.xy - travel * flowDir + offset * perpDir;
+            float mask = 1.0f - smoothstep(inner, outer, length(pointPx - center));
+            float2 q = pointPx * invSize;
+            if (mask>0.0f && all(q>=0.0f) && all(q<=1.0f)) {
+                float4 tap = src.SampleLevel(smp,q,0.0f)*mask;
+                result = tap + result*(1.0f-saturate(tap.a));
+            }
+        }
+        return result;
+    }
     float maxDrop = max(W, H) * 0.65f * prog;
     float dripLen = maxDrop * (0.18f + 1.45f * finger);
     float lateral = (nWarp - 0.5f) * turb * sc * (0.6f + 1.2f * prog);
@@ -2836,13 +2898,19 @@ elseif mode == 1 then
         w, h = obj.getpixel()
     end
     local ang = safe_clamp(ml_ang, -180.0, 180.0, 90.0) * DEG2RAD
+    local radial=ml_local==1
+    local soft=safe_clamp(ml_soft,0,200,15)
+    local distance=safe_clamp(obj.time,0,1e6,0)*safe_clamp(ml_rate,0,100,10)*20*prog
+    if radial and obj.setanchor then obj.setanchor("ml_cx,ml_cy",0,"small") end
     _ablast(obj,"fbm_melt_advect", "object", "object", {
         w, h, prog,
         safe_clamp(ml_scale, 4.0, 200.0, 36.0),
         safe_clamp(ml_turb, 0.0, 100.0, 45.0),
         math_cos(ang), math_sin(ang),
         safe_clamp(ml_visc, 1.0, 100.0, 35.0),
-        sd, 0.0, 0.0, 0.0
+        sd,safe_clamp(ml_cx,-2000,2000,0),safe_clamp(ml_cy,-2000,2000,0),
+        math_max(0,distance*safe_clamp(ml_growth,0,20,1)-soft*.25),
+        distance*safe_clamp(ml_fall,0,50,2),soft,safe_clamp(ml_layers,1,10,2),radial and 1 or 0
     }, "copy", "clamp")
 else
     local sc_mod = (B and B.core and B.core()) or (obj and raw_type(obj.module) == "function" and select(2, pcall(obj.module, "aul2box_core"))) or nil
@@ -2869,7 +2937,7 @@ else
     end
     local ok, res = pcall(sc_mod.ccl_label, d, pw, ph, ath, conn)
     local cnt = (ok and res and raw_type(res.num_labels) == "number") and res.num_labels or 0
-    if n_samp > 0 and (n_opaq / n_samp) > 0.98 and cnt <= 1 and (max_l - min_l) >= 8 then
+    if ccl_alpha_only ~= 1 and ccl_alpha_only ~= true and n_samp > 0 and (n_opaq / n_samp) > 0.98 and cnt <= 1 and (max_l - min_l) >= 8 then
         obj.setoption("drawtarget", "tempbuffer", pw, ph)
         local md = obj.getpixeldata("tempbuffer", "rgba")
         if md then
@@ -2898,16 +2966,38 @@ else
     if raw_type(cnt) ~= "number" or cnt <= 0 or raw_type(boxes) ~= "table" or raw_type(labels) ~= "table" then _G._AUL2_PIX_PIN = nil; return end
     local spread = safe_clamp(ccl_spread, 0.0, 1000.0, 120.0) * prog
     local rot_max = safe_clamp(ccl_rot, -360.0, 360.0, 45.0) * prog
-    local tgt = math_floor(safe_clamp(ccl_target, 0, 100, 0))
+    local tgt = math_floor(safe_clamp(ccl_target, 0, 500, 0))
     local hw, hh = pw * 0.5, ph * 0.5
-
+    local order = math_floor(safe_clamp(ccl_order, 0, 3, 0))
+    local ranked
+    if order > 0 then
+        ranked = {}
+        local areas = order == 3 and res.areas
+        if order == 3 and (raw_type(areas) ~= "table" or #areas < cnt) then
+            areas = {}
+            for p = 1, total_px do
+                local label = labels[p]
+                if label and label > 0 then areas[label] = (areas[label] or 0) + 1 end
+            end
+        end
+        for i = 1, cnt do ranked[i] = i end
+        local function metric(i)
+            if order == 3 then return -(areas[i] or 0) end
+            return boxes[(i-1)*4 + order] or 0
+        end
+        table.sort(ranked, function(a,b)
+            local x,y = metric(a),metric(b)
+            return x < y or (x == y and a < b)
+        end)
+    end
     local i_start, i_end = 1, cnt
     if tgt > 0 then
         if tgt > cnt then _G._AUL2_PIX_PIN = nil; obj.clearbuffer("object", 1, 1); return end
         i_start, i_end = tgt, tgt
     end
-    local drew_any = false
-    for ci = i_start, i_end do
+    local ox,oy,rz = obj.ox or 0,obj.oy or 0,obj.rz or 0
+    local function part(index, child)
+        local ci = ranked and ranked[index] or index
         local base = (ci - 1) * 4
         local x0, y0, x1, y1 = boxes[base + 1] or 0, boxes[base + 2] or 0, boxes[base + 3] or -1, boxes[base + 4] or -1
         local bw, bh = x1 - x0 + 1, y1 - y0 + 1
@@ -2937,20 +3027,53 @@ else
                     local ra = hash01(ci, 7, sd) * 2.0 * math_pi
                     dx, dy = math_cos(ra) * spread, math_sin(ra) * spread
                 end
-                obj.draw(cx + dx, cy + dy, 0.0, 1.0, 1.0, 0.0, 0.0, (hash01(ci, 13, sd) * 2.0 - 1.0) * rot_max)
-                drew_any = true
+                local rotation = (hash01(ci, 13, sd) * 2.0 - 1.0) * rot_max
+                if child then
+                    obj.ox, obj.oy, obj.rz = ox + cx + dx, oy + cy + dy, rz + rotation
+                else
+                    obj.draw(cx + dx, cy + dy, 0.0, 1.0, 1.0, 0.0, 0.0, rotation)
+                end
+                return
             end
         end
+        obj.setoption("drawtarget", "framebuffer")
+        if child then obj.clearbuffer("object", 1, 1) end
+    end
+    if (ccl_children == 1 or ccl_children == true) and raw_type(obj.multiobject) == "function" then
+        if i_start == i_end then
+            part(i_start,true)
+        else
+            -- Children can run arbitrary downstream filters that reuse the original pixel buffer.
+            local saved = ffi.new("uint32_t[?]", total_px)
+            ffi.copy(saved, src_u32, total_px * 4)
+            src_u32 = saved
+            if B and B.bus then
+                local points = {}
+                for i = 1,cnt do
+                    local b = ((ranked and ranked[i] or i)-1)*4
+                    local x,y = boxes[b+1],boxes[b+2]
+                    local width,height = boxes[b+3]-x+1,boxes[b+4]-y+1
+                    points[i] = {x+width*0.5-hw,y+height*0.5-hh,width,height,0,0}
+                end
+                B.bus.raw().split_pieces = B.bus.stamp_render({
+                    id=obj.id, layer=obj.layer, num=cnt, points=points,
+                    kind="ccl", spacing=1, ox=ox, oy=oy, isolate=false,
+                },obj)
+            end
+            obj.multiobject(cnt,function() part(obj.index+1,true) end)
+            obj.ox,obj.oy,obj.rz = ox,oy,rz
+        end
+    else
+        for i = i_start, i_end do part(i,false) end
     end
     _G._AUL2_PIX_PIN = nil
-    if not drew_any then obj.setoption("drawtarget", "framebuffer") end
 end
 
 @破片と崩壊
 --information:Aul2Box 破片と崩壊
 --label:Aul2Box\破壊分割
 --require:2003500
---select@family_mode:効果の種類=0,ガラス破砕=0,斬撃カット=1,ジグソー=2,ドミノ倒壊=3
+--select@family_mode:効果の種類=0,ガラス破砕=0,斬撃カット=1,ジグソー=2,ドミノ倒壊=3,崩れ落ちる=4
 --group@grp_easing:動きの緩急,false
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
@@ -3264,6 +3387,194 @@ end
 --group
 --track@dm_seed:ドミノ倒壊・乱数種,0,9999,1,1
 --hide@dm_seed:family_mode~=3
+--group@grp_cf:崩れ落ちる,true
+--hide@grp_cf:family_mode~=4
+--track@cf_size:破片の基準幅,10,500,50,1
+--hide@cf_size:family_mode~=4
+--track@cf_axis:崩壊の角度,-360,360,0,0.1
+--hide@cf_axis:family_mode~=4
+--track@cf_dir:落下の角度,-360,360,0,0.1
+--hide@cf_dir:family_mode~=4
+--track@cf_delay:段間の遅延ms,0,1000,200,0.01
+--hide@cf_delay:family_mode~=4
+--select@cf_order:崩壊の順序=0,順番=0,加速=1,全体ランダム=2,段ごとランダム=3,整列グリッド=4,整列グリッドをランダムに崩す=5
+--hide@cf_order:family_mode~=4
+--track@cf_gravity:落下加速度,0,5000,500,1
+--hide@cf_gravity:family_mode~=4
+--track@cf_scatter:左右の拡散,-2000,2000,0,1
+--hide@cf_scatter:family_mode~=4
+--track@cf_noise:時間の揺れ%,0,100,20,1
+--hide@cf_noise:family_mode~=4
+--track@cf_z:奥行速度,-3000,3000,100,1
+--hide@cf_z:family_mode~=4
+--value@cf_rx:X回転速度の範囲,{-200,200}
+--hide@cf_rx:family_mode~=4
+--value@cf_ry:Y回転速度の範囲,{-200,200}
+--hide@cf_ry:family_mode~=4
+--value@cf_rz:Z回転速度の範囲,{100,200}
+--hide@cf_rz:family_mode~=4
+--track@cf_freeze:停止する時刻,0,300,0,0.01
+--hide@cf_freeze:family_mode~=4
+--track@cf_resume:再開する時刻,0,300,0,0.01
+--hide@cf_resume:family_mode~=4
+--check@cf_reverse:逆再生する,0
+--hide@cf_reverse:family_mode~=4
+--track@cf_seed:崩落の乱数種,0,99999,0,1
+--hide@cf_seed:family_mode~=4
+
+if family_mode == 4 then
+    return (function()
+    local B=require("aul2box")
+    local o=B.bind and B.bind(obj) or obj
+    local w,h=o.w,o.h
+    if not w or not h or w<1 or h<1 then return end
+    local t=o.time or 0
+    if ease_mode and ease_mode~=0 then
+        t=B.motion_time(o,ease_mode==4 and 1 or ease_mode,ease_mode==4 and ease_pick or ease_id,
+            ease_slot,ease_x1,ease_y1,ease_x2,ease_y2)
+    end
+    local start,resume=cf_freeze or 0,cf_resume or 0
+    local pause=math.max(0,resume-start)
+    if start>0 and resume==0 then t=math.min(t,start)
+    else t=t-math.min(pause,math.max(0,t-start)) end
+    if cf_reverse==1 then t=math.max(0,(o.totaltime or 0)-pause-t) end
+    local floor,ceil,abs=math.floor,math.ceil,math.abs
+    local deg=cf_axis or 0
+    local axis=math.rad(deg)
+    local ca,sa=math.cos(axis),math.sin(axis)
+    local dir=math.rad(cf_dir or 0)
+    local dx,dy=math.sin(dir),math.cos(dir)
+    local cell=math.max(10,floor(cf_size or 50))
+    local seed,mode=cf_seed or 0,cf_order or 0
+    local scramble=mode==2 or mode==5
+    local delay=(cf_delay or 200)*.001
+    local noise=math.min(100,abs(cf_noise or 20))
+    local rand=o.rand
+
+    -- Construct the smallest rotated rectangle enclosing the source. The
+    -- legacy quadrant convention is asymmetric at exact 90-degree boundaries.
+    local quadrant=deg>=0 and math.max(0,ceil(deg/90)-1) or floor((deg+360)/90)
+    local angle=math.rad(2*(deg-quadrant*90))
+    local c,s=math.cos(angle),math.sin(angle)
+    local x,y={},{}
+    local function corner(k,px,py)
+        local j=(k-1-quadrant)%4+1
+        x[j],y[j]=px,py
+    end
+    corner(1,w*c*.5,(h+w*s)*.5)
+    corner(2,-(w+h*s)*.5,h*c*.5)
+    corner(3,-w*c*.5,-(h+w*s)*.5)
+    corner(4,(w+h*s)*.5,-h*c*.5)
+    local lx=math.sqrt((x[3]-x[4])^2+(y[3]-y[4])^2)
+    local ly=math.sqrt((x[3]-x[2])^2+(y[3]-y[2])^2)
+    local nx,ny=math.max(1,ceil(lx/cell)),math.max(1,ceil(ly/cell))
+    local count=nx*ny
+    local function padded(p)
+        local d=floor(math.max(abs(p[1]-p[3]),abs(p[2]-p[4])))
+        return d+d%2
+    end
+    local rw,rh=padded(x),padded(y)
+    if rw>w or rh>h then
+        -- Pad once. Extraneous corners must sample transparency, not the
+        -- nearest border pixel. Keep host zoom and camera transforms downstream.
+        local target=o.getoption("drawtarget") or "framebuffer"
+        if o.setoption("drawtarget","tempbuffer",rw,rh)==false then return end
+        o.draw()
+        o.load("tempbuffer")
+        o.setoption("drawtarget",target)
+    end
+
+    -- The old script swapped by searching for a *value* in the current
+    -- permutation. Its inverse gives an identical shuffle in linear time.
+    local perm={}
+    if scramble or mode==3 then
+        local size=scramble and count or ny
+        local where={}
+        for i=1,size do perm[i],where[i]=i,i end
+        for i=1,size do
+            local v
+            if scramble then v=(rand(1,nx,3*i+ny,seed)-1)*ny+rand(1,ny,7*i+nx,seed)
+            else v=rand(1,ny,3*i+nx,seed) end
+            local j,old=where[v],perm[i]
+            perm[i],perm[j],where[v],where[old]=v,old,i,j
+        end
+    end
+    local function vertex(i,j)
+        local a,b=(i-1)/nx,(j-1)/ny
+        local px=(x[3]*(1-a)+x[4]*a)*(1-b)+(x[2]*(1-a)+x[1]*a)*b
+        local py=(y[3]*(1-a)+y[4]*a)*(1-b)+(y[2]*(1-a)+y[1]*a)*b
+        if mode<4 then
+            local edgeX,edgeY=i==1 or i==nx+1,j==1 or j==ny+1
+            local span=(edgeX or edgeY) and 50 or 40
+            local u,v=0,0
+            if not edgeX then u=lx/nx*rand(-span,span,rand(0,999,11*i,7*j),seed)*.01 end
+            if not edgeY then
+                local key=i==nx+1 and rand(0,999,7*i,3*j) or rand(0,999,3*i,7*j)
+                v=ly/ny*rand(-span,span,key,seed)*.01
+            end
+            px,py=px+u*ca+v*sa,py+u*sa-v*ca
+        end
+        return px,py
+    end
+    local function bounds(pair,a,b)
+        if type(pair)=="table" then a,b=tonumber(pair[1]) or a,tonumber(pair[2]) or b end
+        return math.min(a,b),math.max(a,b)
+    end
+    local ax,bx=bounds(cf_rx,-200,200)
+    local ay,by=bounds(cf_ry,-200,200)
+    local az,bz=bounds(cf_rz,100,200)
+    local verts={}
+    for serial=count,1,-1 do
+        local p,q,i,j,rank,variation
+        if scramble then
+            p,q=floor((serial-1)/ny)+1,(serial-1)%ny+1
+            local id=perm[serial]-1
+            i,j=floor(id/ny)+1,id%ny+1
+            rank,variation=serial-1,serial==count and 0 or 1
+        else
+            local row=floor((serial-1)/nx)+1
+            i,j=(count-serial)%nx+1,perm[row] or row
+            p,q=i,j
+            rank,variation=row-1,1
+            if mode==1 then
+                rank=rank-row*(row-1)/(2*ny)
+                variation=1-(2*row-1)/ny
+            end
+        end
+        local ax0,ay0=vertex(i,j)
+        local ax1,ay1=vertex(i+1,j)
+        local ax2,ay2=vertex(i+1,j+1)
+        local ax3,ay3=vertex(i,j+1)
+        local mx,my=(ax0+ax1+ax2+ax3)*.25,(ay0+ay1+ay2+ay3)*.25
+        local jitter=variation*rand(-noise,noise,3*q+7*p+count,seed)*.01
+        local dt=math.max(0,t-delay*math.max(0,rank+jitter))
+        local spread=rand(-noise,noise,5*q+13*p+count,seed)
+        if not scramble then
+            local side=2*p-nx-1
+            spread=spread*.5+(side==0 and 0 or (side<0 and -1 or 1)*(cf_scatter or 0)/math.min(p,nx+1-p))
+            p,q=q,p
+        end
+        local gravity=(cf_gravity or 500)*(scramble and serial==count and 2 or 1)
+        local px=mx+(gravity*dx+spread*abs(dy))*dt*dt*.5
+        local py=my+(gravity*dy+spread*abs(dx))*dt*dt*.5
+        local pz=-(cf_z or 100)*dt
+        local rx=math.rad(dt*rand(ax,bx,3*p+7*q+nx+ny,seed))
+        local ry=math.rad(dt*rand(ay,by,7*p+11*q+nx+ny,seed))
+        local rz=math.rad(dt*rand(az,bz,11*p+3*q+nx+ny,seed))
+        local cx,sx=math.cos(rx),math.sin(rx)
+        local cy,sy=math.cos(ry),math.sin(ry)
+        local cz,sz=math.cos(rz),math.sin(rz)
+        local function emit(u,v)
+            local xx,yy=u-mx,v-my
+            local a,b=xx*cz-yy*sz,xx*sz+yy*cz
+            verts[#verts+1]={px+a*cy,py+b*cx+a*sy*sx,pz+b*sx-a*sy*cx,u/rw+.5,v/rh+.5}
+        end
+        emit(ax0,ay0);emit(ax1,ay1);emit(ax2,ay2);emit(ax3,ay3)
+        if #verts>=4096 then o.drawpoly(verts,4,1);verts={} end
+    end
+    if #verts>0 then o.drawpoly(verts,4,1) end
+    end)()
+end
 
 if family_mode == 0 then
     return (function()
@@ -3766,6 +4077,8 @@ end
 end
 if family_mode == 1 then
     return (function()
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local sw_prog = sw_prog
 local custom_ease = ease_mode and ease_mode ~= 0
@@ -4377,6 +4690,7 @@ if family_mode == 2 then
     return (function()
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local jg_prog = jg_prog
@@ -4740,6 +5054,8 @@ if vn >= 3 then obj.drawpoly(front_verts, 3, 1.0) end
 end
 if family_mode == 3 then
     return (function()
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local dm_prog = dm_prog
 if ease_mode and ease_mode ~= 0 then

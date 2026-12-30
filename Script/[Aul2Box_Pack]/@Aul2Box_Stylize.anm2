@@ -3,16 +3,32 @@
 --label:Aul2Box\スタイル
 --filter
 --require:2003500
---select@rf_preset:プリセット=0,ランダムラスター=0,ランダム色ずれ=1,Twitch抽動=2,ランダム帯変形=3,ランダム明滅拡大=4,カスタム閾値=5,ランダム単色=6
+--select@rf_preset:プリセット=0,ランダムラスター=0,ランダム色ずれ=1,Twitch抽動=2,ランダム帯変形=3,ランダム明滅拡大=4,カスタム閾値=5,ランダム単色=6,多段モザイク=7,斜め周期ラスター=8
+--track@rf_axis:波の角度,-360,360,0,0.1
+--hide@rf_axis:rf_preset~=8
+--track@rf_amp:波の振幅,0,1000,10,1
+--hide@rf_amp:rf_preset~=8
+--track@rf_len:波長,0,1000,100,1
+--hide@rf_len:rf_preset~=8
+--track@rf_period:波の周期,-10,10,1,0.01
+--hide@rf_period:rf_preset~=8
+--track@rf_octaves:重ね数,1,10,3,1
+--hide@rf_octaves:rf_preset~=7
+--track@rf_block:基準ブロック幅,1,1000,32,1
+--hide@rf_block:rf_preset~=7
 --track@rf_th1:閾値小,0,100,50,0.5
 --hide@rf_th1:rf_preset==6
+--hide@rf_th1:rf_preset>6
 --track@rf_th2:閾値大,0,100,90,0.5
 --hide@rf_th2:rf_preset==3
 --hide@rf_th2:rf_preset==6
+--hide@rf_th2:rf_preset>6
 --track@rf_intv:切替間隔,0,2,0,0.01
 --hide@rf_intv:rf_preset==6
+--hide@rf_intv:rf_preset>6
 --track@rf_seed:シード,0,9999,1,1
 --hide@rf_seed:rf_preset==6
+--hide@rf_seed:rf_preset>6
 --group@grp_rc:振幅方向,true
 --hide@grp_rc:rf_preset>1
 --track@rf_w1:横幅小,0,1000,50,1
@@ -43,6 +59,8 @@
 --hide@rf_tw_cyc:rf_preset~=2
 --track@rf_tw_mul:揺れ倍率,1,10,3,0.1
 --hide@rf_tw_mul:rf_preset~=2
+--check@rf_tw_host:標準振動を使う,0
+--hide@rf_tw_host:rf_preset~=2
 --track@rf_tw_glow:発光閾値,0,100,50,0.5
 --hide@rf_tw_glow:rf_preset~=2
 --track@rf_tw_iro:抽動色ず,0,300,100,1
@@ -229,6 +247,34 @@
 --hide@ease_x2:ease_mode~=3
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
+--[[pixelshader@ps_angled_raster:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {float2 size; float2 axis; float amp; float wavelength; float phase;};
+float4 ps_angled_raster(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float t = dot((uv-0.5)*size, float2(-axis.y,axis.x));
+    float2 p = pos.xy - axis * amp * sin(6.28318530718*t / max(wavelength,1.0) + phase);
+    if (any(p < 0.0) || any(p >= size)) return 0;
+    return src.SampleLevel(smp, p / size, 0);
+}
+]]
+--[[pixelshader@ps_octave_mosaic:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {float2 size; float layers; float block;};
+float4 ps_octave_mosaic(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 sum = 0;
+    float gain = 0.5;
+    [loop] for (int i = 0; i < int(layers); ++i) {
+        float cell = max(1, floor(block * gain + 0.5));
+        float2 lo = floor(uv * size / cell) * cell;
+        float2 center = (lo + min(size, lo + cell)) * 0.5;
+        sum += src.SampleLevel(smp, center / size, 0) * gain;
+        gain *= 0.5;
+    }
+    return sum;
+}
+]]
 --[[pixelshader@npr_clean_raster:
 Texture2D src    : register(t0);
 SamplerState smp : register(s0);
@@ -532,8 +578,8 @@ SamplerState smp : register(s0);
 cbuffer constant0 : register(b0) {
     float alphaMul;
     float zoomMul;
-    float pad0;
-    float pad1;
+    float offsetU;
+    float offsetV;
 };
 
 float rf_flt_san(float x, float lo, float hi) {
@@ -543,7 +589,7 @@ float rf_flt_san(float x, float lo, float hi) {
 float4 ps_sty_rf_flt(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float zm = max(zoomMul, 0.01f);
     float am = saturate(alphaMul);
-    float2 suv = (uv - 0.5f) / zm + 0.5f;
+    float2 suv = (uv - 0.5f - float2(offsetU,offsetV)) / zm + 0.5f;
     float inB = (suv.x >= 0.0f && suv.x <= 1.0f && suv.y >= 0.0f && suv.y <= 1.0f) ? 1.0f : 0.0f;
     float4 c = src.SampleLevel(smp, saturate(suv), 0.0f) * inB;
     float a = rf_flt_san(c.a, 0.0f, 1.0f) * am;
@@ -610,6 +656,8 @@ float4 ps_sty_rand_mono(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
 local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
+local _heavyfx = _abgpu and _abgpu.render and _abgpu.render.effect or function(o,...) return o.effect(...) end
+local _abfield = _abgpu and _abgpu.render and _abgpu.render.procedural or function(o,...) return o.effect(...) end
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
@@ -673,7 +721,48 @@ end
 local w, h = obj.w, obj.h
 if not (raw_type(w) == "number" and raw_type(h) == "number" and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
-local preset   = safe_int(rf_preset, 0, 6, 0)
+local preset   = safe_int(rf_preset, 0, 8, 0)
+if preset == 8 then
+    if rf_amp == 0 then return end
+    local a = -math_rad(rf_axis)
+    local phase = rf_period ~= 0 and TWO_PI * (motion_time/rf_period % 1) or 0
+    if not obj.getinfo("filter") and w+rf_amp*2<=8192 and h+rf_amp*2<=8192 then
+        obj.effect("領域拡張","上",rf_amp,"下",rf_amp,"左",rf_amp,"右",rf_amp)
+        w,h = obj.getpixel()
+    end
+    _ablast(obj,"ps_angled_raster","object","object",{w,h,math_cos(a),math_sin(a),rf_amp,rf_len,phase},"copy","clamp")
+    return
+end
+if preset == 7 then
+    local octaves,block = safe_int(rf_octaves,1,10,3),safe_int(rf_block,1,1000,32)
+    -- Average tiles from the original at every octave. Never reuse a caller's tempbuffer.
+    if obj.getoption and obj.getoption("drawtarget") == "framebuffer" and w<=8192 and h<=8192
+        and obj.effect and obj.copybuffer and obj.draw and obj.setoption and obj.clearbuffer then
+        local src = "cache:aul2_rf_mosaic"
+        local blend,state = obj.getoption("blend") or "none",obj.getoption("draw_state")
+        if obj.copybuffer(src,"object")~=false then
+            local ok,done = pcall(function()
+                if obj.setoption("drawtarget","tempbuffer",w,h)==false then return false end
+                if obj.clearbuffer("tempbuffer",w,h)==false or obj.setoption("blend","add")==false then return false end
+                for i=1,octaves do
+                    if i>1 and obj.copybuffer("object",src)==false then return false end
+                    local weight = 0.5^i
+                    if obj.effect("モザイク","サイズ",math_max(1,block*weight))==false then return false end
+                    if obj.draw(0,0,0,1,weight)==false then return false end
+                end
+                return obj.copybuffer("object","tempbuffer")~=false
+            end)
+            obj.setoption("blend",blend)
+            obj.setoption("drawtarget","framebuffer")
+            if raw_type(state)=="boolean" then obj.setoption("draw_state",state) end
+            if ok and done then return end
+            obj.copybuffer("object",src)
+            if not ok then error(done,0) end
+        end
+    end
+    _ablast(obj, "ps_octave_mosaic", "object", "object", {w,h,octaves,block}, "copy", "clamp")
+    return
+end
 local th1      = safe_num(rf_th1, 0.0, 100.0, 50.0)
 local th2      = safe_num(rf_th2, 0.0, 100.0, 90.0)
 local intv     = safe_num(rf_intv, 0.0, 2.0, 0.0)
@@ -681,7 +770,8 @@ local sd       = safe_int(rf_seed, 0, 9999, 1)
 local frm      = math_floor(safe_num(motion_frame, 0.0, 1e7, 0.0))
 local cur_t    = safe_num(motion_time, 0.0, 1e6, 0.0)
 local step_key = (intv > 1e-4) and math_floor(cur_t / intv) or frm
-local is_flt   = (raw_type(obj.getinfo) == "function" and obj.getinfo("filter") == true)
+local filter_info = raw_type(obj.getinfo) == "function" and obj.getinfo("filter")
+local is_flt   = filter_info == true or filter_info == 1
 local has_fx   = (raw_type(obj.effect) == "function")
 local has_ps   = (raw_type(obj.pixelshader) == "function")
 
@@ -720,7 +810,7 @@ if preset == 0 or preset == 1 then
                 pcall(obj.effect, "色ずれ", "ずれ幅", chroma_w, "角度", 90 * (1 - dir), "type", ct)
             end
             local cyc = rf_rand_int(0, 200, -105, step_key, sd) * 0.01
-            pcall(obj.effect, "ラスター", "横幅", amp_px, "高さ", lh, "周期", cyc, "ランダム振幅", 1, "縦ラスター", dir)
+            pcall(_abfield, obj, "ラスター", "横幅", amp_px, "高さ", lh, "周期", cyc, "ランダム振幅", 1, "縦ラスター", dir)
             return
         end
         if not has_ps then return end
@@ -779,9 +869,47 @@ elseif preset == 2 then
     local tw_mul  = safe_num(rf_tw_mul, 1.0, 10.0, 3.0)
     local tw_glow = safe_num(rf_tw_glow, 0.0, 100.0, 50.0)
     local tw_iro  = safe_num(rf_tw_iro, 0.0, 300.0, 100.0)
-    if has_fx and tw_vib > 0.05 then
-        pcall(obj.effect, "振動", "X", tw_vib, "Y", tw_vib, "Z", tw_vib, "周期", tw_cyc, "ランダムに強さを変える", 1, "複雑に振動", 1)
-        pcall(obj.effect, "振動", "X", -tw_mul * tw_vib, "Y", -tw_mul * tw_vib, "Z", -tw_mul * tw_vib, "周期", tw_mul * tw_cyc, "ランダムに強さを変える", 1, "複雑に振動", 1)
+    local du,dv,z_scale=0,0,1
+    if tw_vib > 0.05 then
+        if rf_tw_host==1 or rf_tw_host==true or (is_flt and not has_ps) then
+            -- The host's layer-specific random sequence is not available to Lua.
+            if has_fx then
+                local function vibrate(amplitude,period)
+                    pcall(obj.effect,"振動","X",amplitude,"Y",amplitude,"Z",amplitude,"周期",period,
+                        "ランダムに強さを変える",1,"複雑に振動",1)
+                end
+                vibrate(tw_vib,tw_cyc)
+                vibrate(-tw_mul*tw_vib,tw_mul*tw_cyc)
+            end
+        else
+            -- Two opposing oscillations, evaluated at absolute frame time.
+            -- Smoothly interpolate seeded samples to avoid discontinuous amplitude jumps.
+            local key = sd + safe_int(obj.layer,0,100000,0)*113 + safe_int(obj.index,0,100000,0)*79
+            local function wave(t,axis)
+                local k=math_floor(t)
+                local f=t-k
+                f=f*f*(3-2*f)
+                local a,b=h01_rf(k,axis,key),h01_rf(k+1,axis,key)
+                return 2*(a+(b-a)*f)-1
+            end
+            local function shake(axis)
+                local x=frm*2/tw_cyc
+                local y=x/tw_mul
+                local first=wave(x,axis)*.75+wave(x*2,axis+13)*.25
+                local second=wave(y,axis)*.75+wave(y*2,axis+13)*.25
+                return tw_vib*(first-tw_mul*second)
+            end
+            local dx,dy,dz=shake(1),shake(2),shake(3)
+            if is_flt then
+                -- A filter has no 3D transform. Fold the displacement and
+                -- perspective scale into the existing final zoom pass.
+                local focal=math_max(w,h)*1.2071067812
+                z_scale=math_max(.25,math_min(4,focal/math_max(focal*.25,focal+dz)))
+                du,dv=dx*z_scale/w,dy*z_scale/h
+            else
+                obj.ox,obj.oy,obj.oz=(obj.ox or 0)+dx,(obj.oy or 0)+dy,(obj.oz or 0)+dz
+            end
+        end
     end
     local l = rf_rand_int(0, 100, -200, step_key, sd)
     if l > th1 then
@@ -807,10 +935,13 @@ elseif preset == 2 then
             end
             if not is_flt then
                 obj.zoom = math_max(0.01, math_min(100.0, safe_num(obj.zoom, 0.01, 100.0, 1.0) + a * 0.02))
-            elseif has_ps then
-                _ablast(obj,"ps_sty_rf_flt", "object", "object", { 1.0, 1.0 + a * 0.02, 0.0, 0.0 }, "copy", "clamp")
+            else
+                z_scale=z_scale*(1.0+a*0.02)
             end
         end
+    end
+    if is_flt and has_ps and (du~=0 or dv~=0 or z_scale~=1) then
+        _ablast(obj,"ps_sty_rf_flt","object","object",{1.0,z_scale,du,dv},"copy","clamp")
     end
 elseif preset == 3 then
     -- Preset 3: Clean Mirror-Protected Random Band & Block-Wave Deformation
@@ -913,21 +1044,21 @@ elseif preset == 5 then
     end
     local selected = safe_int(rf_filter, 0, 11, 0)
     if selected == 1 then
-        obj.effect("ぼかし", "範囲", math_min(2000, math_max(0, safe_num(rf_fx1_range, 0, 2000, 15) * gain)), "縦横比", safe_num(rf_fx1_aspect, -100, 100, 0))
+        _heavyfx(obj,"ぼかし", "範囲", math_min(2000, math_max(0, safe_num(rf_fx1_range, 0, 2000, 15) * gain)), "縦横比", safe_num(rf_fx1_aspect, -100, 100, 0))
     elseif selected == 2 then
-        obj.effect("方向ブラー", "範囲", math_min(2000, math_max(0, safe_num(rf_fx2_range, 0, 2000, 15) * gain)), "角度", safe_num(rf_fx2_angle, -360, 360, 0))
+        _heavyfx(obj,"方向ブラー", "範囲", math_min(2000, math_max(0, safe_num(rf_fx2_range, 0, 2000, 15) * gain)), "角度", safe_num(rf_fx2_angle, -360, 360, 0))
     elseif selected == 3 then
-        obj.effect("放射ブラー", "範囲", math_min(2000, math_max(0, safe_num(rf_fx3_range, 0, 2000, 15) * gain)), "X", safe_num(rf_fx3_x, -4096, 4096, 0), "Y", safe_num(rf_fx3_y, -4096, 4096, 0))
+        _heavyfx(obj,"放射ブラー", "範囲", math_min(2000, math_max(0, safe_num(rf_fx3_range, 0, 2000, 15) * gain)), "X", safe_num(rf_fx3_x, -4096, 4096, 0), "Y", safe_num(rf_fx3_y, -4096, 4096, 0))
     elseif selected == 4 then
-        obj.effect("レンズブラー", "範囲", math_min(2000, math_max(0, safe_num(rf_fx4_range, 0, 2000, 15) * gain)))
+        _heavyfx(obj,"レンズブラー", "範囲", math_min(2000, math_max(0, safe_num(rf_fx4_range, 0, 2000, 15) * gain)))
     elseif selected == 5 then
-        obj.effect("境界ぼかし", "範囲", math_min(2000, math_max(0, safe_num(rf_fx5_range, 0, 2000, 15) * gain)), "縦横比", safe_num(rf_fx5_aspect, -100, 100, 0))
+        _heavyfx(obj,"境界ぼかし", "範囲", math_min(2000, math_max(0, safe_num(rf_fx5_range, 0, 2000, 15) * gain)), "縦横比", safe_num(rf_fx5_aspect, -100, 100, 0))
     elseif selected == 6 then
         obj.effect("モザイク", "サイズ", math_min(1000, math_max(1, safe_num(rf_fx6_size, 1, 1000, 24) * gain)))
     elseif selected == 7 then
         obj.effect("色ずれ", "ずれ幅", math_min(1000, math_max(0, safe_num(rf_fx7_offset, 0, 1000, 15) * gain)), "角度", safe_num(rf_fx7_angle, -360, 360, 0))
     elseif selected == 8 then
-        obj.effect("発光", "強さ", math_min(500, math_max(0, safe_num(rf_fx8_strength, 0, 500, 50) * gain)), "拡散", safe_num(rf_fx8_spread, 0, 500, 30), "しきい値", safe_num(rf_fx8_threshold, 0, 100, 20))
+        _heavyfx(obj,"発光", "強さ", math_min(500, math_max(0, safe_num(rf_fx8_strength, 0, 500, 50) * gain)), "拡散", safe_num(rf_fx8_spread, 0, 500, 30), "しきい値", safe_num(rf_fx8_threshold, 0, 100, 20))
     elseif selected == 9 then
         obj.effect("ラスター", "横幅", math_min(1000, math_max(0, safe_num(rf_fx9_width, 0, 1000, 35) * gain)), "高さ", safe_num(rf_fx9_row, 1, 400, 5), "周期", safe_num(rf_fx9_cycle, 0.1, 100, 1))
     elseif selected == 10 then
@@ -949,27 +1080,13 @@ elseif preset == 5 then
     if p2 == "未設定" then p2 = "" end
     if p3 == "未設定" then p3 = "" end
 
-    local k1, val1, k2, val2, k3, val3 = nil, nil, nil, nil, nil, nil
-    local n_pairs = 0
-    if p1 ~= "" then n_pairs = n_pairs + 1; k1, val1 = p1, v1 end
-    if p2 ~= "" then
-        n_pairs = n_pairs + 1
-        if n_pairs == 1 then k1, val1 = p2, v2 else k2, val2 = p2, v2 end
-    end
-    if p3 ~= "" then
-        n_pairs = n_pairs + 1
-        if n_pairs == 1 then k1, val1 = p3, v3 elseif n_pairs == 2 then k2, val2 = p3, v3 else k3, val3 = p3, v3 end
-    end
-
-    if n_pairs == 0 then
-        pcall(obj.effect, fname)
-    elseif n_pairs == 1 then
-        pcall(obj.effect, fname, k1, val1)
-    elseif n_pairs == 2 then
-        pcall(obj.effect, fname, k1, val1, k2, val2)
-    else
-        pcall(obj.effect, fname, k1, val1, k2, val2, k3, val3)
-    end
+    -- Preserve order and arity for third-party filters. render.effect
+    -- already forwards rejected signatures to the original object once.
+    local args={}
+    if p1~="" then args[1],args[2]=p1,v1 end
+    if p2~="" then args[#args+1],args[#args+2]=p2,v2 end
+    if p3~="" then args[#args+1],args[#args+2]=p3,v3 end
+    pcall(obj.effect,fname,unpack(args))
 else
     -- Preset 6: Authentic [rikky] Random Monocolorization (frame-stepped vivid/palette/luma-preserving tint)
     if not has_ps then return end
@@ -5346,7 +5463,7 @@ end
 --hide@tt_keepc:tt_mode~=0
 --group@grp_cmyk:印刷版設定,true
 --hide@grp_cmyk:tt_mode~=1
---select@ht_plate:版方式=0,CMYK4版=0,RGB3版=1,3色特色=2,新聞印刷=3
+--select@ht_plate:版方式=0,CMYK4版=0,RGB3版=1,3色特色=2,新聞印刷=3,CMY3版=4
 --hide@ht_plate:tt_mode~=1
 --track@ht_plate_shift:版ずれ,0,40,0,0.2
 --hide@ht_plate_shift:tt_mode~=1
@@ -6108,8 +6225,8 @@ if mode == 0 then
 elseif mode == 1 or mode == 2 then
     local ht_m = 0
     if mode == 1 then
-        local pl = safe_int(ht_plate, 0, 3, 0)
-        ht_m = (pl == 0) and 0 or ((pl == 1) and 3 or ((pl == 2) and 4 or 5))
+        local pl = safe_int(ht_plate, 0, 4, 0)
+        ht_m = (pl == 0) and 0 or ((pl == 1) and 3 or ((pl == 3) and 5 or 4))
     else
         ht_m = (safe_int(ht_mono_type, 0, 1, 0) == 1) and 2 or 1
     end
@@ -6117,6 +6234,10 @@ elseif mode == 1 or mode == 2 then
     local s2r, s2g, s2b = hex_to_rgb(ht_spot2)
     local s3r, s3g, s3b = hex_to_rgb(ht_spot3)
     local m00, m01, m02, m10, m11, m12, m20, m21, m22 = solve_spot_pinv(s1r, s1g, s1b, s2r, s2g, s2b, s3r, s3g, s3b)
+    if mode == 1 and ht_plate == 4 then
+        s1r,s1g,s1b,s2r,s2g,s2b,s3r,s3g,s3b = 0,1,1,1,0,1,1,1,0
+        m00,m01,m02,m10,m11,m12,m20,m21,m22 = 1,0,0,0,1,0,0,0,1
+    end
     _ablast(obj,"ps_tt_halftone", "object", "object", {
         w, h,
         ht_m,
@@ -8479,7 +8600,7 @@ end
 --group@grp_cmyk:印刷版設定,true
 --hide@grp_cmyk:family_mode~=4
 --hide@grp_cmyk:tt_mode~=1
---select@ht_plate:版方式=0,CMYK4版=0,RGB3版=1,3色特色=2,新聞印刷=3
+--select@ht_plate:版方式=0,CMYK4版=0,RGB3版=1,3色特色=2,新聞印刷=3,CMY3版=4
 --hide@ht_plate:family_mode~=4
 --hide@ht_plate:tt_mode~=1
 --track@ht_plate_shift:版ずれ,0,40,0,0.1
@@ -8603,7 +8724,6 @@ if family_mode == 0 then
     return (function()
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_floor = math.floor
@@ -8913,6 +9033,7 @@ if family_mode == 4 then
     return (function(tt_mode,tt_bands,tt_pat,tt_count,tt_fit,tt_blend,tt_src1,tt_img1,tt_layer1,tt_src2,tt_img2,tt_layer2)
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_abs   = math.abs
@@ -9088,8 +9209,8 @@ if mode == 0 then
 elseif mode == 1 or mode == 2 then
     local ht_m = 0
     if mode == 1 then
-        local pl = safe_int(ht_plate, 0, 3, 0)
-        ht_m = (pl == 0) and 0 or ((pl == 1) and 3 or ((pl == 2) and 4 or 5))
+        local pl = safe_int(ht_plate, 0, 4, 0)
+        ht_m = (pl == 0) and 0 or ((pl == 1) and 3 or ((pl == 3) and 5 or 4))
     else
         ht_m = (safe_int(ht_mono_type, 0, 1, 0) == 1) and 2 or 1
     end
@@ -9097,6 +9218,10 @@ elseif mode == 1 or mode == 2 then
     local s2r, s2g, s2b = hex_to_rgb(ht_spot2)
     local s3r, s3g, s3b = hex_to_rgb(ht_spot3)
     local m00, m01, m02, m10, m11, m12, m20, m21, m22 = solve_spot_pinv(s1r, s1g, s1b, s2r, s2g, s2b, s3r, s3g, s3b)
+    if mode == 1 and ht_plate == 4 then
+        s1r,s1g,s1b,s2r,s2g,s2b,s3r,s3g,s3b = 0,1,1,1,0,1,1,1,0
+        m00,m01,m02,m10,m11,m12,m20,m21,m22 = 1,0,0,0,1,0,0,0,1
+    end
     _ablast(obj,"ps_tt_halftone@質感トゥーン@Aul2Box_Stylize", "object", "object", {
         w, h,
         ht_m,

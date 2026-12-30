@@ -78,7 +78,8 @@ inline int inner_clip_groups(FILTER_PROC_VIDEO* video,OBJECT_HANDLE bridge,int m
     const bool bounded=edit.info && video->scene && edit.info->scene_id==video->scene->id &&
                        edit.info->layer_max>=media_layer;
     int next=media_layer, previous=media_layer;
-    for (int i=0;i<16;++i) {
+    // Each ancestor occupies a different row above the media.
+    for (int i=0;i<media_layer && i<last_clip_layer;++i) {
         auto h=video->get_group_control_object(i);
         if (!h) return -1;
         if (h==bridge) return i;
@@ -222,10 +223,14 @@ inline bool needs_host_clip(FILTER_PROC_VIDEO* video, OBJECT_HANDLE media=nullpt
     if (bridge && !nested) return bridge!=obj.handle && bridge!=media && marked(bridge);
     if (obj.is_group_target()) {
         if (!video->get_group_control_object) return true;
-        for (int i = 0; i < 16; ++i) {
+        int below=obj.layer;
+        for (int i = 0; i <= obj.layer; ++i) {
             auto group = video->get_group_control_object(i);
             if (!group) return i == 0;
-            if (clipped_control(group)) return true;
+            if (!edit.get_object_layer_frame || marked(group)) return true;
+            const int row=edit.get_object_layer_frame(group).layer;
+            if (row<0 || row>=below || upper_mask(row)) return true;
+            below=row;
         }
         return true; // Do not assume there are no more ancestors.
     }

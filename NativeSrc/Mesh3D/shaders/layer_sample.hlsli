@@ -77,7 +77,10 @@ float4 camera_sample(Texture2D<float4> tex, float2 uv, float2 dx, float2 dy, flo
 float4 camera_rectangle(Texture2D<float4> tex,float2 center,float4 bounds,float4 pose,float2 dims) {
     float4 snapped=round(bounds*256.0)*(1.0/256.0);
     if (any(center<snapped.xy) || any(center>=snapped.zw)) return 0;
-    return camera_sample(tex,(center-bounds.xy)*pose.xy,float2(pose.x,0),float2(0,pose.y),dims,pose.w);
+    // Interpolate from the same snapped edges as the coverage test.
+    // A collapsed extent has already failed the half-open test above.
+    float2 uvStep=rcp(snapped.zw-snapped.xy);
+    return camera_sample(tex,(center-snapped.xy)*uvStep,float2(uvStep.x,0),float2(0,uvStep.y),dims,pose.w);
 }
 
 float4 projected_sample(Texture2D<float4> tex,SamplerState filtering,float2 center,float2 screen,

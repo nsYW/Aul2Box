@@ -1,0 +1,545 @@
+id,review,variant,offline,optional,reference,setup,frames,calls,ref_sha256,v2_steps
+31,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,6abda48bbdede607ffa20e69f2bb2a297a898dbd91095d304c31d9ac00c66340,1
+31,0,default,ok,,AviUtl1,fixture,2,5,c5927008d1d5bf8516d58b5e592be49966a6e05b32f0486ed369bcb979d81170,1
+45,1,changed,ok,external.rikky_module,AviUtl1,fixture,2,4,44ce3b245c5749badbd33c3e5bd88d82a20b0c18b705e646fefebb2a2bdfa0f7,1
+45,1,default,ok,external.rikky_module,AviUtl1,fixture,2,5,af274b3d451d7b9172e203d3096dff704ba1d99fd731c598e032ddd466575bb4,1
+51,1,changed,ok,external.rikky_module,AviUtl1,fixture,2,4,9497291c0f9681346ff30959023846e29b7612905789b89610d912f02a4c547b,1
+51,1,default,ok,external.rikky_module,AviUtl1,fixture,2,4,c7f7ee7471c9d8b8e9af3c37bd1996127e97c85dd991d3b11659fa3cd6484f8a,1
+52,0,changed,ok,external.rikky_module,AviUtl1,fixture,2,4,63a871ea7bfe177f258680e0359b3f9d4df9746a655da1a071712f7b73ba1cb3,1
+52,0,default,ok,external.rikky_module,AviUtl1,fixture,2,4,d34a14d4b8f286a749def73e45c5436afefb275d550586d9f42d906ff2eddcc7,1
+56,1,changed,"[string ""parent""]:101: attempt to call field 'audiobuffer' (a nil value)",external.rikky_module,AviUtl1,audio from repaired #57,2,4,5ed45b2c8430ad359bd4ef82ea7e875be3803785a09bf24e69e8a6ca2615b096,1
+56,1,default,"[string ""parent""]:101: attempt to call field 'audiobuffer' (a nil value)",external.rikky_module,AviUtl1,audio from repaired #57,2,5,bfa942842255ee449628b190b817d0f0e35522d8cfec1af28e5688691c2f598c,1
+57,0,changed,"[string ""section""]:101: attempt to call field 'audiobuffer' (a nil value)",external.rikky_module,AviUtl1,test-copy repair,2,4,5ed45b2c8430ad359bd4ef82ea7e875be3803785a09bf24e69e8a6ca2615b096,1
+57,0,default,"[string ""section""]:101: attempt to call field 'audiobuffer' (a nil value)",external.rikky_module,AviUtl1,test-copy repair,2,5,bfa942842255ee449628b190b817d0f0e35522d8cfec1af28e5688691c2f598c,1
+85,0,changed,"[string ""section""]:14: attempt to call field 'darw' (a nil value)",,AviUtl1,test-copy repair,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+85,0,default,"[string ""section""]:14: attempt to call field 'darw' (a nil value)",,AviUtl1,test-copy repair,2,5,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+98,0,changed,external:extbuffer,external.extbuffer,AviUtl1,fixture,2,4,de0a51a68d7efea5635f0a3e9bc0bc30efb5db19a3816c4c4384197a934ac49b,1
+98,0,default,external:extbuffer,external.extbuffer,AviUtl1,fixture,2,5,eb9c331e1b871f82573cc96b3876ca13821b3369d14b395e3c10af149dde5c1c,1
+111,0,changed,external:extbuffer,external.extbuffer,AviUtl1,test-copy repair,2,4,8e5b324d4fb3e2c85200914b52c052812f6850e37e198a575e7567f4ef933d6b,1
+111,0,default,external:extbuffer,external.extbuffer,AviUtl1,test-copy repair,2,4,2108a0ada8d13d1c4479e4b6f5c138f94fe6f48c1b430f144b795ac0b4751305,1
+116,1,changed,external:extbuffer,external.extbuffer,AviUtl1,fixture,2,4,5b532b7a714c245577d27082cfae3995670299a6e8dcc9f5052a0166cc7fdd60,1
+116,1,default,external:extbuffer,external.extbuffer,AviUtl1,fixture,2,4,1ebb9d993ad556eda515a3f73989c0df765427b5464b5bd1495a6ccba3f34857,1
+117,0,changed,external:fan_clipping,external.fan_clipping,AviUtl1,fixture,2,4,3fda3c3c4225dcb62a3157d68cde21bd106b1a2c6f07fa0687e8c34cb0084d2f,1
+117,0,default,external:fan_clipping,external.fan_clipping,AviUtl1,fixture,2,4,beb8127d9ba280b4a1592da5c3d26e841ea59c27f6f34511d62c43780084285a,1
+119,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,50d593c8f408287f3a8122508f2d2b79a6a9dd875d9ee43e79cc14152831665c,1
+119,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+125,0,changed,"[string ""CHAP_93""]:1384: attempt to index global 'rikky_module' (a nil value)",external.rikky_module,AviUtl1,test-copy repair,2,4,ec6b7269115f2327fd287fe1d77f4e5d923ecba1f8d058e7779c29cf0dc9fbd2,1
+125,0,default,"[string ""CHAP_93""]:1384: attempt to index global 'rikky_module' (a nil value)",external.rikky_module,AviUtl1,test-copy repair,2,4,23cd8ff55db23520c8fce8db37cfbafa11756e7654b23a26d7f6c8bf0065c7b4,1
+128,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+128,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+129,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+129,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+131,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+131,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+139,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+139,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+140,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+140,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+141,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,951ef6b0cde6d72bc104df2037238ca6e7a2cda4c51a4c7494b5dcd2729b38c1,1
+141,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+142,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,948b31380341351fd5134e2f2fa9288dc924c86fd14ef2f7172883a58a01d27f,1
+142,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+143,1,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+143,1,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+147,0,changed,external:fan_clipping,external.fan_clipping,AviUtl1,fixture,2,4,e12bb0ba899dc1c6d47849c9d82a40c84aea6e743c763d540162702dc6d2167b,1
+147,0,default,external:fan_clipping,external.fan_clipping,AviUtl1,fixture,2,4,a01e19859066a2b817ab0fd49efa447707456b39c36263626bcd764c8cac2665,1
+151,0,changed,external:gradationmapping,external.gradationmapping,AviUtl1,fixture,2,4,53a829446796ac2472fed31c24c119e74915676d7972cb0de017ffad530ef210,1
+151,0,default,external:gradationmapping,external.gradationmapping,AviUtl1,fixture,2,5,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+152,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+152,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+153,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,6dd4adf3a5c8d2ca91afb088260e48f18dbc65977daeaacd158a10b25005461a,1
+153,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+156,1,changed,ok,,AviUtl1,test-copy repair,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+156,1,default,"[string ""section""]:25: attempt to perform arithmetic on local 'vY' (a nil value)",,AviUtl1,test-copy repair,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+157,0,changed,"[string ""parent""]:25: attempt to perform arithmetic on local 'vY' (a nil value)",,AviUtl1,fixture,2,4,589cc8ac7050b7a736db1ba796fb92e62a67f01fd59bd9bd82df72b7e9ff63b2,1
+157,0,default,"[string ""parent""]:25: attempt to perform arithmetic on local 'vY' (a nil value)",,AviUtl1,fixture,2,4,961dff760df5182b0cc7d93777b8c3d2eba538ba38c774e217fa3e1569862324,1
+160,0,changed,"[string ""section""]:95: attempt to index field 'range' (a nil value)",,AviUtl1,test-copy repair,2,4,0b949c6b8c4dbfb33c29a32f7fe192e848b3e82914cbd138d5ca8bb203c5e3b9,1
+160,0,default,"[string ""section""]:95: attempt to index field 'range' (a nil value)",,AviUtl1,test-copy repair,2,4,ded0a29d850741fd837a2a336a77aa4affc9ca05b916df4c21967bf857aad387,1
+161,0,changed,ok,,AviUtl1,fixture,2,4,0a59be72ce8590bf5f1663eadf0116f306d16b415de498fdb7e2d3ae1d9a7fbc,1
+161,0,default,ok,external.rikky_module,AviUtl1,fixture,2,4,6701e45031d0a886524e12f5126e2173bdc10777d0cf58071dc55e50b5405ebf,1
+162,0,changed,ok,,AviUtl1,fixture,2,4,ed181c586d0f4521ed3ce01b4b433e414ba64a4b71443fac17b4e216369465ac,1
+162,0,default,ok,external.rikky_module,AviUtl1,fixture,2,4,f3e7cb01399b11e2d50284c0ca72035abdf8c8d6846eed6be6d7e56305fe24f9,1
+164,0,changed,ok,external.rikky_module,AviUtl1,fixture,2,4,4e69ba1502fe19b8dfbba44ab95061ecc633feb7cd01e0b310399d41d4a93831,1
+164,0,default,ok,external.rikky_module,AviUtl1,fixture,2,4,91946e262444de6d4cf0df5dadfed557178711f073851548ad50c2cd17e8bd80,1
+165,0,changed,ok,,AviUtl1,fixture,2,4,1303fc7de779bc089439b953a179fb561bd0bb0cbfb3d88928de2cddb89070ff,1
+165,0,default,ok,external.rikky_module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+166,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+166,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,590459de33ba810ddcc2fcf9a9933ee26dc62d4f52cc703be02ffe14a75011a5,1
+167,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+167,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,d0c1716b6ade722e420135e019da0ea8f77392d55090bdeeea34e09ab9e41a29,1
+168,1,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+168,1,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,00de96ef04d65a307f6aef1686fee359b6d578f457bd899b8d4a238fb0c5c3af,1
+170,1,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,a730a4cb8c8ca1906c10436ab0c68a47c56a16d500b671eb94ae173794aa4bf4,1
+170,1,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,443e5f03e87bd6cc7d50d474f57ed8d938fff3249677eb70c554af29c0e3358a,1
+171,0,changed,external:UVmapping,external.UVmapping,AviUtl1,fixture,2,4,8ad780af14a771885b13c537ca1e15b6da7ae8e8a388c6be3971e87a44801123,1
+171,0,default,external:UVmapping,external.UVmapping,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+172,1,changed,external:UVmapping,external.UVmapping,AviUtl1,fixture,2,4,8ad780af14a771885b13c537ca1e15b6da7ae8e8a388c6be3971e87a44801123,1
+172,1,default,external:UVmapping,external.UVmapping,AviUtl1,fixture,2,5,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+173,0,changed,external:UVmapping,external.UVmapping,AviUtl1,fixture,2,4,491adebc04de75d8aa8e31559ff722227335d1a6199ee370d411ad3a84fb8e29,1
+173,0,default,external:UVmapping,external.UVmapping,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+176,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+176,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,5,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+177,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+177,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+178,1,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+178,1,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+179,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,5c89a8b69635d8d9f53596b1af5562413bb91293091a9afd8e60fda5412b43e5,1
+179,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,5c89a8b69635d8d9f53596b1af5562413bb91293091a9afd8e60fda5412b43e5,1
+180,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+180,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+181,1,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+181,1,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+182,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+182,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+183,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+183,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+185,0,changed,ok,"external.imageLoader,external.rikky_module",AviUtl1,test-copy repair,2,4,c6c5ac888a997c86e39d99aecbad72866e459b2ba0de61d2a8510e918323fad5,1
+185,0,default,ok,"external.imageLoader,external.rikky_module",AviUtl1,test-copy repair,2,5,c6d82bbbb19af991f9c16e42ab8ffaba93d0093765e4a39e5a1fc82c90b1f6bc,1
+186,0,changed,ok,external.rikky_module,AviUtl1,fixture,2,16,6d4b0a8d353d0c53f80397a97758dfe8a12f3dd880d9e000bd4db778e410ad81,1
+186,0,default,ok,external.rikky_module,AviUtl1,fixture,2,16,96bb9d6e81b3b2c6b2da3806afd1400351c9c924db18b583d2735b08b7e4dc3f,1
+188,1,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,b6cb2ecf4bba31526aef701713c90245069b3a4ff11844945c4c66b373beb0eb,1
+188,1,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,5,460a688d57e54a0a547995f5ef16059bc7d70dc4dff2afef9ebceffa39bdc8ab,1
+190,1,changed,external:Modulator,external.Modulator,AviUtl1,fixture,2,4,9352d9c2eb5987515ab0d809889ddcc73ee21ac9f261520ccf508597959a34c2,1
+190,1,default,external:Modulator,external.Modulator,AviUtl1,fixture,2,4,b9eb55f25402d98fd05ea045c0c4bc35625ccbd72f8ef5c76e62bcf0b0b7024f,1
+191,0,changed,external:PixelSorter_s,external.PixelSorter_s,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+191,0,default,external:PixelSorter_s,external.PixelSorter_s,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+193,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,71d605a070d2c3b14ba4ffe282055e49c9f9031e1d0858e1f14770750100d7f1,1
+193,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+200,0,changed,external:rikky_tekisuto,external.rikky_tekisuto,AviUtl1,fixture,2,24,cabe795039194e26b0438656549a0a2530ffa453409f8c668fc1ff133beae62e,1
+200,0,default,external:rikky_tekisuto,external.rikky_tekisuto,AviUtl1,fixture,2,30,6be2aecd5fad1b27cd33a45bb92f6813c748eab6eb63b2f55c0e28cf127207a0,1
+201,0,changed,external:rikky_tekisuto,external.rikky_tekisuto,AviUtl1,fixture,2,16,a6235c28067ec0a650bf6cbf1d70dab741616a16c406182037fb7d3dc8e0b54d,1
+201,0,default,external:rikky_tekisuto,external.rikky_tekisuto,AviUtl1,fixture,2,16,68153e27668e0140373ca1f98d4d2fc857de93cebca603d40d6fc33835ad44b6,1
+202,0,changed,external:rikky_tekisuto,external.rikky_tekisuto,AviUtl1,fixture,2,16,b469c1d7d56b3e5cc9207b06331782f04d0fd43c6d0da3ae4a6ca8f63b8f00f4,1
+202,0,default,external:rikky_tekisuto,external.rikky_tekisuto,AviUtl1,fixture,2,16,a54ab7be8f814b6dc3109468372a2a2b4b13b61ff0ac9be3ad8289116bad3f1e,1
+203,0,changed,external:rikky_tekisuto,external.rikky_tekisuto,AviUtl1,fixture,100,200,24429ab89b6426a7679a37b5dfc3bc464b6d19c553eef1d96085fac125407b26,1
+203,0,default,external:rikky_tekisuto,external.rikky_tekisuto,AviUtl1,fixture,100,201,94a34dfbdc531fe5c0eb65146639aaff657b750a7c182d8d21d621cb4bebbaec,1
+204,0,changed,"[string ""previous""]:68: attempt to index global 'rikky_module' (a nil value)",,AviUtl1,fixture,2,16,db6efcaae6b776ad65a0a947d484bad7fce2a03690d9f83f42df3a865be66c5e,1
+204,0,default,"[string ""section""]:68: attempt to index global 'rikky_module' (a nil value)",,AviUtl1,fixture,2,16,db6efcaae6b776ad65a0a947d484bad7fce2a03690d9f83f42df3a865be66c5e,1
+205,0,changed,"[string ""previous""]:32: attempt to index global 'rikky_module' (a nil value)",,AviUtl1,fixture,2,16,db6efcaae6b776ad65a0a947d484bad7fce2a03690d9f83f42df3a865be66c5e,1
+205,0,default,"[string ""section""]:32: attempt to index global 'rikky_module' (a nil value)",,AviUtl1,fixture,2,16,db6efcaae6b776ad65a0a947d484bad7fce2a03690d9f83f42df3a865be66c5e,1
+206,0,changed,external:kakeami,external.kakeami,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+206,0,default,external:kakeami,external.kakeami,AviUtl1,fixture,2,5,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+207,0,changed,external:kakeami,external.kakeami,AviUtl1,64x64 RGB / OMP_NUM_THREADS=1,2,4,d2e17e42d519283d09e37152ca9cd8491c1e216cfe23e303d1f6bf4adeb8992d,1
+207,0,default,external:kakeami,external.kakeami,AviUtl1,64x64 RGB / OMP_NUM_THREADS=1,2,5,76f88c1217134097b86e2b74efe0d1f5374b8ae2b357629431162bdf86aadcd3,1
+208,1,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,325b450a4b9ba391510327feba1156801809e6f723f78d547457b4e80e2772e7,1
+208,1,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,97864fb9d07e4af1b4385b53708847de3123ed70892b5e40b14708989f77b12d,1
+209,1,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,07aa4dab31b9a0b91ff491ebfa0062a13aeb9995c0f87ace6d53030f28e97f9a,1
+209,1,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,389de9ce3cb64757313ada9bb4c6139fcf414eb28bcbf5afd0c6eec6280c09f6,1
+210,1,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,172,344,41663ccd30dfeb75d3dc7bc1f9e24cff7c0dec2dbd9c0cec3b63d4e0ca0ec15d,1
+210,1,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,172,345,9299c03adb5ca560fa3b2f7cedb18a825533792d7017aed6b5dfd518f244a2cf,1
+211,1,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,172,344,41a14b242cfc89d746de32ec4da4826665ded6bfa6484689daf6a6443a65ad12,1
+211,1,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,172,345,9d30cff1cde33a15d4c70e546462f391e98f47297137f795b4c22f7e4ac6a782,1
+212,1,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,172,344,a3a6fd2699597f782cfa4760eb86729059fae89de8068ff637b55058cd51bbc3,1
+212,1,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,172,345,e1f52e522099c9d8d30cd7b31e8ff4ff49aa50842fdacc5ba91fa954dea4a814,1
+213,1,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,6b11ebca250f44cfb6006f31a184cc3899f622cf8a25fe32f4511c434875b78e,1
+213,1,default,ok,,AviUtl1,fixture,2,4,f19f4b49a4286419a5002e84f991cab0d6a1b662a2d5d1df597fa76879370b59,1
+214,1,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,6556221adf7ae304cb9eeacad795d56601e4083fcc3ee366101c8b1144feff17,1
+214,1,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,69b5d85176584c40a1ed7e5e30c5cbcf430949010d5bd13e788fccbd4091fa02,1
+215,1,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,e8590886e5e6a078f5907925cd59e813bce8c864e9ed0b87dafe9435b47ca85b,1
+215,1,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,ec68e489dfb9b26b115f34bffd7373038e6e9aa49d7421938b37db20fa5bd85e,1
+236,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+236,0,default,ok,,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+249,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,3a3e55d55914dc3d75890e202100d46d69de7efc96a982ae1646903444761124,1
+249,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,1adc99acaf41ca1bd72eb1a1b473c9cc30018536666d1b5efda17b9409fa265c,1
+250,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,877f4848d0cc076cc9f5063c0a2de2e4067900c52176210707af80a868bb918a,1
+250,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+259,0,changed,ok,external.rikky_module,AviUtl1,fixture,2,4,7e90bb8a214cc5ee99f8ef7765f3e2909bf6b63053c92792ec3ab102bcb7b167,1
+259,0,default,ok,external.rikky_module,AviUtl1,fixture,2,4,03bf6466b9969cad8e272429f0a19f4efecdf0593c25cef904ae31702bb0d7b5,1
+260,0,changed,ok,external.rikky_module,AviUtl1,fixture,2,4,3cb5489c125e3232d5114a129a17d2a1e3e1fae03f414910cc6333571a159ac8,1
+260,0,default,ok,external.rikky_module,AviUtl1,fixture,2,4,87b217fd4e1e66791c4212af5dd24c60511ff011c86895908fc6a18c78ce394b,1
+263,0,changed,"[string ""previous""]:34: attempt to index global 'rikky_module' (a nil value)",,AviUtl1,test-copy repair,2,16,f2c5d6db5219307f1c1abe4e5190d520b0a73356b6a779f32468f0bfb84783cf,1
+263,0,default,"[string ""section""]:34: attempt to index global 'rikky_module' (a nil value)",,AviUtl1,test-copy repair,2,16,eea5c137cc064ce0c506c5f25f9da332d6473631cf984e9a134342cb92e9927c,1
+264,0,changed,"[string ""section""]:35: attempt to index global 'rikky_module' (a nil value)",,AviUtl1,test-copy repair,2,16,fb97fe835db88a385b8785472f9b9d684ed88f8d753884ce204a9ee44d59aeb4,1
+264,0,default,"[string ""section""]:35: attempt to index global 'rikky_module' (a nil value)",,AviUtl1,test-copy repair,2,16,80851ad5a2788207bd13fa0782e450ff4beed0137e4a669d535a80b14d11f6dc,1
+265,0,changed,"[string ""previous""]:49: attempt to index global 'GRADATION_ABC' (a nil value)",,AviUtl1,fixture,2,16,65dd999ee58232d1e3236e1e33211015b07d936e0e53d6af6f9f74948d4640cc,1
+265,0,default,ok,,AviUtl1,fixture,2,16,5d784e73d53f74fba68f7152991a04aab3e27e4576139c0483d8434ee26688cf,1
+268,0,changed,external:aviutl_puppet,external.aviutl_puppet,AviUtl1,fixture,6,12,b34860e0385c307a65c096dc0656048eecdf5d6896f6d8273faf330c06593cea,1
+268,0,default,external:aviutl_puppet,external.aviutl_puppet,AviUtl1,fixture,6,13,19e03a14efec56781bf9ede1fd1d8c4c84c5509cc843562f22a261032b3dd111,1
+269,0,changed,external:aviutl_puppet,external.aviutl_puppet,AviUtl1,fixture,6,12,ec4515741a3e9903cd7b9ae86af1d34661744c58b5c2d85273a03f14644b6940,1
+269,0,default,external:aviutl_puppet,external.aviutl_puppet,AviUtl1,fixture,6,12,ec4515741a3e9903cd7b9ae86af1d34661744c58b5c2d85273a03f14644b6940,1
+270,0,changed,external:aviutl_puppet,external.aviutl_puppet,AviUtl1,fixture,6,12,ec4515741a3e9903cd7b9ae86af1d34661744c58b5c2d85273a03f14644b6940,1
+270,0,default,external:aviutl_puppet,external.aviutl_puppet,AviUtl1,fixture,6,12,ec4515741a3e9903cd7b9ae86af1d34661744c58b5c2d85273a03f14644b6940,1
+271,0,changed,external:aviutl_puppet,external.aviutl_puppet,AviUtl1,fixture,6,12,b34860e0385c307a65c096dc0656048eecdf5d6896f6d8273faf330c06593cea,1
+271,0,default,external:aviutl_puppet,external.aviutl_puppet,AviUtl1,fixture,6,12,ec4515741a3e9903cd7b9ae86af1d34661744c58b5c2d85273a03f14644b6940,1
+272,0,changed,external:aviutl_puppet,external.aviutl_puppet,AviUtl1,fixture,6,12,ec4515741a3e9903cd7b9ae86af1d34661744c58b5c2d85273a03f14644b6940,1
+272,0,default,external:aviutl_puppet,external.aviutl_puppet,AviUtl1,fixture,6,12,ec4515741a3e9903cd7b9ae86af1d34661744c58b5c2d85273a03f14644b6940,1
+273,0,changed,ok,external.rikky_module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+273,0,default,ok,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+274,0,changed,ok,external.rikky_module,AviUtl1,fixture,2,5,7780858e3b14b2f61fda1b49252ee9001c2c784087785dbba50e1284300b6d19,1
+274,0,default,ok,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+275,1,changed,ok,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+275,1,default,ok,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+278,0,changed,"[string ""section""]:7: attempt to get length of global 'POLYGON_BONE_R' (a nil value)",,AviUtl1,PMD fixture with Lua fallback,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+278,0,default,"[string ""section""]:7: attempt to get length of global 'POLYGON_BONE_R' (a nil value)",,AviUtl1,PMD fixture with Lua fallback,2,4,b4cb07f3bf2c5558235c88d6422117e6e4b925e19234ce0138f4d5fbd478ed3a,1
+279,0,changed,"[string ""section""]:14: attempt to call global 'polygon_MMD' (a nil value)",,AviUtl1,PMD fixture with Lua fallback,2,4,6114264ebb2ec1736b902c0f6ddccc939b67071b15cbc24cdfcbbe1685cf1044,1
+279,0,default,"[string ""section""]:14: attempt to call global 'polygon_MMD' (a nil value)",,AviUtl1,PMD fixture with Lua fallback,2,4,d15f6bd4e3170905ba298113307e3b307ac587d45cab53634722076a9c62b06a,1
+280,0,changed,"[string ""section""]:3: attempt to get length of global 'POLYGON_TEXTURE_R' (a nil value)",,AviUtl1,PMD fixture with Lua fallback,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+280,0,default,"[string ""section""]:3: attempt to get length of global 'POLYGON_TEXTURE_R' (a nil value)",,AviUtl1,PMD fixture with Lua fallback,2,4,a28f7ee064db46a4b4aa1a36643100a851718fa34745e18ca18e45ab202e0e22,1
+281,1,changed,"[string ""section""]:3: attempt to index global 'rikky_module' (a nil value)",,AviUtl1,PMD fixture with Lua fallback,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+281,1,default,"[string ""section""]:3: attempt to index global 'rikky_module' (a nil value)",,AviUtl1,PMD fixture with Lua fallback,2,4,b4cb07f3bf2c5558235c88d6422117e6e4b925e19234ce0138f4d5fbd478ed3a,1
+282,1,changed,"[string ""section""]:15: attempt to call global 'polygon_MMD' (a nil value)",,AviUtl1,PMD fixture with Lua fallback,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+282,1,default,"[string ""section""]:15: attempt to call global 'polygon_MMD' (a nil value)",,AviUtl1,PMD fixture with Lua fallback,2,4,b4cb07f3bf2c5558235c88d6422117e6e4b925e19234ce0138f4d5fbd478ed3a,1
+283,0,changed,"[string ""section""]:478: attempt to call global '_au2_rod' (a nil value)",,AviUtl1,test-copy repair,2,4,4aeaaf3c42277df52ae72039149f73a4969458c43ef95811bbce93deca0d3388,1
+283,0,default,ok,,AviUtl1,test-copy repair,2,4,6e541be11f66a355f574fcaa989b09b666a05a2fbd68bad62e1f2123e17fea8c,1
+284,1,changed,"[string ""section""]:33: attempt to index global 'rikky_module' (a nil value)",,AviUtl1,test-copy repair,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,2
+284,1,default,"[string ""section""]:33: attempt to index global 'rikky_module' (a nil value)",,AviUtl1,test-copy repair,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,2
+286,1,changed,"[string ""section""]:32: attempt to index global 'rikky_module' (a nil value)",,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,2
+286,1,default,"[string ""section""]:32: attempt to index global 'rikky_module' (a nil value)",,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,2
+287,1,changed,"[string ""section""]:23: attempt to index global 'LINE_R_P' (a nil value)",,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,2
+287,1,default,"[string ""section""]:23: attempt to index global 'LINE_R_P' (a nil value)",,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,2
+288,1,changed,"[string ""section""]:31: attempt to index global 'rikky_module' (a nil value)",,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+288,1,default,"[string ""section""]:31: attempt to index global 'rikky_module' (a nil value)",,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+296,1,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,d7ccfad54434950654c0448e59c0dfd159a9008700dab2dd212a564884e78e72,1
+296,1,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,5,03106657a1e854ec2777522020d522d3e7dee7090447ad38e6c6a7b66fc3103f,1
+297,1,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,b7558f2d47575e32069175b87eee16a1f8599355cd9a48cbf40542492dce9148,1
+297,1,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,a43a1b84125e698abea8a463d8d3dff9681ce09a4ee3674d6a1bc383d34799eb,1
+298,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+298,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+305,0,changed,"[string ""previous""]:22: attempt to get length of global 'SL_x' (a nil value)",,AviUtl1,fixture,2,16,e326fb4e572fa2f4e6ee5d9ded2d08f023b2b1f42a16ee92ec0dd8e533baf34a,1
+305,0,default,ok,,AviUtl1,fixture,2,16,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+308,0,changed,"[string ""previous""]:22: attempt to get length of global 'SL_x' (a nil value)",,AviUtl1,fixture,2,16,e326fb4e572fa2f4e6ee5d9ded2d08f023b2b1f42a16ee92ec0dd8e533baf34a,1
+308,0,default,ok,,AviUtl1,fixture,2,16,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+316,0,changed,external:irozure_ri,external.irozure_ri,AviUtl1,fixture,2,4,d797068c6f73ef61189392c8b26e3a57cfc92b0ca96f2786e343a42fac0d215a,1
+316,0,default,external:irozure_ri,external.irozure_ri,AviUtl1,fixture,2,5,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+317,0,changed,external:irozure_ri,external.irozure_ri,AviUtl1,fixture,2,4,bddf2c9b06f1c269e28c346f2b6a96a2869bc0a823b373110f1eb12fa83b26a5,1
+317,0,default,external:irozure_ri,external.irozure_ri,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+328,0,changed,external:dithering,external.dithering,AviUtl1,fixture,2,4,a92bb036d3cfdaf876787d818ff428122b7728001b19287d8b8f33808a26af55,1
+328,0,default,external:dithering,external.dithering,AviUtl1,fixture,2,4,d46e0be656e4a407d43f2d9667632d4daa6411b52d54727e8ca571bec91ab5b3,1
+331,0,changed,"[string ""section""]:142: attempt to index global 'blend_core_r' (a nil value)",,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+331,0,default,"[string ""section""]:142: attempt to index global 'blend_core_r' (a nil value)",,AviUtl1,fixture,2,4,dd8d090bf9056cb630d0ca05898ef6a6e745b501503bd94c0ec2a368b674be73,1
+334,0,changed,external:rikky_module,external.rikky_module,AviUtl1,test-copy repair,2,4,3562db8797a15f4639de3d8cae39bcbaea2f3aefc26c835f38e9e08efa603bbf,1
+334,0,default,external:rikky_module,external.rikky_module,AviUtl1,test-copy repair,2,4,a8efb9da849d2d027b7360d3c5c7114c5ded36582fbf25ed24cbd62c608666e2,1
+335,0,changed,"[string ""section""]:23: attempt to call global 'gradation_effect_R' (a nil value)",,AviUtl1,fixture,2,4,073b6d66fffe61068a51c366abb0a79423679b5ffe8161a7ba45516aaaa0c4c7,1
+335,0,default,"[string ""section""]:23: attempt to call global 'gradation_effect_R' (a nil value)",,AviUtl1,fixture,2,4,59a93a343b76e8473b232e97c2ee5eb32d425655d668668aef820bc33d677090,1
+340,0,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,0242b390fead15dd720145fdfedbde64c62af48e1da2a35f4d0ba118b9d5cfdb,1
+340,0,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,5592f1d7d4f3f50a52780acd48d7b30e3ad51e88f33c02b8bedc5b496efe1d29,1
+341,1,changed,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+341,1,default,external:rikky_module,external.rikky_module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+342,0,changed,external:pmd_aviutl,external.pmd_aviutl,AviUtl1,PMD fixture with Lua fallback,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+342,0,default,external:pmd_aviutl,external.pmd_aviutl,AviUtl1,PMD fixture with Lua fallback,2,5,b4cb07f3bf2c5558235c88d6422117e6e4b925e19234ce0138f4d5fbd478ed3a,1
+343,0,changed,external:mosaic,external.mosaic,AviUtl1,fixture,2,4,91fc66dad063342b24806b2bf0f9cca38857ccee88cde0d103d49667bf124fa7,1
+343,0,default,external:mosaic,external.mosaic,AviUtl1,fixture,2,4,396f43aaf4c4415f6ad741b30ea2d3a7e49031e7dae72e40b16b3c9876d95e2f,1
+346,0,changed,external:LensDistortion,external.LensDistortion,AviUtl1,fixture,2,4,e44e5dfc4e3bb4ffefefbb1cda8820e6e7eb3241ff0719143af91538a180c18c,1
+346,0,default,external:LensDistortion,external.LensDistortion,AviUtl1,fixture,2,4,35217412f7ba8a6662a64a00165c688f267d218d2c1e585bc84227c8c59b5945,1
+351,0,changed,external:hagikora,external.hagikora,AviUtl1,fixture,2,4,ff8a309f92bca911dbfe6956477c4c482464354477bc70ca546f48a09356d822,1
+351,0,default,external:hagikora,external.hagikora,AviUtl1,fixture,2,4,ff8a309f92bca911dbfe6956477c4c482464354477bc70ca546f48a09356d822,1
+358,0,changed,external:dimensionize,external.dimensionize,AviUtl1,fixture,2,4,17fb50e8ddd86b46e550775041021be35f2795376e3f850796f65279a5a67395,1
+358,0,default,external:dimensionize,external.dimensionize,AviUtl1,fixture,2,4,cfb6c1bddc13bd2add1820751a43a97a1e27ba64acc9a17c9f2f2ca498a07840,1
+364,0,changed,external:particle_set3,external.particle_set3,AviUtl1,fixture,8,16,8df6d450b5a7cb358b9e8373af9fd9304e5912389c644f6c4bc66068380e88a3,1
+364,0,default,external:particle_set3,external.particle_set3,AviUtl1,fixture,8,17,5a7164fdee64a9b942d4b65bec73dc95dbcf61e0df4635b82cce74b4c4e984aa,1
+368,0,changed,external:particle_set3,external.particle_set3,AviUtl1,fixture,8,16,f5965f5f9590258f2d52257ca8543bfa6354d07e3a4c011d6300648719b6fde6,1
+368,0,default,external:particle_set3,external.particle_set3,AviUtl1,fixture,8,16,f5965f5f9590258f2d52257ca8543bfa6354d07e3a4c011d6300648719b6fde6,1
+370,0,changed,external:particle_set3,external.particle_set3,AviUtl1,fixture,8,16,f5965f5f9590258f2d52257ca8543bfa6354d07e3a4c011d6300648719b6fde6,1
+370,0,default,external:particle_set3,external.particle_set3,AviUtl1,fixture,8,16,f5965f5f9590258f2d52257ca8543bfa6354d07e3a4c011d6300648719b6fde6,1
+376,0,changed,external:particle_set3,external.particle_set3,AviUtl1,fixture,8,16,c07a4938923f735537ea3a7a0a6a291c78b3ea5df511f6cbd8b48e85d5245288,1
+376,0,default,external:particle_set3,external.particle_set3,AviUtl1,fixture,8,16,8df6d450b5a7cb358b9e8373af9fd9304e5912389c644f6c4bc66068380e88a3,1
+382,0,changed,external:particle_set3,external.particle_set3,AviUtl1,fixture,8,16,71f4be99a3630d7e5118421eaa4ba03ad227167de2f132cbcd3c778d4bf2f5ff,1
+382,0,default,external:particle_set3,external.particle_set3,AviUtl1,fixture,8,16,8df6d450b5a7cb358b9e8373af9fd9304e5912389c644f6c4bc66068380e88a3,1
+414,0,changed,"[string ""section""]:386: attempt to index global 'g_uf_easing' (a nil value)",,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+414,0,default,"[string ""section""]:386: attempt to index global 'g_uf_easing' (a nil value)",,AviUtl1,fixture,2,4,4ef4075c4f02a4691f6082ede8aa2fe02c76a1b91fef04bba94a855e8756bf48,1
+592,0,changed,ok,external.T_Color_Module,AviUtl1,fixture,2,4,7cf06aca54b78106b249ff6abeb1c2d0ad1154a8fdedef4e20c0d1101d97ae74,1
+592,0,default,ok,external.T_Color_Module,AviUtl1,fixture,2,5,6c2842c9bc19c658d49384915330b228ea11d8ddfbf2651befc1f207959ed604,1
+604,0,changed,ok,external.T_Color_Module,AviUtl1,fixture,2,4,9c353f5b386ad34b0e65964b4070d9069eea30e25d3e04953f59c73ee59616bf,1
+604,0,default,ok,external.T_Color_Module,AviUtl1,fixture,2,4,037636c3a9da95c75d6fa1490245b432f319239e41482513045820ddb2242f7e,1
+665,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,e50f75e6fbc9183301b163df2a213b3ed38f80f2a1f70b51b9e40c385986c336,1
+665,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,5,8a16df7d97edfcb4890a93b37e055dd8a4bc34a6353843dae0be279825a800b6,1
+666,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,c3274601d1d82cc98dbe9a87089fc4d45c16be50d02459ecc7f75ab1fcf00683,1
+666,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,2ff0b1bfa34c7b7148aafcfa10c7ba83baeb02efb19b9cdcf60a1b3cd2fa1b8f,1
+667,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,946ef0670560a2b1b8ae483d4871b1bbd960d110178e5911db3fc18968d00dec,1
+667,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,dc7288d07f56a3892d1026277d808136bceacbc4111123eb970dc07ef2bbf555,1
+668,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+668,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+669,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,5d2c5bd0dd14c4ab5d0d007a9c93356579be6bb1964222b43e2e3d818a97fcb5,1
+669,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+670,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,84f80e84c38f2c4babddad87aa684369b0ac62e00fa91e676f0eaac8fd2fdb37,1
+670,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,5b9561330237b760a17c6ec03ef24de38a3561fb92879bd1c1ae8b8999a67a2a,1
+671,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+671,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+672,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+672,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+673,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+673,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+674,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,a424c61d51deede49413570736218fb49d5b688404a2b74bc02c0a0f46653df0,1
+674,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,8b33d7508213865cd1c24ca79a5c7e946c005deb269897862ecd9e1316c2e64a,1
+675,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+675,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+676,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,ac63a065e45114469620e714a8e4e6ab4c299debb0cdee21b9b90c10e9876721,1
+676,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,9601cf260f38e278e360d9ab50799d379abbccc57964e4aaa532d49a7fee2529,1
+677,0,changed,external:ocv_module,external.ocv_module,AviUtl1,64x64 RGB / OMP_NUM_THREADS=1,2,4,bed78c4b859ad4bd2001f0692160f627f99b91007342f100f33939d096649382,1
+677,0,default,external:ocv_module,external.ocv_module,AviUtl1,64x64 RGB / OMP_NUM_THREADS=1,2,5,41d364ed56f7f765863c1ba30ac73e99e043da10a1f6632a79759ba755908476,1
+678,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+678,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,5,71d605a070d2c3b14ba4ffe282055e49c9f9031e1d0858e1f14770750100d7f1,1
+679,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+679,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+680,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,e3bbc98e0e3dc30367135bc400f0d593d534c4125797118c01a64970bb591807,1
+680,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,db4dbe79ce7bc9c1c4efb61aa1e6523dd819d21092b2d1133cf5817c7c267483,1
+681,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,f9e33ace9557086915c15cee6c961be8444061db0c85b900a799acafc82d38d2,1
+681,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,363b4b1d5e3a58d2b2794ce981c04f0528d091f8d9e4d15531f802701c1a2fcb,1
+682,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,2143b83d89476366225e002e0ef9f191b61137e25db82d4594eb3b9f18a6566b,1
+682,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,ede572d338a44442bea5db12ff5245a3e70c1739c2ffd12ed90dd209d0cdb0e3,1
+683,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,d2403fc42e18d7e8680864004a2fef90cd05a08503a9449ba9251845356564bf,1
+683,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,4d8d3703702264ce8f15765b41f043376afb9b32afe6c4c8036f53f79cc05db4,1
+684,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+684,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+685,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+685,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+686,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+686,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+687,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,5fbeef91c4f0e6468755ace006a97e92248b5aa62cc2c29084cb6a8b58054d78,1
+687,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,375e81d05a14258c32d8c493683f363a45bf3b2a47ab04cdfaff02eab432f15b,1
+688,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+688,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+689,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+689,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+690,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+690,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+691,0,changed,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,7aa76c63caa3e10df7b60b334a0100f784e19785ad9fe659876ef6da4b27d6ae,1
+691,0,default,external:ocv_module,external.ocv_module,AviUtl1,fixture,2,4,3aa9b0bc1a76c8f4b8e71b7144b41fc4e2e08ceafd3e677581204dfb155530d8,1
+693,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,7866b8d98c9f6e075dea53ce45c5f999460e32763d150f7911e424c07f396ca9,1
+693,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,5,19dc57a24fdd889b9db3e7d5aa8e34ce29c60fbb42a191a4b526a631b7ffb55c,1
+694,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,58278d9e7b26f43354f8fe52f32fb3c2e1cb218c85689b91d4cdfd15af281160,1
+694,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,ab7d48035ea785561f7403a4394a0b90f7f51fa9c6efe08eb9f4d0fafe90e7bb,1
+695,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,3fb53b7750f52f4b57fa1e48f2716ab9b70d413f88b1d12bf4a719c6caa676f9,1
+695,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,d5e58ffe2c59161e687104bb585fb3a68399193a452049fc45974f9255e3a9bf,1
+696,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,08a3003f826f8e52162e7daa6e922c2b7752ff697fa4595f70ca7dec9000900c,1
+696,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,dca7953909efb0dac1a3d6e04701a285a88042210966ed491e4a374de53317aa,1
+697,1,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,324afb5ccb029e795740cf4ef1138dc6ab185ed8481abc04b8ba382c02f6fc74,1
+697,1,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,12035fb6da3ae2e3932624da9fc38cb1b21434c53258c8b708904ef58c526983,1
+698,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,1b1bd23d2e6d723fd44808212d1561785a19bdf4d2b03dbb681fcc9ba18706cf,1
+698,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,200d945e8ed38fa08b997b4339e78549cb648957ca2eff4d36b818e5149cab63,1
+699,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,e8043957e19d7a5a91371eb7097f731667232b98cf1e9099f0ac2b7bff2498ad,1
+699,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,ca1d993cc9f75e6d384829c3e04b2ee60f6ffee9beb2dca6430c4ade3816812b,1
+700,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,510f3a15faca777b4a42c31add2de6b7cbc6a409966ff4cdfa6cb6f813ae0c39,1
+700,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,6f42eefd30fc625be051092289d8f747988028bfe2bc057223710f35eb07ff3b,1
+701,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,754e2277720402a5ab11208bcbe6c91c5b9a2f2506fbadd94002c8651579e751,1
+701,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,71d605a070d2c3b14ba4ffe282055e49c9f9031e1d0858e1f14770750100d7f1,1
+702,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+702,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,f493daa368f5bfb5ade151e464194d6156c47c07d824de7c23d3afa539642045,1
+703,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,355430bf048929bcd2a6e682796dbdc001aae15bfcfb4443108c824a512c225d,1
+703,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+704,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,db0cedbd423446cf7147023b9838c63fd03cbebf33e23649e563f84d396abf8d,1
+704,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,929db38b458bdba227d446b58a827d38c47ecf61e3057db301c25f7473e9d86d,1
+705,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+705,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+706,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,7e7d4b04425b9cf9b60bea47bbe05f36aa5edb8fa64dedebf5b2898319718eee,1
+706,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,87ce7230937dc09ed6998ea5c48aa1ab5fada8404240c6a5eb2af62467916dbc,1
+708,1,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+708,1,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+709,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,3bf1e42f4cc5e1448ea57297bf9e2193924cd564a666f25e27dc2f84d31f5671,1
+709,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,0b1fe6c29ddd0e01db97c993addc1e6d9d3ebd31e77b41fa65faa7074475c60d,1
+710,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,0d2ca5ed0c12b73ab423fe976db3b8120e4643cadb6a587154b2e6ddd7a10f74,1
+710,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,a77f2f08bf224d20fcd8ac15da26eb552c90d1199bfe3926540bf2531052c9c7,1
+711,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+711,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,5,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+712,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,6ea745fa95a51de45b7e48fa1eb3e9873da2bce4bdcfe7f38a5c8896e7f62e63,1
+712,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,cf3374e65169a53ca03039f815ba6357fc9adbc02e68b8c6e78a602aa7597668,1
+713,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,f91c781d55506931a1668d4377cb3a1c4514d84ad7042c8b2df11779d558ebdf,1
+713,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,f91c781d55506931a1668d4377cb3a1c4514d84ad7042c8b2df11779d558ebdf,1
+714,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,b5fdd22b86495f8a7c1cec0420f1b985fde717a8e90c484402b5552997f762b3,1
+714,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,7db13fe4f335ff99ecce40851c21aeec2031a6af3ab74fde3786ee12a1a759c7,1
+715,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,ef89ef221d8df6b0d3bafb890e251e70ddd63f3118740faaf0388e1a68ba73b5,1
+715,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,6ef5b5fccc7c4c0c51ae5e472f0fed4823166b64c5db4d5c311f83fa0416caf2,1
+716,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,75b3fcbad59289444cfc3841d7ca5c43464ade00cfe2c7a342c7d348743e1199,1
+716,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+717,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,22cc216a99d74a9bd46443b8715621c5985319ab5903f8ed7e7b8453b5be4595,1
+717,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,22cc216a99d74a9bd46443b8715621c5985319ab5903f8ed7e7b8453b5be4595,1
+718,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,bce60d6652acedcf13a944ac06b85cb7042e25a4608ded276cc0907dceef0073,1
+718,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,bce60d6652acedcf13a944ac06b85cb7042e25a4608ded276cc0907dceef0073,1
+719,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,64eae5bec4d60e8998762cbbdced706bd6ad3f80e6a8c7d9ee82be5e2f3d8944,1
+719,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,02cc6fd092b25a7e926c7cb2dec569d4d93a2a0a0ac2d72c635e4196cdeddb33,1
+720,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,d0fb3cc57b1fe7ee66166d235cd3546640578397e1422a276a97fb34194aadb7,1
+720,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,7e27268b877d6eb6227fca0e82047a7d0601c9beb36ff76fe918a454578ad6aa,1
+721,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,0314b0b1936f54ab685a876622931f0a1621b628f286dc9458e9f8f5b286de66,1
+721,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,0ec62492de6410d29ba9027331efdfa19d13f99f802ac2c06030043791642a37,1
+722,1,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,a6f3411666aeab10f2ffcee1c8d0c15f2187f07a51960dd91307373744bdb659,1
+722,1,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+723,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+723,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+726,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,0691869255e7bdb086f279c48f0aa839a022fa26171bc0d80a4cb0cb29dd5817,1
+726,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+727,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,d2ac1d5a95597eed28551f796278230dd8e585395f10b111be3f5d6b1d5d1f31,1
+727,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+728,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,626a419a7e0463b04146dc9776d94c23977b4090322d649dceb8d8e71ba31415,1
+728,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+729,1,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,19d6c70da101ffd48369f1e38a082f2809836bd2cf51208587927184898b208a,1
+729,1,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,a8e02e9f99b8daf894468d496da049f03a2f3333e5f7762d7d9ac6e29d38b8dd,1
+730,1,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,24a338d5390cc00a7b68f711e7346bde1c4e2cfeaf005fc5f52ef210b084623f,1
+730,1,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,666972d8fcdfc6e2afe9a8214f11cf3e03108d5e5f5892e583f5b6ae0da0092a,1
+731,0,changed,external:T_Filter_Module,external.T_Filter_Module,AviUtl1,fixture,2,4,71d605a070d2c3b14ba4ffe282055e49c9f9031e1d0858e1f14770750100d7f1,1
+731,0,default,external:T_Filter_Module,external.T_Filter_Module,AviUtl1,fixture,2,5,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+732,0,changed,external:T_Filter_Module,external.T_Filter_Module,AviUtl1,fixture,2,4,1f8c8b51ada80d39be60ca223f170695f480f5f11be39642cbeb355dbfa48ae7,1
+732,0,default,external:T_Filter_Module,external.T_Filter_Module,AviUtl1,fixture,2,4,2c19e204f48e2bafb191e1e18e8afdf0e689a2b9b4443b2b293d86dbe7eec242,1
+733,0,changed,external:T_Filter_Module,external.T_Filter_Module,AviUtl1,fixture,2,4,9e01b04a481ad065b6e0151f2fa9dc9f92958aaf98e4c45f2028c4dd7236381a,1
+733,0,default,external:T_Filter_Module,external.T_Filter_Module,AviUtl1,fixture,2,5,6e26185eafd0a1d07345229e5f03116728d134150f5350184667c3a49ab94c40,1
+734,0,changed,external:T_Filter_Module,external.T_Filter_Module,AviUtl1,fixture,2,4,34319d24d7c7bc4d5ddef38fb5bd2d46fc146d06274a0a480823570185f3d866,1
+734,0,default,external:T_Filter_Module,external.T_Filter_Module,AviUtl1,fixture,2,4,9a49f81053f06d9e0626ae3f1be3a0b2e2cb0ccbc3fcfb4c917be2845dfe675b,1
+735,0,changed,external:T_Filter_Module,external.T_Filter_Module,AviUtl1,fixture,2,4,fe065a053cd27bca41c6b4dfb06fc8d4a2ed3ee432d5486a45f39edec802f707,1
+735,0,default,"[string ""section""]:55: attempt to index global 'T_Filter_Module' (a nil value)",,AviUtl1,fixture,2,4,ddbd4e9285c20b31f19fca911299415188d4e98bb2f757ecaf76aca0bea31eee,1
+736,0,changed,external:T_Filter_Module,external.T_Filter_Module,AviUtl1,fixture,2,4,6f25c7331d8b3b722ab27953a9eb44d26556e13952ce95040ccd1e8e9a8dccb6,1
+736,0,default,external:T_Filter_Module,external.T_Filter_Module,AviUtl1,fixture,2,4,de3860db16c850f57a7ffceaf62acdd0ecef3507bb44977d2683d44c7027c0d0,1
+737,0,changed,external:T_Filter_Module,external.T_Filter_Module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+737,0,default,external:T_Filter_Module,external.T_Filter_Module,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+738,0,changed,external:T_Filter_Module,external.T_Filter_Module,AviUtl1,fixture,2,4,e3796063f65dcdb51a0f991ab872f293b7503aad2d7ae3c257509fb414dad5a8,1
+738,0,default,external:T_Filter_Module,external.T_Filter_Module,AviUtl1,fixture,2,4,58486342e5f33cf3583fa12391653bea8f0b14a9fd8d92fac7adf3c3eeee6ef2,1
+739,0,changed,external:T_RandomBlur_Module,external.T_RandomBlur_Module,AviUtl1,fixture,2,4,d0e97b7ea3bc47fc5bc3bcb4aef25c360f79a8f19689c509c603db7277c12a1e,1
+739,0,default,external:T_RandomBlur_Module,external.T_RandomBlur_Module,AviUtl1,fixture,2,4,6ecc329f6b96eff1141dcbff638564b212a484c86d20f5ecc92ef43ecf77d081,1
+740,0,changed,external:T_RandomBlur_Module,external.T_RandomBlur_Module,AviUtl1,fixture,2,4,91534c934a1f572a05ee23d7d4c9dbd507ab09ff763451157609e41a534767de,1
+740,0,default,external:T_RandomBlur_Module,external.T_RandomBlur_Module,AviUtl1,fixture,2,4,e57ace51865b718bdad198db69243bfbadf303edc77d79330bd95c1e64554f0f,1
+741,0,changed,external:T_RandomBlur_Module,external.T_RandomBlur_Module,AviUtl1,fixture,2,4,9069500e4288afbcb790024e7a12a9b35d2480f4f6e95fd0468799d18a55a20f,1
+741,0,default,external:T_RandomBlur_Module,external.T_RandomBlur_Module,AviUtl1,fixture,2,4,5b90e1e6c291d88b963033bf920cb2dc8f85785d2453d444d8814ccdea3b421a,1
+742,0,changed,external:T_RotBlur_Module,external.T_RotBlur_Module,AviUtl1,fixture,2,4,9ecbf4e8d8b7cc6713bac3a09e7bac874030b87a3a3c4fe8d01f6644f687c159,1
+742,0,default,external:T_RotBlur_Module,external.T_RotBlur_Module,AviUtl1,fixture,2,4,446daf7d0bdc4e482d3871a26d463a8179a70bb2a920f400b7badea3f74fdabd,1
+743,0,changed,external:T_RotBlur_Module,external.T_RotBlur_Module,AviUtl1,fixture,2,4,b99f1cc458220481225f097079c67545ac09bfe2c3cec6ad1bba1481f429c0b8,1
+743,0,default,external:T_RotBlur_Module,external.T_RotBlur_Module,AviUtl1,fixture,2,4,06de9e5fa49e388a610b291a02ffd19de071b404b7f5fc5a0344ef9d822dc56a,1
+745,0,changed,external:T_RotBlur_Module,external.T_RotBlur_Module,AviUtl1,fixture,2,4,db4456445d9bb4d897abebdfb3b3dd0451cdb04e126d3a07e97fa411f16b6027,1
+745,0,default,external:T_RotBlur_Module,external.T_RotBlur_Module,AviUtl1,fixture,2,4,69056c8d8575a33d1d8e15bc801e210e4a0666c539bdb7ee2625893aba853dbe,1
+746,0,changed,external:T_RotBlur_Module,external.T_RotBlur_Module,AviUtl1,fixture,2,4,fbdfed36b6b7785e7617cbce0ab432c9f355d24fede4aa146746a9dd867d8de8,1
+746,0,default,external:T_RotBlur_Module,external.T_RotBlur_Module,AviUtl1,fixture,2,4,2742a0831e4bf2847536c3fac49cd0ddd685837776ec635a4c9e021bf7de7739,1
+747,0,changed,external:T_RotBlur_Module,external.T_RotBlur_Module,AviUtl1,fixture,2,4,8dfbdcebcfd5f163659ccf4b0a54681e58ed4a538dfa3923802e732ad4acc5a9,1
+747,0,default,external:T_RotBlur_Module,external.T_RotBlur_Module,AviUtl1,fixture,2,4,84dfd7e7da61c280a6678b0cc25367df8910b3d788dff37077c3e15dd235de8e,1
+748,0,changed,external:T_RotBlur_Module,external.T_RotBlur_Module,AviUtl1,fixture,2,4,3562f97ca559e5cd5477ac57ef0352504776a30d4db86006bc91ae1a209ce6fd,1
+748,0,default,external:T_RotBlur_Module,external.T_RotBlur_Module,AviUtl1,fixture,2,4,04707e43ee50c8a243307a87340d43a693efcd381aab67756aa9c489f7f5521c,1
+772,0,changed,external:T_Familiar_Module,external.T_Familiar_Module,AviUtl1,fixture,2,4,0c029673100f9113ee9a4660e813c4f1f4f02ba59a92f3261ee6ce76fef07191,1
+772,0,default,external:T_Familiar_Module,external.T_Familiar_Module,AviUtl1,fixture,2,5,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+773,0,changed,external:T_Familiar_Module,external.T_Familiar_Module,AviUtl1,fixture,2,4,e4485b4549929520aa786335efd1d2bbd4f7ee78a3146a9db8baf81c9d75021e,1
+773,0,default,external:T_Familiar_Module,external.T_Familiar_Module,AviUtl1,fixture,2,4,aa4c26a00692a2a11ac24e90b1948638b9b892918c0712db7440292484542554,1
+787,0,changed,external:T_LineFill_Module,external.T_LineFill_Module,AviUtl1,fixture,2,4,71f40a240f0ce814f367a57f311cfa1a6af237fc3d5be1d0b0c14a459b7e223b,1
+787,0,default,external:T_LineFill_Module,external.T_LineFill_Module,AviUtl1,fixture,2,4,27301f596d379ef343c775a8b2ed1994c097028d2bc6a35a4f56d8c709c5d69e,1
+788,1,changed,"[string ""section""]:2: attempt to perform arithmetic on global '_T_LineFill_last_x' (a nil value)",,AviUtl1,fixture,2,4,904136759185d092a10aeb80750953597a5b4f22fd8661c5c1d4d3a7f3bcc0c3,1
+788,1,default,"[string ""section""]:2: attempt to perform arithmetic on global '_T_LineFill_last_x' (a nil value)",,AviUtl1,fixture,2,4,ef50b7fc11651c053eaaac8461e9e284da3cc9362b46b2348505a0258b836d23,1
+817,1,changed,"[string ""section""]:14: attempt to call global 'Outlinemorphing_T' (a nil value)",,AviUtl1,upstream #816 setup,2,4,fe4964ba7babc3cf76efa81a03d89f0746743e03a1c4a8ac35c58adab55f1789,1
+817,1,default,"[string ""section""]:14: attempt to call global 'Outlinemorphing_T' (a nil value)",,AviUtl1,upstream #816 setup,2,4,60d3e40767c77ea4fc7806d2dc0650535c1e37c374380c7ae7602a818deb633b,1
+853,1,changed,"[string ""section""]:76: attempt to perform arithmetic on a nil value",,AviUtl1,fixture,2,4,3e827ec32e7b5412e80317aa8896d114de26cf3e534049603405fe8627afd3af,1
+853,1,default,"[string ""section""]:76: attempt to perform arithmetic on a nil value",,AviUtl1,fixture,2,4,e6b408c758ce0c732b7d511fe34519147fc21375e57315d42e642cc5d38e592a,1
+862,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,d859ea08d3844dcee634cd102aa41ed8d6acf08f0f35c0e825603d9ff0ec3098,1
+862,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,5fa4f336335f0f68d7bfc858f9a56fbe8fe22f24324ab2a9af4476fb16b3f518,1
+864,0,changed,external:MMD2AviUtl,external.MMD2AviUtl,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+864,0,default,external:MMD2AviUtl,external.MMD2AviUtl,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+870,0,changed,external:T_CrackedGlass_Module,external.T_CrackedGlass_Module,AviUtl1,fixture,2,8,3250d40c65b9e7248a5233c025ed35adff75d96334ace886c85a636c0473912a,1
+870,0,default,external:T_CrackedGlass_Module,external.T_CrackedGlass_Module,AviUtl1,fixture,2,10,95bc6c056c560f6f92a216c4700f90faa8f5b759b7a5e3099100496bbf960d8e,1
+880,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,5d498c294326211253e01da6100e366ab791bbce85179d01d78c6d654b25c8bc,1
+880,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,e51a82196cc010e48f061ecd357089396a1685c514b4949e5ad080af46253a56,1
+883,0,changed,ok,,AviUtl1,fixture,2,4,ed9d88c0b885f6b7311c0b9930c1a035a7d5e93cb74aea12375be5b472a3084a,1
+883,0,default,external:extbuffer,external.extbuffer,AviUtl1,fixture,2,4,98aa2c29262cd832b0bfcc272b7e2ce4a6c319018c99cc9fa0a425f25dcdc521,1
+887,0,changed,"[string ""section""]:32: bad argument #1 to 'unpack' (table expected, got nil)",,AviUtl1,test-copy repair,2,4,5e2bd2e824da11a1b4630c03cc34f927d224c441572f5a8b7756abb4c4aaa080,1
+887,0,default,"[string ""section""]:32: bad argument #1 to 'unpack' (table expected, got nil)",,AviUtl1,test-copy repair,2,4,139e166c3200c9ccb33206532ff4b172604609d2c19824e7149ab2aa877ed8c4,1
+897,0,changed,external:T_LineExtra_Module,external.T_LineExtra_Module,AviUtl1,fixture,2,4,006cf7d01f717e1db9c5c71e0f352b65837f7f1babbdffca813a6fa79374bd80,1
+897,0,default,external:T_LineExtra_Module,external.T_LineExtra_Module,AviUtl1,fixture,2,4,66a0250a1f3ba9dd3bcf4090998e745bd1e680d1bdca32c09761c84330be4f98,1
+899,0,changed,external:T_RoughLine_Module,external.T_RoughLine_Module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+899,0,default,external:T_RoughLine_Module,external.T_RoughLine_Module,AviUtl1,fixture,2,4,38df8719d38529a39de2761e98b51e60cdb091b781fec682aeb03a6773443d06,1
+911,0,changed,external:T_PolarConversion_Module,external.T_PolarConversion_Module,AviUtl1,fixture,2,4,d524ce8d189e7ef25307b4f4e8c724a0b1c1fa3b64272693865ae939ce9422d8,1
+911,0,default,external:T_PolarConversion_Module,external.T_PolarConversion_Module,AviUtl1,fixture,2,4,5d0ca8ddd2ff5050900d9f0862295082901b59b124507e0dc3ef3c27d8d56f3a,1
+916,0,changed,external:T_Sketch_Module,external.T_Sketch_Module,AviUtl1,fixture,2,4,505e04bbc16431bc967c295ae1aca38987497c09d37cc4f7904235a492af29ed,1
+916,0,default,external:T_Sketch_Module,external.T_Sketch_Module,AviUtl1,fixture,2,4,cfc26dcbf0e6592040b3448409859b18409206c12f5428c84cdd6766dda1c4f3,1
+917,0,changed,external:T_burning_Module,external.T_burning_Module,AviUtl1,fixture,2,4,e0f049075b99f8c38839aaf2025d930094b5bd8d29040e9e8c0def033aecd5ca,1
+917,0,default,external:T_burning_Module,external.T_burning_Module,AviUtl1,fixture,2,4,1ecac766dde4a98c9ce26694470831b485e9e4d2dda7c3038a78c8f53eb85367,1
+923,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+923,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,d405beaf893c559fbf9a07a7c09d1468c7594432343069d93cfddf814d3016ff,1
+924,0,changed,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,4,1da99a9704a28b8129d10f0f4eda27f4860dfd55d72e8fe6c0bfcefccd18801a,1
+924,0,default,external:T_Color_Module,external.T_Color_Module,AviUtl1,fixture,2,8,808aeb13d6cd98529c079df657f157702ac1cbac85d00216aa83f762e2c68c4d,1
+926,0,changed,external:T_Framing_Module,external.T_Framing_Module,AviUtl1,fixture,2,4,136def8d83e2945dbb89ebeef9b96e864d90511fd8dad445bc25d8164874687e,1
+926,0,default,external:T_Framing_Module,external.T_Framing_Module,AviUtl1,fixture,2,4,4e540a01bff514b0c8efd0fe2836683b8d8e261748644260c27d3f4e29da21f7,1
+931,0,changed,external:T_R_gradation,external.T_R_gradation,AviUtl1,fixture,2,4,c901b5bf45d7743a8b4ece2b61319cfcd0ecf0eac78bbef3b46360e415d39b3a,1
+931,0,default,external:T_R_gradation,external.T_R_gradation,AviUtl1,fixture,2,4,b678ded1decf351e6a46566ca06cfeeb160c86ecfbddedaf8d4717867fbd2042,1
+933,0,changed,external:T_Alpha_Module,external.T_Alpha_Module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+933,0,default,external:T_Alpha_Module,external.T_Alpha_Module,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+934,0,changed,external:T_Alpha_Module,external.T_Alpha_Module,AviUtl1,fixture,2,4,cdb7b6b5f0cc9c786222d2f6ab86fb457d87b77fbd9ba66e65eaee5bf448f678,1
+934,0,default,external:T_Alpha_Module,external.T_Alpha_Module,AviUtl1,fixture,2,8,d5f590255b2ea9a12d9598a6cc8d502faa29c05339b4886ef9bbd98eef408bde,1
+940,0,changed,"[string ""section""]:73: 'for' initial value must be a number",,AviUtl1,test-copy repair,2,4,3e9f9513fe6fcac952a2230f09dcdbf883f14a29ea46cb9faf60fc9ecdc3d5c8,1
+940,0,default,"[string ""section""]:73: 'for' initial value must be a number",,AviUtl1,test-copy repair,2,4,3e9f9513fe6fcac952a2230f09dcdbf883f14a29ea46cb9faf60fc9ecdc3d5c8,1
+1038,0,changed,"[string ""section""]:60: attempt to index global 'ap21Objects' (a nil value)",,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+1038,0,default,"[string ""section""]:60: attempt to index global 'ap21Objects' (a nil value)",,AviUtl1,fixture,2,5,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+1039,0,changed,"[string ""section""]:32: attempt to index global 'ap21Objects' (a nil value)",,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+1039,0,default,"[string ""section""]:32: attempt to index global 'ap21Objects' (a nil value)",,AviUtl1,fixture,2,4,7cf775e48b77296368cdc3ea0478f2769a5434cc8d432ca4a9531ec197f2ea1e,1
+1040,1,changed,"[string ""section""]:15: attempt to index global 'ap21Objects' (a nil value)",,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+1040,1,default,"[string ""section""]:15: attempt to index global 'ap21Objects' (a nil value)",,AviUtl1,fixture,2,5,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+1041,1,changed,"[string ""section""]:9: attempt to index global 'ap21Objects' (a nil value)",,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+1041,1,default,"[string ""section""]:9: attempt to index global 'ap21Objects' (a nil value)",,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+1042,1,changed,"[string ""section""]:12: attempt to index global 'ap21Objects' (a nil value)",,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+1042,1,default,"[string ""section""]:12: attempt to index global 'ap21Objects' (a nil value)",,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+1043,1,changed,"[string ""section""]:32: attempt to index global 'ap21Objects' (a nil value)",,AviUtl1,fixture,2,4,240ec5bfc87fe35f6c77748d6972185ea5417b05608062aed274d72d073366e6,1
+1043,1,default,"[string ""section""]:32: attempt to index global 'ap21Objects' (a nil value)",,AviUtl1,fixture,2,4,7cf775e48b77296368cdc3ea0478f2769a5434cc8d432ca4a9531ec197f2ea1e,1
+1044,0,changed,external:AviPhysics2D_v1,external.AviPhysics2D_v1,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+1044,0,default,external:AviPhysics2D_v1,external.AviPhysics2D_v1,AviUtl1,fixture,2,4,0262d4170d4fe2eaea03114626dc18d4613717173039ae626dfe3613580657de,1
+1045,0,changed,external:OpticsCompensation_s,external.OpticsCompensation_s,AviUtl1,fixture,2,4,2c0cac1bbf601aeee656ab5055da6e96c3a60bc1d5d384701a6943533d1254cf,1
+1045,0,default,external:OpticsCompensation_s,external.OpticsCompensation_s,AviUtl1,fixture,2,5,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+1046,0,changed,external:PixelSorter_s,external.PixelSorter_s,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+1046,0,default,external:PixelSorter_s,external.PixelSorter_s,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+1047,0,changed,external:RadialWipe_s,external.RadialWipe_s,AviUtl1,fixture,2,4,ece134b8ed898e22564512327d6c45181dd811c59f64e4c6591336ad24ad75ac,1
+1047,0,default,external:RadialWipe_s,external.RadialWipe_s,AviUtl1,fixture,2,4,d2ab55ae7f8cc49381fcd19c8257f4f54ca4f3cb51e3c819019d79568daa648b,1
+1048,0,changed,external:RadialWipe_s,external.RadialWipe_s,AviUtl1,fixture,2,4,37de0ca7cb22596abbb8225c9bf9edd8b21d50ab9a0fe11f1c2349ebf93eddf5,1
+1048,0,default,external:RadialWipe_s,external.RadialWipe_s,AviUtl1,fixture,2,4,adf5f117d27d1b5ae674acd36ee800965c7c80bce397e3999f43f43595af3c33,1
+1049,0,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,803eda0f2bb3fd6cd3a60678a1ec3b8583c63f3e571b07208804600b1870ae54,1
+1049,0,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,803eda0f2bb3fd6cd3a60678a1ec3b8583c63f3e571b07208804600b1870ae54,1
+1050,0,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+1050,0,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,fe94dbf896be7690bf99ea0fda32dd81deb7e4e6a1e191a13e1883f89d7c9aa3,1
+1102,0,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,aa4c26a00692a2a11ac24e90b1948638b9b892918c0712db7440292484542554,1
+1102,0,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,aa4c26a00692a2a11ac24e90b1948638b9b892918c0712db7440292484542554,1
+1103,0,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+1103,0,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+1104,0,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+1104,0,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+1105,1,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+1105,1,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+1106,0,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+1106,0,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+1107,0,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+1107,0,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+1108,0,changed,external:hkmod,external.hkmod,x86 DLL,hkmod / exported,0,1,919c6b39d6c7bd9c543ef9d7169595f4ddc0549fc592c10cfcb2375efb042864,1
+1108,0,default,external:hkmod,external.hkmod,x86 DLL,hkmod / no write,0,1,f727f46d4abd990c038248eedfc26cb8f53892236bdda1cc3cd0966850bb9e10,1
+1109,0,changed,external:hkmod,external.hkmod,x86 DLL,hkmod / exported,0,1,f954d1ef88fb270a5c3e430b9bf2ccd00bdde80ac359d8963b528845d58eb942,1
+1109,0,default,external:hkmod,external.hkmod,x86 DLL,hkmod / no write,0,1,f727f46d4abd990c038248eedfc26cb8f53892236bdda1cc3cd0966850bb9e10,1
+1110,0,changed,external:hkmod,external.hkmod,x86 DLL,hkmod / exported,0,1,f25c9f39e782d4f2600bcafc3a2ccc97d6f26655833948e663c543a88c6a719d,1
+1110,0,default,external:hkmod,external.hkmod,x86 DLL,hkmod / no write,0,1,f727f46d4abd990c038248eedfc26cb8f53892236bdda1cc3cd0966850bb9e10,1
+1113,0,changed,external:GradationEditor,external.GradationEditor,AviUtl1,GradationEditor.lua adapter,2,4,ff2cf3d4b450e94db54ffbbcfe0b6125eb58828b71ace93300e50a1795d1876e,1
+1113,0,default,external:GradationEditor,external.GradationEditor,AviUtl1,GradationEditor.lua adapter,2,5,c9fd51d5673258b037b4f7751659af9e1cf085a28f3254bd56c98ad6367aa10b,1
+1114,0,changed,external:GradationEditor,external.GradationEditor,AviUtl1,GradationEditor.lua adapter,2,4,a4b11e8746bf92c2546096742ac4d4d91233d6d24a2ba9ec0e92aa1b1d2371dd,1
+1114,0,default,external:GradationEditor,external.GradationEditor,AviUtl1,GradationEditor.lua adapter,2,4,3611588e31a808812da8fa5280d107c8e30aa141086bcec0aa0f6430b491984c,1
+1115,0,changed,external:GradationEditor,external.GradationEditor,AviUtl1,GradationEditor.lua adapter,2,4,580764db53779a8e25edf47ca27434e9af419644e18d928cfd243ad7c0e67761,1
+1115,0,default,external:GradationEditor,external.GradationEditor,AviUtl1,GradationEditor.lua adapter,2,4,c3aa6b1a62283bf3df62dfeb677cf8e94505b541fd89093987681d5e171e4754,1
+1116,1,changed,external:GradationEditor,external.GradationEditor,AviUtl1,GradationEditor.lua adapter,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+1116,1,default,external:GradationEditor,external.GradationEditor,AviUtl1,GradationEditor.lua adapter,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+1117,1,changed,external:GradationEditor,external.GradationEditor,AviUtl1,GradationEditor.lua adapter,2,4,2859f0c881280c7f51d40c0e08d000ce9e4d77a5ab3e6156fb101d9b061f04d0,1
+1117,1,default,external:GradationEditor,external.GradationEditor,AviUtl1,GradationEditor.lua adapter,2,4,7e81ccb0f0a0ac274ac09ea776f9996b69df9fd42503515b1f8a094432edd106,1
+1118,1,changed,external:GradationEditor,external.GradationEditor,AviUtl1,GradationEditor.lua adapter,2,4,0ab05a52fbc82162c8233e1bf42dc33c16c5d0492ea575e999b59f639afef444,1
+1118,1,default,external:GradationEditor,external.GradationEditor,AviUtl1,GradationEditor.lua adapter,2,4,1b5e4653231aa6a2ed1c443442e976f468e4647fe49855209795f03f3d4069cb,1
+1119,1,changed,external:GradationEditor,external.GradationEditor,AviUtl1,GradationEditor.lua adapter,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+1119,1,default,external:GradationEditor,external.GradationEditor,AviUtl1,GradationEditor.lua adapter,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+1120,0,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,991736a7c99d2c010a77a48a8eb3f64cc688a44daf652606bbf58aed8276765e,1
+1120,0,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,5,991736a7c99d2c010a77a48a8eb3f64cc688a44daf652606bbf58aed8276765e,1
+1121,0,changed,"[string ""section""]:31: attempt to index global 'hkmod' (a nil value)",,AviUtl1,fixture,2,4,991736a7c99d2c010a77a48a8eb3f64cc688a44daf652606bbf58aed8276765e,1
+1121,0,default,"[string ""section""]:31: attempt to index global 'hkmod' (a nil value)",,AviUtl1,fixture,2,4,991736a7c99d2c010a77a48a8eb3f64cc688a44daf652606bbf58aed8276765e,1
+1122,0,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,dcc761814ea2a9209e6310de6f14c584f03b87283f28ea6136661c04bdd84d63,1
+1122,0,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,71d605a070d2c3b14ba4ffe282055e49c9f9031e1d0858e1f14770750100d7f1,1
+1123,0,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,f93c4de1003bfa958b8985bc66838cab1e920488b9d62a9703420dcc78c5e8cc,1
+1123,0,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,973aaf8425acedaaedd5921b4ef040fbc4ba2221ecce8a723db0cf990702abba,1
+1124,0,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,4dcfb2df5e337fdab52c51003fbb686284050d1d61b5130898c25ca407e142c2,1
+1124,0,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,1b7b606cbdc58490251e4df94fcd714b7541c31fa99ebb4971e3d9e0f9af5049,1
+1125,0,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,991736a7c99d2c010a77a48a8eb3f64cc688a44daf652606bbf58aed8276765e,1
+1125,0,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,991736a7c99d2c010a77a48a8eb3f64cc688a44daf652606bbf58aed8276765e,1
+1126,0,changed,"[string ""section""]:31: attempt to index global 'hkmod' (a nil value)",,AviUtl1,fixture,2,4,991736a7c99d2c010a77a48a8eb3f64cc688a44daf652606bbf58aed8276765e,1
+1126,0,default,"[string ""section""]:31: attempt to index global 'hkmod' (a nil value)",,AviUtl1,fixture,2,4,991736a7c99d2c010a77a48a8eb3f64cc688a44daf652606bbf58aed8276765e,1
+1127,0,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+1127,0,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+1128,0,changed,"[string ""section""]:31: attempt to index global 'hkmod' (a nil value)",,AviUtl1,fixture,2,4,31dbfc198577101fc5a9a7498edc5f29db432430969978d1138bc5b5054547a1,1
+1128,0,default,"[string ""section""]:31: attempt to index global 'hkmod' (a nil value)",,AviUtl1,fixture,2,4,31dbfc198577101fc5a9a7498edc5f29db432430969978d1138bc5b5054547a1,1
+1129,0,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,12769439d39b848c7a014bcc8bd090798c69c72ef364d213a4e913bfc79d199e,1
+1129,0,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,5,0a21ebe41342b9a9a585b643854bebba2e8e837192df505cf9023458cbcccb53,1
+1130,1,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,a0a4a85880247e3c93fd82b8228ba65a8e1c76ef91231d9577cc34ebe59436f0,1
+1130,1,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+1133,0,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+1133,0,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,8551bb8e72db47779a7361b02b02d096104dec505019bfbc34519392962c45ea,1
+1134,1,changed,external:hkmod,external.hkmod,AviUtl1,fixture,16,32,982ef4d398f9ab087abd607ad7a5f6f6d6797e5bd2f8aa481472f2a133bb1f9a,1
+1134,1,default,external:hkmod,external.hkmod,AviUtl1,fixture,16,33,91222b43b1d14dc55067ceb4af51f99448d579db32e3a77547d77d0585aa4a32,1
+1135,1,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,e2eed2f7a0bfdf68c48395d5cfec7698fc732bcbe7cecbc2c9f6d7cdb03f319f,1
+1135,1,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,7c1562afa083712db575c3b0844e9b72b6a6cef7b3f18de67136b9920d0f12ac,1
+1137,0,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,bcff27e88dbf18ddb5efc737f5ca66c569726404c4d0be73446753d869efac36,1
+1137,0,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,97a86926c395b12818998c82b4d61e99e6bfb0b869416027e3ed7c5e4f166708,1
+1139,0,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,73823d84994013a88f8612a523e15f280853ff8ae95baeda0c33ed395d81021d,1
+1139,0,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,73823d84994013a88f8612a523e15f280853ff8ae95baeda0c33ed395d81021d,1
+1142,0,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,2f398b0460522c2b3239535bed26051c0648486b6eeb891db6bb79a9194bc27e,1
+1142,0,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,91d2d62a5700cbf9404e3c575c3b6fc19e1e31c24c6fcfc0a2cf70d41314b447,1
+1143,0,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,08910806975e2ca3cdd0a7bd8adba81c15eb28a11ba89c214042e61203964708,1
+1143,0,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,4a48c64f345f383e73415ff38f40b527078d4863c74c10e41845c7accaa5f897,1
+1146,0,changed,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,bfb6de7f17eb8df1e661791cfaceb662e729dd33c2e88de22ea50cca82450e0f,1
+1146,0,default,external:hkmod,external.hkmod,AviUtl1,fixture,2,4,10ad6aa7402b0b98c87336ea251471086d1d10109996da0b9cf30590643a9145,1

@@ -44,7 +44,7 @@ ps_mode ps_cnt ps_orad
 pm_type pm_text pm_dir pm_cols pm_rows pm_solid pm_vid
 sat_mode sat_cnt sat_spd
 pt_target pt_mode pt_scale pt_freq pt_dur
-po_sub po_blend po_pad po_tgt""".split())
+po_sub po_extra po_anim po_stack po_blend po_pad po_tgt""".split())
 WRAP = "-- BEGIN particle parameter frame"
 CLOSE = "-- END particle parameter frame"
 # Duplicate item names collide when a project is saved. Qualify only these labels.
@@ -145,7 +145,9 @@ def panel(sections):
     # A separate frame keeps the existing emitter's temporaries out of the
     # Script2 control scope. Never exceed LuaJIT's 200-local limit in either.
     names = controls(body)
-    assert len(names) <= 196 and len(names) == len(set(names)) and EXPOSE <= set(names)
+    # One local remains for the wrapper. test_particle_animation compiles
+    # the complete panel with host-local bindings and verifies idempotence.
+    assert len(names) <= 199 and len(names) == len(set(names)) and EXPOSE <= set(names)
     arguments = [f"    {k} = {k}," for k in names]
     wrapper = [WRAP, "return (function(frame_params)", *[f"local {k} = frame_params.{k}" for k in base]]
     body = body.replace("local _abok, _ablib", "\n".join(wrapper) + "\nlocal _abok, _ablib", 1)

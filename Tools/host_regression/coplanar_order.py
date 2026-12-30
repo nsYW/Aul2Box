@@ -94,11 +94,10 @@ def groups(profile, three=False, split=False):
             draws += frames
         if not active:
             project = g.native_control(project, frames, True)
-        # A separate shadow is deferred by the host. Its two callbacks
-        # per frame are counted but excluded from the split-order test.
-        deferred = 2*g.SPAN if split and active else 0
-        out = images(profile, project, frames, draws=draws-deferred if active else 0,
-                     expected_group=active, expected_fallbacks=deferred, expected_filters=filters)
+        # The independent shadow and its owner share the SDK camera queue.
+        # Only the first two spans are private split-order tests.
+        out = images(profile, project, frames, draws=draws if active else 0,
+                     expected_group=active, expected_fallbacks=0, expected_filters=filters)
         return out[:2*g.SPAN] if split else out
 
     verify_order('split' if split else 'group3' if three else 'group2', render)

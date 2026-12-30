@@ -216,7 +216,7 @@ FIXTURES = {
                  'io_en=1,io_op=4,io_out="fixture.jpg",io_smod=1,io_tgtf=15',
                  'io_en=1,io_op=2,io_out="fixture.png",io_tgtf=15'],
     "スロット切替": ['sl_dir="frames",sl_mode=1'],
-    "可変動画": ['vm_file="fixture.avi"', 'vm_file="fixture001.png",vm_src=1'],
+    "可変動画": ['vm_file="fixture.avi"', 'vm_file="fixture001.png",vm_src=1,vm_intg=0,vm_load=1'],
     "ColorIO_ACES": ['send_scopes=true,lut_file="fixture.cube"'],
     "Mesh3D_HardwarePBR": ['model_type=5,model_file="fixture.obj",sync_camera=false,override_mat=true', "sync_camera=true,host_mesh=true"],
     "ParticleFX_GPU": [f"vol_mode={i}" for i in range(4)],

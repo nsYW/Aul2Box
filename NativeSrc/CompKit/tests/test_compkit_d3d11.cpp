@@ -22,6 +22,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../src/motion_grid.hpp"
+
 #include "logger2.h"
 #include "config2.h"
 #include "cache2.h"
@@ -825,6 +827,110 @@ int wmain(int argc, wchar_t** argv) {
             }
             auto gap=block_frame(16);
             CHECK(mean_abs_diff(gap,last_in)<.001,"Block history resets on seek");
+
+            // Datamosh Mode 2 Upgrade Tests: >31px large-motion block search + authentic scene-cut I-frame drop melt
+            {
+                // 1) Large-motion (>31px) macroblock search test: +44px X, -18px Y shift (beyond old +/-31px cap!)
+                auto make_landmark_scene = [&](float ox, float oy) {
+                    std::vector<Pixel4f> img(kW * kH, { 0.08f, 0.10f, 0.14f, 1.0f });
+                    for (uint32_t y = 0; y < kH; ++y) {
+                        for (uint32_t x = 0; x < kW; ++x) {
+                            float sx = static_cast<float>(x) - ox;
+                            float sy = static_cast<float>(y) - oy;
+                            if (sx >= 16.f && sx < 56.f && sy >= 36.f && sy < 84.f) {
+                                float p = 0.55f + 0.45f * std::sin(sx * 0.45f) * std::cos(sy * 0.45f);
+                                img[y * kW + x] = { 1.35f * p, 0.45f * p, 0.12f, 1.0f };
+                            }
+                        }
+                    }
+                    img[0] = { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(), -1.0f, 1.0f };
+                    return img;
+                };
+                auto lm0 = make_landmark_scene(0.f, 0.f);
+                auto lm1 = make_landmark_scene(44.f, -18.f); // >31 px jump!
+                auto run_mosh_block = [&](int fr, const std::vector<Pixel4f>& src, double refresh_val = 0.0, int inst_id = 2601) {
+                    upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, src);
+                    g_call = MockModCall{};
+                    g_call.arg0_is_table = true;
+                    g_call.tbl_num["mode"]          = 2.0;
+                    g_call.tbl_num["advect_scale"]  = 1.0;
+                    g_call.tbl_num["refresh_rate"]  = refresh_val;
+                    g_call.tbl_num["block_size"]    = 16.0;
+                    g_call.tbl_num["motion_thresh"] = 0.25;
+                    g_call.tbl_num["instance_id"]   = static_cast<double>(inst_id);
+                    fn_prep_retime(&mp);
+                    CHECK(g_call.res_int > 0 && dispatch_tok(g_call.res_int, fr), "Datamosh Mode 2 dispatch ok");
+                    return readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                };
+                run_mosh_block(0, lm0, 0.0, 2601);
+                auto lm_out = run_mosh_block(1, lm1, 0.0, 2601);
+                auto lm_redraw = run_mosh_block(1, lm1, 0.0, 2601);
+                // Bright orange landmark originally at [16..56, 36..84] shifted by (+44, -18) -> now at [60..100, 18..66]!
+                double moved_r = 0.0;
+                int mcnt = 0;
+                for (uint32_t y = 26; y < 58; ++y) {
+                    for (uint32_t x = 68; x < 92; ++x) {
+                        moved_r += lm_out[y * kW + x].r;
+                        ++mcnt;
+                    }
+                }
+                moved_r /= (std::max)(mcnt, 1);
+                std::printf("  [INFO] Datamosh Mode 2 (+44,-18 px large search): moved_region_r=%.3f (bg=0.080), redraw_diff=%.6f, non_finite=%d\n",
+                            moved_r, mean_abs_diff(lm_out, lm_redraw), count_non_finite(lm_out));
+                CHECK(count_non_finite(lm_out) == 0 && moved_r > 0.35 && mean_abs_diff(lm_out, lm_redraw) == 0.0,
+                      "Datamosh Mode 2 locked onto >31px (+44,-18) displacement with deterministic redraw & zero NaN/Inf");
+
+                // 2) Authentic Scene-Cut I-frame drop (bloom/melt): Scene A (warm) -> Scene B (cool) -> Scene B moving (+16,-8)
+                auto make_warm_scene_a = [&]() {
+                    std::vector<Pixel4f> img(kW * kH);
+                    for (uint32_t y = 0; y < kH; ++y) {
+                        for (uint32_t x = 0; x < kW; ++x) {
+                            float pat = 0.55f + 0.35f * std::sin(static_cast<float>(x) * 0.19f) * std::cos(static_cast<float>(y) * 0.19f);
+                            img[y * kW + x] = { 1.10f * pat, 0.25f * pat, 0.08f, 1.0f };
+                        }
+                    }
+                    return img;
+                };
+                auto make_cool_scene_b = [&](float sx, float sy) {
+                    std::vector<Pixel4f> img(kW * kH);
+                    for (uint32_t y = 0; y < kH; ++y) {
+                        for (uint32_t x = 0; x < kW; ++x) {
+                            float px = static_cast<float>(x) - sx;
+                            float py = static_cast<float>(y) - sy;
+                            float checker = (((static_cast<int>(std::floor(px / 12.f)) + static_cast<int>(std::floor(py / 12.f))) & 1) ? 0.95f : 0.15f);
+                            img[y * kW + x] = { 0.05f, 0.35f * checker, 1.05f * checker, 1.0f };
+                        }
+                    }
+                    img[0] = { std::numeric_limits<float>::quiet_NaN(), -std::numeric_limits<float>::infinity(), 90000.f, 1.0f };
+                    return img;
+                };
+                auto sc_a  = make_warm_scene_a();
+                auto sc_b0 = make_cool_scene_b(0.f, 0.f);
+                auto sc_b1 = make_cool_scene_b(16.f, -8.f);
+
+                auto cut_f0 = run_mosh_block(0, sc_a,  0.0, 2602);
+                auto cut_f1 = run_mosh_block(1, sc_b0, 0.0, 2602); // Hard scene cut!
+                auto cut_f2 = run_mosh_block(2, sc_b1, 0.0, 2602); // Scene B moves -> melts Scene A's canvas!
+                auto cut_f2_repeat = run_mosh_block(2, sc_b1, 0.0, 2602);
+
+                double f1_r = 0.0, f1_b = 0.0, f2_r = 0.0, f2_b = 0.0;
+                for (size_t i = 0; i < cut_f1.size(); ++i) {
+                    f1_r += cut_f1[i].r; f1_b += cut_f1[i].b;
+                    f2_r += cut_f2[i].r; f2_b += cut_f2[i].b;
+                }
+                const double inv_n = 1.0 / static_cast<double>(cut_f1.size());
+                f1_r *= inv_n; f1_b *= inv_n; f2_r *= inv_n; f2_b *= inv_n;
+                const double hold_diff = mean_abs_diff(cut_f1, cut_f0);
+                const double melt_diff = mean_abs_diff(cut_f2, cut_f1);
+                std::printf("  [INFO] Datamosh Scene-Cut Melt: cut_f1(r=%.3f,b=%.3f,hold_diff=%.4f) | melt_f2(r=%.3f,b=%.3f,melt_diff=%.4f) | redraw=%.6f | nf=%d\n",
+                            f1_r, f1_b, hold_diff, f2_r, f2_b, melt_diff, mean_abs_diff(cut_f2, cut_f2_repeat),
+                            count_non_finite(cut_f1) + count_non_finite(cut_f2));
+                CHECK(count_non_finite(cut_f1) == 0 && count_non_finite(cut_f2) == 0 &&
+                      f1_r > f1_b * 2.5 && hold_diff < 0.25 &&
+                      f2_r > f2_b * 2.5 && melt_diff > 0.02 &&
+                      mean_abs_diff(cut_f2, cut_f2_repeat) == 0.0,
+                      "Datamosh Mode 2 held prior canvas cleanly across scene cut and melted it via coherent P-frame vectors");
+            }
             f_retime->func_destroy(2002, ud_mosh);
             fpv.userdata = nullptr;
         }
@@ -921,6 +1027,246 @@ int wmain(int argc, wchar_t** argv) {
             int nf_st = count_non_finite(out_st);
             std::printf("  [INFO] Async 6-DOF PlanarStabilizer (10 frames): non_finite=%d\n", nf_st);
             CHECK(nf_st == 0, "Zero-Stall Async 6-DOF Stabilizer produced finite Catmull-Rom stabilized output");
+            {
+                scomp::PlanarCorrSample samples[64]{};
+                scomp::MotionGrid grid;
+                scomp::StabilizerTrajectory trajectory;
+                scomp::Affine6DofDelta step{};
+                step.tx=2;
+                for(int j=0;j<120;++j) trajectory.update(step,1./30.,.45,0.,1.,100.,.25,true);
+                CHECK(std::abs(trajectory.last_corr_x)<.01,"Automatic stabilization follows a steady pan");
+                trajectory.reset();
+                double peak=0;
+                for(int j=0;j<120;++j) {
+                    step.tx=(j%2 ? -4 : 4);
+                    trajectory.update(step,1./30.,.45,0.,1.,100.,.25,true);
+                    if(j>90) peak=(std::max)(peak,std::abs(step.tx*.5+trajectory.last_corr_x));
+                }
+                CHECK(peak<1.5,"Automatic stabilization suppresses alternating jitter");
+                float h[9]={1,0,12,0,1,0,0,0,1}, margin[2]={3,0};
+                grid.frame_crop(h,640,360,margin,1.25f,1./30.,false);
+                const float zoom=grid.crop;
+                CHECK(639.5f*h[0]+h[2]+3.f<639.501f && zoom>1.f,"Crop includes mesh displacement");
+                float identity[9]={1,0,0,0,1,0,0,0,1};
+                grid.frame_crop(identity,640,360,margin,1.25f,1./30.,false);
+                CHECK(grid.crop<zoom && grid.crop>1.04f,"Smooth crop release");
+                for (int i = 0; i < 64; ++i) {
+                    float x = static_cast<float>((i%8)*128 + 64);
+                    float y = static_cast<float>((i/8)*72 + 36);
+                    samples[i] = {x, y, x - 4.f, y + 3.f, 1.f, 1.f};
+                }
+                samples[8].x1 += 400.f;
+                samples[14].conf = std::numeric_limits<float>::quiet_NaN();
+                const auto pan = grid.advance(samples, 1024, 576, 1./30., 0.45, 0., true, true, true);
+                CHECK(pan.valid_pixels == 62 && std::abs(pan.tx-4.) < .01 && std::abs(pan.ty+3.) < .01 &&
+                      std::abs(grid.offset[8][0]) < .02f, "Mesh fit rejects a moving outlier and a NaN confidence");
+                double initial = 0., corrected = 0.;
+                for (int i = 0; i < 64; ++i) {
+                    auto& s = samples[i];
+                    s.conf = 1.f;
+                    s.x1 = s.x0 - ((i/8 < 2 || i/8 >= 6) ? 3.f : -3.f);
+                    s.y1 = s.y0;
+                }
+                const auto warp = grid.advance(samples, 1024, 576, 1./30., 0.45, 0., true, true, true);
+                for (int i = 0; i < 64; ++i) {
+                    const double dx = samples[i].x0 - samples[i].x1;
+                    initial += dx*dx;
+                    corrected += std::pow(dx-grid.offset[i][0], 2.);
+                }
+                std::printf("  [INFO] Mesh RMS before=%.5f after=%.5f px\n", std::sqrt(initial/64.), std::sqrt(corrected/64.));
+                CHECK(warp.valid_pixels == 64 && corrected < initial*.25, "Local compensation reduces non-affine jitter RMS by over half");
+                for (auto& s : samples) s.conf = 0.f;
+                CHECK(!grid.advance(samples, 1024, 576, 1./30., 0.45, 0., true, true, true).valid_pixels,
+                      "Mesh rejects empty matches");
+
+                // P0 Stabilizer Upgrade Tests:
+                // 1) Large >200px whip-pan motion & safe crop saturation (no 128px cap, no border collapse)
+                {
+                    scomp::MotionGrid big_grid;
+                    scomp::PlanarCorrSample big_s[64]{};
+                    const uint32_t bw = 1920, bh = 1080;
+                    for (int i = 0; i < 64; ++i) {
+                        float x0 = static_cast<float>((i % 8) * (bw / 8) + (bw / 16));
+                        float y0 = static_cast<float>((i / 8) * (bh / 8) + (bh / 16));
+                        float x1 = x0 - 240.f;
+                        float y1 = y0 + 160.f;
+                        bool in_b = (x1 >= 0.f && x1 < static_cast<float>(bw) && y1 >= 0.f && y1 < static_cast<float>(bh));
+                        big_s[i] = { x0, y0, x1, y1, in_b ? 0.95f : 0.f, in_b ? 1.f : 0.f };
+                    }
+                    const auto big_pan = big_grid.advance(big_s, bw, bh, 1./30., 0.45, 0., true, true, true);
+                    std::printf("  [INFO] Large-Pan Stabilizer (240,-160 on 1080p): tx=%.2f, ty=%.2f, inliers=%d\n",
+                                big_pan.tx, big_pan.ty, big_pan.valid_pixels);
+                    CHECK(big_pan.valid_pixels >= 30 && std::abs(big_pan.tx - 240.0) < 0.5 && std::abs(big_pan.ty - (-160.0)) < 0.5,
+                          "Stabilizer recovers >200px (240,-160) translation without 128px clamp");
+
+                    float big_h[9] = { 1.f, 0.f, 240.f, 0.f, 1.f, -160.f, 0.f, 0.f, 1.f };
+                    float big_margin[2] = { 8.f, 6.f };
+                    big_grid.frame_crop(big_h, 1920.f, 1080.f, big_margin, 1.25f, 1./30., false);
+                    float corner_l = 0.5f * big_h[0] + big_h[2] - big_margin[0];
+                    float corner_r = 1919.5f * big_h[0] + big_h[2] + big_margin[0];
+                    CHECK(std::isfinite(big_h[0]) && std::isfinite(big_h[2]) &&
+                          big_grid.crop <= 1.2501f && corner_l >= -0.01f && corner_r <= 1919.51f,
+                          "Stabilizer frame_crop handles extreme >200px whip-pan cleanly without border clipping or collapse");
+                }
+
+                // 2) Tracking-loss smooth decay vs abrupt scene-cut hard reset
+                {
+                    scomp::MotionGrid loss_grid;
+                    scomp::StabilizerTrajectory loss_traj;
+                    scomp::PlanarCorrSample s_rs[64]{};
+                    for (int i = 0; i < 64; ++i) {
+                        float x0 = static_cast<float>((i % 8) * 128 + 64);
+                        float y0 = static_cast<float>((i / 8) * 72 + 36);
+                        float rs_x = ((i / 8) & 1) ? 10.f : -10.f;
+                        s_rs[i] = { x0, y0, x0 - (8.f + rs_x), y0, 1.f, 1.f };
+                    }
+                    const auto good = loss_grid.advance(s_rs, 1024, 576, 1./30., 0.45, 0., true, true, true);
+                    loss_traj.update(good, 1./30., 0.45, 0., 1., 350., 0.25, true, 200.);
+                    float before_off = 0.f;
+                    for (int i = 0; i < 64; ++i) before_off = (std::max)(before_off, std::abs(loss_grid.offset[i][0]));
+                    const float before_cov = loss_grid.coverage;
+                    const double before_corr = std::abs(loss_traj.last_corr_x);
+
+                    // Transient blur / partial occlusion: 20 valid samples with only 5 coherent inliers (< max(10, 20/2))
+                    scomp::PlanarCorrSample blur_s[64]{};
+                    for (int i = 0; i < 20; ++i) {
+                        float x0 = static_cast<float>((i % 8) * 128 + 64);
+                        float y0 = static_cast<float>((i / 8) * 72 + 36);
+                        float jitter_x = (i < 5) ? 2.f : static_cast<float>(((i * 37) % 120) - 60);
+                        float jitter_y = (i < 5) ? 0.f : static_cast<float>(((i * 53) % 100) - 50);
+                        blur_s[i] = { x0, y0, std::clamp(x0 - jitter_x, 1.f, 1022.f), std::clamp(y0 - jitter_y, 1.f, 574.f), 0.4f, 1.f };
+                    }
+                    const auto lost = loss_grid.advance(blur_s, 1024, 576, 1./30., 0.45, 0., true, true, true);
+                    loss_traj.decay_toward_identity(1./30.);
+                    float after_off = 0.f;
+                    for (int i = 0; i < 64; ++i) after_off = (std::max)(after_off, std::abs(loss_grid.offset[i][0]));
+                    const float after_cov = loss_grid.coverage;
+                    const double after_corr = std::abs(loss_traj.last_corr_x);
+                    std::printf("  [INFO] Tracking-Loss Smooth Decay: max_off %.3f->%.3f | cov %.3f->%.3f | corr %.3f->%.3f | cut=%d\n",
+                                before_off, after_off, before_cov, after_cov, before_corr, after_corr, loss_grid.scene_cut ? 1 : 0);
+                    CHECK(lost.valid_pixels == 0 && !loss_grid.scene_cut &&
+                          before_off > 5.0f && after_off > 1.0f && after_off < before_off * 0.95f &&
+                          after_cov > 0.1f && after_cov < before_cov * 0.95f &&
+                          after_corr > 0.01 && after_corr < before_corr * 0.95,
+                          "Transient blur tracking loss smoothly decays local mesh & global correction toward identity (no freeze, no snap)");
+
+                    // Abrupt scene cut (large luma_diff = 0.55) immediately resets cleanly
+                    const auto cut_res = loss_grid.advance(blur_s, 1024, 576, 1./30., 0.45, 0., true, true, true, 0.55);
+                    float cut_off = 0.f;
+                    for (int i = 0; i < 64; ++i) cut_off = (std::max)(cut_off, std::abs(loss_grid.offset[i][0]));
+                    CHECK(cut_res.valid_pixels == 0 && loss_grid.scene_cut &&
+                          cut_off == 0.f && loss_grid.coverage == 0.f,
+                          "Abrupt scene cut cleanly resets stale stabilizer offsets to identity");
+                }
+
+                // 3) Rolling shutter (jello) row-coherent scanline shear compensation + strict non-foldover
+                {
+                    scomp::MotionGrid rs_grid;
+                    scomp::PlanarCorrSample rs_s[64]{};
+                    constexpr uint32_t rw = 1024, rh = 576;
+                    constexpr double cell_w = rw / 8.0, cell_h = rh / 8.0;
+                    constexpr double rad = 512.0;
+                    double rs_init = 0.0, rs_after = 0.0;
+                    for (int i = 0; i < 64; ++i) {
+                        int r = i / 8, c = i % 8;
+                        float x0 = static_cast<float>(c * 128 + 64);
+                        float y0 = static_cast<float>(r * 72 + 36);
+                        // Strong +/-22 px sinusoidal horizontal rolling-shutter jello + +/-10 px vertical scanline squash
+                        float jello_x = 22.f * std::sin(static_cast<float>(r) * 0.8975979f);
+                        float jello_y = 10.f * std::cos(static_cast<float>(r) * 0.8975979f);
+                        rs_s[i] = { x0, y0, x0 - jello_x, y0 - jello_y, 1.f, 1.f };
+                    }
+                    const auto rs_res = rs_grid.advance(rs_s, rw, rh, 1./30., 0.45, 0., true, true, true);
+                    float max_row_x = 0.f;
+                    bool foldover = false;
+                    for (int r = 0; r < 8; ++r) {
+                        max_row_x = (std::max)(max_row_x, std::abs(rs_grid.row_offset[r][0]));
+                        for (int c = 0; c < 8; ++c) {
+                            const int i = r * 8 + c;
+                            const double u = (rs_s[i].x0 - rw * 0.5) / rad;
+                            const double v = (rs_s[i].y0 - rh * 0.5) / rad;
+                            const double dx = rs_s[i].x0 - rs_s[i].x1;
+                            const double dy = rs_s[i].y0 - rs_s[i].y1;
+                            const double total_pred_x = rs_res.tx + rs_res.a0 * u + rs_res.a1 * v + rs_grid.offset[i][0];
+                            const double total_pred_y = rs_res.ty + rs_res.b0 * u + rs_res.b1 * v + rs_grid.offset[i][1];
+                            rs_init  += dx * dx + dy * dy;
+                            rs_after += std::pow(dx - total_pred_x, 2.0) + std::pow(dy - total_pred_y, 2.0);
+                            if (c < 7 && (rs_grid.offset[i + 1][0] - rs_grid.offset[i][0]) <= -static_cast<float>(cell_w)) foldover = true;
+                            if (r < 7 && (rs_grid.offset[i + 8][1] - rs_grid.offset[i][1]) <= -static_cast<float>(cell_h)) foldover = true;
+                        }
+                    }
+                    std::printf("  [INFO] Rolling-Shutter Row Shear (+/-22px): inliers=%d, max_row_x=%.2f px, total_RMS %.2f->%.2f px, foldover=%d\n",
+                                rs_res.valid_pixels, max_row_x, std::sqrt(rs_init / 64.0), std::sqrt(rs_after / 64.0), foldover ? 1 : 0);
+                    CHECK(rs_res.valid_pixels == 64 && max_row_x > 16.f && rs_after < rs_init * 0.05 && !foldover,
+                          "Rolling-shutter decomposition strongly compensates row-coherent scanline shear with zero cell foldover");
+                }
+            }
+            auto* mesh = find_track_item(f_stab, L"Local Mesh Strength");
+            CHECK(mesh && mesh->value == 0., "Local mesh defaults off");
+            if (mesh) {
+                mesh->value = 1.;
+                auto frame = [&](int fr, const std::vector<Pixel4f>& src) {
+                    upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, src);
+                    obj.frame = fr;
+                    CHECK(f_stab->func_proc_video(&fpv), "Local mesh D3D11 pass executed");
+                    return readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                };
+                auto ref = make_shifted_scene(kW, kH, 0.f, 0.f, false);
+                auto left = make_shifted_scene(kW, kH, -2.f, 0.f, false);
+                auto bent = make_shifted_scene(kW, kH, 2.f, 0.f, false);
+                std::copy(left.begin()+kW*kH/4, left.begin()+3*kW*kH/4, bent.begin()+kW*kH/4);
+                frame(30, ref);
+                auto out = frame(31, bent);
+                const double before = mean_abs_diff(ref, bent), after = mean_abs_diff(ref, out);
+                std::printf("  [INFO] D3D11 mesh MAD before=%.6f after=%.6f\n", before, after);
+                CHECK(count_non_finite(out) == 0 && after < before, "D3D11 mesh reduces spatial jitter");
+                CHECK(mean_abs_diff(out, frame(31, bent)) == 0., "Mesh repeat is idempotent");
+                CHECK(mean_abs_diff(bent, frame(50, bent)) < .001, "Mesh clears on seek");
+                mesh->value = 0.;
+                FILTER_ITEM_CHECK* automatic=nullptr;
+                for(int i=0;f_stab->items[i];++i) {
+                    auto* item=static_cast<FILTER_ITEM_CHECK*>(f_stab->items[i]);
+                    if(item->type && !std::wcscmp(item->type,L"check") && !std::wcscmp(item->name,L"Auto Stabilize"))
+                        automatic=item;
+                }
+                CHECK(automatic && !automatic->value,"Automatic mode is opt-in");
+                if(automatic) {
+                    automatic->value=true;
+                    frame(60,ref);
+                    auto corrected=frame(61,bent);
+                    CHECK(!count_non_finite(corrected) && mean_abs_diff(corrected,frame(61,bent))==0.,
+                          "Automatic D3D11 repeat is stable");
+
+                    // 4) Timeline scrubbing / seek determinism via per-instance trajectory cache
+                    auto f70_in = make_shifted_scene(kW, kH, 0.f, 0.f, false);
+                    auto f71_in = make_shifted_scene(kW, kH, 3.f, -2.f, false);
+                    auto f72_in = make_shifted_scene(kW, kH, -2.f, 3.f, false);
+                    auto f73_in = make_shifted_scene(kW, kH, 4.f, -1.f, false);
+                    auto f95_in = make_shifted_scene(kW, kH, 1.f, 1.f, false);
+
+                    frame(70, f70_in);
+                    auto out_71 = frame(71, f71_in);
+                    auto out_72 = frame(72, f72_in);
+                    auto out_73 = frame(73, f73_in);
+
+                    // Scrub backward to visited 71, forward to visited 73, jump to unvisited 95, back to visited 72
+                    auto revisit_71 = frame(71, f71_in);
+                    auto revisit_73 = frame(73, f73_in);
+                    auto unvisited_95 = frame(95, f95_in);
+                    auto revisit_72 = frame(72, f72_in);
+
+                    const double err_71 = mean_abs_diff(out_71, revisit_71);
+                    const double err_73 = mean_abs_diff(out_73, revisit_73);
+                    const double err_95 = mean_abs_diff(f95_in, unvisited_95);
+                    const double err_72 = mean_abs_diff(out_72, revisit_72);
+                    std::printf("  [INFO] Stabilizer Scrub Determinism: revisit71=%.6f, revisit73=%.6f, unvisited95_vs_src=%.6f, revisit72=%.6f\n",
+                                err_71, err_73, err_95, err_72);
+                    CHECK(err_71 == 0.0 && err_73 == 0.0 && err_95 < 0.001 && err_72 == 0.0,
+                          "Stabilizer trajectory cache replays visited frames deterministically on scrub & cleanly re-anchors unvisited seeks");
+
+                    automatic->value=false;
+                }
+            }
             f_stab->func_destroy(4001, ud_stab);
             fpv.userdata = nullptr;
         }

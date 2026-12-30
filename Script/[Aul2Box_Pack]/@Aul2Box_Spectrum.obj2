@@ -131,14 +131,44 @@
 --hide@m2_octaves:bar_mode~=8
 --group@grp_r2:球体設定,true
 --hide@grp_r2:bar_mode~=9
---track@m3_lats:緯度分割,6,36,14,1
+--track@m3_lats:緯度分割,2,40,14,1
 --hide@m3_lats:bar_mode~=9
---track@m3_lons:経度分割,8,48,24,1
+--track@m3_lons:経度分割,2,48,24,1
 --hide@m3_lons:bar_mode~=9
 --track@m3_pitch:球俯角,-80,80,22,0.1
 --hide@m3_pitch:bar_mode~=9
 --track@m3_spin:球回転,-180,180,24,0.1
 --hide@m3_spin:bar_mode~=9
+--check@m3_shell:球面の点と面,0
+--hide@m3_shell:bar_mode~=9
+--track@m3_avg:音声平均フレーム数,1,60,3,1
+--hide@m3_avg:bar_mode~=9
+--hide@m3_avg:m3_shell==0
+--track@m3_point:球面の点径,0,120,10,1
+--hide@m3_point:bar_mode~=9
+--hide@m3_point:m3_shell==0
+--check@m3_auto:音量で球面を着色,0
+--hide@m3_auto:bar_mode~=9
+--hide@m3_auto:m3_shell==0
+--color@m3_col:球面の色,0xffffff
+--hide@m3_col:bar_mode~=9
+--hide@m3_col:m3_shell==0
+--hide@m3_col:m3_auto==1
+--track@m3_random:半径のばらつき,-500,500,0,1
+--hide@m3_random:bar_mode~=9
+--hide@m3_random:m3_shell==0
+--track@m3_face:球面の不透明度%,0,100,100,1
+--hide@m3_face:bar_mode~=9
+--hide@m3_face:m3_shell==0
+--track@m3_cam:カメラ減衰%,0,100,100,1
+--hide@m3_cam:bar_mode~=9
+--hide@m3_cam:m3_shell==0
+--track@m3_shift:緯度のずれ,-360,360,0,0.1
+--hide@m3_shift:bar_mode~=9
+--hide@m3_shift:m3_shell==0
+--track@m3_size:面の奥行倍率%,-500,500,0,1
+--hide@m3_size:bar_mode~=9
+--hide@m3_size:m3_shell==0
 --group@grp_easing:動きの緩急,false
 --hide@grp_easing:bar_mode<7
 --hide@grp_easing:bar_mode==8
@@ -221,6 +251,140 @@ if type(G) ~= "table" then
         package.path = old
     end
     G = ok and type(mod)=="table" and mod or nil
+end
+if bar_mode==9 and m3_shell==1 then
+    if not G then return end
+    local obj=G.bind and G.bind(obj) or obj
+    local n=math.max(2,math.min(40,math.floor(m3_lats or 10)))
+    local m=math.max(2,math.min(48,math.floor(m3_lons or 10)))
+    local source=type(vis_file)=="string" and vis_file~="" and vis_file or "audiobuffer"
+    local _,_,_,data=G.read_audio_block(obj.getaudio,"spectrum",n+1,source)
+    local window=math.max(1,math.min(60,math.floor(m3_avg or 3)))
+    -- Use available frames during warmup. Replay replaces the same frame, seeking resets the window.
+    if window>1 then
+        local key=G.bus.render_key(obj,table.concat({tostring(obj.id or obj.layer or 0),obj.effect_id or 0,
+            obj.index or 0,obj.frame_s or 0,obj.totalframe or 0,n,window,source},":"))
+        local frame=obj.frame or 0
+        local cache=_G._AU2_ORB_SPECTRUM or {serial=0,slots={}}
+        _G._AU2_ORB_SPECTRUM=cache
+        local s=cache.slots[key]
+        if not s then
+            local total,oldest,stamp=0,nil,math.huge
+            for k,v in pairs(cache.slots) do
+                total=total+1
+                if v.stamp<stamp then oldest,stamp=k,v.stamp end
+            end
+            if total>=32 then cache.slots[oldest]=nil end
+            s={last=frame-1,history={}}
+            cache.slots[key]=s
+        end
+        cache.serial=cache.serial+1
+        if frame<s.last or frame>s.last+1 then s.history={} end
+        local copy={}
+        for i=1,n+1 do copy[i]=data and data[i] or 0 end
+        G.spectrum_push(s.history,copy,window,s.last==frame)
+        s.last,s.stamp=frame,cache.serial
+        data={}
+        for i=1,n+1 do
+            local sum=0
+            for j=1,#s.history do sum=sum+s.history[j][i] end
+            data[i]=sum/#s.history
+        end
+    end
+    local points={}
+    local cam=obj.getoption and obj.getoption("camera_param")
+    if type(cam)~="table" then cam={} end
+    local cx,cy,cz=cam.x or 0,cam.y or 0,cam.z or -1024
+    local dist=math.sqrt(((cam.tx or 0)-cx)^2+((cam.ty or 0)-cy)^2+((cam.tz or 0)-cz)^2)
+    local ox,oy,oz=obj.x or 0,obj.y or 0,obj.z or 0
+    local rx,ry,rz=obj.rx or 0,obj.ry or 0,obj.rz or 0
+    local sx,sy,sz=math.sin(math.rad(rx)),math.sin(math.rad(ry)),math.sin(math.rad(rz))
+    local ax,ay,az=math.cos(math.rad(rx)),math.cos(math.rad(ry)),math.cos(math.rad(rz))
+    local function rotate(x,y,z)
+        x,y=x*az-y*sz,x*sz+y*az
+        x,z=x*ay+z*sy,z*ay-x*sy
+        return x,y*ax-z*sx,y*sx+z*ax
+    end
+    local function random100(i,j,negative)
+        if type(obj.rand)=="function" then
+            local ok,v=pcall(obj.rand,0,negative and -100 or 100,i,j)
+            if ok and type(v)=="number" and math.abs(v)<=100 then return v end
+        end
+        local noise=math.sin(i*32.43+j*14.17)*43758.545
+        return (noise-math.floor(noise))*(negative and -100 or 100)
+    end
+    local pitch=math.rad(m3_pitch or 0)
+    local co,si=math.cos(pitch),math.sin(pitch)
+    local spin=math.rad((motion_time or 0)*(m3_spin or 0))
+    local variation=(m3_random or 0)*.01
+    -- One tint per latitude for dots. Face tints also depend on camera fade.
+    local automatic=m3_auto==1 and type(HSV)=="function"
+    local dots=(m3_point or 0)>0
+    if dots then
+        if not automatic then obj.load("figure","円",m3_col or 0xffffff,m3_point) end
+        obj.setoption("billboard",3)
+    end
+    for i=0,n do
+        local row={}
+        points[i]=row
+        local theta=math.pi*i/n+math.rad(m3_shift or 0)
+        local st,ct=math.sin(theta),math.cos(theta)
+        local level=data and data[i+1] or 0
+        local gain=1+level*(vis_gain or 1)*.0001
+        if automatic and dots and i>1 and i<n then
+            obj.load("figure","円",HSV(200+level/25,30+level/23,100),m3_point)
+        end
+        local phase=spin+(variation~=0 and random100(i,142)*variation*.001 or 0)
+        local delta=variation<0 and random100(i,i,true)*variation or 0
+        for j=0,m-1 do
+            local phi=2*math.pi*j/m+phase
+            if variation>0 then delta=random100(i,i+j)*variation end
+            local r=((m1_radius or 100)+delta)*gain
+            local x,y,z=r*st*math.cos(phi),r*ct,r*st*math.sin(phi)
+            y,z=y*co-z*si,y*si+z*co
+            local mx,my,mz=rotate(x+ox,y+oy,z+oz)
+            local distance=math.sqrt((mx-cx)^2+(my-cy)^2+(mz-cz)^2)
+            local d=(2*distance-dist-1024)/1024
+            local alpha=1-math.abs(d)*(m3_cam or 100)*.01
+            if i>1 and i<n and dots then
+                local px,py,pz=rotate(x,y,z)
+                obj.draw(px,py,pz,1,math.max(0,alpha),-rx,-ry,-rz)
+            end
+            local k=1+d*(m3_size or 0)*.01
+            row[j]={x*k,y*k,z*k,alpha}
+        end
+    end
+    if dots then obj.setoption("billboard",0) end
+    if (m3_face or 100)>0 then
+        local color=m3_col or 0xffffff
+        local red,green,blue=math.floor(color/65536)%256/255,math.floor(color/256)%256/255,color%256/255
+        obj.load("figure","四角形",0xffffff,1)
+        local batch={}
+        local function triangle(a,b,c,fade)
+            local opacity=math.max(0,math.min(1,1-fade))*(m3_face or 100)*.01
+            local k=#batch
+            batch[k+1]={a[1],a[2],a[3],red,green,blue,opacity}
+            batch[k+2]={b[1],b[2],b[3],red,green,blue,opacity}
+            batch[k+3]={c[1],c[2],c[3],red,green,blue,opacity}
+        end
+        for i=0,n do
+            local row,nextrow=points[i],points[(i+1)%(n+1)]
+            local level=data and data[i+1] or 0
+            for j=0,m-1 do
+                local k=(j+1)%m
+                local a,b,c,d=row[k],nextrow[k],nextrow[j],row[j]
+                if automatic then
+                    local tint=HSV(d[4]*36+200+level/45,30+level/23,100)
+                    red,green,blue=math.floor(tint/65536)%256/255,math.floor(tint/256)%256/255,tint%256/255
+                end
+                triangle(a,b,c,a[4]*b[4])
+                triangle(a,c,d,c[4]*d[4])
+            end
+            if #batch>=3000 then obj.drawpoly(batch,3,1);batch={} end
+        end
+        if #batch>0 then obj.drawpoly(batch,3,1) end
+    end
+    return
 end
 if bar_mode >= 7 then
     local B = G
@@ -1970,34 +2134,42 @@ G.render.spectrum(obj, "ps_vis_hdr_3d", pulse, 1, (v3_glow and v3_glow ~= 0) and
 --select@family_mode:効果の種類=0,棒スペクトル=0,波形オシロ=1,3D立体波形=2
 --group@grp_page0:棒スペクトル,true
 --hide@grp_page0:family_mode~=0
---select@bar_mode:表示様式=0,2D棒状=0,3D立体=1,履歴波=2,3D波帯=3,84帯CQT音階スペクトル=4,12音クロマグラム=5,スペクトログラム時系列=6,円リング=7,音階輪=8,3D音声球=9
+--select@bar_mode:表示様式=0,2D棒状=0,3D立体=1,履歴波=2,3D波帯=3,84帯CQT音階スペクトル=4,12音クロマグラム=5,スペクトログラム時系列=6,円リング=7,音階輪=8,3D音声球=9,三重の音声リング=10
 --hide@bar_mode:family_mode~=0
 --group@grp_canvas:出力と音声,true
 --hide@grp_canvas:family_mode~=0
 --track@canvas_w:棒スペクトル・出力幅,256,3840,1280,1
 --hide@canvas_w:family_mode~=0
+--hide@canvas_w:bar_mode==10
 --track@canvas_h:棒スペクトル・出力高,256,2160,720,1
 --hide@canvas_h:family_mode~=0
+--hide@canvas_h:bar_mode==10
 --trackgroup@canvas_w,canvas_h:棒スペクトル・出力寸法
 --file@vis_file:棒スペクトル・参照音声
 --hide@vis_file:family_mode~=0
 --track@vis_gain:高さ倍率,0.1,10,1.8,0.01
 --hide@vis_gain:family_mode~=0
+--hide@vis_gain:bar_mode==10
 --track@vis_decay:棒スペクトル・平滑減衰,0.05,0.98,0.78,0.01
 --hide@vis_decay:family_mode~=0
+--hide@vis_decay:bar_mode==10
 --hide@vis_decay:bar_mode==4
 --hide@vis_decay:bar_mode==5
 --hide@vis_decay:bar_mode==6
 --group@grp_vis:配色と発光,true
 --hide@grp_vis:family_mode~=0
+--hide@grp_vis:bar_mode==10
 --colorlist@vis_cols:棒スペクトル・低域色|棒スペクトル・中域色|棒スペクトル・高域色,0x38bdf8|0xa855f7|0xf43f5e,6,position
 --hide@vis_cols:family_mode~=0
+--hide@vis_cols:bar_mode==10
 --check@vis_mirror:棒スペクトル・鏡像対称,1
 --hide@vis_mirror:family_mode~=0
+--hide@vis_mirror:bar_mode==10
 --hide@vis_mirror:bar_mode==8
 --hide@vis_mirror:bar_mode==6
 --check@vis_peaks:ピーク帽,1
 --hide@vis_peaks:family_mode~=0
+--hide@vis_peaks:bar_mode==10
 --hide@vis_peaks:bar_mode==1
 --hide@vis_peaks:bar_mode==2
 --hide@vis_peaks:bar_mode==3
@@ -2019,11 +2191,14 @@ G.render.spectrum(obj, "ps_vis_hdr_3d", pulse, 1, (v3_glow and v3_glow ~= 0) and
 --hide@vis_pk_only:vis_peaks==0
 --track@vis_beat_pulse:ビート拡,0,100,18,1
 --hide@vis_beat_pulse:family_mode~=0
+--hide@vis_beat_pulse:bar_mode==10
 --hide@vis_beat_pulse:bar_mode==6
 --check@vis_hdr_glow:棒スペクトル・発光暈し,1
 --hide@vis_hdr_glow:family_mode~=0
+--hide@vis_hdr_glow:bar_mode==10
 --track@vis_glow_int:棒スペクトル・発光強度,0,3,1.0,0.01
 --hide@vis_glow_int:family_mode~=0
+--hide@vis_glow_int:bar_mode==10
 --hide@vis_glow_int:vis_hdr_glow==0
 --group@grp_b2:2D設定,true
 --hide@grp_b2:family_mode~=0
@@ -2118,15 +2293,19 @@ G.render.spectrum(obj, "ps_vis_hdr_3d", pulse, 1, (v3_glow and v3_glow ~= 0) and
 --hide@spec_dir:bar_mode~=6
 --group@grp_radius:円形と球体,true
 --hide@grp_radius:family_mode~=0
+--hide@grp_radius:bar_mode==10
 --hide@grp_radius:bar_mode<7
 --track@m1_radius:基本半径,20,900,170,1
 --hide@m1_radius:family_mode~=0
+--hide@m1_radius:bar_mode==10
 --hide@m1_radius:bar_mode<7
 --track@m1_bar_h:最大長さ,20,600,170,1
 --hide@m1_bar_h:family_mode~=0
+--hide@m1_bar_h:bar_mode==10
 --hide@m1_bar_h:bar_mode<7
 --track@m1_gap:円周の隙間比率,0,80,22,1
 --hide@m1_gap:family_mode~=0
+--hide@m1_gap:bar_mode==10
 --hide@m1_gap:bar_mode<7
 --hide@m1_gap:bar_mode==9
 --group@grp_r0:円設定,true
@@ -2147,10 +2326,10 @@ G.render.spectrum(obj, "ps_vis_hdr_3d", pulse, 1, (v3_glow and v3_glow ~= 0) and
 --group@grp_r2:球体設定,true
 --hide@grp_r2:family_mode~=0
 --hide@grp_r2:bar_mode~=9
---track@m3_lats:緯度分割,6,36,14,1
+--track@m3_lats:緯度分割,2,40,14,1
 --hide@m3_lats:family_mode~=0
 --hide@m3_lats:bar_mode~=9
---track@m3_lons:経度分割,8,48,24,1
+--track@m3_lons:経度分割,2,48,24,1
 --hide@m3_lons:family_mode~=0
 --hide@m3_lons:bar_mode~=9
 --track@m3_pitch:球俯角,-80,80,22,0.1
@@ -2159,6 +2338,105 @@ G.render.spectrum(obj, "ps_vis_hdr_3d", pulse, 1, (v3_glow and v3_glow ~= 0) and
 --track@m3_spin:球回転,-180,180,24,0.1
 --hide@m3_spin:family_mode~=0
 --hide@m3_spin:bar_mode~=9
+--check@m3_shell:球面の点と面,0
+--hide@m3_shell:family_mode~=0
+--hide@m3_shell:bar_mode~=9
+--track@m3_avg:音声平均フレーム数,1,60,3,1
+--hide@m3_avg:family_mode~=0
+--hide@m3_avg:bar_mode~=9
+--hide@m3_avg:m3_shell==0
+--track@m3_point:球面の点径,0,120,10,1
+--hide@m3_point:family_mode~=0
+--hide@m3_point:bar_mode~=9
+--hide@m3_point:m3_shell==0
+--check@m3_auto:音量で球面を着色,0
+--hide@m3_auto:family_mode~=0
+--hide@m3_auto:bar_mode~=9
+--hide@m3_auto:m3_shell==0
+--color@m3_col:球面の色,0xffffff
+--hide@m3_col:family_mode~=0
+--hide@m3_col:bar_mode~=9
+--hide@m3_col:m3_shell==0
+--hide@m3_col:m3_auto==1
+--track@m3_random:半径のばらつき,-500,500,0,1
+--hide@m3_random:family_mode~=0
+--hide@m3_random:bar_mode~=9
+--hide@m3_random:m3_shell==0
+--track@m3_face:球面の不透明度%,0,100,100,1
+--hide@m3_face:family_mode~=0
+--hide@m3_face:bar_mode~=9
+--hide@m3_face:m3_shell==0
+--track@m3_cam:カメラ減衰%,0,100,100,1
+--hide@m3_cam:family_mode~=0
+--hide@m3_cam:bar_mode~=9
+--hide@m3_cam:m3_shell==0
+--track@m3_shift:緯度のずれ,-360,360,0,0.1
+--hide@m3_shift:family_mode~=0
+--hide@m3_shift:bar_mode~=9
+--hide@m3_shift:m3_shell==0
+--track@m3_size:面の奥行倍率%,-500,500,0,1
+--hide@m3_size:family_mode~=0
+--hide@m3_size:bar_mode~=9
+--hide@m3_size:m3_shell==0
+--group@grp_tr:三重の音声リング,true
+--hide@grp_tr:family_mode~=0
+--hide@grp_tr:bar_mode~=10
+--track@tr_size:外円の直径,0,5000,300,1
+--hide@tr_size:family_mode~=0
+--hide@tr_size:bar_mode~=10
+--track@tr_n:各リングの分割数,2,400,120,1
+--hide@tr_n:family_mode~=0
+--hide@tr_n:bar_mode~=10
+--track@tr_len:最大波長比率,0,2000,30,0.1
+--hide@tr_len:family_mode~=0
+--hide@tr_len:bar_mode~=10
+--track@tr_max:PCM上限,1,100000,30000,1
+--hide@tr_max:family_mode~=0
+--hide@tr_max:bar_mode~=10
+--track@tr_min:PCM下限,0,100000,0,1
+--hide@tr_min:family_mode~=0
+--hide@tr_min:bar_mode~=10
+--track@tr_seam:継ぎ目の補正数,0,400,2,1
+--hide@tr_seam:family_mode~=0
+--hide@tr_seam:bar_mode~=10
+--check@tr_rev:波形を反転,0
+--hide@tr_rev:family_mode~=0
+--hide@tr_rev:bar_mode~=10
+--color@tr_w1:波形色1,0xc19ec1
+--hide@tr_w1:family_mode~=0
+--hide@tr_w1:bar_mode~=10
+--color@tr_w2:波形色2,0x40acac
+--hide@tr_w2:family_mode~=0
+--hide@tr_w2:bar_mode~=10
+--color@tr_w3:波形色3,0x5a72ec
+--hide@tr_w3:family_mode~=0
+--hide@tr_w3:bar_mode~=10
+--color@tr_c1:点列色1,0x40acac
+--hide@tr_c1:family_mode~=0
+--hide@tr_c1:bar_mode~=10
+--color@tr_c2:点列色2,0xed7aff
+--hide@tr_c2:family_mode~=0
+--hide@tr_c2:bar_mode~=10
+--value@tr_points:点径3種と端点径と線幅,{4,3,4,4,1}
+--hide@tr_points:family_mode~=0
+--hide@tr_points:bar_mode~=10
+--value@tr_counts:点列の個数,{100,230,180}
+--hide@tr_counts:family_mode~=0
+--hide@tr_counts:bar_mode~=10
+--value@tr_rates:点列と波形の回転速度,{2,2.8,0}
+--hide@tr_rates:family_mode~=0
+--hide@tr_rates:bar_mode~=10
+--check@tr_bg:回転する背景,0
+--hide@tr_bg:family_mode~=0
+--hide@tr_bg:bar_mode~=10
+--track@tr_fade:波形の透過率,0,100,35,0.1
+--hide@tr_fade:family_mode~=0
+--hide@tr_fade:bar_mode~=10
+--hide@tr_fade:tr_bg==0
+--track@tr_offset:背景の時間差,-10000,10000,1000,0.01
+--hide@tr_offset:family_mode~=0
+--hide@tr_offset:bar_mode~=10
+--hide@tr_offset:tr_bg==0
 --group@grp_easing:棒スペクトル・動きの緩急,false
 --hide@grp_easing:family_mode~=0
 --hide@grp_easing:bar_mode<7
@@ -2294,50 +2572,66 @@ G.render.spectrum(obj, "ps_vis_hdr_3d", pulse, 1, (v3_glow and v3_glow ~= 0) and
 --hide@p1_ease_y2:p1_ease_mode~=3
 --group@grp_page2:3D立体波形,true
 --hide@grp_page2:family_mode~=2
---select@v3_mode:波形種=0,3D棒=0,カラー板=1,線立方体=2,リング道=3,同心円=4,球面波形=5,3D波格子(ウェイブ)=6,球上音粒子=7
+--select@v3_mode:波形種=0,3D棒=0,カラー板=1,線立方体=2,リング道=3,同心円=4,球面波形=5,3D波格子(ウェイブ)=6,球上音粒子=7,緯線式の球上粒子=8
 --hide@v3_mode:family_mode~=2
 --track@v3_w:3D立体波形・出力幅,256,3840,1280,1
 --hide@v3_w:family_mode~=2
+--hide@v3_w:v3_mode==8
 --track@v3_h:3D立体波形・出力高,256,2160,720,1
 --hide@v3_h:family_mode~=2
+--hide@v3_h:v3_mode==8
 --trackgroup@v3_w,v3_h:3D立体波形・出力寸法
 --file@p2_vis_file:3D立体波形・参照音声
 --hide@p2_vis_file:family_mode~=2
 --track@v3_gain:音量倍率,0.1,10,2.0,0.01
 --hide@v3_gain:family_mode~=2
+--hide@v3_gain:v3_mode==8
 --track@v3_decay:3D立体波形・平滑減衰,0.05,0.98,0.76,0.01
 --hide@v3_decay:family_mode~=2
+--hide@v3_decay:v3_mode==8
 --track@v3_res:3D立体波形・解像度,8,72,28,1
 --hide@v3_res:family_mode~=2
+--hide@v3_res:v3_mode==8
 --track@v3_span:基本幅,80,1400,640,1
 --hide@v3_span:family_mode~=2
+--hide@v3_span:v3_mode==8
 --track@v3_amp:3D立体波形・最大高さ,20,600,190,1
 --hide@v3_amp:family_mode~=2
+--hide@v3_amp:v3_mode==8
 --track@v3_twist:ひねり,-720,720,45,1
 --hide@v3_twist:family_mode~=2
+--hide@v3_twist:v3_mode==8
 --track@v3_gap:3D立体波形・隙間比率,0,80,22,1
 --hide@v3_gap:family_mode~=2
 --hide@v3_gap:v3_mode>2
 --track@v3_lw:線幅,0.8,16,2.4,0.1
 --hide@v3_lw:family_mode~=2
+--hide@v3_lw:v3_mode==8
 --hide@v3_lw:v3_mode==0
 --hide@v3_lw:v3_mode==7
 --track@v3_pitch:3D立体波形・俯角,-85,85,26,0.1
 --hide@v3_pitch:family_mode~=2
+--hide@v3_pitch:v3_mode==8
 --track@v3_yaw:3D立体波形・旋回角,-360,360,24,0.1
 --hide@v3_yaw:family_mode~=2
+--hide@v3_yaw:v3_mode==8
 --track@v3_spin:自動回転,-180,180,16,0.1
 --hide@v3_spin:family_mode~=2
+--hide@v3_spin:v3_mode==8
 --check@v3_mirror:3D立体波形・鏡像対称,1
 --hide@v3_mirror:family_mode~=2
+--hide@v3_mirror:v3_mode==8
 --hide@v3_mirror:v3_mode==5
 --hide@v3_mirror:v3_mode==7
 --colorlist@v3_cols:3D立体波形・低域色|3D立体波形・中域色|3D立体波形・高域色,0x38bdf8|0xa855f7|0xf43f5e,6,position
 --hide@v3_cols:family_mode~=2
+--hide@v3_cols:v3_mode==8
 --check@v3_glow:3D立体波形・発光暈し,1
 --hide@v3_glow:family_mode~=2
+--hide@v3_glow:v3_mode==8
 --track@v3_gint:3D立体波形・発光強度,0,3,1.0,0.01
 --hide@v3_gint:family_mode~=2
+--hide@v3_gint:v3_mode==8
 --hide@v3_gint:v3_glow==0
 --group@grp_v3_wv:3D波格子設定,true
 --hide@grp_v3_wv:family_mode~=2
@@ -2365,7 +2659,7 @@ G.render.spectrum(obj, "ps_vis_hdr_3d", pulse, 1, (v3_glow and v3_glow ~= 0) and
 --hide@v3_drop:v3_mode~=6
 --group@grp_v3_sp:球上音粒子設定,true
 --hide@grp_v3_sp:family_mode~=2
---hide@grp_v3_sp:v3_mode~=7
+--hide@grp_v3_sp:v3_mode<7
 --track@v3_yphase:Y位相,-360,360,0,1
 --hide@v3_yphase:family_mode~=2
 --hide@v3_yphase:v3_mode~=7
@@ -2374,13 +2668,58 @@ G.render.spectrum(obj, "ps_vis_hdr_3d", pulse, 1, (v3_glow and v3_glow ~= 0) and
 --hide@v3_yspd:v3_mode~=7
 --track@v3_yratio:Y比%,10,300,100,1
 --hide@v3_yratio:family_mode~=2
---hide@v3_yratio:v3_mode~=7
---track@v3_vis_pct:表示列数%,5,100,100,1
+--hide@v3_yratio:v3_mode<7
+--track@v3_vis_pct:表示列数%,0,100,100,1
 --hide@v3_vis_pct:family_mode~=2
---hide@v3_vis_pct:v3_mode~=7
+--hide@v3_vis_pct:v3_mode<7
 --track@v3_ptsz:粒子径,1,32,5,0.1
 --hide@v3_ptsz:family_mode~=2
---hide@v3_ptsz:v3_mode~=7
+--hide@v3_ptsz:v3_mode<7
+--track@v3_lat_rad:基準半径,0,1000,100,0.1
+--hide@v3_lat_rad:family_mode~=2
+--hide@v3_lat_rad:v3_mode~=8
+--track@v3_lat_rows:緯線数,1,72,5,1
+--hide@v3_lat_rows:family_mode~=2
+--hide@v3_lat_rows:v3_mode~=8
+--track@v3_lat_density:円周密度%,0,100,5,0.1
+--hide@v3_lat_density:family_mode~=2
+--hide@v3_lat_density:v3_mode~=8
+--track@v3_lat_phase:緯度位相rad,-1000,1000,0,0.001
+--hide@v3_lat_phase:family_mode~=2
+--hide@v3_lat_phase:v3_mode~=8
+--track@v3_lat_audio:音量による半径倍率,0,100,0,0.1
+--hide@v3_lat_audio:family_mode~=2
+--hide@v3_lat_audio:v3_mode~=8
+--track@v3_lat_min:半径下限,0,2000,50,1
+--hide@v3_lat_min:family_mode~=2
+--hide@v3_lat_min:v3_mode~=8
+--track@v3_lat_max:半径上限,0,2000,500,1
+--hide@v3_lat_max:family_mode~=2
+--hide@v3_lat_max:v3_mode~=8
+--track@v3_lat_jitter:位置乱数,0,1000,0,1
+--hide@v3_lat_jitter:family_mode~=2
+--hide@v3_lat_jitter:v3_mode~=8
+--track@v3_lat_ja:音量による乱数倍率,0,100,0,0.1
+--hide@v3_lat_ja:family_mode~=2
+--hide@v3_lat_ja:v3_mode~=8
+--track@v3_lat_frames:乱数の平均フレーム,1,100,50,1
+--hide@v3_lat_frames:family_mode~=2
+--hide@v3_lat_frames:v3_mode~=8
+--track@v3_lat_smooth:近傍平滑回数,0,10,3,1
+--hide@v3_lat_smooth:family_mode~=2
+--hide@v3_lat_smooth:v3_mode~=8
+--figure@v3_lat_fig:球面の粒子図形,円
+--hide@v3_lat_fig:family_mode~=2
+--hide@v3_lat_fig:v3_mode~=8
+--color@v3_lat_color:球面の粒子色,0xffffff
+--hide@v3_lat_color:family_mode~=2
+--hide@v3_lat_color:v3_mode~=8
+--track@v3_lat_line:図形の線幅,0,4000,4000,1
+--hide@v3_lat_line:family_mode~=2
+--hide@v3_lat_line:v3_mode~=8
+--track@v3_lat_aa:図形精度,1,8,2,1
+--hide@v3_lat_aa:family_mode~=2
+--hide@v3_lat_aa:v3_mode~=8
 --group@p2_grp_easing:3D立体波形・動きの緩急,false
 --hide@p2_grp_easing:family_mode~=2
 --select@p2_ease_mode:3D立体波形・緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
@@ -2407,8 +2746,131 @@ G.render.spectrum(obj, "ps_vis_hdr_3d", pulse, 1, (v3_glow and v3_glow ~= 0) and
 --hide@p2_ease_y2:family_mode~=2
 --hide@p2_ease_y2:p2_ease_mode~=3
 
+if family_mode==0 and bar_mode==10 then
+    return (function()
+        local G=require("aul2box")
+        local obj=G.bind(obj)
+        local time=obj.time or 0
+        if ease_mode and ease_mode~=0 then
+            time=G.motion_time(obj,ease_mode==4 and 1 or ease_mode,ease_mode==4 and ease_pick or ease_id,
+                ease_slot,ease_x1,ease_y1,ease_x2,ease_y2)
+        end
+        local floor,abs,cos,sin=math.floor,math.abs,math.cos,math.sin
+        local function value(t,i,default,lo,hi)
+            local v=type(t)=="table" and tonumber(t[i]) or default
+            if v~=v then return default end
+            return math.min(hi,math.max(lo,v))
+        end
+        local size=math.max(0,floor(tr_size or 300))
+        local scale=size/300
+        local n=math.max(2,math.min(400,floor(tr_n or 120)))
+        local amplitude=(tr_len or 30)*size/100
+        local upper,lower=math.max(1,floor(tr_max or 30000)),floor(tr_min or 0)
+        local source=type(vis_file)=="string" and vis_file~="" and vis_file or "audiobuffer"
+        local ok,count,_,pcm=G.read_audio_block(obj.getaudio,"pcm",5000,source)
+        if not ok then count,pcm=1,{0} end
+        -- Split one PCM window in three. Reversal precedes per-ring seam blending.
+        local lengths={}
+        for i=0,3*n-1 do
+            local sample=pcm[floor(1+i*(count-1)/(3*n-1))]
+            lengths[tr_rev==1 and 3*n-i or i+1]=math.min(upper,math.max(lower,abs(sample)))*amplitude/upper
+        end
+        local seam=math.min(n,floor(tr_seam or 2))
+        if seam>0 then
+            for start=1,3*n,n do
+                local avg=.5*(lengths[start]+lengths[start+n-1])
+                lengths[start]=avg
+                for j=1,seam-1 do
+                    local a,b=start+j,start+n-j
+                    lengths[a]=(lengths[a]*j+avg*(seam-j))/seam
+                    lengths[b]=(lengths[b]*j+avg*(seam-j))/seam
+                end
+            end
+        end
+        local diameter={}
+        for i,d in ipairs({4,3,4,4,1}) do
+            diameter[i]=math.max(1,value(tr_points,i,d,0,1024)*scale)
+        end
+        local phase={}
+        for i,speed in ipairs({2,2.8,0}) do
+            phase[i]=-time*value(tr_rates,i,speed,-10000,10000)/180
+        end
+        local span=size+amplitude+diameter[4]
+        if tr_bg==1 then span=math.max(span,678*scale) end
+        span=math.min(8190,2*floor(span/2)+10)
+        local w,h=span+(obj.screen_w or 0)%2,span+(obj.screen_h or 0)%2
+        obj.setoption("drawtarget","tempbuffer",w,h)
+        obj.clearbuffer("tempbuffer",w,h)
+        local fade=(tr_fade or 35)*.01
+        if tr_bg==1 then
+            obj.load("figure","四角形",0x00001e,1)
+            obj.drawpoly({{-w/2,-h/2,0,0,0},{w/2,-h/2,0,1,0},{w/2,h/2,0,1,1},{-w/2,h/2,0,0,1}},4,1)
+            if size>0 then
+                obj.load("figure","円",0x508787,size*1.2)
+                G.render.effect(obj,"ぼかし","範囲",size*.4)
+                obj.draw()
+                obj.load("figure","円",0x4a6074,36*scale)
+                for k=1,5 do
+                    local radius=scale*(150+36*k)
+                    local step=(k+3)/(12*k+50)
+                    local total=2*math.pi/step
+                    local offset=(time+(tr_offset or 1000))*math.exp((.205*(k-1))^3)/35
+                    for i=0,floor(total) do
+                        local angle=i*step-offset
+                        obj.draw(radius*cos(angle),radius*sin(angle),0,(k+4)/18*(total-i)/total,.5)
+                    end
+                end
+            end
+            if fade>0 then obj.copybuffer("cache:aul2_tr_bg","tempbuffer") end
+        end
+        local function dots(k,tint,radius,rotation,default)
+            local total=floor(value(tr_counts,k,default,0,4096))
+            obj.load("figure","円",tint,2*diameter[k])
+            for i=0,total-1 do
+                local angle=math.pi*(i*2/total+rotation)
+                obj.draw(radius*cos(angle),radius*sin(angle),0,.5)
+            end
+        end
+        dots(1,tr_c1,size*.25,phase[1],100)
+        dots(2,tr_c1,size*.475,phase[1],230)
+        dots(3,tr_c2,size*.5,phase[2],180)
+        -- Batch the bars by tint rather than resizing each individual stamp.
+        for band,tint in ipairs({tr_w1,tr_w2,tr_w3}) do
+            local radius=size*(band+4)/16
+            local vertices={}
+            obj.load("figure","円",tint,2*diameter[4])
+            for i=0,n-1 do
+                local angle=math.pi*((i+(band-1)/3)*2/n+phase[3])
+                local x,y=cos(angle),sin(angle)
+                local half=.5*lengths[(band-1)*n+1+i]
+                local a,b=radius-half,radius+half
+                obj.draw(a*x,a*y,0,.5)
+                obj.draw(b*x,b*y,0,.5)
+                if half>0 then
+                    local dx,dy=diameter[5]*.5*y,diameter[5]*.5*x
+                    local p=#vertices
+                    vertices[p+1]={b*x+dx,b*y-dy,0,0,0}
+                    vertices[p+2]={b*x-dx,b*y+dy,0,1,0}
+                    vertices[p+3]={a*x-dx,a*y+dy,0,1,1}
+                    vertices[p+4]={a*x+dx,a*y-dy,0,0,1}
+                end
+            end
+            if #vertices>0 then
+                obj.load("figure","四角形",tint,1)
+                obj.drawpoly(vertices,4,1)
+            end
+        end
+        if tr_bg==1 and fade>0 then
+            obj.copybuffer("object","cache:aul2_tr_bg")
+            obj.draw(0,0,0,1,fade)
+        end
+        obj.copybuffer("object","tempbuffer")
+        obj.setoption("drawtarget","framebuffer")
+    end)()
+end
+
 if family_mode == 0 then
-    return (function(bar_mode,canvas_w,canvas_h,vis_file,vis_gain)
+    return (function(bar_mode,canvas_w,canvas_h,vis_file,vis_gain,m3_auto)
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 and bar_mode >= 7 and bar_mode ~= 8 then
@@ -2429,6 +2891,140 @@ if type(G) ~= "table" then
         package.path = old
     end
     G = ok and type(mod)=="table" and mod or nil
+end
+if bar_mode==9 and m3_shell==1 then
+    if not G then return end
+    local obj=G.bind and G.bind(obj) or obj
+    local n=math.max(2,math.min(40,math.floor(m3_lats or 10)))
+    local m=math.max(2,math.min(48,math.floor(m3_lons or 10)))
+    local source=type(vis_file)=="string" and vis_file~="" and vis_file or "audiobuffer"
+    local _,_,_,data=G.read_audio_block(obj.getaudio,"spectrum",n+1,source)
+    local window=math.max(1,math.min(60,math.floor(m3_avg or 3)))
+    -- Use available frames during warmup. Replay replaces the same frame, seeking resets the window.
+    if window>1 then
+        local key=G.bus.render_key(obj,table.concat({tostring(obj.id or obj.layer or 0),obj.effect_id or 0,
+            obj.index or 0,obj.frame_s or 0,obj.totalframe or 0,n,window,source},":"))
+        local frame=obj.frame or 0
+        local cache=_G._AU2_ORB_SPECTRUM or {serial=0,slots={}}
+        _G._AU2_ORB_SPECTRUM=cache
+        local s=cache.slots[key]
+        if not s then
+            local total,oldest,stamp=0,nil,math.huge
+            for k,v in pairs(cache.slots) do
+                total=total+1
+                if v.stamp<stamp then oldest,stamp=k,v.stamp end
+            end
+            if total>=32 then cache.slots[oldest]=nil end
+            s={last=frame-1,history={}}
+            cache.slots[key]=s
+        end
+        cache.serial=cache.serial+1
+        if frame<s.last or frame>s.last+1 then s.history={} end
+        local copy={}
+        for i=1,n+1 do copy[i]=data and data[i] or 0 end
+        G.spectrum_push(s.history,copy,window,s.last==frame)
+        s.last,s.stamp=frame,cache.serial
+        data={}
+        for i=1,n+1 do
+            local sum=0
+            for j=1,#s.history do sum=sum+s.history[j][i] end
+            data[i]=sum/#s.history
+        end
+    end
+    local points={}
+    local cam=obj.getoption and obj.getoption("camera_param")
+    if type(cam)~="table" then cam={} end
+    local cx,cy,cz=cam.x or 0,cam.y or 0,cam.z or -1024
+    local dist=math.sqrt(((cam.tx or 0)-cx)^2+((cam.ty or 0)-cy)^2+((cam.tz or 0)-cz)^2)
+    local ox,oy,oz=obj.x or 0,obj.y or 0,obj.z or 0
+    local rx,ry,rz=obj.rx or 0,obj.ry or 0,obj.rz or 0
+    local sx,sy,sz=math.sin(math.rad(rx)),math.sin(math.rad(ry)),math.sin(math.rad(rz))
+    local ax,ay,az=math.cos(math.rad(rx)),math.cos(math.rad(ry)),math.cos(math.rad(rz))
+    local function rotate(x,y,z)
+        x,y=x*az-y*sz,x*sz+y*az
+        x,z=x*ay+z*sy,z*ay-x*sy
+        return x,y*ax-z*sx,y*sx+z*ax
+    end
+    local function random100(i,j,negative)
+        if type(obj.rand)=="function" then
+            local ok,v=pcall(obj.rand,0,negative and -100 or 100,i,j)
+            if ok and type(v)=="number" and math.abs(v)<=100 then return v end
+        end
+        local noise=math.sin(i*32.43+j*14.17)*43758.545
+        return (noise-math.floor(noise))*(negative and -100 or 100)
+    end
+    local pitch=math.rad(m3_pitch or 0)
+    local co,si=math.cos(pitch),math.sin(pitch)
+    local spin=math.rad((motion_time or 0)*(m3_spin or 0))
+    local variation=(m3_random or 0)*.01
+    -- One tint per latitude for dots. Face tints also depend on camera fade.
+    local automatic=m3_auto==1 and type(HSV)=="function"
+    local dots=(m3_point or 0)>0
+    if dots then
+        if not automatic then obj.load("figure","円",m3_col or 0xffffff,m3_point) end
+        obj.setoption("billboard",3)
+    end
+    for i=0,n do
+        local row={}
+        points[i]=row
+        local theta=math.pi*i/n+math.rad(m3_shift or 0)
+        local st,ct=math.sin(theta),math.cos(theta)
+        local level=data and data[i+1] or 0
+        local gain=1+level*(vis_gain or 1)*.0001
+        if automatic and dots and i>1 and i<n then
+            obj.load("figure","円",HSV(200+level/25,30+level/23,100),m3_point)
+        end
+        local phase=spin+(variation~=0 and random100(i,142)*variation*.001 or 0)
+        local delta=variation<0 and random100(i,i,true)*variation or 0
+        for j=0,m-1 do
+            local phi=2*math.pi*j/m+phase
+            if variation>0 then delta=random100(i,i+j)*variation end
+            local r=((m1_radius or 100)+delta)*gain
+            local x,y,z=r*st*math.cos(phi),r*ct,r*st*math.sin(phi)
+            y,z=y*co-z*si,y*si+z*co
+            local mx,my,mz=rotate(x+ox,y+oy,z+oz)
+            local distance=math.sqrt((mx-cx)^2+(my-cy)^2+(mz-cz)^2)
+            local d=(2*distance-dist-1024)/1024
+            local alpha=1-math.abs(d)*(m3_cam or 100)*.01
+            if i>1 and i<n and dots then
+                local px,py,pz=rotate(x,y,z)
+                obj.draw(px,py,pz,1,math.max(0,alpha),-rx,-ry,-rz)
+            end
+            local k=1+d*(m3_size or 0)*.01
+            row[j]={x*k,y*k,z*k,alpha}
+        end
+    end
+    if dots then obj.setoption("billboard",0) end
+    if (m3_face or 100)>0 then
+        local color=m3_col or 0xffffff
+        local red,green,blue=math.floor(color/65536)%256/255,math.floor(color/256)%256/255,color%256/255
+        obj.load("figure","四角形",0xffffff,1)
+        local batch={}
+        local function triangle(a,b,c,fade)
+            local opacity=math.max(0,math.min(1,1-fade))*(m3_face or 100)*.01
+            local k=#batch
+            batch[k+1]={a[1],a[2],a[3],red,green,blue,opacity}
+            batch[k+2]={b[1],b[2],b[3],red,green,blue,opacity}
+            batch[k+3]={c[1],c[2],c[3],red,green,blue,opacity}
+        end
+        for i=0,n do
+            local row,nextrow=points[i],points[(i+1)%(n+1)]
+            local level=data and data[i+1] or 0
+            for j=0,m-1 do
+                local k=(j+1)%m
+                local a,b,c,d=row[k],nextrow[k],nextrow[j],row[j]
+                if automatic then
+                    local tint=HSV(d[4]*36+200+level/45,30+level/23,100)
+                    red,green,blue=math.floor(tint/65536)%256/255,math.floor(tint/256)%256/255,tint%256/255
+                end
+                triangle(a,b,c,a[4]*b[4])
+                triangle(a,c,d,c[4]*d[4])
+            end
+            if #batch>=3000 then obj.drawpoly(batch,3,1);batch={} end
+        end
+        if #batch>0 then obj.drawpoly(batch,3,1) end
+    end
+    return
 end
 if bar_mode >= 7 then
     local B = G
@@ -3130,7 +3726,7 @@ batch.draw(obj,true)
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
 G.render.spectrum(obj, "ps_vis_hdr_bar@棒スペクトル@Aul2Box_Spectrum", pulse, 0, (vis_hdr_glow and vis_hdr_glow ~= 0) and gint or 0, w, h)
-    end)(bar_mode,canvas_w,canvas_h,vis_file,vis_gain)
+    end)(bar_mode,canvas_w,canvas_h,vis_file,vis_gain,m3_auto)
 end
 if family_mode == 1 then
     return (function(canvas_w,canvas_h,vis_file,vis_gain,vis_cols,vis_mirror,vis_hdr_glow,vis_glow_int,ease_mode,ease_pick,ease_id,ease_slot,ease_x1,ease_y1,ease_x2,ease_y2)
@@ -3400,6 +3996,135 @@ local function safe_clamp(v, lo, hi, def)
     return v
 end
 
+if v3_mode == 8 then
+    local obj = G.bind and G.bind(obj) or obj
+    -- V1 latitude rings. Use the original row index in every seed, even
+    -- when a partial sphere hides some rows. Seeking needs no retained state.
+    local radius = safe_clamp(v3_lat_rad,0,1000,100)
+    local rows = math_floor(safe_clamp(v3_lat_rows,1,72,5))+1
+    local first = math_floor(rows*(1-safe_clamp(v3_vis_pct,0,100,100)/100))+1
+    local phase = safe_clamp(v3_lat_phase,-1000,1000,0)
+    local aspect = safe_clamp(v3_yratio,10,300,100)*.01
+    local jitter = math_floor(safe_clamp(v3_lat_jitter,0,1000,0))
+    local frames = math_floor(safe_clamp(v3_lat_frames,1,100,50))
+    local smooth = math_floor(safe_clamp(v3_lat_smooth,0,10,3))
+    local gain = safe_clamp(v3_lat_audio,0,100,0)
+    local jgain = safe_clamp(v3_lat_ja,0,100,0)
+    if gain>0 or jgain>0 then
+        local ok,_,_,buf=block("spectrum",1)
+        local level=ok and (buf[1] or 0)/5000 or 0
+        if gain>0 then
+            local lo,hi=safe_clamp(v3_lat_min,0,2000,50),safe_clamp(v3_lat_max,0,2000,500)
+            radius=safe_clamp(radius*level*gain,math_min(lo,hi),math_max(lo,hi),radius)
+        end
+        if jgain>0 then jgain=jgain*level else jgain=1 end
+    else
+        jgain=1
+    end
+    local density=safe_clamp(v3_lat_density,0,100,5)/100
+    local frame=(not ease_mode or ease_mode==0) and obj.frame
+        or math_floor(safe_clamp(motion_time,0,1e7,0)*safe_clamp(obj.framerate,1,1000,30)+.5)
+    local rings,total={},0
+    if first<rows then
+        for i=first,rows do
+            local latitude=math_pi/rows*i-math_pi*.5+phase
+            while latitude>math_pi*.5 do latitude=latitude-math_pi end
+            while latitude< -math_pi*.5 do latitude=latitude+math_pi end
+            local r=radius*math_cos(latitude)
+            local count=math_floor(TWO_PI*r*density)
+            rings[i]={r=r,height=radius*math_sin(latitude)*aspect,count=count}
+            total=total+count
+        end
+    end
+    if total==0 then obj.alpha=0 return end
+    local function offset(seed,axis)
+        local sum=0
+        for f=1,frames do sum=sum+obj.rand(-jitter,jitter,seed+frame+f,axis) end
+        return sum/frames*jgain
+    end
+    if jitter>0 then
+        -- The original seed is unchanged at (i-10,j+1). Reuse raw offsets before
+        -- smoothing, keeping a flat numeric array per axis instead of a table per dot.
+        for i=first,rows do
+            local row,other=rings[i],rings[i-10]
+            local x,y,z={},{},{}
+            row.x,row.y,row.z=x,y,z
+            for j=1,row.count do
+                if other and j<other.count then
+                    x[j],y[j],z[j]=other.x[j+1],other.y[j+1],other.z[j+1]
+                else
+                    local k=i*100+j*1000+1
+                    x[j],y[j],z[j]=offset(k,1),offset(k*2,2),offset(k*3,3)
+                end
+            end
+        end
+        for _=1,smooth do
+            for i=first,rows do
+                local row=rings[i]
+                for j=1,row.count do
+                    local dx,dy,dz,n=0,0,0,0
+                    for k=i-1,i+1 do
+                        local neighbor=rings[k]
+                        if neighbor then
+                            for l=j-1,j+1 do
+                                local index=l<1 and row.count-1 or (l>row.count and 2 or l)
+                                if row.count==1 then index=l end
+                                if index>0 and index<=neighbor.count then
+                                    dx,dy,dz,n=dx+neighbor.x[index],dy+neighbor.y[index],dz+neighbor.z[index],n+1
+                                end
+                            end
+                        end
+                    end
+                    row.x[j],row.y[j],row.z[j]=dx/n,dy/n,dz/n
+                end
+            end
+        end
+    end
+    local rx,ry,rz=obj.rx or 0,obj.ry or 0,obj.rz or 0
+    local sx,cx=math_sin(rx*DEG2RAD),math_cos(rx*DEG2RAD)
+    local sz,cz=math_sin(rz*DEG2RAD),math_cos(rz*DEG2RAD)
+    local aa=math_floor(safe_clamp(v3_lat_aa,1,8,2))
+    obj.setoption("billboard",3)
+    obj.load("figure",v3_lat_fig or "円",v3_lat_color or 0xffffff,
+             safe_clamp(v3_ptsz,1,32,5)*aa,safe_clamp(v3_lat_line,0,4000,4000))
+    obj.rx,obj.ry,obj.rz=0,0,0
+    -- Flat stamps share a single source and pose. A camera billboard
+    -- rotates each sprite around its own centre, so preserve individual draws.
+    local xyz,face
+    if G.render and G.render.instances and obj.getoption and obj.getoption("camera_mode")==0
+        and (obj.w or 0)>0 and (obj.h or 0)>0 then
+        local x,y=obj.w/(2*aa),obj.h/(2*aa)
+        face={{-x,-y,0,0,0},{x,-y,0,1,0},{x,y,0,1,1},{-x,y,0,0,1}}
+        xyz={}
+    end
+    local function flush()
+        if not xyz or #xyz==0 then return end
+        if not G.render.instances(obj,face,xyz,1) then
+            for i=1,#xyz,3 do obj.draw(xyz[i],xyz[i+1],xyz[i+2],1/aa) end
+        end
+        xyz={}
+    end
+    for i=first,rows do
+        local row=rings[i]
+        for j=1,row.count do
+            local yaw=TWO_PI/row.count*j+ry*DEG2RAD
+            local x,y,z=row.r*math_cos(yaw),row.height,row.r*math_sin(yaw)
+            if row.x then x,y,z=x+row.x[j],y+row.y[j],z+row.z[j] end
+            x,y=x*cz-y*sz,y*cz+x*sz
+            y,z=y*cx-z*sx,z*cx+y*sx
+            if xyz then
+                local k=#xyz
+                xyz[k+1],xyz[k+2],xyz[k+3]=x,y,z
+                if k+3==12288 then flush() end
+            else
+                obj.draw(x,y,z,1/aa)
+            end
+        end
+    end
+    flush()
+    obj.rx,obj.ry,obj.rz=rx,ry,rz
+    return
+end
 local mode  = math_floor(safe_clamp(v3_mode, 0, 7, 0))
 local w     = math_floor(safe_clamp(v3_w, 128, 8192, 1280))
 local h     = math_floor(safe_clamp(v3_h, 128, 8192, 720))

@@ -124,8 +124,9 @@ struct alignas(16) CBPlanarWarp {
     float    h_row2[4];
     float    quad_c01[4];
     float    quad_c23[4];
+    float    grid[64][2];
 };
-static_assert(sizeof(CBPlanarWarp) == 96 && (sizeof(CBPlanarWarp) % 16) == 0);
+static_assert(sizeof(CBPlanarWarp) == 608 && (sizeof(CBPlanarWarp) % 16) == 0);
 
 struct alignas(16) CBSvgf {
     uint32_t width;
@@ -928,6 +929,7 @@ CompGpuEngine::TemporalInstance* CompGpuEngine::prepare_temporal_frame_locked(
         inst.planar_init    = false;
         mat3_identity(inst.planar_H);
         inst.stab.reset();
+        inst.motion_grid = {};
         inst.curr_idx       = 0;
         out_has_prev        = false;
     }
@@ -1026,7 +1028,7 @@ bool CompGpuEngine::compute_flow_pair_locked(
         cbf.iters        = kLevelIters[lvl];
         cbf.scale_x      = coarse_flow ? (static_cast<float>(lw) / static_cast<float>((std::max)(coarse_w, 1u))) : 2.0f;
         cbf.scale_y      = coarse_flow ? (static_cast<float>(lh) / static_cast<float>((std::max)(coarse_h, 1u))) : 2.0f;
-        cbf.max_disp     = kLevelMaxD[lvl];
+        cbf.max_disp     = (std::max)(kLevelMaxD[lvl], 0.35f * static_cast<float>((std::max)(lw, lh)));
         cbf.patch_rad    = kLevelRad[lvl];
         cbf.reg_lambda   = 1.2e-3f;
         cbf.smooth_sigma = 0.08f;
@@ -1187,7 +1189,7 @@ void CompGpuEngine::submit_async_reduction_locked(
     CBFlow cb{};
     cb.width      = w;
     cb.height     = h;
-    cb.max_disp   = 64.0f;
+    cb.max_disp   = std::clamp(0.35f * static_cast<float>((std::max)(w, h)), 64.0f, 512.0f);
     cb.patch_rad  = stride;
     cb.pred_tx    = static_cast<float>(pred.tx);
     cb.pred_ty    = static_cast<float>(pred.ty);
@@ -1285,8 +1287,8 @@ bool CompGpuEngine::run_retime_mosh_locked(
     bool has_prev = false, same_frame = false;
     if (p.mode != 0 && p.frame_plus_one > 0) frame = p.frame_plus_one - 1;
     const int profile = p.mode == 1 ? clamp_i(p.motion_profile,0,75) : 0;
-    const bool flow = p.mode == 1 && (profile == 0 || profile == 5 ||
-        (profile >= 7 && profile <= 9) || profile >= 16);
+    const bool flow = (p.mode == 1 && (profile == 0 || profile == 5 ||
+        (profile >= 7 && profile <= 9) || profile >= 16)) || p.mode == 2;
     // Swap derives only the motion pyramid from the donor. Colour and feedback
     // always belong to the receiving object, even for mismatched dimensions.
     ScopedTex donor;
@@ -1459,16 +1461,23 @@ bool CompGpuEngine::run_retime_mosh_locked(
     } else {
         ScopedTex vectors;
         if (mode == 2) {
+            const bool has_flow = compute_optical_flow_locked(ctx, guard, *inst, true, w, h, frame);
             const uint32_t block = static_cast<uint32_t>(std::round((std::max)(8.f, cb.block_size)));
             const uint32_t bw = (w + block - 1) / block, bh = (h + block - 1) / block;
             vectors = acquire_tex_locked(bw, bh, DXGI_FORMAT_R16G16B16A16_FLOAT, inst_key);
             if (!vectors) return false;
             cb.block_size = static_cast<float>(block);
+            cb.has_bidir = has_flow ? 1u : 0u;
             cb.mode = 3;
-            ID3D11ShaderResourceView* pairs[] = {src_srv, previous.color.srv.Get()};
+            ID3D11ShaderResourceView* pairs[] = {
+                src_srv,
+                previous.color.srv.Get(),
+                has_flow ? m_shared_flow.srv.Get() : nullptr,
+                has_flow ? m_shared_conf.srv.Get() : nullptr
+            };
             ID3D11UnorderedAccessView* result[] = {vectors->gpu.uav.Get()};
             if (!dispatch_cs_locked(ctx, guard, m_cs_flow_retime_mosh.Get(), &cb, sizeof(cb),
-                                    pairs, 2, result, 1, bw, bh, true)) return false;
+                                    pairs, 4, result, 1, bw, bh, true)) return false;
             cb.mode = 2;
         } else if (flow && !compute_optical_flow_locked(ctx, guard, *inst, true, w, h, frame)) {
             return false;
@@ -1507,8 +1516,10 @@ bool CompGpuEngine::run_retime_mosh_locked(
                 cb.used = (std::min)(window, ring.count);
         }
         ID3D11ShaderResourceView* srvs[] = {
-            src_srv, history.srv.Get(), flow ? m_shared_flow.srv.Get() : nullptr,
-            nullptr, nullptr, nullptr, vectors ? vectors->gpu.srv.Get() : nullptr, ring.srv.Get()
+            src_srv, history.srv.Get(),
+            (flow && m_shared_flow) ? m_shared_flow.srv.Get() : nullptr,
+            (flow && m_shared_conf) ? m_shared_conf.srv.Get() : nullptr,
+            nullptr, nullptr, vectors ? vectors->gpu.srv.Get() : nullptr, ring.srv.Get()
         };
         ID3D11UnorderedAccessView* outputs[] = {dst_uav, next.uav.Get()};
         if (!dispatch_cs_locked(ctx, guard, m_cs_flow_retime_mosh.Get(), &cb, sizeof(cb),
@@ -1698,35 +1709,162 @@ bool CompGpuEngine::run_planar_stabilizer_locked(
     TemporalInstance* inst = prepare_temporal_frame_locked(ctx, guard, src_tex, src_srv, inst_key, w, h, frame, has_prev, same_frame);
     if (!inst) return false;
 
-    if (p.reset_track) {
-        inst->stab.reset();
+    const float grid_strength = p.automatic ? .75f : clamp_f(p.grid_strength, 0.f, 1.f);
+    const bool use_grid = grid_strength > 0.f && m_planar_uav && m_planar_buf && m_planar_staging;
+
+    // Deterministic parameter hash (FNV-1a 64-bit) for bounded per-instance trajectory cache
+    auto hash_stabilizer_params = [&]() noexcept -> uint64_t {
+        uint64_t hv = 14695981039346656037ULL;
+        auto mix = [&](uint64_t v) noexcept {
+            hv ^= v;
+            hv *= 1099511628211ULL;
+        };
+        auto qf = [](float v, float scale) noexcept -> uint64_t {
+            return static_cast<uint64_t>(static_cast<int64_t>(std::llround(static_cast<double>(v) * scale)));
+        };
+        mix(static_cast<uint64_t>(w));
+        mix(static_cast<uint64_t>(h));
+        mix(static_cast<uint64_t>(std::llround(std::clamp(fps, 1.0, 240.0) * 100.0)));
+        mix(p.automatic ? 1ULL : 0ULL);
+        mix(use_grid ? 1ULL : 0ULL);
+        mix(qf(clamp_f(p.strength, 0.f, 1.f), 10000.f));
+        mix(qf(grid_strength, 10000.f));
+        mix(qf(clamp_f(p.min_cutoff, 0.02f, 10.f), 10000.f));
+        mix(qf(clamp_f(p.beta, 0.f, 5.f), 10000.f));
+        mix(p.stab_rotation ? 1ULL : 0ULL);
+        mix(p.stab_scale ? 1ULL : 0ULL);
+        mix(p.stab_shear ? 1ULL : 0ULL);
+        mix(p.auto_zoom ? 1ULL : 0ULL);
+        mix(qf(clamp_f(p.max_zoom, 1.f, 2.f), 10000.f));
+        mix(static_cast<uint64_t>(clamp_i(p.border_mode, 0, 2)));
+        return hv;
+    };
+    const uint64_t param_hash = hash_stabilizer_params();
+
+    auto clear_pending_reduce = [&]() noexcept {
         for (uint32_t i = 0; i < kReduceRingSlots; ++i) {
             if (m_reduce_ring[i].owner_key == inst->key) {
                 m_reduce_ring[i].pending   = false;
                 m_reduce_ring[i].owner_key = 0;
             }
         }
+    };
+
+    if (p.reset_track) {
+        inst->stab_cache.clear();
+    }
+
+    // Check bounded per-instance frame trajectory cache before re-analyzing:
+    // revisiting a previously analyzed frame on timeline scrub/seek replays
+    // the exact deterministic stabilized transform and restores trajectory state
+    // so subsequent forward frames continue seamlessly.
+    if (!p.reset_track) {
+        for (auto& entry : inst->stab_cache) {
+            if (entry.frame == frame && entry.param_hash == param_hash &&
+                entry.width == w && entry.height == h) {
+                entry.last_used_tick = m_tick;
+                inst->stab           = entry.stab_snapshot;
+                inst->motion_grid    = entry.grid_snapshot;
+                if (!same_frame) clear_pending_reduce();
+
+                CBPlanarWarp cb{};
+                cb.width        = w;
+                cb.height       = h;
+                cb.border_mode  = entry.border_mode;
+                cb.overlay_mode = entry.overlay_mode;
+                if (entry.overlay_mode == 2u) {
+                    std::memcpy(cb.grid, entry.cb_grid, sizeof(cb.grid));
+                }
+                cb.h_row0[0] = entry.inv_H[0]; cb.h_row0[1] = entry.inv_H[1]; cb.h_row0[2] = entry.inv_H[2];
+                cb.h_row1[0] = entry.inv_H[3]; cb.h_row1[1] = entry.inv_H[4]; cb.h_row1[2] = entry.inv_H[5];
+                cb.h_row2[0] = entry.inv_H[6]; cb.h_row2[1] = entry.inv_H[7]; cb.h_row2[2] = entry.inv_H[8];
+
+                ID3D11ShaderResourceView*  srvs[1] = { src_srv };
+                ID3D11UnorderedAccessView* uavs[1] = { dst_uav };
+                dispatch_cs_locked(ctx, guard, m_cs_planar_warp.Get(), &cb, sizeof(cb), srvs, 1, uavs, 1, w, h, false);
+                return true;
+            }
+        }
+    }
+
+    if (p.reset_track || !has_prev || inst->motion_grid.enabled != use_grid ||
+        inst->motion_grid.automatic != p.automatic) {
+        inst->stab.reset();
+        inst->motion_grid = {};
+        inst->motion_grid.enabled = use_grid;
+        inst->motion_grid.automatic = p.automatic;
+        clear_pending_reduce();
     }
 
     if (!compute_optical_flow_locked(ctx, guard, *inst, has_prev, w, h, frame)) return false;
 
-    // ZERO-STALL Triple-Buffered Async 6-DOF Affine Stabilizer:
-    //  1) Reap any completed reduction slots via D3D11_MAP_FLAG_DO_NOT_WAIT (never stalls GPU!)
-    //  2) Dispatch single-pass Cauchy IRLS 6-DOF affine reduction using previous smooth velocity prediction
-    if (has_prev && !same_frame) {
+    const double dt = 1.0 / std::clamp(fps, 1.0, 240.0);
+    const double max_shift_x = (std::max)(32.0, 0.35 * static_cast<double>(w));
+    const double max_shift_y = (std::max)(32.0, 0.35 * static_cast<double>(h));
+
+    if (use_grid && has_prev && !same_frame && !p.reset_track) {
+        // Reuse the planar tracker buffers and backward flow. Swap the luma
+        // views because the regular grid is in the current image.
+        CBFlow sample_cb{};
+        sample_cb.width = w;
+        sample_cb.height = h;
+        sample_cb.quad_c01[2] = sample_cb.quad_c23[0] = static_cast<float>(w);
+        sample_cb.quad_c23[1] = sample_cb.quad_c23[3] = static_cast<float>(h);
+        ID3D11ShaderResourceView* inputs[4] = {
+            inst->slots[1 - inst->curr_idx].pyr[0].srv.Get(),
+            inst->slots[inst->curr_idx].pyr[0].srv.Get(),
+            m_shared_flow.srv.Get(), m_shared_conf.srv.Get()
+        };
+        ID3D11UnorderedAccessView* outputs[3] = { nullptr, nullptr, m_planar_uav.Get() };
+        dispatch_cs_locked(ctx, guard, m_cs_planar_track_sample.Get(), &sample_cb, sizeof(sample_cb),
+                           inputs, 4, outputs, 3, 8u, 8u, true, 8u, 8u);
+        ctx->CopyResource(m_planar_staging.Get(), m_planar_buf.Get());
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        PlanarCorrSample samples[64]{};
+        if (SUCCEEDED(ctx->Map(m_planar_staging.Get(), 0, D3D11_MAP_READ, 0, &mapped))) {
+            std::memcpy(samples, mapped.pData, sizeof(samples));
+            ctx->Unmap(m_planar_staging.Get(), 0);
+        }
+        const double cutoff = p.automatic ? .7 : clamp_f(p.min_cutoff, 0.02f, 10.f);
+        const double beta = p.automatic ? .002 : clamp_f(p.beta, 0.f, 5.f);
+        const auto motion = inst->motion_grid.advance(samples, w, h, dt, cutoff, beta,
+                                                     p.automatic || p.stab_rotation,
+                                                     p.automatic || p.stab_scale, p.automatic || p.stab_shear);
+        if (motion.valid_pixels > 0) {
+            inst->stab.update(motion, dt, cutoff, beta, clamp_f(p.strength, 0.f, 1.f),
+                              max_shift_x, 0.25, p.automatic, max_shift_y);
+        } else if (inst->motion_grid.scene_cut) {
+            // Abrupt scene cut detected: reset cleanly so the new shot starts unwarped.
+            inst->stab.reset();
+            inst->motion_grid = {};
+            inst->motion_grid.enabled = true;
+            inst->motion_grid.automatic = p.automatic;
+        } else {
+            // Transient whip-pan blur or occlusion: motion_grid.advance() already
+            // smoothly decayed local/rolling-shutter mesh offsets; smoothly decay
+            // global trajectory correction toward identity without a 1-frame snap.
+            inst->stab.decay_toward_identity(dt);
+        }
+    } else if (!use_grid && has_prev && !same_frame && !p.reset_track) {
+        // Default affine path stays asynchronous.
         int32_t raw[14] = {};
         uint32_t rw = w, rh = h, rstride = 2u;
         if (poll_async_reduction_locked(ctx, inst->key, raw, rw, rh, rstride)) {
             Affine6DofDelta est = solve_affine_6dof_wls(
                 raw, rw, rh, p.stab_rotation, p.stab_scale, p.stab_shear, rstride);
+            const bool luma_cut = (inst->stab.last_mean_luma >= 0.0 && est.mean_luma > 0.0 &&
+                                   std::abs(est.mean_luma - inst->stab.last_mean_luma) > 0.32);
             if (est.valid_pixels >= 16) {
-                const double dt = 1.0 / std::clamp(fps, 1.0, 240.0);
-                const double max_shift = static_cast<double>((std::min)(w, h)) * 0.25;
                 inst->stab.update(est, dt,
                                   clamp_f(p.min_cutoff, 0.02f, 10.0f),
                                   clamp_f(p.beta, 0.0f, 5.0f),
                                   clamp_f(p.strength, 0.0f, 1.0f),
-                                  max_shift, 0.25);
+                                  max_shift_x, 0.25, false, max_shift_y);
+            } else if (luma_cut) {
+                inst->stab.reset();
+                inst->stab.last_mean_luma = est.mean_luma;
+            } else {
+                inst->stab.decay_toward_identity(dt);
             }
         }
 
@@ -1738,16 +1876,88 @@ bool CompGpuEngine::run_planar_stabilizer_locked(
     }
 
     float inv_H[9] = {};
-    inst->stab.build_inverse_warp_matrix(w, h, p.auto_zoom, clamp_f(p.max_zoom, 1.0f, 2.0f), inv_H);
+    inst->stab.build_inverse_warp_matrix(w, h, p.auto_zoom && !use_grid, clamp_f(p.max_zoom, 1.0f, 2.0f), inv_H);
 
     CBPlanarWarp cb{};
     cb.width        = w;
     cb.height       = h;
     cb.border_mode  = static_cast<uint32_t>(clamp_i(p.border_mode, 0, 2));
     cb.overlay_mode = 0u;
+    if (use_grid) {
+        cb.overlay_mode = 2u;
+        const float gain = grid_strength * clamp_f(p.strength, 0.f, 1.f) *
+                           (p.automatic ? inst->motion_grid.coverage : 1.f);
+        float margin[2]{};
+        for (int i = 0; i != 64; ++i) for (int ax = 0; ax != 2; ++ax) {
+            cb.grid[i][ax] = gain * inst->motion_grid.offset[i][ax];
+            margin[ax] = (std::max)(margin[ax], std::abs(cb.grid[i][ax]));
+        }
+        if (p.automatic && p.strength>0.f) {
+            inst->motion_grid.frame_crop(inv_H,float(w),float(h),margin,clamp_f(p.max_zoom,1.f,2.f),
+                                         dt,same_frame);
+            cb.border_mode=1u;
+        } else if (p.auto_zoom && !p.automatic) {
+            const float cx = w * 0.5f, cy = h * 0.5f;
+            const float offset_x = std::abs(inv_H[0]*cx + inv_H[1]*cy + inv_H[2] - cx) + margin[0];
+            const float offset_y = std::abs(inv_H[3]*cx + inv_H[4]*cy + inv_H[5] - cy) + margin[1];
+            const float extent_x = std::abs(inv_H[0])*cx + std::abs(inv_H[1])*cy;
+            const float extent_y = std::abs(inv_H[3])*cx + std::abs(inv_H[4])*cy;
+            const float required = (std::max)(extent_x / (std::max)(cx-offset_x, 1.f),
+                                              extent_y / (std::max)(cy-offset_y, 1.f));
+            // Scale the linear transform around the image center exactly once.
+            if (required > 1.f) {
+                const float zoom = (std::min)(clamp_f(p.max_zoom, 1.f, 2.f), required);
+                for (int k : {0, 3}) {
+                    inv_H[k+2] += (1.f - 1.f/zoom)*(inv_H[k]*cx + inv_H[k+1]*cy);
+                    inv_H[k] /= zoom;
+                    inv_H[k+1] /= zoom;
+                }
+            }
+        }
+    }
     cb.h_row0[0] = inv_H[0]; cb.h_row0[1] = inv_H[1]; cb.h_row0[2] = inv_H[2]; cb.h_row0[3] = 0.0f;
     cb.h_row1[0] = inv_H[3]; cb.h_row1[1] = inv_H[4]; cb.h_row1[2] = inv_H[5]; cb.h_row1[3] = 0.0f;
     cb.h_row2[0] = inv_H[6]; cb.h_row2[1] = inv_H[7]; cb.h_row2[2] = inv_H[8]; cb.h_row2[3] = 0.0f;
+
+    // Cache analyzed stabilization transform & trajectory snapshot for deterministic seek/scrub replay.
+    {
+        TemporalInstance::StabCacheEntry fresh{};
+        fresh.frame          = frame;
+        fresh.param_hash     = param_hash;
+        fresh.width          = w;
+        fresh.height         = h;
+        fresh.last_used_tick = m_tick;
+        std::memcpy(fresh.inv_H, inv_H, sizeof(fresh.inv_H));
+        std::memcpy(fresh.cb_grid, cb.grid, sizeof(fresh.cb_grid));
+        fresh.border_mode    = cb.border_mode;
+        fresh.overlay_mode   = cb.overlay_mode;
+        fresh.stab_snapshot  = inst->stab;
+        fresh.grid_snapshot  = inst->motion_grid;
+
+        bool replaced = false;
+        for (auto& e : inst->stab_cache) {
+            if (e.frame == frame && e.param_hash == param_hash && e.width == w && e.height == h) {
+                e = fresh;
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) {
+            if (inst->stab_cache.size() >= kMaxStabCacheEntries) {
+                size_t lru_idx = 0;
+                uint64_t oldest = inst->stab_cache[0].last_used_tick;
+                for (size_t i = 1; i < inst->stab_cache.size(); ++i) {
+                    if (inst->stab_cache[i].last_used_tick < oldest) {
+                        oldest = inst->stab_cache[i].last_used_tick;
+                        lru_idx = i;
+                    }
+                }
+                inst->stab_cache[lru_idx] = fresh;
+            } else {
+                inst->stab_cache.push_back(fresh);
+            }
+        }
+    }
 
     ID3D11ShaderResourceView*  srvs[1] = { src_srv };
     ID3D11UnorderedAccessView* uavs[1] = { dst_uav };

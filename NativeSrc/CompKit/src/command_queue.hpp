@@ -59,7 +59,9 @@ struct SvgfParams {
 };
 
 struct StabilizerParams {
+    bool automatic = false;
     float strength      = 0.85f;
+    float grid_strength = 0.0f; // Optional synchronous 8x8 local correction
     float min_cutoff    = 0.45f; // One-Euro min cutoff Hz (lower = smoother)
     float beta          = 0.05f; // One-Euro speed response (higher = less lag on fast pans)
     bool  stab_rotation = true;

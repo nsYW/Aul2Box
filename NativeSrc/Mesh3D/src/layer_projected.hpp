@@ -4,6 +4,8 @@
 #include "media_depth.hpp"
 #include <array>
 #include <cstring>
+#include <memory>
+#include <new>
 #include <numeric>
 
 namespace mesh3d {
@@ -13,27 +15,81 @@ namespace mesh3d {
 // or an ill-conditioned transform requires the full destination.
 template<class Batch>
 D3D11_RECT script_bounds(const Batch& batch,const DirectX::XMFLOAT4X4& view,
-        const DirectX::XMFLOAT4X4& proj,UINT width,UINT height) {
+        const DirectX::XMFLOAT4X4& proj,UINT width,UINT height,bool* simple=nullptr) {
     using namespace DirectX;
     const LONG w=LONG(width),h=LONG(height);
     const D3D11_RECT full{0,0,w,h};
-    if (!batch.data || !batch.count || batch.count>512) return full;
+    if (simple) *simple=false;
+    if (!batch.data || !batch.count || batch.count>65535) return full;
     const auto m=XMLoadFloat4x4(&view),p=XMLoadFloat4x4(&proj);
     D3D11_RECT b{w,h,0,0};
     auto project=[&](const auto* v) {
-        for (unsigned i=0;i<batch.count;i++) {
-            const auto& u=v[i];
+        XMFLOAT2 point[4];
+        // Perspective extrema of a box wholly in front of the near plane
+        // occur at its corners. For large batches reduce XYZ once and
+        // project just those eight corners. Never use the looser bound for
+        // per-face overlap tests or clip a box crossing either Z plane.
+        XMFLOAT3 corners[8];
+        const bool box=!simple && batch.count>=1024;
+        if (box) {
+            auto lo=XMVectorReplicate(1.e6f),hi=XMVectorNegate(lo);
+            auto valid=XMVectorTrueInt();
+            const auto limit=lo;
+            for (unsigned i=0;i<batch.count;++i) {
+                XMFLOAT3 pos;
+                std::memcpy(&pos,&v[i].x,sizeof(pos));
+                const auto t=XMLoadFloat3(&pos);
+                valid=XMVectorAndInt(valid,XMVectorLessOrEqual(XMVectorAbs(t),limit));
+                lo=XMVectorMin(lo,t);
+                hi=XMVectorMax(hi,t);
+            }
+            if (!XMVector3EqualInt(valid,XMVectorTrueInt())) return full;
+            for (unsigned i=0;i<8;++i)
+                XMStoreFloat3(corners+i,XMVectorSelect(lo,hi,XMVectorSelectControl(i&1,(i>>1)&1,i>>2,0)));
+        }
+        for (unsigned i=0;i<(box ? 8u : batch.count);i++) {
+            const auto u=box ? corners[i] : XMFLOAT3{v[i].x,v[i].y,v[i].z};
             if (std::abs(u.x)>1.e6f || std::abs(u.y)>1.e6f || std::abs(u.z)>1.e6f) return full;
             XMFLOAT4 q;
             const auto pt=XMVectorSet(u.x,u.y,u.z,1);
             XMStoreFloat4(&q,XMVector4Transform(XMVector4Transform(pt,m),p));
             if (!(q.w>.081f && q.w<249.9f) || !std::isfinite(q.x) || !std::isfinite(q.y)) return full;
             const float x=(1+q.x/q.w)*(.5f*w), y=(1-q.y/q.w)*(.5f*h);
+            if (simple) {
+                if (!(x>0 && x<w && y>0 && y<h)) return full;
+                if (batch.count==4) point[i]={x,y};
+                // For overlap tests, round outwards to pixel boxes with a
+                // guard for subpixel snap and CPU/GPU projection differences.
+                // Reject tight bounds if the transform has large cancellation.
+                const float sx=std::abs(u.x*view._11)+std::abs(u.y*view._21)+
+                               std::abs(u.z*view._31)+std::abs(view._41);
+                const float sy=std::abs(u.x*view._12)+std::abs(u.y*view._22)+
+                               std::abs(u.z*view._32)+std::abs(view._42);
+                const float sz=std::abs(u.x*view._13)+std::abs(u.y*view._23)+
+                               std::abs(u.z*view._33)+std::abs(view._43);
+                const float error=((std::max)(sx*proj._11*w,sy*proj._22*h)+sz*(std::max)(w,h))/q.w;
+                if (!(error<65536.f)) return full;
+                b.left=(std::min)(b.left,LONG(x-.125f));
+                b.right=(std::max)(b.right,LONG(x+.125f)+1);
+                b.top=(std::min)(b.top,LONG(y-.125f));
+                b.bottom=(std::max)(b.bottom,LONG(y+.125f)+1);
+                continue;
+            }
             const LONG ix=LONG((std::clamp)(x,0.f,float(w)));
             const LONG iy=LONG((std::clamp)(y,0.f,float(h)));
             b.left=(std::min)(b.left,ix); b.right=(std::max)(b.right,ix);
             b.top=(std::min)(b.top,iy); b.bottom=(std::max)(b.bottom,iy);
         }
+        if (simple && batch.count==4) {
+            // Opposite corners must lie on different sides of the 1-3
+            // diagonal, with ample room for the device's subpixel snap.
+            const auto a=point[1],d=point[3];
+            auto side=[&](XMFLOAT2 p){ return (p.x-a.x)*(d.y-a.y)-(p.y-a.y)*(d.x-a.x); };
+            const float s=side(point[0]),t=side(point[2]);
+            const float margin=.5f*float(b.right-b.left+b.bottom-b.top+2);
+            *simple=(s>margin && t<-margin) || (s<-margin && t>margin);
+        }
+        if (simple) return b;
         return D3D11_RECT{(std::max)(0L,b.left-2),(std::max)(0L,b.top-2),
                           (std::min)(w,b.right+3),(std::min)(h,b.bottom+3)};
     };
@@ -41,8 +97,148 @@ D3D11_RECT script_bounds(const Batch& batch,const DirectX::XMFLOAT4X4& view,
                          project(static_cast<const VERTEX_TEXTURE*>(batch.data));
 }
 
-// Matches Rectangle c6..c15. Coefficients use the scissor origin to keep
-// both the integer edge tests and floating point UVs local to this card.
+// One bit per conservative screen cell. A collision only rejects the
+// single-pass optimization. The ordinary depth list handles that case.
+// Coarsening on large displays caps scratch space without ever making two
+// overlapping bounds appear disjoint.
+inline bool disjoint_script_faces(const ScriptBatch& batch,const DirectX::XMFLOAT4X4& view,
+        const DirectX::XMFLOAT4X4& proj,UINT width,UINT height) {
+    const UINT stride=batch.triangles ? 3u : 4u;
+    if (!batch.data || batch.count<stride || batch.count>65535 || batch.count%stride ||
+        !width || !height || width>16384 || height>16384) return false;
+    UINT shift=0,words=0,rows=0;
+    for (;;) {
+        words=((width-1)>>(shift+6))+1;
+        rows=((height-1)>>shift)+1;
+        if (words*rows<=16384) break;
+        ++shift;
+    }
+    // Do not clear a viewport-sized bitmap for a pair of primitives.
+    D3D11_RECT shortList[16];
+    std::unique_ptr<uint64_t[]> bits;
+    if (batch.count>stride*std::size(shortList)) {
+        bits.reset(new(std::nothrow) uint64_t[words*rows]());
+        if (!bits) return false;
+    }
+    auto face=batch;
+    face.count=stride;
+    for (UINT k=0;k<batch.count;k+=stride) {
+        face.data=static_cast<const char*>(batch.data)+k*(batch.color ? sizeof(VERTEX_COLOR) : sizeof(VERTEX_TEXTURE));
+        bool simple=false;
+        const auto b=script_bounds(face,view,proj,width,height,&simple);
+        // The two triangles in a folded quad may hit the same sample.
+        if ((!batch.triangles && !simple) || b.left<0 || b.top<0 ||
+            b.right<=b.left || b.bottom<=b.top || b.right>LONG(width) || b.bottom>LONG(height) ||
+            (!b.left && !b.top && b.right==LONG(width) && b.bottom==LONG(height))) return false;
+        if (!bits) {
+            for (UINT j=0;j<k/stride;++j) {
+                const auto& a=shortList[j];
+                if (a.left<b.right && b.left<a.right && a.top<b.bottom && b.top<a.bottom) return false;
+            }
+            shortList[k/stride]=b;
+            continue;
+        }
+        const UINT first=UINT(b.left)>>shift,last=UINT(b.right-1)>>shift;
+        const UINT bottom=UINT(b.bottom-1)>>shift;
+        for (UINT x=first>>6;x<=(last>>6);++x) {
+            uint64_t mask=~uint64_t(0);
+            if (x==(first>>6)) mask<<=first&63;
+            if (x==(last>>6)) mask&=~uint64_t(0)>>(63-(last&63));
+            for (UINT y=UINT(b.top)>>shift;y<=bottom;++y) {
+                auto& word=bits[y*words+x];
+                if (word&mask) return false;
+                word|=mask;
+            }
+        }
+    }
+    return true;
+}
+
+// A batch of small faces can cover a large rectangle without creating
+// deep lists. Charge each projected box for all its pixels and both
+// triangles of a quad (including folded quads). Separately bound list
+// length with tile touches. Zero always selects measured GPU allocation.
+inline uint64_t sparse_script_limit(const ScriptBatch& batch,const DirectX::XMFLOAT4X4& view,
+        const DirectX::XMFLOAT4X4& proj,UINT width,UINT height,UINT samples,UINT capacity) {
+    const UINT stride=batch.triangles ? 3u : 4u;
+    if (!batch.data || !batch.count || batch.count>65535 || batch.count%stride ||
+        !width || !height || width>16384 || height>16384 || !samples || !capacity ||
+        !(proj._11>0 && proj._22>0 && proj._34==-1.f && !proj._44 &&
+          !proj._12 && !proj._21 && !proj._14 && !proj._24 && !proj._31 && !proj._32 &&
+          !proj._41 && !proj._42 && !view._14 && !view._24 && !view._34 && view._44==1.f)) return 0;
+    UINT shift=3;
+    while ((std::max)(width,height)>(256u<<shift)) ++shift;
+    const UINT side=1u<<shift,cols=(width+side-1)>>shift,rows=(height+side-1)>>shift;
+    std::array<unsigned char,256*256> hits;
+    std::memset(hits.data(),0,cols*rows);
+    const UINT weight=batch.triangles ? 1u : 2u;
+    uint64_t total=0;
+    auto face=batch;
+    face.count=stride;
+    for (UINT i=0;i<batch.count;i+=stride) {
+        face.data=static_cast<const char*>(batch.data)+i*(batch.color ? sizeof(VERTEX_COLOR) : sizeof(VERTEX_TEXTURE));
+        bool simple=false;
+        // The overlap test returns the full viewport on clipping or
+        // cancellation. Avoid narrowing those bounds or trusting the Z.
+        const auto b=script_bounds(face,view,proj,width,height,&simple);
+        if ((!b.left && !b.top && b.right>=LONG(width) && b.bottom>=LONG(height)) ||
+            b.left<0 || b.top<0 || b.left>=b.right || b.top>=b.bottom) return 0;
+        total+=uint64_t(b.right-b.left)*(b.bottom-b.top)*weight*samples;
+        if (total>capacity) return 0;
+        const UINT endX=(std::min)(UINT(b.right),width),endY=(std::min)(UINT(b.bottom),height);
+        for (UINT y=UINT(b.top)>>shift;y<=((endY-1)>>shift);++y) {
+            for (UINT x=UINT(b.left)>>shift;x<=((endX-1)>>shift);++x) {
+                auto& n=hits[y*cols+x];
+                n+=static_cast<unsigned char>(weight);
+                if (n>32) return 0;
+            }
+        }
+    }
+    return total;
+}
+
+// Only the draw command is split. All runs keep the same backdrop, fragment
+// list and final depth resolve. Disjoint primitives cannot race to allocate
+// nodes for the same pixel. Fixed scratch space bounds the cost per face.
+template<class Batch,class Emit>
+inline void ordered_runs(const Batch& batch,const DirectX::XMFLOAT4X4& view,
+        const DirectX::XMFLOAT4X4& proj,UINT width,UINT height,Emit emit) {
+    D3D11_RECT boxes[64];
+    UINT begin=0,used=0;
+    const UINT stride=batch.triangles ? 3 : 4;
+    const UINT step=batch.triangles ? 3 : 6;
+    auto flush=[&] {
+        if (used) emit(begin,used*step);
+        begin+=used*step;
+        used=0;
+    };
+    auto face=batch;
+    face.count=stride;
+    for (UINT k=0;k<batch.count;k+=stride) {
+        face.data=static_cast<const char*>(batch.data)+k*(batch.color ? sizeof(VERTEX_COLOR) : sizeof(VERTEX_TEXTURE));
+        bool simple=false;
+        const auto r=script_bounds(face,view,proj,width,height,&simple);
+        if (!batch.triangles && !simple) {
+            // A folded or near-clipped quad may cover its own first triangle.
+            flush();
+            emit(begin,3); emit(begin+3,3); begin+=6;
+            continue;
+        }
+        for (UINT i=0;i<used;++i) {
+            const auto& b=boxes[i];
+            if (r.left<b.right && b.left<r.right && r.top<b.bottom && b.top<r.bottom) {
+                flush();
+                break;
+            }
+        }
+        boxes[used++]=r;
+        if (used==std::size(boxes)) flush();
+    }
+    flush();
+}
+
+// Matches Rectangle c6..c15. Edges are local to the scissor, while a
+// clipped pair shares the viewport origin for perspective interpolation.
 struct ProjectedPlane {
     DirectX::XMINT4 edges[4];
     DirectX::XMFLOAT4 u,v,z,second_u,second_v,second_z;
@@ -90,12 +286,16 @@ inline bool project_plane(ProjectedPlane& out,const DirectX::XMFLOAT4X4& m,
         // Hardware handles partial quads, near clipping and degenerate geometry.
         if (!(v.w>.081f && v.w<249.9f && std::abs(v.x)<=v.w && std::abs(v.y)<=v.w))
             return false;
-        // Keep the perspective divide and viewport transform in double
-        // until the raster grid. An intermediate float can fabricate an
-        // exact tie at x.5 and move a silhouette across a pixel centre.
+        // Clip-pair viewport coordinates pass through a float before
+        // snapping to the raster grid. Keep ordinary cards in double so
+        // a half-subpixel tie cannot move their silhouette.
         const double inv=1./v.w;
-        q[i]={int(std::nearbyint((1.+v.x*inv)*128.*sw))-clip.left*256,
-              int(std::nearbyint((1.-v.y*inv)*128.*sh))-clip.top*256,-inv};
+        auto snap=[&](double ndc,double extent) {
+            const double scaled=(1.+ndc)*128.*extent;
+            return int(std::nearbyint(req.media_clip_pair ? double(float(scaled)) : scaled));
+        };
+        q[i]={snap(v.x*inv,sw)-clip.left*256,snap(-v.y*inv,sh)-clip.top*256,
+              req.media_clip_pair ? -double(float(inv)) : -inv};
     }
     int sign=0;
     const int64_t w=clip.right-clip.left,h=clip.bottom-clip.top;
@@ -135,6 +335,8 @@ inline bool project_plane(ProjectedPlane& out,const DirectX::XMFLOAT4X4& m,
     // rasterizer's snapped triangles for UVs. Reconstruct view depth
     // independently below so rounding cannot reorder coplanar cards.
     if (!req.media_split) {
+        // Evaluate reciprocal depth and UVs relative to the card's
+        // scissor, the same origin used by the coverage edge functions.
         auto triangle=[&](int corner,XMFLOAT4& u,XMFLOAT4& v,XMFLOAT4& z) {
             const auto a=q[corner],b=q[1],c=q[3];
             const double area=double(b.x-a.x)*(c.y-a.y)-double(b.y-a.y)*(c.x-a.x);
@@ -155,6 +357,8 @@ inline bool project_plane(ProjectedPlane& out,const DirectX::XMFLOAT4X4& m,
         };
         triangle(0,out.u,out.v,out.z);
         triangle(2,out.second_u,out.second_v,out.second_z);
+        out.second_u.w=0;
+        out.second_v.w=0;
     } else {
         // Split grids retain a single ray-plane solution across shared edges.
         struct Vec { double x,y,z; };

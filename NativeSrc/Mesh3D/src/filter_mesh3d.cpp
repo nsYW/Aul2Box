@@ -393,7 +393,7 @@ bool render_scene(FILTER_PROC_VIDEO* video, ID3D11Texture2D* object, RenderReque
         req.opacity *= clamp_f(out.alpha,0,1);
     }
     const auto group=req.has_group_matrix ? XMLoadFloat4x4(&req.group_matrix) : XMMatrixIdentity();
-    if (media && !req.media_billboard)
+    if (media && !req.media_billboard && !req.media_clip_pair)
         req.media_support_plane=media_support(out,req.script_batch,group,unit);
     if (req.has_group_matrix) world *= group;
     if (scale!=1.f) world*=XMMatrixScaling(scale,scale,scale);
@@ -415,7 +415,9 @@ bool render_scene(FILTER_PROC_VIDEO* video, ID3D11Texture2D* object, RenderReque
         if (!camera::billboard(world,view,group,req.media_billboard)) return false;
         XMStoreFloat4x4(&req.group_matrix,world);
     }
-    if (media && blend && (!req.media_blend || (req.script_batch && req.script_batch->triangles))) {
+    // Point sampling needs the gather shader's viewport-based UV correction.
+    if (media && blend && (!req.media_blend || (req.script_batch &&
+        (req.script_batch->color || req.script_batch->sampler!=5)))) {
         // A disjoint projection only needs a single draw, even with
         // different Z values. No pixels are committed on rejection.
         const bool drawn=g_gpu_renderer->draw_layer(object,fb,*media,XMMatrixIdentity(),nullptr,blend,nullptr,true,false,&req);
@@ -676,7 +678,7 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
 
 bool collect_layer(FILTER_PROC_VIDEO* video, ID3D11Texture2D* image, const OBJECT_IMAGE_PARAM& transform,int prior,
                    CAMERA_MODE mode,ID3D11Texture2D* target,unsigned blend,OBJECT_HANDLE camera,bool split,
-                   bool group_projection,const ScriptBatch* batch,unsigned billboard,bool script) {
+                   bool group_projection,const ScriptBatch* batch,unsigned billboard,bool script,bool tilted_pair) {
     if (!camera || !image) return false;
     aul2box_bus::RenderScope scope(video,g_host_version.load(std::memory_order_relaxed));
     if (!aul2box_bus::current_render.valid) return false;
@@ -686,7 +688,9 @@ bool collect_layer(FILTER_PROC_VIDEO* video, ID3D11Texture2D* image, const OBJEC
     req.ao_strength=req.ao_radius=0;
     req.frame_index=video->object->frame;
     req.media_prior=prior;
+    req.media_clip_pair=tilted_pair;
     req.media_billboard=billboard;
+    req.media_script=script && !batch && !blend;
     req.script_batch=batch;
     req.media_plane=true;
     // Each camera output callback receives one independent media image.
@@ -699,7 +703,9 @@ bool collect_layer(FILTER_PROC_VIDEO* video, ID3D11Texture2D* image, const OBJEC
     req.media_group_projection=group_projection || script || split || transform.rz!=0;
     req.scene_camera=reinterpret_cast<uintptr_t>(camera);
     apply_aviutl2_camera_and_group_sync(video,req,camera,mode);
-    if (script && !batch) req.media_blend=blend;
+    // A later special blend can still sort before the first explicit
+    // draw. Keep its depth and original backdrop even on the first call.
+    if ((script || tilted_pair) && !batch) req.media_blend=blend;
     if (script && blend && batch && batch->count>(batch->triangles ? 3u : 4u)) {
         // Atomic allocation order within one draw cannot break coplanar
         // ties. Keep flat batches on the ordered raster path.
@@ -709,8 +715,8 @@ bool collect_layer(FILTER_PROC_VIDEO* video, ID3D11Texture2D* image, const OBJEC
         };
         for (unsigned i=1; i<batch->count; ++i) {
             if (z(i)==z(0)) continue;
-            // Bound the number of ordered draw calls used to break depth ties.
-            if (!ordered_script_batch(*batch)) return false;
+            // The collector streams ordered runs into a single list. Do not
+            // resolve at a run boundary: later faces may cross the first.
             req.media_blend=blend;
             break;
         }

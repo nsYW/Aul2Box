@@ -355,8 +355,6 @@ if G and G.render and G.render.present then G.render.present(obj) end
 --hide@ease_y2:ray_kind~=1
 --hide@ease_y2:ease_mode~=3
 
-local _abok, _ablib = pcall(require, "aul2box")
-local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 and ray_kind == 1 then
@@ -2042,13 +2040,22 @@ end
 --filter
 --require:2003500
 --select@fl_preset:プリセット=0,光学レンズフレア=0,アナモフィック光条=1,2.5D法線PBR再照明=2,グロー再照明=3,プリズム光環=4
---select@of_submode:要素=0,自動構成=0,太陽放出=1,ベース送信=2,発光コア=3,アイリス群=4,条線単体=5,虹輪単体=6,星芒単体=7,ゆらめき=8,2色リング=9,カラースパーク=10,コースティック=11
+--select@of_submode:要素=0,自動構成=0,太陽放出=1,ベース送信=2,発光コア=3,アイリス群=4,条線単体=5,虹輪単体=6,星芒単体=7,ゆらめき=8,2色リング=9,カラースパーク=10,コースティック=11,軌道フレア=12
 --hide@of_submode:fl_preset==2
 --hide@of_submode:fl_preset==3
 --track@of_slot:バス槽,1,8,1,1
 --hide@of_slot:fl_preset==2
 --hide@of_slot:fl_preset==3
+--hide@of_slot:of_submode==12
 --hide@of_slot:of_submode<2
+--track@of_path:軌道槽（0で無効）,0,16,0,1
+--hide@of_path:fl_preset==2
+--hide@of_path:fl_preset==3
+--hide@of_path:of_submode<7
+--hide@of_path:of_submode==8
+--hide@of_path:of_submode==9
+--hide@of_path:of_submode==10
+--hide@of_path:of_submode==11
 --group@grp_of_pos:光源配置,true
 --hide@grp_of_pos:fl_preset==2
 --hide@grp_of_pos:fl_preset==3
@@ -2062,17 +2069,64 @@ end
 --track@of_px:軸心X,-2000,2000,0,1
 --hide@of_px:fl_preset==2
 --hide@of_px:fl_preset==3
+--hide@of_px:of_submode==12
 --track@of_py:軸心Y,-2000,2000,0,1
 --hide@of_py:fl_preset==2
 --hide@of_py:fl_preset==3
+--hide@of_py:of_submode==12
 --trackgroup@of_px,of_py:光学軸心
 --check@of_anc:アンカー,1
 --hide@of_anc:fl_preset==2
 --hide@of_anc:fl_preset==3
 --hide@of_anc:of_submode>2
+--group@grp_of_track:軌道の光芒,true
+--hide@grp_of_track:fl_preset==2
+--hide@grp_of_track:fl_preset==3
+--hide@grp_of_track:of_submode~=12
+--track@oft_size:光源の直径,10,1000,300,1
+--hide@oft_size:fl_preset==2
+--hide@oft_size:fl_preset==3
+--hide@oft_size:of_submode~=12
+--track@oft_len:放射光の長さ%,0,200,85,0.1
+--hide@oft_len:fl_preset==2
+--hide@oft_len:fl_preset==3
+--hide@oft_len:of_submode~=12
+--track@oft_density:放射光の密度%,0,100,35,1
+--hide@oft_density:fl_preset==2
+--hide@oft_density:fl_preset==3
+--hide@oft_density:of_submode~=12
+--track@oft_alpha:放射光の強さ,0,1,0.5,0.01
+--hide@oft_alpha:fl_preset==2
+--hide@oft_alpha:fl_preset==3
+--hide@oft_alpha:of_submode~=12
+--track@oft_speed:放射光の速度,-10,10,0.2,0.01
+--hide@oft_speed:fl_preset==2
+--hide@oft_speed:fl_preset==3
+--hide@oft_speed:of_submode~=12
+--track@oft_blink:光芒の点滅,0,1,0.1,0.01
+--hide@oft_blink:fl_preset==2
+--hide@oft_blink:fl_preset==3
+--hide@oft_blink:of_submode~=12
+--track@oft_span:横光条の長さ,0,2000,800,1
+--hide@oft_span:fl_preset==2
+--hide@oft_span:fl_preset==3
+--hide@oft_span:of_submode~=12
+--track@oft_height:横光条の太さ,0,2,0.1,0.01
+--hide@oft_height:fl_preset==2
+--hide@oft_height:fl_preset==3
+--hide@oft_height:of_submode~=12
+--track@oft_count:横光条の本数,1,8,1,1
+--hide@oft_count:fl_preset==2
+--hide@oft_count:fl_preset==3
+--hide@oft_count:of_submode~=12
+--color@oft_color:光芒の色,0x9999ff
+--hide@oft_color:fl_preset==2
+--hide@oft_color:fl_preset==3
+--hide@oft_color:of_submode~=12
 --group@grp_of_base:基本光量,true
 --hide@grp_of_base:fl_preset==2
 --hide@grp_of_base:fl_preset==3
+--hide@grp_of_base:of_submode==12
 --track@of_int:強度,0,6,1.4,0.02
 --hide@of_int:fl_preset==2
 --hide@of_int:fl_preset==3
@@ -2105,6 +2159,7 @@ end
 --group@grp_of_det:光学詳細,false
 --hide@grp_of_det:fl_preset==2
 --hide@grp_of_det:fl_preset==3
+--hide@grp_of_det:of_submode==12
 --hide@grp_of_det:of_submode==2
 --hide@grp_of_det:of_submode==3
 --track@of_elem_t:要素位置,-200,300,0,1
@@ -3218,8 +3273,81 @@ local function locate_flare(w, h, sx, sy, slot)
     if ok and done then return target end
 end
 
+local function track_flare(x,y)
+    if not (_abgpu and _abgpu.render and _abgpu.render.effect and obj.load and obj.drawpoly) then return false end
+    local size=safe_num(oft_size,10,1000,300)
+    local opacity=math_max(0,safe_num(obj.getvalue("alpha"),0,1,1)*1.5-.5)
+    local zoom=safe_num(obj.getvalue("zoom"),0,1e5,100)*.01
+    local rays=safe_num(oft_density,0,100,35)
+    local ray_size=size*2*safe_num(oft_len,0,200,85)*.01
+    local span=safe_num(oft_span,0,2000,800)
+    local width=size*safe_num(oft_height,0,2,.1)*.25*opacity
+    local count=safe_int(oft_count,1,8,1)
+    local pulse=math.min(1,obj.rand(0,100)/100+1-safe_num(oft_blink,0,1,.1))
+    local tint=oft_color or 0x9999ff
+    local prefix="cache:__aul2_trackflare_"..tostring(obj.effect_id or 0).."_"
+    local original=prefix.."src"
+    if not obj.copybuffer(original,"object") then return false end
+    -- Prepare all textures before emitting geometry so a rejected load
+    -- can still fall back to the ordinary star shader.
+    local ok,ready=pcall(function()
+        local function disc(r,key)
+            if obj.load("figure","円",tint,r)==false then return false end
+            if _abgpu.render.effect(obj,"ぼかし","範囲",r/2.5)==false then return false end
+            return obj.copybuffer(prefix..key,"object")
+        end
+        if not disc(size/5,"halo") then return false end
+        if rays>0 and ray_size>0 then
+            local speed=safe_num(oft_speed,-10,10,.2)
+            if obj.time>1e-9 then speed=speed*motion_time/obj.time end
+            local _abfield=_abgpu.render.procedural or _abgpu.render.effect
+            if obj.load("figure","四角形",tint,ray_size)==false
+                or _abfield(obj,"ノイズ","type",2,"周期X",50,"周期Y",0,"しきい値",100-rays,"速度Y",-speed)==false
+                or _abgpu.render.effect(obj,"境界ぼかし","範囲",math.min(2000,ray_size),"縦横比",-100)==false
+                or obj.effect("クリッピング","上",ray_size/2.5)==false
+                or obj.effect("極座標変換")==false
+                or not obj.copybuffer(prefix.."rays","object") then return false end
+        end
+        return span==0 or width==0 or disc(width,"bar")
+    end)
+    if not obj.copybuffer("object",original) then return true end
+    if not ok or not ready then return false end
+    local function quad(a,b,c,d,alpha)
+        obj.drawpoly(x-a-c,y-b-d,0,x+a-c,y+b-d,0,x+a+c,y+b+d,0,x-a+c,y-b+d,0,
+            0,0,obj.w,0,obj.w,obj.h,0,obj.h,alpha)
+    end
+    local blend=obj.getoption("blend") or "none"
+    obj.draw()
+    obj.setoption("blend","add")
+    if obj.copybuffer("object",prefix.."halo") then
+        local r,a=size/5*opacity*zoom,1
+        for _=1,5 do quad(r,0,0,r,a); r,a=r*2,a*.5 end
+    end
+    if rays>0 and ray_size>0 and obj.copybuffer("object",prefix.."rays") then
+        local r=ray_size/2.5*opacity*zoom
+        quad(r,0,0,r,pulse*safe_num(oft_alpha,0,1,.5))
+    end
+    if span>0 and width>0 and obj.copybuffer("object",prefix.."bar") then
+        for j=1,count do
+            local t=j*math.pi/count
+            local a,b,c,d=0,width*zoom,span,0
+            if count>1 then
+                local s,co=math.sin(t),math.cos(t)
+                a,b,c,d=co*width*zoom,s*width*zoom,-s*span,co*span
+            end
+            for i=0,2 do
+                quad(a,b,c,d,pulse*2^(-i))
+                a,b=a*2,b*2
+            end
+        end
+    end
+    obj.setoption("blend",blend)
+    obj.copybuffer("object",original)
+    return true
+end
+
 local function run_optical_flare(w, h, preset)
-    local sub = safe_int(of_submode, 0, 11, 0)
+    local sub = safe_int(of_submode, 0, 12, 0)
     local mode = 0
     if sub == 0 then
         mode = (preset == 1) and 1 or ((preset == 4) and 3 or 0)
@@ -3268,7 +3396,7 @@ local function run_optical_flare(w, h, preset)
             frame = cur_f, detector = detector, scene = obj.scene_id,
             render = detector and obj.getinfo("rendering_id")
         }
-    elseif mode >= 5 then
+    elseif mode >= 5 and sub~=12 then
         local b = _G._AUL2_BUS.flare[slot]
         if type(b) == "table" and safe_int(b.frame, -1, 1e7, -1) == cur_f then
             sx = safe_num(b.sx, -4000.0, 4000.0, sx)
@@ -3280,8 +3408,25 @@ local function run_optical_flare(w, h, preset)
             end
         end
     end
+    -- Trackingライン follows the current path position before tail distortion.
+    local path_slot = safe_int(of_path,0,16,0)
+    if (sub == 7 or sub==12) and path_slot > 0 then
+        local lines = _G._AUL2_BUS.trackline
+        local track = lines and lines[path_slot]
+        if track and track.scene == obj.scene_id and track.timeline == (obj.frame_s or 0)+cur_f
+            and track.x and track.y then
+            sx, sy = track.x, track.y
+            detector = nil
+        end
+    end
 
     local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
+    if sub==12 then
+        if not is_filter and track_flare(sx,sy) then return end
+        mode=9
+        cr,cg,cb=hex_to_rgb(oft_color)
+        sc_v=safe_num(oft_size,10,1000,300)/300
+    end
     if not is_filter and type(obj.effect) == "function" then
         local want_x = math_max(96, math_floor(140 * sc_v), math.ceil(math.abs(sx) + 96 * sc_v - w * 0.5))
         local want_y = math_max(96, math_floor(140 * sc_v), math.ceil(math.abs(sy) + 96 * sc_v - h * 0.5))
@@ -3506,81 +3651,121 @@ end
 --information:Aul2Box 光とGI: 共有バス(_G._AUL2_BUS.lights3d) 3D多灯光源配信 (点・平行・体積スポット・多光条スポット・目標自動照準) v4.1
 --label:Aul2Box\光とGI
 --require:2003500
+--select@l3_action:光源の操作=0,登録する=0,この番号を削除=1,全て初期化=2
 --select@l3_kind:光源種=0,点光源=0,平行光=1,スポット=2,多光条スポット=3
+--hide@l3_kind:l3_action~=0
 --track@l3_slot:光源番号,1,8,1,1
+--hide@l3_slot:l3_action==2
 --track@l3_int:強度,0,800,140,1
+--hide@l3_int:l3_action~=0
 --color@l3_col:光源色,0xfff2e0
+--hide@l3_col:l3_action~=0
 --group@grp_l3_rng:減衰範囲,true
+--hide@grp_l3_rng:l3_action~=0
 --hide@grp_l3_rng:l3_kind==1
---track@l3_rad:開始半径,0,3000,120,2
+--track@l3_rad:開始半径,0,5000,120,1
+--hide@l3_rad:l3_action~=0
 --hide@l3_rad:l3_kind==1
---track@l3_fall:減衰距離,10,8000,1400,5
+--track@l3_fall:減衰距離,0,8000,1400,1
+--hide@l3_fall:l3_action~=0
 --hide@l3_fall:l3_kind==1
 --group@grp_l3_dir:向きと錐,true
+--hide@grp_l3_dir:l3_action~=0
 --hide@grp_l3_dir:l3_kind==0
 --track@l3_tgt_slot:目標槽,0,16,0,1
+--hide@l3_tgt_slot:l3_action~=0
 --hide@l3_tgt_slot:l3_kind==0
+--track@l3_target_layer:向け先レイヤー（0で槽）,0,10000,0,1
+--hide@l3_target_layer:l3_action~=0
+--hide@l3_target_layer:l3_kind==0
 --track@l3_yaw:方位角,-180,180,0,0.5
+--hide@l3_yaw:l3_action~=0
 --hide@l3_yaw:l3_kind==0
 --track@l3_pitch:仰角,-90,90,-25,0.5
+--hide@l3_pitch:l3_action~=0
 --hide@l3_pitch:l3_kind==0
 --track@l3_cone:開き角,5,120,38,0.5
+--hide@l3_cone:l3_action~=0
 --hide@l3_cone:l3_kind<2
 --track@l3_soft:境界柔度,0,100,40,0.5
+--hide@l3_soft:l3_action~=0
 --hide@l3_soft:l3_kind~=2
 --group@grp_l3_rays:多光条設定,true
+--hide@grp_l3_rays:l3_action~=0
 --hide@grp_l3_rays:l3_kind~=3
 --track@l3_rays:光条本数,2,64,16,1
+--hide@l3_rays:l3_action~=0
 --hide@l3_rays:l3_kind~=3
 --track@l3_arc:表示領域,10,360,360,1
+--hide@l3_arc:l3_action~=0
 --hide@l3_arc:l3_kind~=3
 --track@l3_flat:扁平率,-100,100,0,1
+--hide@l3_flat:l3_action~=0
 --hide@l3_flat:l3_kind~=3
 --check@l3_rainbow:虹色配列,0
+--hide@l3_rainbow:l3_action~=0
 --hide@l3_rainbow:l3_kind~=3
 --group@grp_l3_vis:可視化,false
 --check@l3_vis:光束表示,1
+--hide@l3_vis:l3_action~=0
 --check@l3_hide_src:元画非表,0
+--check@l3_legacy:旧ライト表と同期,0
+--check@l3_message:初期化完了を表示,0
+--hide@l3_message:l3_action~=2
+--hide@l3_message:l3_hide_src==1
+--hide@l3_message:filter==1
 --check@l3_vol3d:3D立体錐,0
+--hide@l3_vol3d:l3_action~=0
 --hide@l3_vol3d:l3_vis==0
 --hide@l3_vol3d:l3_kind<2
 --track@l3_vlen:光束長,10,200,100,1
+--hide@l3_vlen:l3_action~=0
 --hide@l3_vlen:l3_vis==0
 --track@l3_vdust:空気粒,0,100,25,0.5
+--hide@l3_vdust:l3_action~=0
 --hide@l3_vdust:l3_vis==0
 --hide@l3_vdust:l3_kind==0
 --hide@l3_vdust:l3_kind==3
 --group@grp_easing:動きの緩急,false
+--hide@grp_easing:l3_action~=0
 --hide@grp_easing:l3_kind==0
 --hide@grp_easing:l3_vis==0
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:l3_action~=0
 --hide@ease_mode:l3_kind==0
 --hide@ease_mode:l3_vis==0
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:l3_action~=0
 --hide@ease_pick:l3_kind==0
 --hide@ease_pick:l3_vis==0
 --hide@ease_pick:ease_mode~=4
 --track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:l3_action~=0
 --hide@ease_id:l3_kind==0
 --hide@ease_id:l3_vis==0
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:l3_action~=0
 --hide@ease_slot:l3_kind==0
 --hide@ease_slot:l3_vis==0
 --hide@ease_slot:ease_mode~=2
 --track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:l3_action~=0
 --hide@ease_x1:l3_kind==0
 --hide@ease_x1:l3_vis==0
 --hide@ease_x1:ease_mode~=3
 --track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:l3_action~=0
 --hide@ease_y1:l3_kind==0
 --hide@ease_y1:l3_vis==0
 --hide@ease_y1:ease_mode~=3
 --track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:l3_action~=0
 --hide@ease_x2:l3_kind==0
 --hide@ease_x2:l3_vis==0
 --hide@ease_x2:ease_mode~=3
 --track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:l3_action~=0
 --hide@ease_y2:l3_kind==0
 --hide@ease_y2:l3_vis==0
 --hide@ease_y2:ease_mode~=3
@@ -3855,8 +4040,8 @@ local kind = safe_int(l3_kind, 0, 3, 0)
 local slot = safe_int(l3_slot, 1, 8, 1)
 local inten = safe_num(l3_int, 0.0, 800.0, 140.0) * 0.01
 local cr, cg, cb = hex_to_rgb(l3_col)
-local rad = safe_num(l3_rad, 0.0, 3000.0, 120.0)
-local fall = safe_num(l3_fall, 10.0, 8000.0, 1400.0)
+local rad = safe_num(l3_rad, 0.0, 5000.0, 120.0)
+local fall = safe_num(l3_fall, 0.0, 8000.0, 1400.0)
 local tgt_slot = safe_int(l3_tgt_slot, 0, 16, 0)
 local yaw_r = safe_num(l3_yaw, -360.0, 360.0, 0.0) * DEG2RAD
 local pit_r = safe_num(l3_pitch, -90.0, 90.0, -25.0) * DEG2RAD
@@ -3887,13 +4072,33 @@ if dlen > 1e-6 then dx, dy, dz = dx / dlen, dy / dlen, dz / dlen else dx, dy, dz
 local cur_f = safe_int(obj.frame, 0, 1e7, 0)
 _G._AUL2_BUS = _G._AUL2_BUS or {}
 local tgt_dist = nil
-if tgt_slot > 0 and kind >= 1 then
-    local tx, ty, tz = read_bus_target(_G._AUL2_BUS, tgt_slot, cur_f)
+local target_layer=safe_int(l3_target_layer,0,10000,0)
+if (tgt_slot > 0 or target_layer > 0) and kind >= 1 then
+    local tx,ty,tz
+    if target_layer>0 then
+        if target_layer~=obj.layer then
+            local function read(k)
+                local ok,v=pcall(obj.getvalue,"layer"..target_layer.."."..k)
+                if ok and type(v)=="number" and math.abs(v)<1e7 then return v end
+            end
+            tx,ty,tz=read("x"),read("y"),read("z")
+            if ty==nil or tz==nil then tx=nil end
+        end
+    else
+        tx,ty,tz=read_bus_target(_G._AUL2_BUS,tgt_slot,cur_f)
+    end
     if tx ~= nil then
         local vx, vy, vz = tx - wx, ty - wy, tz - wz
         local vl = math_sqrt(vx * vx + vy * vy + vz * vz)
         if vl > 1e-4 then
             dx, dy, dz = vx / vl, vy / vl, vz / vl
+            if target_layer>0 and kind==1 then
+                -- The classic parallel emitter rotates a layer aim in Z/Y/X order.
+                local ax,ay,az=orx*DEG2RAD,ory*DEG2RAD,orz*DEG2RAD
+                dx,dy=dx*math_cos(az)-dy*math_sin(az),dx*math_sin(az)+dy*math_cos(az)
+                dz,dx=dz*math_cos(ay)-dx*math_sin(ay),dz*math_sin(ay)+dx*math_cos(ay)
+                dy,dz=dy*math_cos(ax)-dz*math_sin(ax),dy*math_sin(ax)+dz*math_cos(ax)
+            end
             tgt_dist = vl
             ldx, ldy, ldz = inv_rot_euler(dx, dy, dz, orx, ory, orz)
             local ll = math_sqrt(ldx * ldx + ldy * ldy + ldz * ldz)
@@ -3910,6 +4115,70 @@ elseif type(bus_l.slots) ~= "table" then
     bus_l.slots = {}
 end
 bus_l.frame = cur_f
+if l3_legacy==1 then
+    local layer=obj.layer or 1
+    if l3_action==2 then
+        _G.TDO=nil
+        _G.LightObject={}
+        bus_l.pending=nil
+    else
+        local lights=type(_G.LightObject)=="table" and _G.LightObject or {}
+        _G.LightObject=lights
+        local scope=_abgpu and _abgpu.bus
+        local key=scope and scope.render_key(obj,layer) or layer
+        local pending=bus_l.pending or {}
+        bus_l.pending=pending
+        if l3_action==1 then
+            lights[layer],pending[key]={},nil
+        else
+            local i=(obj.index or 0)+1
+            local count=math_max(i,obj.num or 1)
+            local function color(v) return math.min(1,math.max(0,v*inten)) end
+            local record={rgb={color(cr),color(cg),color(cb)},pos={wx,wy,wz},
+                intensity=inten,radius=rad,falloff_dist=rad+fall,outer_angle=1,inner_angle=0}
+            -- A reader must never see the partial array of a split object.
+            local batch=pending[key]
+            if i==1 then
+                batch={items={},count=count}
+                pending[key]=scope and scope.stamp_render(batch,obj) or batch
+            end
+            if batch and batch.count==count and (not scope or batch:matches(obj)) and #batch.items==i-1 then
+                batch.items[i]=record
+                if i==count then lights[layer],pending[key]=batch.items,nil end
+            else
+                pending[key]=nil
+            end
+        end
+    end
+end
+-- A custom object can run in another Lua environment. The host shares
+-- strings across these environments, never the original light table.
+local function publish_flare_light(i, lamp)
+    if not global then return end
+    local key="Aul2Box_flare_"..i
+    if not lamp then global[key]="" return end
+    local info=obj.getinfo
+    local pass=table.concat({obj.scene_id or 0,obj.originframe or lamp.timeline,
+        info and info("rendering_id") or 0,info and info("reference_frame")==true and 1 or 0},":")
+    global[key]=pass.."|"..table.concat({lamp.multi_ray and 3 or lamp.kind,
+        lamp.x,lamp.y,lamp.z,lamp.dx,lamp.dy,lamp.dz,lamp.r,lamp.g,lamp.b,
+        lamp.intensity,lamp.cone_deg,lamp.softness,lamp.rays,lamp.rainbow and 1 or 0},",")
+end
+if l3_action == 1 or l3_action == 2 then
+    if l3_action==2 then
+        for i=1,8 do publish_flare_light(i,nil) end
+    else
+        publish_flare_light(slot,nil)
+    end
+    if l3_action == 2 then bus_l.slots = {} else bus_l.slots[slot] = nil end
+    if l3_hide_src and l3_hide_src ~= 0 then
+        obj.alpha = 0
+    elseif l3_action==2 and l3_message==1 and not (obj.getinfo and obj.getinfo("filter")==true) then
+        obj.setfont("Meiryo",30)
+        obj.load("text","L = 0")
+    end
+    return
+end
 bus_l.slots[slot] = {
     kind = (kind == 3) and 2 or kind,
     x = wx, y = wy, z = wz,
@@ -3924,8 +4193,11 @@ bus_l.slots[slot] = {
     rays = n_rays,
     rainbow = rbw_on,
     frame = cur_f,
-    layer = safe_int(obj.layer, 0, 10000, 0)
+    layer = safe_int(obj.layer, 0, 10000, 0),
+    scene = obj.scene_id,
+    timeline = (obj.frame_s or 0) + cur_f
 }
+publish_flare_light(slot,bus_l.slots[slot])
 
 local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
@@ -4114,6 +4386,9 @@ end
 --hide@grp_fb:m3_mode==3
 --select@m3_source:光源の選択=0,共有優先=0,内蔵のみ=1,共有のみ=2
 --hide@m3_source:m3_mode==3
+--check@m3_clear:照明後に光源を消去,0
+--hide@m3_clear:m3_mode==3
+--hide@m3_clear:m3_source==1
 --track@m3_flx:予備X,-2000,2000,260,2
 --hide@m3_flx:m3_mode==3
 --hide@m3_flx:m3_source==2
@@ -4129,6 +4404,24 @@ end
 --color@m3_flcol:予備色,0xfff2e0
 --hide@m3_flcol:m3_mode==3
 --hide@m3_flcol:m3_source==2
+--group
+--check@m3_info:材質の数値と色見本,0
+--hide@m3_info:filter==1
+--track@m3_layer:旧材質を参照する層,0,9999,0,1
+--hide@m3_layer:m3_info==0
+--hide@m3_layer:filter==1
+--track@m3_font:情報文字サイズ,0,300,18,1
+--hide@m3_font:filter==1
+--hide@m3_font:m3_info==0
+--track@m3_chip:色見本サイズ,0,1000,32,1
+--hide@m3_chip:filter==1
+--hide@m3_chip:m3_info==0
+--check@m3_lite:背景処理を省略,0
+--hide@m3_lite:m3_info==0
+--hide@m3_lite:filter==1
+--color@m3_tint:情報パネルの色,0x355c7d
+--hide@m3_tint:m3_info==0
+--hide@m3_tint:filter==1
 --[[pixelshader@ps_material3d_lit:
 Texture2D src   : register(t0);
 Texture2D bgTex : register(t1);
@@ -4337,6 +4630,7 @@ float4 ps_material3d_lit(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local math_floor = math.floor
 local math_huge  = math.huge
@@ -4415,12 +4709,15 @@ local r00, r01, r02, r10, r11, r12, r20, r21, r22 = build_rot_mat(
 -- Gather active lights from _G._AUL2_BUS.lights3d (current frame first, fallback to standalone light if empty)
 local cur_f = safe_int(obj.frame, 0, 1e7, 0)
 local lights = {}
+local consumed = m3_clear==1 and mode~=3 and {}
 local bus = _G._AUL2_BUS
 if m3_source ~= 1 and type(bus) == "table" and type(bus.lights3d) == "table" and type(bus.lights3d.slots) == "table" then
     for s = 1, 8 do
         local lt = bus.lights3d.slots[s]
-        if type(lt) == "table" and safe_int(lt.frame, -1, 1e7, -1) == cur_f then
+        if type(lt) == "table" and (not lt.scene or lt.scene == obj.scene_id)
+           and (lt.timeline or lt.frame) == (lt.timeline and (obj.frame_s or 0)+cur_f or cur_f) then
             lights[#lights + 1] = lt
+            if consumed then consumed[s]=lt end
         end
     end
 end
@@ -4531,7 +4828,7 @@ for i = 1, 8 do
     local lt = lights[i]
     if lt then
         cb[#cb + 1] = safe_num(lt.radius, 0.0, 5000.0, 120.0)
-        cb[#cb + 1] = safe_num(lt.falloff, 10.0, 10000.0, 1400.0)
+        cb[#cb + 1] = safe_num(lt.falloff, 0.0, 10000.0, 1400.0)
         cb[#cb + 1] = safe_num(lt.softness, 0.0, 1.0, 0.4)
         cb[#cb + 1] = 1.0
     else
@@ -4553,17 +4850,133 @@ if type(B) ~= "table" then
     end
     B = ok and type(mod)=="table" and mod or nil
 end
+local info
 if B and B.bus and B.bus.stamp_render then
     local bus_info = B.bus.raw()
     bus_info.material_info = bus_info.material_info or {}
     local light = lights[1] or {}
     local function ch(v) return math.floor(safe_num(v,0,1,1)*255+0.5) end
-    bus_info.material_info[obj.layer or 1] = B.bus.stamp_render({
+    local layer_key = B.bus.render_key and B.bus.render_key(obj, obj.layer or 1) or (obj.layer or 1)
+    info = B.bus.stamp_render({
+        x=objX,y=objY,
         diff=safe_num(m3_diff,0,200,100),ambient=safe_num(m3_amb,0,100,22),
         spec=safe_num(m3_spec,0,400,110),shin=safe_num(m3_shin,1,256,36),
         metal=safe_num(m3_metal,0,100,25),rough=safe_num(m3_rough,5,100,28),
         colors={ch(light.r)*65536+ch(light.g)*256+ch(light.b),safe_num(m3_shcol,0,16777215,0),safe_num(m3_gtint,0,16777215,16777215)}
     }, obj)
+    if is_filter or m3_info~=1 or (m3_layer or 0)==0 then
+        bus_info.material_info[layer_key] = info
+    end
 end
-local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
-_ablast(obj,"ps_material3d_lit", "object", { "object", bg_tex }, cb, "copy", "clamp")
+-- Layer inspection draws in the scene, independent of the size of the
+-- inspecting object. Shader diagnostics at layer zero stay object-local.
+local function inspect_layer(layer)
+    local old=type(_G.ST)=="table" and _G.ST["layer"..layer]
+    local data=type(old)=="table" and type(old.data)=="table" and old.data
+    local record=data and old or B.bus.read_render("material_info",obj,layer) or (layer==obj.layer and info)
+    if not record then return false end
+    local side=safe_int(m3_chip,0,1000,32)
+    local font=safe_int(m3_font,0,300,18)
+    local tint=safe_int(m3_tint,0,0xffffff,0x355c7d)
+    if font>0 then obj.setfont("Meiryo",font,0,tint) end
+    if not data then
+        local function components(c)
+            return {R=math_floor(c/65536)%256,G=math_floor(c/256)%256,B=c%256}
+        end
+        local a=record.ambient
+        data={light1=components(record.colors[1]),ambient={R=a,G=a,B=a},
+            emissive=components(record.colors[2]),specular=components(record.colors[3])}
+    end
+    local px,py=safe_num(record.x,-1e6,1e6,0),safe_num(record.y,-1e6,1e6,0)
+    local size=safe_num(record.size,0,1e6,0)
+    local distance=safe_num(record.distance,0,1e9,0)
+    local x,y=px*1.5+100,py*.5-100
+    local span=side*7
+    local function background()
+        if obj.copybuffer("object","framebuffer")==false then return end
+        local sw,sh=obj.w,obj.h
+        local extent=(span/1.2-5)*.5
+        if extent<=0 then return end
+        local function edge(v,n) return math_floor(math.max(0,math.min(n,v))+.5) end
+        local x0,x1=edge(sw*.5+x-extent,sw),edge(sw*.5+x+extent,sw)
+        local y0,y1=edge(sh*.5+y+200-extent,sh),edge(sh*.5+y+200+extent,sh)
+        if x1<=x0 or y1<=y0 then return end
+        if obj.effect("クリッピング","左",x0,"右",sw-x1,"上",y0,"下",sh-y1)==false then return end
+        if B.render.effect(obj,"ぼかし","範囲",20,"サイズ固定",1)==false then return end
+        if obj.effect("単色化","色",tint,"輝度を保持する",0,"強さ",10)==false then return end
+        obj.draw((x0+x1-sw)*.5,(y0+y1-sh)*.5)
+    end
+    if side>0 and m3_lite~=1 then
+        -- Missing framebuffer access only removes the frosted backing.
+        pcall(background)
+        obj.load("figure","四角形",tint,span/1.2,10)
+        obj.draw(x,y+200)
+    end
+    if size>0 and distance>size then
+        obj.load("figure","円",tint,size*2000/distance)
+        obj.draw(px,py,0,1,.4)
+    end
+    -- V2 materials publish shadow and glass tints instead of Ke and Ks.
+    local names=record==old and {"L","Ka","Ke","Ks"} or {"L","Ka","S","T"}
+    for i,key in ipairs({"light1","ambient","emissive","specular"}) do
+        local c=type(data[key])=="table" and data[key] or {}
+        local max=i==2 and 100 or 255
+        local r,g,b=safe_num(c.R,0,max,0),safe_num(c.G,0,max,0),safe_num(c.B,0,max,0)
+        local function channel(v) return math_floor(255*v/max) end
+        local col=channel(r)*65536+channel(g)*256+channel(b)
+        local cx,cy=x+(i%2==1 and span/6 or -span/6),y+(i>2 and 250 or 0)
+        if font>0 then
+            local label=string.format("%s%s\nR:%g G:%g B:%g\n#%06X",names[i],i==2 and " %" or "",r,g,b,col)
+            obj.load("text",label)
+            obj.draw(cx,cy)
+        end
+        if side>0 then
+            obj.load("figure","四角形",col,side)
+            obj.draw(cx,cy+side+font)
+        end
+    end
+    if side==0 and font==0 and not (size>0 and distance>size) then obj.alpha=0 end
+    return true
+end
+
+local inspect = m3_info==1 and info and not is_filter
+local target=inspect and safe_int(m3_layer,0,9999,0) or 0
+if target>0 and inspect_layer(target) then return end
+local draw = not inspect and _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+local rendered=draw(obj,"ps_material3d_lit", "object", { "object", bg_tex }, cb, "copy", "clamp")
+if rendered==false then return end
+if consumed then
+    for slot,light in pairs(consumed) do
+        if bus.lights3d.slots[slot]==light then bus.lights3d.slots[slot]=nil end
+    end
+end
+if inspect then
+    -- Keep the lit image intact in the same object. No second publisher is needed.
+    local side = safe_int(m3_chip,0,1000,32)
+    local font = safe_int(m3_font,0,300,18)
+    local ambient=math.floor(info.ambient*2.55+.5)*0x010101
+    local chips={info.colors[1],ambient,info.colors[2],info.colors[3]}
+    local label=string.format("Kd %.1f%%  Ka %.1f%%  Ks %.1f%%  Ns %.1f\nM %.1f%%  R %.1f%%\n#%06X  #%06X  #%06X  #%06X",
+        info.diff,info.ambient,info.spec,info.shin,info.metal,info.rough,
+        chips[1],chips[2],chips[3],chips[4])
+    if target>0 then label="#"..target.." : N/A\n"..label end
+    obj.setoption("drawtarget","tempbuffer",w,h)
+    obj.clearbuffer("tempbuffer",w,h)
+    obj.draw()
+    local x,y=-w*.5+6,-h*.5+6
+    if font>0 then
+        obj.setfont("Meiryo",font,3,0xffffff,0)
+        obj.load("text",label)
+        obj.draw(x+obj.w*.5,y+obj.h*.5)
+        y=y+obj.h
+    end
+    y=y+side*.5
+    if side>0 then
+        for i,col in ipairs(chips) do
+            obj.load("figure","四角形",col,side)
+            obj.draw(x+(i-.5)*side,y)
+        end
+    end
+    obj.copybuffer("object","tempbuffer")
+    obj.setoption("drawtarget","framebuffer")
+end

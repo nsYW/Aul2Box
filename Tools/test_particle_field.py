@@ -98,6 +98,15 @@ do
     check_fallback(8,false,false,true)
 end
 render(nil,0)
+local api=require("aul2box").render
+local probe,inspected=api.emitter_route,0
+api.emitter_route=function(...) inspected=inspected+1; return probe(...) end
+assert(render({p_pattern=1,g_total=1048576}).count==1048576)
+assert(render({p_pattern=1,g_total=2049}).count==2049)
+assert(inspected==0)
+assert(render({p_pattern=1,g_total=2048}).count==2048)
+assert(inspected==1)
+api.emitter_route=probe
 local default=render()
 assert(default.source==1 and default.release==1 and default.rate==480 and default.points==1)
 assert(default.sprite==3 and default.clear_bg==1 and default.size==32)

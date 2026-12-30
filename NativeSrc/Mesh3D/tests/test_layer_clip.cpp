@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include "../src/layer_clip.hpp"
+#include "../src/layer_projected.hpp"
 
 namespace {
 struct Item {
@@ -21,9 +22,108 @@ void check(bool ok, const char* label) {
         std::exit(1);
     }
 }
+
+void batch_bounds() {
+    using namespace DirectX;
+    XMFLOAT4X4 view,projection;
+    XMStoreFloat4x4(&projection,XMMatrixPerspectiveFovRH(1.f,16.f/9,.08f,250));
+    std::array<VERTEX_COLOR,1536> vertices{};
+    for (size_t i=0;i<vertices.size();++i) {
+        vertices[i].x=float(int(i%17)-8)/4;
+        vertices[i].y=float(int(i%13)-6)/4;
+        vertices[i].z=float(int(i%11)-5)/5;
+    }
+    const mesh3d::ScriptBatch all{vertices.data(),unsigned(vertices.size()),0,true,true,false};
+    for (int i=-4;i<=4;++i) {
+        XMStoreFloat4x4(&view,XMMatrixRotationY(i*.24f)*XMMatrixTranslation(.6f,.25f,-8));
+        auto a=mesh3d::script_bounds(all,view,projection,640,360);
+        check(a.left>0 && a.right<640 && a.top>0 && a.bottom<360,"bounded batch stays inside viewport");
+        for (size_t j=0;j<vertices.size();j+=3) {
+            auto tri=all;
+            tri.data=vertices.data()+j;
+            tri.count=3;
+            auto b=mesh3d::script_bounds(tri,view,projection,640,360);
+            check(a.left<=b.left && a.right>=b.right && a.top<=b.top && a.bottom>=b.bottom,
+                  "projected batch contains every projected face");
+        }
+    }
+    vertices.back().z=12.f;
+    auto bounds=mesh3d::script_bounds(all,view,projection,640,360);
+    check(!bounds.left && !bounds.top && bounds.right==640 && bounds.bottom==360,"crossing eye plane stays conservative");
+    XMStoreFloat4x4(&view,XMMatrixTranslation(0,0,-8));
+    for (size_t i=0;i<vertices.size();++i) {
+        const int face=int(i/3);
+        vertices[i].x=(face%32-16)*.35f+(i%3==1 ? .28f : 0.f);
+        vertices[i].y=(face/32-8)*.35f+(i%3==2 ? .28f : 0.f);
+        vertices[i].z=(face%7)*.01f;
+    }
+    auto limit=[&](mesh3d::ScriptBatch b,UINT cap=640*360*16) {
+        return mesh3d::sparse_script_limit(b,view,projection,640,360,4,cap);
+    };
+    const auto nodes=limit(all);
+    check(nodes>0 && nodes<640*360*16,"sparse batch bounded without a count readback");
+    check(limit(all,UINT(nodes))==nodes && !limit(all,UINT(nodes)-1),"exact sparse node budget");
+    vertices.back().z=9.f;
+    check(!limit(all),"near-plane crossing requires measured gather");
+    for(size_t j=3;j<vertices.size();++j) vertices[j]=vertices[j%3];
+    auto overlap=all;
+    overlap.count=32*3;
+    check(limit(overlap)>0,"32 overlapping triangles can use the local resolve");
+    overlap.count+=3;
+    check(!limit(overlap),"33 overlapping triangles require measured gather");
+    overlap.triangles=false;
+    overlap.count=16*4;
+    check(limit(overlap)>0,"16 folded quads can use the local resolve");
+    overlap.count+=4;
+    check(!limit(overlap),"17 folded quads require measured gather");
+}
+
+void disjoint_batches() {
+    using namespace DirectX;
+    XMFLOAT4X4 view,projection;
+    XMStoreFloat4x4(&view,XMMatrixTranslation(0,0,-8));
+    XMStoreFloat4x4(&projection,XMMatrixPerspectiveFovRH(1.f,16.f/9,.08f,250));
+    std::array<VERTEX_TEXTURE,512*4> points{};
+    for (const unsigned stride : {3u,4u}) {
+        for (size_t face=0;face<512;++face) {
+            for (unsigned corner=0;corner<stride;++corner) {
+                auto& p=points[face*stride+corner];
+                p.x=(int(face%32)-16)*.30f+((corner==1 || corner==2) ? .18f : 0.f);
+                p.y=(int(face/32)-8)*.30f+(corner>=2 ? .18f : 0.f);
+                p.z=float(face%7)*.003f;
+            }
+        }
+        mesh3d::ScriptBatch b{points.data(),0,0,false,stride==3,false};
+        auto test=[&](UINT w=640,UINT h=360) {
+            return mesh3d::disjoint_script_faces(b,view,projection,w,h);
+        };
+        for (UINT n : {2u,16u,17u,64u,65u,128u,129u,512u}) {
+            b.count=n*stride;
+            check(test() && test(3840,2160),"separated projections including mask word and size boundaries");
+            auto* last=points.data()+(n-1)*stride;
+            VERTEX_TEXTURE saved[4];
+            std::copy_n(last,stride,saved);
+            std::copy_n(points.data(),stride,last);
+            check(!test() && !test(3840,2160),"overlap with final primitive requires depth sorting");
+            std::copy_n(saved,stride,last);
+            last[0].z=9.f;
+            check(!test(),"face crossing the eye plane requires depth sorting");
+            std::copy_n(saved,stride,last);
+            if (stride==4) {
+                std::swap(last[0],last[1]);
+                check(!test(),"folded last quad requires depth sorting");
+                std::copy_n(saved,stride,last);
+            }
+        }
+        b.count--;
+        check(!test(),"partial last face rejected");
+    }
+}
 } // namespace
 
 int main() {
+    batch_bounds();
+    disjoint_batches();
     using mesh3d::needs_host_clip;
     SCENE_INFO scene{};
     EDIT_INFO info{};
@@ -171,6 +271,15 @@ int main() {
     check(!nested_source() && child==&layers[6] && inner()==1, "disabled upper mask does not block nested clip");
     groups[0]=&layers[6];
     check(nested_source() && inner()==-1, "misordered inner control cannot consume an alpha pass");
+    setup(19,19);
+    obj.flag=OBJECT_INFO::FLAG_GROUP_TARGET;
+    obj.effect_layer=0;
+    obj.handle=&layers[0];
+    for (int i=0;i<18;++i) groups[i]=&layers[17-i];
+    auto deep=[&] {return needs_host_clip(&video,&layers[19],&layers[0],&camera_mode,&child,nullptr,false,true);};
+    check(!deep() && mesh3d::inner_clip_groups(&video,&layers[0],19)==17,"17 inner controls before bridge");
+    groups[16]=groups[15];
+    check(deep() && mesh3d::inner_clip_groups(&video,&layers[0],19)<0,"duplicate deep ancestor");
     setup(3,4);
     obj.flag = OBJECT_INFO::FLAG_GROUP_TARGET;
     obj.effect_layer = 0;

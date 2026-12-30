@@ -625,6 +625,39 @@ inline bool packed_sprites(SCRIPT_MODULE_PARAM* p, std::vector<Vertex>& out, boo
     return true;
 }
 
+// A translated batch consists of one relative face with full attributes
+// followed by XYZ origins. Expand in input order, with the same bounds
+// and single final float conversion as packed_sprites.
+template<class Vertex>
+inline bool translated_sprites(SCRIPT_MODULE_PARAM* p,std::vector<Vertex>& out,bool triangles,bool extended) {
+    if (!p->get_param_array_num || !p->get_param_array_double) return false;
+    constexpr bool color=std::is_same_v<Vertex,VERTEX_COLOR>;
+    constexpr int stride=color ? 7 : 6;
+    const int arity=triangles ? 3 : 4, header=arity*stride;
+    const int n=p->get_param_array_num(1);
+    if (n<=header || n>header+3*(triangles ? 21845 : 4096) || (n-header)%3) return false;
+    double face[4][stride];
+    for (int i=0;i<header;++i) {
+        const double x=p->get_param_array_double(1,i);
+        const int k=i%stride;
+        const bool uv=extended && !color && (k==3 || k==4);
+        if (!std::isfinite(x) || (k<3 ? std::abs(x)>2.e6 : uv ? std::abs(x)>16384 : (x<0 || x>1))) return false;
+        face[i/stride][k]=x;
+    }
+    out.reserve((n-header)/3*arity);
+    for (int i=header;i<n;i+=3) {
+        const double x=p->get_param_array_double(1,i),y=p->get_param_array_double(1,i+1),z=p->get_param_array_double(1,i+2);
+        for (int j=0;j<arity;++j) {
+            const auto& f=face[j];
+            const double a=x+f[0],b=y+f[1],c=z+f[2];
+            if (!(std::abs(a)<=1.e6 && std::abs(b)<=1.e6 && std::abs(c)<=1.e6)) return false;
+            if constexpr (color) out.push_back({float(a),float(b),float(c),float(f[3]),float(f[4]),float(f[5]),float(f[6])});
+            else out.push_back({float(a),float(b),float(c),float(f[3]),float(f[4]),float(f[5])});
+        }
+    }
+    return true;
+}
+
 // XPBD already supplies a row-major XYZ grid. Read each coordinate once
 // through the Script2 ABI and expand into the existing triangle stream here.
 inline bool grid_xyz(SCRIPT_MODULE_PARAM* p,Vertices& out,int nx,double offset_y) {

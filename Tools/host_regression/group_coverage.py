@@ -84,8 +84,48 @@ def blend_project():
     return project, ['/'.join(pair) for pair in pairs], 3 * len(pairs) * SPAN, [('ぼかし', '範囲=12')]
 
 
+STACK_BLENDS = {
+    'stacked': ('スクリーン', 'オーバーレイ', '加算', '差分'),
+    'deep-stack': ('スクリーン', 'オーバーレイ', '加算', '差分'),
+    'deep-explicit': ('スクリーン', 'オーバーレイ', '加算', '差分'),
+    'deep-masks': ('乗算', '比較(明)', '輝度', '減算'),
+    'deep-color': ('比較(暗)', '色差', '陰影', '明暗'),
+}
+EXPLICIT_STACKS = ('deep-explicit', 'deep-masks', 'deep-color')
+
+
 def fixture(kind):
     """Return the project, per-span labels, total draw callbacks and required settings."""
+    if kind in STACK_BLENDS:
+        # The top layer is reserved for the automatic bridge. Exercise both
+        # sides of its former 15-group cutoff with the same divided children.
+        explicit = kind in EXPLICIT_STACKS
+        project, labels, draws, filters = fixture('nested-explicit' if explicit else 'nested-parts')
+        extra = {'stacked': 2, 'deep-masks': 32, 'deep-color': 64}.get(kind, 16)
+        if kind == 'deep-color':
+            # Pure white is neutral for the shadow blend.
+            project = project.replace('effect.name=テキスト\n', 'effect.name=テキスト\n文字色=4b5e79\n')
+        if kind in ('deep-masks', 'deep-color'):
+            # Clip the blurred coverage image itself before clipping its children.
+            project = project.replace('[0.2]', '[0.2]\neffect.name=斜めクリッピング\n角度=34\n[0.3]')
+            filters.append(('斜めクリッピング', '角度=34'))
+        project = re.sub(r'(?m)^layer=(\d+)$', lambda m: f'layer={int(m[1])+extra}', project)
+        modes = iter(('通常', *STACK_BLENDS[kind]))
+        project = re.sub('合成モード=通常', lambda m: '合成モード='+next(modes), project)
+        for i in range(extra):
+            project += (f'[{6+i}]\nlayer={extra-i}\nframe=0,{len(labels)*SPAN-1}\n'
+                        f'[{6+i}.0]\neffect.name=グループ制御\n対象レイヤー数={3+i}\n'
+                        f'X={1 if i%2 else -2}\nY=1\nZ軸回転={-3 if i%2 else 4}\n拡大率=99\n')
+        if explicit:
+            # An explicit mask contributes only coverage. Overlay on an empty
+            # destination is black, so provide an independent midtone plate.
+            project = re.sub(r'(?m)^layer=(\d+)$', lambda m: f'layer={int(m[1])+1}', project)
+            plate = 6 + extra
+            project += (f'[{plate}]\nlayer=1\nframe=0,{len(labels)*SPAN-1}\n'
+                        f'[{plate}.0]\neffect.name=図形\n図形の種類=四角形\nサイズ=900\n色=376382\n'
+                        f'[{plate}.1]\neffect.name=標準描画\n合成モード=通常\n')
+            draws += len(labels) * SPAN
+        return project, labels, draws, filters
     if kind == 'blends':
         return blend_project()
     if kind in ('tilt-upper', 'tilt-explicit', 'mask-upper', 'mask-explicit'):
@@ -167,8 +207,8 @@ def fixture(kind):
             camera = example('Camera-Pair').split('[2]\n')[1].replace('対象レイヤー数=2', '対象レイヤー数=3')
             project += '[5]\n' + camera.replace('0,179', f'0,{len(labels)*SPAN-1}').replace('[2.', '[5.')
         return project, labels, draws, filters
-    if kind in ('nested-parts', 'combined'):
-        project, labels, draws, settings = fixture('parts-upper')
+    if kind in ('nested-parts', 'nested-explicit', 'combined'):
+        project, labels, draws, settings = fixture('parts-explicit' if kind == 'nested-explicit' else 'parts-upper')
         project = re.sub(r'(?m)^layer=(\d+)$', lambda m: f'layer={int(m[1])+1}', project)
         if kind == 'combined':
             project = project.replace('clipping.upper=1\ncamera=0\n', '')
@@ -243,7 +283,8 @@ def verify(profile, kind):
     if kind in ('camera-split', 'camera-depth', 'camera-apart', 'camera-static'):
         # A fourth span with one divided image is a positive control in
         # the same camera. The divided cards and separate repeats use
-        # timeline priority on the common plane. Shadows are deferred.
+        # timeline priority on the common plane. Independent shadows
+        # and their cards share the SDK camera queue.
         start = len(labels)*SPAN
         project, camera = project.split('[5]\n')
         camera = camera.replace(f'frame=0,{start-1}', f'frame=0,{start+SPAN-1}')
@@ -254,11 +295,13 @@ def verify(profile, kind):
         project += '[5]\n' + camera + '[6]\n' + single + '[7]\n' + group
         labels.append('single')
         # The independent shadow emits one camera callback for each card.
-        fallbacks = 2 * SPAN
-        draws += 6 * SPAN - fallbacks
+        draws += 6 * SPAN
     frames = len(labels) * SPAN
     metrics = {label: [0, 0] for label in labels}
-    required = dict(expected_filters=filters, expected_blends=MODES if kind == 'blends' else ())
+    blends = MODES if kind == 'blends' else ()
+    if kind in STACK_BLENDS:
+        blends = STACK_BLENDS[kind]
+    required = dict(expected_filters=filters, expected_blends=blends)
     coplanar = kind in ('camera-base', 'camera-split', 'camera-static', 'camera-apart')
     if coplanar:
         from coplanar_order import images
@@ -277,6 +320,10 @@ def verify(profile, kind):
         def compare(i, block):
             a = np.frombuffer(reference.read(len(block)), 'u1')
             b = np.frombuffer(block, 'u1')
+            if kind in EXPLICIT_STACKS:
+                for label, image in (('host', a), ('plugin', b)):
+                    if not np.any(image.reshape(-1, 3) != image[:3]):
+                        raise RuntimeError(f'Only the backdrop is visible on frame {i} ({label})')
             delta = np.abs(np.subtract(a, b, dtype=np.int16)).reshape(-1, 3)
             if coplanar and (delta[~overlap[i]] > 1).any():
                 raise RuntimeError(f'Changed pixels outside the coplanar intersection on frame {i}')
@@ -297,7 +344,7 @@ def verify(profile, kind):
         from coplanar_order import groups
         groups(profile, split=True)
     if kind != 'camera-base':
-        strict = labels[2:] if coplanar else labels
+        strict = labels[2:] if coplanar and kind != 'camera-split' else labels
         if any(metrics[name][0] > 1 for name in strict):
             raise RuntimeError('Group draw differs from native output')
 
@@ -305,8 +352,8 @@ def verify(profile, kind):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', required=True, type=Path)
-    cases = ('upper', 'explicit', 'filters', 'blends', 'pose', 'double', 'sparse',
-             'split', 'parts-upper', 'parts-explicit', 'nested-parts', 'combined',
+    cases = ('upper', 'explicit', 'filters', 'blends', 'pose', 'double', 'sparse', 'stacked', 'deep-stack',
+             'split', 'parts-upper', 'parts-explicit', 'nested-parts', 'nested-explicit', *EXPLICIT_STACKS, 'combined',
              'source-upper', 'source-explicit', 'group-upper', 'group-explicit', 'camera-split',
              'chain-upper', 'chain-explicit', 'motion-upper', 'motion-explicit',
              'tilt-upper', 'tilt-explicit', 'mask-upper', 'mask-explicit',

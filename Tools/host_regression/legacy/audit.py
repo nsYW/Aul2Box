@@ -39,7 +39,7 @@ def note(i):
     if i in (278, 279, 280, 281, 282, 342):
         return "旧 DLL 读入为空。测试程序解析合成 PMD 的三角面、骨骼和材质后交给旧绘制脚本"
     if 1113 <= i <= 1119:
-        return "GradationEditor 缺件，测试用 Lua 实现渐变采样与写入"
+        return "第三方 GradationEditor 不纳入移植，仅历史对照使用测试夹具"
     if i in (268, 269, 270, 271, 272, 733, 1134):
         return "原生 DLL 调用计数，并校验每帧返回与进程收尾"
     if i in (364, 368, 370, 376, 382):

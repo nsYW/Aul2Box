@@ -2,11 +2,11 @@
 
 ## 統合 API の使い方
 
-`B.common` からよく使う 24 個の関数を、`B.api` から 48 グループの操作を選べます。12 グループには `B` 直下の短縮名もあります。従来の Lua 関数とネイティブの登録項目 316 件も利用できます。
+`B.common` からよく使う 24 個の関数を、`B.api` から 48 グループの操作を選べます。12 グループには `B` 直下の短縮名もあります。従来の Lua 関数とネイティブの登録項目 318 件も利用できます。
 
-`local B = require("aul2box")` の後に `local obj = B.bind(obj)` を書くと、このスクリプトの `draw`、`drawpoly`、`effect`、`pixelshader`、`computeshader` で対応する呼び出しをプラグインに渡します。`B.unbind(obj)` で元のオブジェクトを取得できます。他のスクリプトとホストの VM は変更しません。未対応の引数では元の関数を呼び、一部書き込み後のエラーでは再描画を防ぎます。
+単発の描画には `obj.draw(...)`、軽い効果には `obj.effect(...)` を使います。一括描画には `local B = require("aul2box")` の後に `local obj = B.bind(obj)` を指定します。この二つのホスト関数はそのままで、複数面の `drawpoly` とサンプリング設定を処理します。`B.unbind(obj)` で元のオブジェクトに戻ります。部分書き込み時は二重描画を防ぐためエラーになります。
 
-バインド後も `obj.draw(...)` と `obj.drawpoly(...)` の書き方は同じです。カメラとクリッピングが無効の場合、単一のオブジェクトはグループ変換や裏面カリングを使って直接描画できます。サンプラー（`clip`、`clamp`、`loop`、`mirror`、`dot`）はバインド後のオブジェクトで設定します。通常以外の合成モードを上書きするには合成設定の第 3 引数に `"force"` を渡します。`obj.setoption("blend", ...)` はフレームバッファで 13 種類、一時バッファではさらに 5 種類の合成に対応します。エフェクト列の途中でも明示的に描画でき、成功を確認してから `draw_state` を設定します。後続のエフェクトを先に適用するには `obj.effect()` を呼びます。分割片の動きをまとめて計算するには `B.motion("batch", ...)` を使います。Lua の `math` 関数は従来の実行環境で動作します。
+六つの `vm_*` 関数は C++20 で実装し、実行時に AVX2 または SSE2 を選択します。Lua はホストが実行し、ライブラリの読み込み時に JIT 設定を変更しません。イージングの一括計算には `B.motion("batch", ...)` を使います。`B.render.effect(obj, name, ...)` は発光と広範囲のぼかし用です。ぼかしは範囲 16 以上、中心をずらした放射ブラーは範囲 40 以上で画像サイズなどの条件を満たすとネイティブ処理を試みます。
 
 カメラ制御下では単一オブジェクトの `obj.draw` とテクスチャまたは頂点色を使う `obj.drawpoly` を Mesh3D に送信できます。ビルボードの 1 はヨー、2 はヨーとピッチ、3 は全回転を打ち消します。画像 1 枚または三角形・四角形 1 個で 13 種の画面合成を扱えます。複数図形の特殊合成は、正面を向いた平面、重なりのないタイル、奥行きの異なる独立した描画に対応します。奥行きが異なる場合は、三角形 128 個または四角形 64 個までを一括処理できます。投影範囲が重ならない三角形は一度に描画し、それ以外は GPU がピクセルごとに並べ替えます。カメラが回転しても、同一平面の通常の画像ではレイヤー番号が大きい方を手前に描画します。同じレイヤーでは後の描画を優先します。奥行きが異なる場合は近い方が手前になります。入れ子のグループ内で分割された画像の前後関係を確定できない場合はホストに任せます。同一平面の重なり部分ではホストと色が異なる場合があります。
 
@@ -64,7 +64,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.color` / `B.color` | `from_hex`, `to_hex`, `mix`, `delta`, `kelvin`, `lab`, `lch`, `srgb_to_linear`, `linear_to_srgb`, `rgb_to_oklab`, `oklab_to_rgb`, `rgb_to_oklch`, `oklch_to_rgb`, `rgb_to_jzazbz`, `jzazbz_to_rgb`, `ciede2000`, `transfer` |
 | `B.api.noise` / `B.noise` | `texture`, `simplex2`, `simplex3`, `curl2`, `curl3`, `fbm`, `ridged2`, `ridged3`, `worley`, `blue_noise_2d`, `curl_noise_2d`, `curl_noise_3d`, `curl_noise_3d_batch`, `gabor_noise`, `perlin_worley`, `phasor_noise`, `simplex2s_2d`, `simplex2s_2d_batch`, `simplex2s_3d`, `simplex2s_3d_batch`, `simplex2s_4d`, `turb_jordan`, `turb_swiss`, `worley_smin` |
 | `B.api.motion` / `B.motion` | `ease`, `preset`, `bezier`, `time`, `remaining`, `publish`, `slot`, `delay`, `cubic_bezier`, `bezier_lut`, `batch` |
-| `B.api.particle` / `B.particle` | `register`, `plexus`, `links`, `flight`, `boids_batch`, `integrate`, `create`, `emit`, `field`, `clear_fields`, `collider`, `step`, `boids`, `sph`, `ribbons`, `sort`, `stats`, `hash`, `render`, `prepare`, `prepare_clouds`, `prepare_fire_smoke` |
+| `B.api.particle` / `B.particle` | `register`, `plexus`, `animation`, `links`, `flight`, `boids_batch`, `integrate`, `create`, `emit`, `field`, `clear_fields`, `collider`, `step`, `boids`, `sph`, `ribbons`, `sort`, `stats`, `hash`, `render`, `prepare`, `prepare_clouds`, `prepare_fire_smoke` |
 | `B.api.physics` / `B.physics` | `create`, `body`, `plane`, `joint`, `step`, `bodies`, `raycast`, `destroy` |
 | `B.api.scene` / `B.scene` | `create`, `light`, `mesh`, `primitive`, `camera`, `render`, `camera_view`, `draw`, `host_view` |
 | `B.api.material` / `B.material` | `set`, `bake`, `ibl`, `brdf` |
@@ -98,7 +98,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.fluid` | `create`, `inject`, `obstacle`, `step`, `export`, `stats`, `helmholtz`, `vortex`, `frame`, `prepare`, `gpu`, `reaction` |
 | `B.api.mpm` | `create`, `image`, `rect`, `clear`, `info`, `render`, `step`, `prepare` |
 | `B.api.xpbd` | `create`, `cloth`, `rigid`, `soft`, `fracture`, `vertices`, `body`, `hash`, `step` |
-| `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `prepare_spectrum`, `prepare_chain`, `prepare_quads`, `prepare_shader`, `prepare_builtin`, `clear_vram` |
+| `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `prepare_spectrum`, `prepare_chain`, `prepare_quads`, `prepare_shader`, `prepare_builtin`, `lens_preset`, `clear_vram` |
 | `B.api.smart` | `inspect`, `prepare_anime4k`, `prepare_denoise`, `prepare_depth_relight`, `prepare_frame_interp`, `prepare_inpaint`, `prepare_matting` |
 | `B.api.fast` | `prepare_anime4k`, `prepare_cas`, `prepare_glow`, `prepare_outline`, `prepare_noise_grain`, `prepare_oklab_key` |
 | `B.api.metrics` | `histogram`, `stats`, `read`, `prepare`, `purge`, `time`, `alert`, `record` |
@@ -119,7 +119,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 > 1. **`Script/aul2box.lua`**（`local B = require("aul2box")`）：**25 セクション・271 トップレベルシンボル**（`B.opt` / `B.pga` / `B.mpm` / `B.bus` / `B.caps` / `B.harmony` / `B.utf8` / `B.time` / `B.poly` に加え、新搭載の 2D 数学・ベジェ・SDF・分光混色・レイアウト・ネイティブ群 `B.vec2` / `B.mat2d` / `B.mat3` / `B.aabb2`・`B.obb2`・`B.rect` / `B.bezier2` / `B.hobby_curve` / `B.sdf` / `B.mixbox` / `B.oklch_gamut_clip` / `B.blend2d` / `B.layout2d` / `B.geom2d_extra` / `B.phys2d`）
 > 2. **`Script/aul2box_core.mod2`**（`obj.module("aul2box_core")`）：C++20 / AVX2 ネイティブエクスポート全 **220** 関数
 > 3. **`Script/@Aul2Box_Shader.anm2`**：`--hidemenu` 全 **12 節 / 73 本の HLSL 5.0 シェーダー**（新規 `@SDF_IQ2D` 6 本含む）および `cbuffer constant0` 逐 float レイアウト
-> 4. **9 ネイティブ `.aux2` プラグイン**：`obj.module(...)` 全 **96** Lua ブリッジ・`::Dispatch` ゼロコピー起動・**`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0**＆**`d3d11_state_guard.hpp`**
+> 4. **9 ネイティブ `.aux2` プラグイン**：`obj.module(...)` 全 **97** Lua ブリッジ・`::Dispatch` ゼロコピー起動・**`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0**＆**`d3d11_state_guard.hpp`**
 
 ---
 
@@ -140,7 +140,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
   - [1.12 2D 数学・ベジェ・IQ SDF・分光混色・自動レイアウト・拡張 2D 幾何＆ネイティブ連携](#112-2d-数学ベジェiq-sdf分光混色自動レイアウト拡張-2d-幾何ネイティブ連携)
 - [Section 2 — `obj.module("aul2box_core")` 全 220 C++20/AVX2 ネイティブ関数](#section-2--objmoduleaul2box_core-全-220-c20avx2-ネイティブ関数)
 - [Section 3 — `@Aul2Box_Shader.anm2` 全 73 HLSL 5.0 シェーダー仕様](#section-3--aul2box_shaderanm2-全-73-hlsl-50-シェーダー仕様)
-- [Section 4 — 9 `.aux2` Lua ブリッジ（全 96 関数）、`aul2box_bus.hpp` v2.0 ＆ `D3D11StateGuard`](#section-4--9-aux2-lua-ブリッジ全-96-関数aul2box_bushpp-v20--d3d11stateguard)
+- [Section 4 — 9 `.aux2` Lua ブリッジ（全 97 関数）、`aul2box_bus.hpp` v2.0 ＆ `D3D11StateGuard`](#section-4--9-aux2-lua-ブリッジ全-97-関数aul2box_bushpp-v20--d3d11stateguard)
 
 ---
 
@@ -888,7 +888,7 @@ obj.pixelshader("entry@Section@Aul2Box_Shader", dst, resources, constants, blend
 
 ---
 
-## Section 4 — 9 `.aux2` Lua ブリッジ（全 96 関数）、`aul2box_bus.hpp` v2.0 ＆ `D3D11StateGuard`
+## Section 4 — 9 `.aux2` Lua ブリッジ（全 97 関数）、`aul2box_bus.hpp` v2.0 ＆ `D3D11StateGuard`
 
 ### 4.1 ゼロコピー 2 段ディスパッチ定型（`::Dispatch`）
 
@@ -904,7 +904,7 @@ if mod then
 end
 ```
 
-### 4.2 全 9 `.aux2` プラグイン Lua エクスポート一覧（計 96 関数）
+### 4.2 全 9 `.aux2` プラグイン Lua エクスポート一覧（計 97 関数）
 
 GPU 8 モジュールには `dispatch_status(token)` が追加されました。`obj.effect` 直後に確認します。0 は不明、1 は投入済み、2 は未実行、3 は部分的な書き込みの可能性があるため再適用を避けます。GfxCore_GPU の `fluid_frame(id, width, height, paired, multigrid=false)` は最終計算フレームを返し、初期状態では −1 です。
 
@@ -926,11 +926,15 @@ GPU 8 モジュールには `dispatch_status(token)` が追加されました。
 #### 2. `obj.module("CompKit")`（14 関数・`CompKit::Dispatch`、テーブル/位置引数両対応）
 `prepare_rsmb`, `prepare_retime_mosh`, `prepare_svgf`, `prepare_ibk_key`, `prepare_bezier_roto`, `prepare_planar_track`, `prepare_optical_flares`, `prepare_z_defocus`, `prepare_stabilizer`, `prepare_smartvector_uv`, `prepare_laplacian_blend`, `clear_cache`, `get_capabilities`。
 
-#### 3. `obj.module("GfxCore_GPU")`（17 関数・`GfxCore::Dispatch`）
+#### 3. `obj.module("GfxCore_GPU")`（19 関数・`GfxCore::Dispatch`）
+
+`B.particle("animation", path)` は `GfxCore_GPU.particle_animation(path)` を呼び出します。ローカルにある 32 KiB 以下の通常ファイル（`.anm`、`.anm2`、`.txt`）を絶対パスで指定します。戻り値には数値変換式、セクションの区切り、パラメーターの初期値が含まれます。拒否された場合は空文字列が返ります。粒子スクリプトは利用者のコードを実行せずに式を解析します。
+
+`B.api.gpu("lens_preset", path)` / `GfxCore_GPU.lens_preset(path)` ローカルの OFP v3 または AULENS 1 を読みます。先頭は成功フラグ（1 または 0）で、その後に表示要素ごとに32個の数値が続きます。
 
 `prepare_builtin(kind, a, b, ...) → token`
 
-スクリプトでは `B.render.effect(obj, name, ...)` を使います。モード 0 は透明領域の対称拡張、1 は対称クリッピングです。a と b に左右、上下それぞれ片側の整数ピクセル数を指定します。2 は RGB24 と輝度保持（0 または 1）、3 は明るさ（0–200）と 0、4 は同じ値の輝度と彩度（0–200）を取ります。
+以下は低レベル API のモード番号です。モード 0 は透明領域の対称拡張、1 は対称クリッピングです。a と b に左右、上下それぞれ片側の整数ピクセル数を指定します。2 は RGB24 と輝度保持（0 または 1）、3 は明るさ（0–200）と 0、4 は同じ値の輝度と彩度（0–200）を取ります。
 
 5/6 は拡張またはサイズ固定ぼかし、7/8 は中心 Y または角度による斜めクリッピング、9 は境界ぼかし、10 はモザイク、11–16 は色ずれ、17 は方向ブラー、18 はミラー、19 は中央の円形マスク、20 は極座標変換、21 は中央の放射ブラーです。円形マスクはホストが描いた円を使います。`prepare_quads` の 13 は画像を変形して一時バッファに描画します。旧形式の 20 要素の行ではピクセル単位の UV、5 要素の頂点では正規化 UV を使います。
 
@@ -951,6 +955,10 @@ gfx.prepare_builtin(26, wavelength, height, speed, centerX, centerY, obj.time)
 `B.render.sprites(obj, vertices, alpha)` は同じテクスチャの四角形 1–4096 個を順に描画します。不透明度は一括または個別に指定できます。`tempbuffer` への通常合成でカリングとビルボードをオフにします。モード 9 の頂点は `x,y,z,u,v,alpha` 順です。`get_capabilities()` の `sprite_draws` と `sprite_fallbacks` で GPU 描画とホスト描画の回数を確認できます。
 
 通常のオフスクリーン描画には `B.render.drawpoly(obj, vertices, arity, alpha)` を使います。1 回につき最大 16384 頂点です。モード 10 は色付き四角形、11 は色付き三角形で、頂点は `x,y,z,r,g,b,a` 順のストレート RGB です。12 はモード 9 と同じ頂点形式のテクスチャ三角形です。SDK 描画を試す場合は `prepare_quads` の第 5 引数を 1 にします。
+
+フレームバッファに同じ形状を繰り返し描くには `B.render.instances(obj, face, xyz, alpha)` を使います。`face` に `{x,y,z,u,v}` または `{x,y,z,r,g,b,a}` 形式で 3 個か 4 個のローカル頂点を指定し、移動量を `{x1,y1,z1,x2,y2,z2,...}` の順に並べます。1 回につき三角形 21,845 個または四角形 4,096 個までです。不透明度の初期値は 1 です。`false` が返った場合は通常の描画を行ってください。
+
+`B.render.drawpoly(obj, vertices, arity, alpha, order)` は既定で同一平面上の描画順を維持します。`"camera"` を指定すると、特殊合成で同じ Z 値を持つ複数の面の最初のバッチを SDK のカメラキューに渡せます。既定のサンプリングでカリングとビルボードが無効の場合に限ります。重なる面の順序は視点により変わることがあります。
 
 `prepare_shader(name, target, sources, constants, sampler, x, y, z) → token`
 

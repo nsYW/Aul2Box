@@ -14,6 +14,15 @@ public:
         m_dx_prev     = 0.0;
     }
 
+    // Smoothly pull internal filter state toward target during tracking-loss recovery
+    // so resuming tracking on the next sharp frame has zero step discontinuity.
+    void pull_toward(double target, double keep) noexcept {
+        if (!m_initialized || !std::isfinite(target)) return;
+        const double k = std::clamp(keep, 0.0, 1.0);
+        m_x_prev  = target + (m_x_prev - target) * k;
+        m_dx_prev *= k;
+    }
+
     double filter(double x, double dt, double min_cutoff, double beta, double d_cutoff = 1.0) noexcept {
         if (!std::isfinite(x)) return m_x_prev;
         if (!m_initialized) {
@@ -107,70 +116,8 @@ inline bool solve_linear_system_3x3(double G[3][3], const double b[3], double x[
     return std::isfinite(x[0]) && std::isfinite(x[1]) && std::isfinite(x[2]);
 }
 
-// Solves 6-DOF affine motion (tx, ty, rot, scale_x, scale_y, shear) from 14 int32 GPU reduction sums
-inline Affine6DofDelta solve_affine_6dof_wls(
-    const int32_t raw[14], uint32_t width, uint32_t height,
-    bool solve_rot, bool solve_scale, bool solve_shear,
-    uint32_t reduce_stride = 0u) noexcept {
-
-    Affine6DofDelta out{};
-    constexpr double kScale    = 4.0;
-    constexpr double kLumScale = 64.0;
-
-    const double W    = static_cast<double>(raw[0])  / kScale;
-    const double Su   = static_cast<double>(raw[1])  / kScale;
-    const double Sv   = static_cast<double>(raw[2])  / kScale;
-    const double Suu  = static_cast<double>(raw[3])  / kScale;
-    const double Suv  = static_cast<double>(raw[4])  / kScale;
-    const double Svv  = static_cast<double>(raw[5])  / kScale;
-    const double Svx  = static_cast<double>(raw[6])  / kScale;
-    const double Suvx = static_cast<double>(raw[7])  / kScale;
-    const double Svvx = static_cast<double>(raw[8])  / kScale;
-    const double Svy  = static_cast<double>(raw[9])  / kScale;
-    const double Suvy = static_cast<double>(raw[10]) / kScale;
-    const double Svvy = static_cast<double>(raw[11]) / kScale;
-    const int    cnt  = raw[12];
-
-    const uint32_t stride = (reduce_stride >= 2u) ? reduce_stride : compute_flow_reduce_stride(width, height);
-    const uint64_t sub_px =
-        ((static_cast<uint64_t>(width)  + stride - 1ULL) / stride) *
-        ((static_cast<uint64_t>(height) + stride - 1ULL) / stride);
-    out.valid_pixels = cnt;
-    out.mean_luma    = (sub_px > 0ULL) ? (static_cast<double>(raw[13]) / (kLumScale * static_cast<double>(sub_px))) : 0.0;
-
-    if (cnt < 16 || W < 4.0) return out;
-
-    if (!solve_rot && !solve_scale && !solve_shear) {
-        out.tx = std::clamp(Svx / W, -128.0, 128.0);
-        out.ty = std::clamp(Svy / W, -128.0, 128.0);
-        return out;
-    }
-
-    const double reg_t = 1e-3;
-    const double reg_l = (solve_rot || solve_scale || solve_shear) ? 1.5 : 1e9;
-    double G[3][3] = {
-        { W + reg_t, Su,           Sv          },
-        { Su,        Suu + reg_l,  Suv         },
-        { Sv,        Suv,          Svv + reg_l }
-    };
-    const double bx[3] = { Svx, Suvx, Svvx };
-    const double by[3] = { Svy, Suvy, Svvy };
-    double sx_sol[3] = {}, sy_sol[3] = {};
-
-    if (!solve_linear_system_3x3(G, bx, sx_sol) || !solve_linear_system_3x3(G, by, sy_sol)) {
-        out.tx = std::clamp(Svx / W, -128.0, 128.0);
-        out.ty = std::clamp(Svy / W, -128.0, 128.0);
-        return out;
-    }
-
-    const double rad = (std::max)(0.5 * static_cast<double>((std::max)(width, height)), 1.0);
-    out.tx = std::clamp(sx_sol[0], -128.0, 128.0);
-    out.ty = std::clamp(sy_sol[0], -128.0, 128.0);
-    out.a0 = std::clamp(sx_sol[1], -0.25 * rad, 0.25 * rad);
-    out.a1 = std::clamp(sx_sol[2], -0.25 * rad, 0.25 * rad);
-    out.b0 = std::clamp(sy_sol[1], -0.25 * rad, 0.25 * rad);
-    out.b1 = std::clamp(sy_sol[2], -0.25 * rad, 0.25 * rad);
-
+inline Affine6DofDelta decompose_affine(Affine6DofDelta out, double rad,
+                                      bool solve_rot, bool solve_scale, bool solve_shear) noexcept {
     // QR decomposition of 2x2 Jacobian J = [[1 + a0/R, a1/R], [b0/R, 1 + b1/R]] = R(theta) * [[sx, sx*shear], [0, sy]]
     const double m00 = 1.0 + out.a0 / rad;
     const double m01 =       out.a1 / rad;
@@ -205,7 +152,91 @@ inline Affine6DofDelta solve_affine_6dof_wls(
     return out;
 }
 
+// Solves 6-DOF affine motion (tx, ty, rot, scale_x, scale_y, shear) from 14 int32 GPU reduction sums
+inline Affine6DofDelta solve_affine_6dof_wls(
+    const int32_t raw[14], uint32_t width, uint32_t height,
+    bool solve_rot, bool solve_scale, bool solve_shear,
+    uint32_t reduce_stride = 0u) noexcept {
+
+    Affine6DofDelta out{};
+    constexpr double kScale    = 4.0;
+    constexpr double kLumScale = 64.0;
+
+    const double W    = static_cast<double>(raw[0])  / kScale;
+    const double Su   = static_cast<double>(raw[1])  / kScale;
+    const double Sv   = static_cast<double>(raw[2])  / kScale;
+    const double Suu  = static_cast<double>(raw[3])  / kScale;
+    const double Suv  = static_cast<double>(raw[4])  / kScale;
+    const double Svv  = static_cast<double>(raw[5])  / kScale;
+    const double Svx  = static_cast<double>(raw[6])  / kScale;
+    const double Suvx = static_cast<double>(raw[7])  / kScale;
+    const double Svvx = static_cast<double>(raw[8])  / kScale;
+    const double Svy  = static_cast<double>(raw[9])  / kScale;
+    const double Suvy = static_cast<double>(raw[10]) / kScale;
+    const double Svvy = static_cast<double>(raw[11]) / kScale;
+    const int    cnt  = raw[12];
+
+    const uint32_t stride = (reduce_stride >= 2u) ? reduce_stride : compute_flow_reduce_stride(width, height);
+    const uint64_t sub_px =
+        ((static_cast<uint64_t>(width)  + stride - 1ULL) / stride) *
+        ((static_cast<uint64_t>(height) + stride - 1ULL) / stride);
+    out.valid_pixels = cnt;
+    out.mean_luma    = (sub_px > 0ULL) ? (static_cast<double>(raw[13]) / (kLumScale * static_cast<double>(sub_px))) : 0.0;
+
+    if (cnt < 16 || W < 4.0) return out;
+
+    const double max_tx = (std::max)(32.0, 0.35 * static_cast<double>(width));
+    const double max_ty = (std::max)(32.0, 0.35 * static_cast<double>(height));
+
+    if (!solve_rot && !solve_scale && !solve_shear) {
+        out.tx = std::clamp(Svx / W, -max_tx, max_tx);
+        out.ty = std::clamp(Svy / W, -max_ty, max_ty);
+        return out;
+    }
+
+    const double reg_t = 1e-3;
+    const double reg_l = (solve_rot || solve_scale || solve_shear) ? 1.5 : 1e9;
+    double G[3][3] = {
+        { W + reg_t, Su,           Sv          },
+        { Su,        Suu + reg_l,  Suv         },
+        { Sv,        Suv,          Svv + reg_l }
+    };
+    const double bx[3] = { Svx, Suvx, Svvx };
+    const double by[3] = { Svy, Suvy, Svvy };
+    double sx_sol[3] = {}, sy_sol[3] = {};
+
+    if (!solve_linear_system_3x3(G, bx, sx_sol) || !solve_linear_system_3x3(G, by, sy_sol)) {
+        out.tx = std::clamp(Svx / W, -max_tx, max_tx);
+        out.ty = std::clamp(Svy / W, -max_ty, max_ty);
+        return out;
+    }
+
+    const double rad = (std::max)(0.5 * static_cast<double>((std::max)(width, height)), 1.0);
+    out.tx = std::clamp(sx_sol[0], -max_tx, max_tx);
+    out.ty = std::clamp(sy_sol[0], -max_ty, max_ty);
+    out.a0 = std::clamp(sx_sol[1], -0.25 * rad, 0.25 * rad);
+    out.a1 = std::clamp(sx_sol[2], -0.25 * rad, 0.25 * rad);
+    out.b0 = std::clamp(sy_sol[1], -0.25 * rad, 0.25 * rad);
+    out.b1 = std::clamp(sy_sol[2], -0.25 * rad, 0.25 * rad);
+
+    return decompose_affine(out, rad, solve_rot, solve_scale, solve_shear);
+}
+
 struct StabilizerTrajectory {
+    // Alpha-beta tracking on cumulative position follows a constant pan
+    // without a steady lag. Place both observer poles at exp(-omega * dt).
+    struct Path {
+        double pos=0., speed=0.;
+        double track(double sample,double dt) noexcept {
+            const double pole=std::exp(-6.283185307179586*1.15*dt);
+            pos+=speed*dt;
+            const double innovation=sample-pos;
+            pos+=(1.-pole*pole)*innovation;
+            speed+=(1.-pole)*(1.-pole)*innovation/dt;
+            return pos;
+        }
+    };
+    Path paths[6]{};
     double cum_x      = 0.0;
     double cum_y      = 0.0;
     double cum_rot    = 0.0;
@@ -228,10 +259,12 @@ struct StabilizerTrajectory {
     double last_corr_shear = 0.0;
 
     Affine6DofDelta last_delta{};
-    bool            has_delta = false;
+    bool            has_delta      = false;
+    double          last_mean_luma = -1.0;
 
     void reset() noexcept {
         cum_x = cum_y = cum_rot = cum_log_sx = cum_log_sy = cum_shear = 0.0;
+        for(auto& path:paths) path={};
         euro_x.reset(0.0);
         euro_y.reset(0.0);
         euro_rot.reset(0.0);
@@ -242,12 +275,52 @@ struct StabilizerTrajectory {
         last_corr_sx = last_corr_sy = 1.0;
         last_delta = Affine6DofDelta{};
         has_delta  = false;
+        last_mean_luma = -1.0;
+    }
+
+    // Smooth exponential decay toward identity on transient whip-pan blur / occlusion
+    // so corrections release cleanly without a 1-frame snap and resume glitch-free.
+    void decay_toward_identity(double dt, double tau = 0.18) noexcept {
+        const double safe_dt = std::clamp(dt, 1e-4, 1.0);
+        const double keep    = std::exp(-safe_dt / (std::max)(tau, 1e-3));
+
+        last_corr_x     *= keep;
+        last_corr_y     *= keep;
+        last_corr_rot   *= keep;
+        last_corr_shear *= keep;
+        last_corr_sx     = std::exp(std::log((std::max)(last_corr_sx, 0.25)) * keep);
+        last_corr_sy     = std::exp(std::log((std::max)(last_corr_sy, 0.25)) * keep);
+
+        const double cums[6] = { cum_x, cum_y, cum_rot, cum_log_sx, cum_log_sy, cum_shear };
+        for (int i = 0; i < 6; ++i) {
+            paths[i].pos   = cums[i] + (paths[i].pos - cums[i]) * keep;
+            paths[i].speed *= keep;
+        }
+        euro_x.pull_toward(cum_x, keep);
+        euro_y.pull_toward(cum_y, keep);
+        euro_rot.pull_toward(cum_rot, keep);
+        euro_sx.pull_toward(cum_log_sx, keep);
+        euro_sy.pull_toward(cum_log_sy, keep);
+        euro_shear.pull_toward(cum_shear, keep);
+
+        last_delta.tx *= keep;
+        last_delta.ty *= keep;
+        last_delta.a0 *= keep;
+        last_delta.a1 *= keep;
+        last_delta.b0 *= keep;
+        last_delta.b1 *= keep;
+        last_delta.rot *= keep;
+        last_delta.log_sx *= keep;
+        last_delta.log_sy *= keep;
+        last_delta.shear *= keep;
     }
 
     void update(const Affine6DofDelta& d, double dt, double min_cutoff, double beta,
-                double strength, double max_shift_px, double max_rot_rad) noexcept {
+                double strength, double max_shift_x_px, double max_rot_rad, bool automatic=false,
+                double max_shift_y_px = -1.0) noexcept {
         last_delta  = d;
         has_delta   = true;
+        if (d.mean_luma > 0.0) last_mean_luma = d.mean_luma;
 
         cum_x      += d.tx;
         cum_y      += d.ty;
@@ -256,16 +329,20 @@ struct StabilizerTrajectory {
         cum_log_sy += d.log_sy;
         cum_shear  += d.shear;
 
-        const double sm_x  = euro_x.filter(cum_x, dt, min_cutoff, beta);
-        const double sm_y  = euro_y.filter(cum_y, dt, min_cutoff, beta);
-        const double sm_r  = euro_rot.filter(cum_rot, dt, min_cutoff, beta);
-        const double sm_sx = euro_sx.filter(cum_log_sx, dt, min_cutoff, beta);
-        const double sm_sy = euro_sy.filter(cum_log_sy, dt, min_cutoff, beta);
-        const double sm_sh = euro_shear.filter(cum_shear, dt, min_cutoff, beta);
+        auto smooth=[&](int i,OneEuroChannel& euro,double v){
+            return automatic ? paths[i].track(v,dt) : euro.filter(v,dt,min_cutoff,beta);
+        };
+        const double sm_x  = smooth(0,euro_x,cum_x);
+        const double sm_y  = smooth(1,euro_y,cum_y);
+        const double sm_r  = smooth(2,euro_rot,cum_rot);
+        const double sm_sx = smooth(3,euro_sx,cum_log_sx);
+        const double sm_sy = smooth(4,euro_sy,cum_log_sy);
+        const double sm_sh = smooth(5,euro_shear,cum_shear);
 
+        const double max_sy = (max_shift_y_px > 0.0) ? max_shift_y_px : max_shift_x_px;
         const double s = std::clamp(strength, 0.0, 1.0);
-        last_corr_x     = std::clamp((sm_x - cum_x) * s, -max_shift_px, max_shift_px);
-        last_corr_y     = std::clamp((sm_y - cum_y) * s, -max_shift_px, max_shift_px);
+        last_corr_x     = std::clamp((sm_x - cum_x) * s, -max_shift_x_px, max_shift_x_px);
+        last_corr_y     = std::clamp((sm_y - cum_y) * s, -max_sy, max_sy);
         last_corr_rot   = std::clamp((sm_r - cum_rot) * s, -max_rot_rad, max_rot_rad);
         last_corr_sx    = std::exp(std::clamp((sm_sx - cum_log_sx) * s, -0.25, 0.25));
         last_corr_sy    = std::exp(std::clamp((sm_sy - cum_log_sy) * s, -0.25, 0.25));

@@ -69,7 +69,7 @@ def parts(camera=False, spacing=1):
     return head + ''.join(blocks), [c[0] for c in cases]
 
 
-def camera_clips(axial=False):
+def camera_clips(axial=False, *, nested_z=None):
     """Each link spans three frames. Camera selects upper/lower participation."""
     head, body = example('Builtin-Group').split('[0]\n', 1)
     square, circle = body.split('[1]\n', 1)
@@ -91,6 +91,11 @@ def camera_clips(axial=False):
                     a += '\nclipping=1'
                 left = square.replace('layer=1', a)
                 right = circle.replace('layer=2', b).replace('X=64.00', 'X=14.00')
+                if nested_z is not None and nested and kind == 'upper' and cam == '11':
+                    # Vary only the second card of the index-24 camera pair.
+                    if right.count('\nZ=0.00\n') != 1:
+                        raise ValueError('Camera fixture has no unique Z track')
+                    right = right.replace('\nZ=0.00\n', f'\nZ={nested_z:.2f}\n')
                 for row in ([left, right, group] if nested else [left, right]):
                     idx = len(blocks)
                     item = row.replace('0,179', f'{first},{first+2}')
@@ -129,7 +134,30 @@ def stack(total, step, spacing=1):
     return output.replace('frame=0,11', 'frame=0,2')
 
 
-def paired(folder, name, project, labels, camera, draws, fallbacks=0):
+def clip_ties(folder, host, frames, samples):
+    """Confirm ambiguous edge samples against BOTH depth orders in the native host."""
+    pose = 'X=14.00\nY=0.00\nZ=0.00'
+    if pose not in host:
+        raise RuntimeError('Missing depth reference object')
+    controls = []
+    for z in ('-0.01', '0.01'):
+        ref = {}
+        def inspect(i, frame):
+            if i in samples:
+                xy, _, _ = samples[i]
+                ref[i] = np.frombuffer(frame, 'u1').reshape(-1, 3)[xy].astype(np.int16)
+        capture(folder, host.replace(pose, pose[:-4]+z), frames, 0, inspect_frame=inspect)
+        controls.append(ref)
+    for i, (_, first, second) in samples.items():
+        a, b = (c[i] for c in controls)
+        def same(x, y):
+            return np.max(np.abs(x-y), axis=1) <= 1
+        opposite = (same(a, first) & same(b, second)) | (same(b, first) & same(a, second))
+        if not opposite.all() or np.any(np.abs(a-b).max(axis=1) <= 30):
+            raise RuntimeError(f'Frame {i} has a difference outside the two native depth orders')
+
+
+def paired(folder, name, project, labels, camera, draws, fallbacks=0, *, check_ties=False):
     frames = len(labels) * 3
     host = native_control(project, frames, camera)
     check_profile(folder)
@@ -137,6 +165,7 @@ def paired(folder, name, project, labels, camera, draws, fallbacks=0):
         raise OSError("Insufficient space for paired comparison")
     metrics = []
     above_one = []
+    samples = {}
     blends_used = MODES if labels == MODES else []
     expected = ([] if blends_used or name in ('camera-clips', 'camera-clips-axial') else [
         ('オブジェクト分割', '横分割数=3\n縦分割数=2'), ('画像ループ', '個別オブジェクト=1'),
@@ -150,7 +179,16 @@ def paired(folder, name, project, labels, camera, draws, fallbacks=0):
             above_one.append(int(np.count_nonzero(error.max(axis=1) > 1)))
             if camera and labels[index//3] == 'ドロップシャドウ' and peak:
                 raise RuntimeError(f'{name} separate camera shadow frame {index} peak error {peak}')
-            if (not camera or name in ('camera-blends', 'camera-clips', 'camera-clips-axial')) and peak > 1:
+            if (check_ties and name == 'camera-clips' and peak > 1
+                    and labels[index//3] in ('upper-11', 'upper-11-nested')):
+                # Only the newly submitted coplanar pair is eligible. An
+                # interior region with reversed order is never acceptable.
+                bad = (error.max(axis=1)>1).reshape(360, 640)
+                if (bad[1:] & bad[:-1]).any() or (bad[:,1:] & bad[:,:-1]).any():
+                    raise RuntimeError(f'Contiguous depth error on frame {index}')
+                xy = np.flatnonzero(bad)
+                samples[index] = xy, a.reshape(-1, 3)[xy], b.reshape(-1, 3)[xy]
+            elif (not camera or name in ('camera-blends', 'camera-clips', 'camera-clips-axial', 'camera-individual')) and peak > 1:
                 raise RuntimeError(f'{name} {labels[index//3]} frame {index} peak error {peak}')
             metrics.append((int(error.any(axis=1).sum()), peak, float(error.mean())))
 
@@ -159,6 +197,9 @@ def paired(folder, name, project, labels, camera, draws, fallbacks=0):
         reference.seek(0)
         _, report = capture(folder, project, frames, draws, inspect_frame=inspect,
                             expected_filters=expected, expected_blends=blends_used, expected_fallbacks=fallbacks)
+    if samples:
+        clip_ties(folder, host, frames, samples)
+        report["native_depth_ties"] = sum(len(xy) for xy, _, _ in samples.values())
     changes, peaks, errors = zip(*metrics)
     if camera:
         report["per_case"] = [
@@ -186,15 +227,14 @@ def sparse(folder):
         print(json.dumps(dict(case='sparse', spacing=spacing, step=step, **report)), flush=True)
 
 
-def verify(folder):
+def verify(folder, *, strict_clips=False):
     sparse(folder)
     paired(folder, 'individual', *parts(), False, 156)
     paired(folder, 'sparse-2d', *parts(spacing=80), False, 156)
     # Two overlapping planes share the host's deferred shadow queue for three frames.
-    paired(folder, 'camera-individual', *parts(True), True, 63, fallbacks=6)
+    paired(folder, 'camera-individual', *parts(True), True, 69)
     paired(folder, 'camera-blends', *blends(), True, 78)
-    # Preserve the host queue for a tilted clip-to-upper pair. On axis, both cards submit.
-    paired(folder, 'camera-clips', *camera_clips(), True, 84, fallbacks=12)
+    paired(folder, 'camera-clips', *camera_clips(), True, 96, check_ties=not strict_clips)
     paired(folder, 'camera-clips-axial', *camera_clips(axial=True), True, 96)
     baseline = None
     transmission = .98**40
@@ -211,4 +251,6 @@ def verify(folder):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', type=Path, required=True)
-    verify(parser.parse_args().profile.absolute())
+    parser.add_argument('--strict-clips', action='store_true', help='Require a one-code match even at coplanar depth ties.')
+    args = parser.parse_args()
+    verify(args.profile.absolute(), strict_clips=args.strict_clips)

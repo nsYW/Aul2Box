@@ -39,7 +39,8 @@ local function render(index, t, opts, family)
     obj.pixelshader = function(name, dst, src, constants, blend, edge)
         local entry = family==5 and "scn_whip_warp" or "scn_lens_slide"
         assert(name:match("^[^@]+")==entry and dst == "object" and blend == "copy" and edge == "clamp")
-        assert(images[src[1]] == "object" and images[src[2]] == "framebuffer")
+        assert(#src==2 and (images[src[1]] or src[1])=="object"
+            and (images[src[2]] or src[2])=="framebuffer")
         assert(#constants == (family==5 and 12 or 28))
         for _,x in ipairs(constants) do assert(x == x and math.abs(x)<math.huge) end
         args, calls = constants, calls + 1
@@ -168,6 +169,11 @@ def main():
             for suffix in ("kick", "tail"):
                 assert ((prefix+suffix) in keys) == (mode > 0)
     assert "whp_response" not in visible(family_mode=5, p5_sub_mode=0)
+    for mode, fields in enumerate(({"ang", "dir"}, {"zoom", "rad"}, {"size"}, {"tint", "pct", "col"},
+                                   {"wipe", "edge"}, {"soft", "inv"}, {"axis", "blur", "parts"})):
+        shown = visible(family_mode=7, tr_fd_fx=mode)
+        assert {k[6:] for k in shown if k.startswith("tr_fd_")} == fields | {"fx"}
+        assert not any(k.startswith("tr_fd_") for k in visible(family_mode=6, tr_fd_fx=mode))
     vm = v.LuaJITVM(v.find_luajit_dll(None))
     try:
         ok, msg = vm.run("\n".join(program(body, panel)), "lens_transition")
@@ -178,11 +184,13 @@ def main():
         vm.close()
     fxc = perfopt_cli.find_fxc()
     if fxc:
-        shader = re.search(r"--\[\[pixelshader@scn_lens_slide:(.*?)\]\]", body, re.S)[1]
-        result = perfopt_cli.compile_hlsl_fxc(fxc, (str(BUNDLE), 1, "pixelshader", "scn_lens_slide", shader))
-        if not result.compiled:
-            raise RuntimeError(result.error_msg)
-        print("scn_lens_slide compiled with FXC")
+        for name, section in (("scn_lens_slide", body), ("scn_classic_slide", panel),
+                              ("scn_luma_dissolve", entries["網点ディザ切"])):
+            shader = re.search(r"--\[\[pixelshader@" + name + r":(.*?)\]\]", section, re.S)[1]
+            result = perfopt_cli.compile_hlsl_fxc(fxc, (str(BUNDLE), 1, "pixelshader", name, shader))
+            if not result.compiled:
+                raise RuntimeError(result.error_msg)
+            print(name, "compiled with FXC")
     else:
         print("FXC unavailable, shader compilation skipped")
 

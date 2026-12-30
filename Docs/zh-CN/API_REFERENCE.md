@@ -2,11 +2,11 @@
 
 ## 统一调用速查
 
-使用 `B.common` 浏览 24 个常用函数，或从 `B.api` 的 48 个分组中选择操作。12 个高频组也可直接写成 `B.组名`。原有 Lua 函数和 316 个原生方法继续可用。
+使用 `B.common` 浏览 24 个常用函数，或从 `B.api` 的 48 个分组中选择操作。12 个高频组也可直接写成 `B.组名`。原有 Lua 函数和 318 个原生方法继续可用。
 
-先写 `local B = require("aul2box")`，再写 `local obj = B.bind(obj)`。当前脚本的 `draw`、`drawpoly`、`effect`、`pixelshader` 和 `computeshader` 将按参数选择插件。`B.unbind(obj)` 取回原对象。其他脚本和宿主虚拟机保持原样。不支持的参数交由原方法执行，部分写入后报错以防重复绘制。
+单次绘制用 `obj.draw(...)`，轻型效果用 `obj.effect(...)`。需要批量绘制时，在 `local B = require("aul2box")` 后使用 `local obj = B.bind(obj)`。绑定保留这两个宿主函数，处理多面 `drawpoly` 和采样设置。单次着色器调用也保持直连。`B.unbind(obj)` 取回原对象。原生写入不完整时会报错，防止同一帧重复绘制。
 
-绑定后可以沿用 `obj.draw(...)` 和 `obj.drawpoly(...)`。单物件在关闭相机且无剪贴时可直接绘至画面，支持组变换和背面剔除。请通过绑定对象设置采样方式（`clip`、`clamp`、`loop`、`mirror`、`dot`）。物件已有非正常混合时，用第三个参数 `"force"` 覆盖。脚本的 `obj.setoption("blend", ...)` 支持画面 13 种模式，临时缓冲另有 5 种专用模式。显式绘制可在效果链中间执行，符合条件的调用收到成功回执后才设置 `draw_state`。需要先执行后续效果时调用 `obj.effect()`。用 `B.motion("batch", ...)` 批量计算分块运动。Lua 的 `math` 函数仍由当前运行库执行。
+六个 `vm_*` 批处理入口使用 C++20，运行时选择 AVX2 或 SSE2。脚本继续由宿主执行，加载共享库不改变 JIT 参数。可用 `B.motion("batch", ...)` 批量计算缓动。`B.render.effect(obj, name, ...)` 供辉光和大核模糊显式调用。模糊范围从 16 起尝试原生处理，偏心放射模糊从 40 起，还需通过画面尺寸和参数检查。
 
 开启相机后，Mesh3D 可绘制单物件的 `obj.draw` 和带纹理或顶点色的 `obj.drawpoly`。广告牌模式 1、2、3 分别抵消水平转向、水平和俯仰转向、全部相机旋转。单张图片、单个三角形或四边形支持 13 种画面混合。同批特殊混合支持正对相机的平面、可确认分离的拼贴和独立的异深度批次。异深度批次最多支持 128 个三角形或 64 个四边形。投影范围互不重叠的三角形可一次绘制，其余批次由 GPU 逐像素排序。相机转动时，普通共面媒体按时间轴图层叠放，图层编号较大的在前。同一层内后画的在前。物件有实际深度差时按远近遮挡。嵌套组内经过分割且无法确认深度顺序的物件仍由宿主绘制。共面重叠处的颜色可能与宿主不同。
 
@@ -64,7 +64,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.color` / `B.color` | `from_hex`, `to_hex`, `mix`, `delta`, `kelvin`, `lab`, `lch`, `srgb_to_linear`, `linear_to_srgb`, `rgb_to_oklab`, `oklab_to_rgb`, `rgb_to_oklch`, `oklch_to_rgb`, `rgb_to_jzazbz`, `jzazbz_to_rgb`, `ciede2000`, `transfer` |
 | `B.api.noise` / `B.noise` | `texture`, `simplex2`, `simplex3`, `curl2`, `curl3`, `fbm`, `ridged2`, `ridged3`, `worley`, `blue_noise_2d`, `curl_noise_2d`, `curl_noise_3d`, `curl_noise_3d_batch`, `gabor_noise`, `perlin_worley`, `phasor_noise`, `simplex2s_2d`, `simplex2s_2d_batch`, `simplex2s_3d`, `simplex2s_3d_batch`, `simplex2s_4d`, `turb_jordan`, `turb_swiss`, `worley_smin` |
 | `B.api.motion` / `B.motion` | `ease`, `preset`, `bezier`, `time`, `remaining`, `publish`, `slot`, `delay`, `cubic_bezier`, `bezier_lut`, `batch` |
-| `B.api.particle` / `B.particle` | `register`, `plexus`, `links`, `flight`, `boids_batch`, `integrate`, `create`, `emit`, `field`, `clear_fields`, `collider`, `step`, `boids`, `sph`, `ribbons`, `sort`, `stats`, `hash`, `render`, `prepare`, `prepare_clouds`, `prepare_fire_smoke` |
+| `B.api.particle` / `B.particle` | `register`, `plexus`, `animation`, `links`, `flight`, `boids_batch`, `integrate`, `create`, `emit`, `field`, `clear_fields`, `collider`, `step`, `boids`, `sph`, `ribbons`, `sort`, `stats`, `hash`, `render`, `prepare`, `prepare_clouds`, `prepare_fire_smoke` |
 | `B.api.physics` / `B.physics` | `create`, `body`, `plane`, `joint`, `step`, `bodies`, `raycast`, `destroy` |
 | `B.api.scene` / `B.scene` | `create`, `light`, `mesh`, `primitive`, `camera`, `render`, `camera_view`, `draw`, `host_view` |
 | `B.api.material` / `B.material` | `set`, `bake`, `ibl`, `brdf` |
@@ -98,7 +98,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.fluid` | `create`, `inject`, `obstacle`, `step`, `export`, `stats`, `helmholtz`, `vortex`, `frame`, `prepare`, `gpu`, `reaction` |
 | `B.api.mpm` | `create`, `image`, `rect`, `clear`, `info`, `render`, `step`, `prepare` |
 | `B.api.xpbd` | `create`, `cloth`, `rigid`, `soft`, `fracture`, `vertices`, `body`, `hash`, `step` |
-| `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `prepare_spectrum`, `prepare_chain`, `prepare_quads`, `prepare_shader`, `prepare_builtin`, `clear_vram` |
+| `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `prepare_spectrum`, `prepare_chain`, `prepare_quads`, `prepare_shader`, `prepare_builtin`, `lens_preset`, `clear_vram` |
 | `B.api.smart` | `inspect`, `prepare_anime4k`, `prepare_denoise`, `prepare_depth_relight`, `prepare_frame_interp`, `prepare_inpaint`, `prepare_matting` |
 | `B.api.fast` | `prepare_anime4k`, `prepare_cas`, `prepare_glow`, `prepare_outline`, `prepare_noise_grain`, `prepare_oklab_key` |
 | `B.api.metrics` | `histogram`, `stats`, `read`, `prepare`, `purge`, `time`, `alert`, `record` |
@@ -119,7 +119,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 > 1. **`Script/aul2box.lua`**（`local B = require("aul2box")`）全 **25 分区 / 271 个顶层符号** LuaJIT 2.1 函数库（含零 GC `B.opt`、`B.bus`、`B.caps`、`B.harmony`、`B.utf8`、`B.time`、`B.poly` 以及全新 2D 数学/贝塞尔/SDF/光谱混色/布局/原生封装体系 `B.vec2`、`B.mat2d`、`B.mat3`、`B.aabb2`/`B.obb2`/`B.rect`、`B.bezier2`、`B.hobby_curve`、`B.sdf`、`B.mixbox`、`B.oklch_gamut_clip`、`B.blend2d`、`B.layout2d`、`B.geom2d_extra`、`B.phys2d`）
 > 2. **`Script/aul2box_core.mod2`**（`obj.module("aul2box_core")`）全部 **220** 个 C++20/AVX2 原生脚本导出
 > 3. **`Script/@Aul2Box_Shader.anm2`** 全部 **12 个 `--hidemenu` 分段 / 73 个内置 HLSL 5.0 着色器**（含新增 `@SDF_IQ2D`）与 `cbuffer constant0` 逐 float 布局
-> 4. **9 个 `.aux2` 原生插件**全部 **96** 个 `obj.module(...)` 桥接导出、`::Dispatch` 零拷贝调度、**`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0** 与 **`NativeSrc/PublicSDK/d3d11_state_guard.hpp`**
+> 4. **9 个 `.aux2` 原生插件**全部 **97** 个 `obj.module(...)` 桥接导出、`::Dispatch` 零拷贝调度、**`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0** 与 **`NativeSrc/PublicSDK/d3d11_state_guard.hpp`**
 
 ---
 
@@ -150,7 +150,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
   - [1.22 统一 2D 原生核心封装（`B.phys2d`、视觉/IK/AI/生成）与 `@SDF_IQ2D` GPU 调度](#122-统一-2d-原生核心封装bphys2d视觉ikai生成与-sdf_iq2d-gpu-调度)
 - [Section 2 — `obj.module("aul2box_core")` 全量 220 个 C++20/AVX2 原生函数索引](#section-2--objmoduleaul2box_core-全量-220-个-c20avx2-原生函数索引)
 - [Section 3 — `@Aul2Box_Shader.anm2` 全部 73 个内置 HLSL 5.0 着色器接口表](#section-3--aul2box_shaderanm2-全部-73-个内置-hlsl-50-着色器接口表)
-- [Section 4 — 9 个 `.aux2` 原生插件 Lua 桥接接口（96 导出）、`aul2box_bus.hpp` v2.0 与 `D3D11StateGuard`](#section-4--9-个-aux2-原生插件-lua-桥接接口96-导出aul2box_bushpp-v20-与-d3d11stateguard)
+- [Section 4 — 9 个 `.aux2` 原生插件 Lua 桥接接口（97 导出）、`aul2box_bus.hpp` v2.0 与 `D3D11StateGuard`](#section-4--9-个-aux2-原生插件-lua-桥接接口97-导出aul2box_bushpp-v20-与-d3d11stateguard)
 
 ---
 
@@ -464,7 +464,7 @@ local B = load_aul2box()
 | `B.opt.is_saving()` | `boolean` | 检测 AviUtl2 当前是否处于导出渲染阶段 (`obj.getinfo("saving")`) |
 | `B.opt.cache_gen()` | `number` | 获取 `PerfOpt.aux2` 维护的宿主缓存代数（用户执行「清除缓存」后自增，便于脚本自动失效自定义缓存） |
 | `B.opt.vram_info()` | `table` | 返回 `{ available, vram_used_mb, vram_budget_mb, pool_mb, pool_kb, ram_ws_mb, ram_mb, ram_private_mb, pressure, evictions, cache_gen }` |
-| `B.opt.jit_tune(profile)` | `ok, name_or_err` | 自动在每个加载本库且已启用 JIT 的虚拟机中应用一次 `"render"`，同一虚拟机中的其他脚本也会共享该设置。另支持 `"balanced"`、`"throughput"`、`"loop_heavy"`、`"default"` 或自定义标志数组 |
+| `B.opt.jit_tune(profile)` | `ok, name_or_err` | 只有显式调用才修改共享的 JIT 参数。支持 `"render"`, `"balanced"`, `"throughput"`, `"loop_heavy"`, `"default"` |
 | `B.opt.info()` | `table` | 返回完整 VM 与插件能力快照（`vm`, `is_luajit`, `jit_on`, `jit_flags`, `jit_profile`, `has_ffi`, `has_native`, `has_core`, `has_shader`, `has_computeshader` 等） |
 
 #### B. 零 GC 数据结构与内存池
@@ -1229,7 +1229,7 @@ obj.pixelshader(
 
 ---
 
-## Section 4 — 9 个 `.aux2` 原生插件 Lua 桥接接口（96 导出）、`aul2box_bus.hpp` v2.0 与 `D3D11StateGuard`
+## Section 4 — 9 个 `.aux2` 原生插件 Lua 桥接接口（97 导出）、`aul2box_bus.hpp` v2.0 与 `D3D11StateGuard`
 
 ### 4.1 两段式零拷贝 `::Dispatch` 调度范式
 
@@ -1256,7 +1256,7 @@ end
 
 ---
 
-### 4.2 全部 9 个 `.aux2` 插件 `obj.module(...)` 导出索引（共 96 个）
+### 4.2 全部 9 个 `.aux2` 插件 `obj.module(...)` 导出索引（共 97 个）
 
 8 个 GPU 模块均追加 `dispatch_status(token)`。在 `obj.effect` 后立即查询。0 为未知，1 为已提交，2 为未执行，3 为可能已部分写入，遇 3 请勿重复应用。GfxCore_GPU 另提供 `fluid_frame(id, width, height, paired, multigrid=false)`，返回已模拟到的帧，冷启动返回 −1。
 
@@ -1301,11 +1301,15 @@ end
 | `clear_cache()` | `int freed_kb`；清理光流/SVGF 历史帧与临时纹理池 |
 | `get_capabilities()` | `table { api_version, shader_count, vram_budget_mb, vram_used_kb, has_hidemenu, has_anchor_handle, has_optical_flow, has_mesh3d_depth, has_smartfx_depth, host_version, has_catseye_bokeh, has_smartvector, has_laplacian_blend }` |
 
-#### 3. `obj.module("GfxCore_GPU")` — `GfxCore.aux2`（17 个导出，调度滤镜 `GfxCore::Dispatch`）
+#### 3. `obj.module("GfxCore_GPU")` — `GfxCore.aux2`（19 个导出，调度滤镜 `GfxCore::Dispatch`）
+
+`B.particle("animation", path)` 调用 `GfxCore_GPU.particle_animation(path)`。传入本地普通文件的绝对路径，支持不超过 32 KiB 的 `.anm`、`.anm2` 和 `.txt`。返回内容包含数值变换公式、段落分隔符和参数默认值，拒绝导入时返回空字符串。粒子脚本只解析公式，不执行用户代码。
+
+`B.api.gpu("lens_preset", path)` / `GfxCore_GPU.lens_preset(path)` 读取本地 OFP v3 或 AULENS 1。首项为成功标记（1 或 0），其后每个可见镜片占 32 个数。
 
 `prepare_builtin(kind, a, b, ...) → token`
 
-脚本使用 `B.render.effect(obj, name, ...)`。模式 0 对称扩展透明边缘，模式 1 对称裁剪，a、b 分别为水平和竖直方向单侧的整数像素。模式 2 接受 RGB24 和保留亮度开关（0 或 1）。模式 3 接受明亮度（0–200）和 0。模式 4 接受相等的亮度与饱和度（0–200）。
+下表列出底层接口的模式编号。模式 0 对称扩展透明边缘，模式 1 对称裁剪，a、b 分别为水平和竖直方向单侧的整数像素。模式 2 接受 RGB24 和保留亮度开关（0 或 1）。模式 3 接受明亮度（0–200）和 0。模式 4 接受相等的亮度与饱和度（0–200）。
 
 模式 5/6 为扩边或固定尺寸模糊，7/8 为按 Y 坐标或角度斜切，9 为边界模糊，10 为马赛克，11–16 为六种色偏，17 为方向模糊，18 为上下镜像，19 为居中圆形遮罩，20 为极坐标变换，21 为居中放射模糊。遮罩的圆形覆盖图由宿主生成。`prepare_quads` 模式 13 将单张图按变换绘入临时缓冲。旧式 20 数值行使用像素 UV，五数值顶点使用归一化 UV。
 
@@ -1325,7 +1329,11 @@ gfx.prepare_builtin(26, wavelength, height, speed, centerX, centerY, obj.time)
 
 `B.render.sprites(obj, vertices, alpha)` 按顺序提交 1 到 4096 个同贴图四边形，透明系数可统一设置或逐块给出。目标须为 `tempbuffer`，使用普通混合，关闭剔除和公告板。模式 9 按 `x,y,z,u,v,alpha` 打包顶点。通过 `get_capabilities()` 中的 `sprite_draws` 和 `sprite_fallbacks` 区分 GPU 提交与宿主代绘。
 
-用 `B.render.drawpoly(obj, vertices, arity, alpha)` 提交普通离屏多边形。每批最多 16384 个顶点。模式 10、11 分别处理彩色四边形和三角形，顶点格式为 `x,y,z,r,g,b,a`，RGB 未预乘。模式 12 处理纹理三角形，顶点格式同模式 9。仅用于测试时将第五个参数设为 1，可请求 SDK 绘制。
+用 `B.render.drawpoly(obj, vertices, arity, alpha)` 提交普通离屏多边形。每批最多 16384 个顶点。模式 10、11 分别处理彩色四边形和三角形，顶点格式为 `x,y,z,r,g,b,a`，RGB 未预乘。模式 12 处理纹理三角形，顶点格式同模式 9。仅用于测试时将 `prepare_quads` 的第五个参数设为 1，可请求 SDK 绘制。
+
+在 `framebuffer` 上，可用 `B.render.instances(obj, face, xyz, alpha)` 绘制形状和贴图相同、位置不同的图元。每个顶点为 `{x,y,z,u,v}` 或 `{x,y,z,r,g,b,a}`。`face` 含 3 或 4 个局部顶点，`xyz` 按 `{x1,y1,z1,x2,y2,z2,...}` 排列。每批最多 21,845 个三角形或 4,096 个四边形。整批不透明度默认为 1。返回 `false` 时调用方应使用普通绘制。
+
+`B.render.drawpoly(obj, vertices, arity, alpha, order)` 默认按提交顺序稳定处理共面图元。需要与原版相机的遮挡顺序一致时，可传 `"camera"`。该选项只影响首批、默认采样、无剔除和公告板、同一 Z 值且使用特殊混合的多个图元。它通过 SDK 相机队列绘制，重叠区可能随视角换序。
 
 `prepare_shader(name, target, sources, constants, sampler, x, y, z) → token`
 

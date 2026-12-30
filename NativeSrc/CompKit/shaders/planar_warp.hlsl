@@ -7,12 +7,13 @@ cbuffer CBPlanarWarp : register(b0) {
     uint   g_width;
     uint   g_height;
     uint   g_border_mode;
-    uint   g_overlay_mode; // 0=Warp only, 1=Draw tracked 4-point quad overlay over source
+    uint   g_overlay_mode; // 0=Warp only, 1=Tracked quad overlay, 2=Local mesh stabilization
     float4 g_h_row0;       // Inverse 3x3 homography/affine row 0: src_x = dot(row0.xyz, (dst_x, dst_y, 1)) / w
     float4 g_h_row1;       // Inverse 3x3 homography/affine row 1
     float4 g_h_row2;       // Inverse 3x3 homography/affine row 2 (0, 0, 1 for pure 6-DOF affine)
     float4 g_quad_c01;     // Overlay corners TL(xy), TR(zw) in pixels
     float4 g_quad_c23;     // Overlay corners BR(xy), BL(zw) in pixels
+    float4 g_grid[32];     // Pairs of row-major 8x8 residual displacements
 };
 
 Texture2D<float4>   g_src_color : register(t0);
@@ -53,6 +54,11 @@ float4 catmull_weights(float t) {
     );
 }
 
+float2 grid_offset(uint index) {
+    float4 pair = g_grid[index >> 1u];
+    return (index & 1u) == 0u ? pair.xy : pair.zw;
+}
+
 float seg_dist(float2 p, float2 a, float2 b) {
     float2 pa = p - a;
     float2 ba = b - a;
@@ -66,7 +72,7 @@ void cs_planar_warp(uint3 gid : SV_DispatchThreadID) {
 
     float2 p_dst = float2(gid.xy) + 0.5;
 
-    if (g_overlay_mode != 0u) {
+    if (g_overlay_mode == 1u) {
         float4 src = au2_sanitize_hdr_color(g_src_color.Load(int3((int)gid.x, (int)gid.y, 0)));
         float2 tl = g_quad_c01.xy;
         float2 tr = g_quad_c01.zw;
@@ -95,6 +101,15 @@ void cs_planar_warp(uint3 gid : SV_DispatchThreadID) {
     }
 
     float2 src_p = (hp.xy / hp.z) - 0.5;
+    if (g_overlay_mode == 2u) {
+        // Sample in current-frame coordinates, after the global correction.
+        float2 pos = clamp((src_p + 0.5) * 8.0 / float2(g_width, g_height) - 0.5, 0.0, 7.0);
+        uint2 cell = min(uint2(pos), uint2(6u, 6u));
+        float2 t = pos - float2(cell);
+        uint i = cell.y * 8u + cell.x;
+        src_p += lerp(lerp(grid_offset(i), grid_offset(i+1u), t.x),
+                      lerp(grid_offset(i+8u), grid_offset(i+9u), t.x), t.y);
+    }
     int    ix    = (int)floor(src_p.x);
     int    iy    = (int)floor(src_p.y);
     float  fx    = src_p.x - (float)ix;

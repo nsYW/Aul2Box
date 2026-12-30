@@ -571,34 +571,13 @@ do
         return B.check_dispatch(mod, token, ok)
     end
 
-    -- Reject unsupported switches before submitting any GPU work.
+    -- Direct Script2 calls are the default. Only known expensive signatures
+    -- should resolve GfxCore or allocate a dispatch token.
+    local MIN_NATIVE_RADIUS = 16
     local function effect_args(name,...)
         local n = select("#",...)
         local k,v,l,w = ...
-        if name == "領域拡張" or name == "クリッピング" then
-            if n < 2 or n > 10 or n % 2 ~= 0 then return end
-            local crop = name == "クリッピング"
-            local left,right,top,bottom,fill
-            for i=1,n,2 do
-                local key,value = select(i,...)
-                if raw_type(value) ~= "number" or not (value >= 0 and value <= 4000) then return end
-                if key == "塗りつぶし" and not crop and not fill and (value == 0 or value == 1) then
-                    fill = value
-                else
-                    value = value - value%1 + (value%1 >= .5 and 1 or 0)
-                    if key == "左" and not left then left = value
-                    elseif key == "右" and not right then right = value
-                    elseif key == "上" and not top then top = value
-                    elseif key == "下" and not bottom then bottom = value
-                    else return end
-                end
-            end
-            left,right,top,bottom = left or 0,right or 0,top or 0,bottom or 0
-            if fill ~= 1 and left == right and top == bottom then
-                return crop and 1 or 0,left,top
-            end
-            return crop and 31 or fill == 1 and 32 or 30,left,top,right,bottom
-        elseif name == "ぼかし" or name == "境界ぼかし" then
+        if name == "ぼかし" or name == "境界ぼかし" then
             if n < 2 or n > 8 or n % 2 ~= 0 then return end
             local radius,aspect,fixed,glow
             for i=1,n,2 do
@@ -615,31 +594,6 @@ do
             elseif radius then return fixed == 1 and 6 or 5,radius,aspect or 0 end
         elseif name == "レンズブラー" and n == 2 and k == "範囲" then
             if raw_type(v) == "number" and v >= 0 and v <= 2000 then return 22,v,0 end
-        elseif name == "グラデーション" and n >= 6 and n <= 8 and n % 2 == 0 then
-            local first,last,y,width
-            for i=1,n,2 do
-                local key,value = select(i,...)
-                if raw_type(value) ~= "number" then return end
-                if key == "中心Y" and not y and value >= -16384 and value <= 16384 then y = value
-                elseif key == "幅" and not width and value >= 0 and value <= 2000 then width = value
-                elseif key == "color" and not first and value >= 0 and value <= 0xffffff and value % 1 == 0 then first = value
-                elseif key == "color2" and not last and value >= 0 and value <= 0xffffff and value % 1 == 0 then last = value
-                elseif key == "no_color" and not first and value == 1 then first = -1
-                elseif key == "no_color2" and not last and value == 1 then last = -1
-                else return end
-            end
-            if width and first and last and (first >= 0 or last >= 0) then return 23,first,last,y or 0,width end
-        elseif name == "凸エッジ" and (n == 4 or n == 6) then
-            local width,angle,height
-            for i=1,n,2 do
-                local key,value = select(i,...)
-                if raw_type(value) ~= "number" then return end
-                if key == "幅" and not width and value >= 0 and value <= 400 then width = value
-                elseif key == "角度" and not angle and value >= -360 and value <= 360 then angle = value
-                elseif key == "高さ" and not height and value >= 0 and value <= 1 then height = value
-                else return end
-            end
-            if width and height then return 24,width,angle or 45,height end
         elseif name == "発光" and (n == 4 or n == 6 or n == 8) then
             local strength,spread,threshold,fixed
             for i=1,n,2 do
@@ -652,84 +606,10 @@ do
                 else return end
             end
             if strength and spread then return 33,strength,spread,threshold or 80,fixed or 0 end
-        elseif name == "ノイズ" and n == 10 then
-            -- The two ExEdit Plus Type3 light streaks share a one-dimensional field.
-            local kind,px,py,threshold,speed
-            for i=1,n,2 do
-                local key,value = select(i,...)
-                if raw_type(value) ~= "number" then return end
-                if key == "type" and not kind then kind=value
-                elseif key == "周期X" and not px then px=value
-                elseif key == "周期Y" and not py then py=value
-                elseif key == "しきい値" and not threshold and value >= 0 and value <= 100 then threshold=value
-                elseif key == "速度Y" and not speed and value >= -1000 and value <= 1000 then speed=value
-                else return end
-            end
-            if kind == 2 and px == 50 and py == 0 and threshold and speed then return 36,px,threshold,speed end
-        elseif name == "ラスター" and (n == 6 or n == 8 or n == 10) then
-            local width,height,cycle,vertical,random
-            for i=1,n,2 do
-                local key,value = select(i,...)
-                if raw_type(value) ~= "number" then return end
-                if key == "横幅" and not width and value >= 0 and value <= 1000 then width = value
-                elseif key == "高さ" and not height and value >= 1 and value <= 400 then height = value
-                elseif key == "周期" and not cycle and value >= 0 and value <= 100 then cycle = value
-                elseif key == "縦ラスター" and not vertical and (value == 0 or value == 1) then vertical = value
-                elseif key == "ランダム振幅" and not random and (value == 0 or value == 1) then random = value
-                else return end
-            end
-            if width and height and cycle then
-                if random == 1 then
-                    -- The two scanline endpoints sample phase at row +/- 1.
-                    -- Their possible half-span is A*abs(sin(2*pi/lambda)).
-                    -- Smooth or aliased waves rarely repay the marker pass.
-                    if width < 768 or width*math.abs(math.sin(2*math.pi/math.floor(height+.5))) < 760 then return end
-                    return vertical == 1 and 35 or 34,width,height,cycle
-                end
-                return vertical == 1 and 27 or 25,width,height,cycle
-            end
-        elseif name == "波紋" and (n == 6 or n == 10) then
-            local width,height,speed,x,y
-            for i=1,n,2 do
-                local key,value = select(i,...)
-                if raw_type(value) ~= "number" then return end
-                if key == "幅" and not width and value >= 1 and value <= 1000 then width = value
-                elseif key == "高さ" and not height and value >= 0 and value <= 400 then height = value
-                elseif key == "速度" and not speed and value >= -100 and value <= 100 then speed = value
-                elseif key == "中心X" and not x and value >= -16384 and value <= 16384 then x = value
-                elseif key == "中心Y" and not y and value >= -16384 and value <= 16384 then y = value
-                else return end
-            end
-            if width and height and speed then return 26,width,height,speed,x or 0,y or 0 end
-        elseif name == "モザイク" and n == 2 and k == "サイズ" then
-            if raw_type(v) == "number" and v >= 1 and v <= 1000 then return 10,v,0 end
-        elseif name == "色ずれ" and (n == 4 or n == 6) then
-            local amount, angle, mode
-            for i=1,n,2 do
-                local key,value = select(i,...)
-                if raw_type(value) ~= "number" then return end
-                if key == "ずれ幅" and not amount and value >= 0 and value <= 1000 then amount = value
-                elseif key == "角度" and not angle and value >= -360 and value <= 360 then angle = value
-                elseif key == "type" and not mode and value >= 0 and value <= 5 and value % 1 == 0 then mode = value
-                else return end
-            end
-            if amount and angle then return 11+(mode or 0),amount,angle end
         elseif name == "方向ブラー" and n == 4 then
             if k == "角度" then k,v,l,w = l,w,k,v end
             if k == "範囲" and l == "角度" and raw_type(v) == "number" and v >= 0 and v <= 2000
                 and raw_type(w) == "number" and w >= -360 and w <= 360 then return 17,v,w end
-        elseif name == "ミラー" then
-            if n == 0 then return 18,0,0 end
-            if n == 2 and k == "境目調整" and raw_type(v) == "number" and v % 1 == 0
-                and v >= -2000 and v <= 2000 then return 18,v,0 end
-        elseif name == "マスク" and n == 4 then
-            if k == "type" then k,v,l,w = l,w,k,v end
-            if k == "サイズ" and l == "type" and w == 1 and raw_type(v) == "number"
-                and v % 1 == 0 and v >= 1 and v <= 4000 then return 19,v,0 end
-        elseif name == "極座標変換" then
-            if n == 0 then return 20,0,0 end
-            if n == 2 and k == "中心幅" and raw_type(v) == "number" and v % 1 == 0
-                and v >= 0 and v <= 2000 then return 20,v,0 end
         elseif name == "放射ブラー" and (n == 2 or n == 6) then
             local radius,x,y
             for i=1,n,2 do
@@ -747,119 +627,79 @@ do
                 return
             end
             if radius then return 21,radius,0 end
-        elseif name == "斜めクリッピング" and raw_type(v) == "number" then
-            if k == "ぼかし" and n == 2 then k,l,w,v = "中心Y",k,v,0 n = 4 end
-            if k == "ぼかし" and n == 4 then k,v,l,w = l,w,k,v end
-            if n == 2 then w = 1
-            elseif n ~= 4 or l ~= "ぼかし" then return end
-            if raw_type(v) ~= "number" or raw_type(w) ~= "number" or not (w >= 0 and w <= 2000) then return end
-            if k == "中心Y" and v >= -16384 and v <= 16384 then return 7,v,w end
-            if k == "角度" and v >= -360 and v <= 360 then return 8,v,w end
-        elseif name == "単色化" and k == "色" then
-            if raw_type(v) ~= "number" or v < 0 or v > 0xffffff or v % 1 ~= 0 then return end
-            if n == 2 then return 2,v,1 end
-            if n == 4 and l == "輝度を保持する" and (w == 1 or w == 0) then return 2,v,w end
-        elseif name == "色調補正" and raw_type(v) == "number" and v >= 0 and v <= 200 then
-            if n == 2 and k == "明るさ" then return 3,v,0 end
-            if n == 4 and k == "輝度" and l == "彩度" and v == w then return 4,v,w end
+        elseif name == "単色化" and n>=2 and n<=6 and n%2==0 then
+            local color,keep,amount
+            for i=1,n,2 do
+                local key,value=select(i,...)
+                if raw_type(value)~="number" then return end
+                if (key=="色" or key=="color") and not color and value>=0 and value<=0xffffff and value%1==0 then color=value
+                elseif key=="輝度を保持する" and not keep and (value==1 or value==0) then keep=value
+                elseif key=="強さ" and not amount and value>=0 and value<=100 then amount=value
+                else return end
+            end
+            if color then return 2,color,keep or 1,amount end
         end
     end
-
-    -- Use the same antialiased circle as the host. Only the coverage
-    -- calculation uses the figure. Restore the source before dispatch.
-    local function prepare_circle(o,size)
-        if raw_type(o.load) ~= "function" or raw_type(o.copybuffer) ~= "function" then return false end
-        local w,h,cx,cy,cz,ox,oy,oz = o.w,o.h,o.cx,o.cy,o.cz,o.ox,o.oy,o.oz
-        local backup = "cache:aul2_builtin_source"
-        local ok,saved = pcall(o.copybuffer,backup,"object")
-        if not ok or saved == false then return false end
-        local made,ready = pcall(function()
-            return o.load("figure","円",0xffffff,size) ~= false and o.w == size and o.h == size
-                and o.copybuffer("cache:aul2_builtin_mask","object") ~= false
-        end)
-        if o.copybuffer("object",backup) == false or o.w ~= w or o.h ~= h then
-            error("Aul2Box: cannot restore mask source")
-        end
-        if o.cx ~= cx then o.cx = cx end
-        if o.cy ~= cy then o.cy = cy end
-        if o.cz ~= cz then o.cz = cz end
-        if o.ox ~= ox then o.ox = ox end
-        if o.oy ~= oy then o.oy = oy end
-        if o.oz ~= oz then o.oz = oz end
-        return made and ready
-    end
-
     local function try_effect(host,name,...)
-        local kind,a,b,c,d,e = effect_args(name,...)
-        if kind == 34 or kind == 35 then
-            local w,h = host.w,host.h
-            if raw_type(w) ~= "number" or raw_type(h) ~= "number" or
-               not (w > 0 and h > 0 and w*h >= 3840*2160 and
-                    (kind == 35 and h or w) >= 3840) then return false end
-        elseif kind == 36 then
-            local w,h = host.w,host.h
-            if raw_type(w) ~= "number" or raw_type(h) ~= "number" or
-               not (h >= 1024 and w*h >= 4000000) then return false end
+        local kind,a,b,c,d = effect_args(name,...)
+        if not kind or kind==2 then return false end
+        if kind==33 then
+            if a==0 or b==0 then return false end
+        elseif a<MIN_NATIVE_RADIUS then return false end
+        if raw_type(host.effect)~="function" or raw_type(host.module)~="function" then return false end
+        local cx,cy,w,h
+        if kind==21 and c then
+            cx,cy,w,h = host.cx,host.cy,host.w,host.h
+            if raw_type(cx)~="number" or raw_type(cy)~="number" or
+               raw_type(w)~="number" or raw_type(h)~="number" or
+               not (w>0 and h>0 and w*h>=960*540) then return false end
         end
-        if kind and raw_type(host.effect) == "function" and raw_type(host.module) == "function" then
-            local gfx = resolve("gfx",host)
-            if gfx and raw_type(gfx.prepare_builtin) == "function" and raw_type(gfx.dispatch_status) == "function" then
-                local cx,cy,h,w
-                local clock
-                if kind == 25 or kind == 26 or kind == 27 then
-                    clock = host.time
-                    if raw_type(clock) ~= "number" or clock < 0 or clock > 1e6 then return false end
-                    if kind ~= 26 then d = clock end
-                elseif kind == 18 then
-                    cy,h = host.cy,host.h
-                    if raw_type(cy) ~= "number" or raw_type(h) ~= "number" or h+a <= 0 then return false end
-                elseif kind == 21 and c then
-                    cx,cy,w,h = host.cx,host.cy,host.w,host.h
-                    if raw_type(cx) ~= "number" or raw_type(cy) ~= "number" or
-                       raw_type(w) ~= "number" or raw_type(h) ~= "number" or
-                       not (w > 0 and h > 0 and w*h >= 960*540) then return false end
-                elseif kind == 31 then
-                    cx,cy = host.cx,host.cy
-                    if raw_type(cx) ~= "number" or raw_type(cy) ~= "number" then return false end
-                elseif kind == 19 and not prepare_circle(host,a) then return false end
-                local ok,token
-                if e then ok,token = pcall(gfx.prepare_builtin,kind,a,b,c,d,e,clock)
-                elseif d then ok,token = pcall(gfx.prepare_builtin,kind,a,b,c,d)
-                elseif c then ok,token = pcall(gfx.prepare_builtin,kind,a,b,c)
-                else ok,token = pcall(gfx.prepare_builtin,kind,a,b) end
-                if ok and render.submit(host,"gfx",gfx,token) then
-                    if kind == 18 then host.cy = cy + (h-host.h)*.5 end
-                    if kind == 21 and c then
-                        -- The host shifts the pivot by half the difference
-                        -- between opposite margins, including odd extents.
-                        local s = math.floor(math.min(a,80)*100+.5)
-                        local div = 10000-s
-                        local left = math.floor((math.max(0,w+2*b)*s+div)/(2*div))
-                        local top = math.floor((math.max(0,h+2*c)*s+div)/(2*div))
-                        if b ~= 0 then host.cx = cx + left + (w-host.w)*.5 end
-                        if c ~= 0 then host.cy = cy + top + (h-host.h)*.5 end
-                    end
-                    if kind == 31 then
-                        if c ~= a then host.cx = cx + (c-a)*.5 end
-                        if d ~= b then host.cy = cy + (d-b)*.5 end
-                    end
-                    return true
+        local gfx = resolve("gfx",host)
+        if not gfx or raw_type(gfx.prepare_builtin)~="function" or raw_type(gfx.dispatch_status)~="function" then return false end
+        local ok,token
+        if d then ok,token = pcall(gfx.prepare_builtin,kind,a,b,c,d)
+        elseif c then ok,token = pcall(gfx.prepare_builtin,kind,a,b,c)
+        else ok,token = pcall(gfx.prepare_builtin,kind,a,b) end
+        if not ok or not render.submit(host,"gfx",gfx,token) then return false end
+        if kind == 21 and c then
+            -- The host shifts the pivot by half the difference
+            -- between opposite margins, including odd extents.
+            local s = math.floor(math.min(a,80)*100+.5)
+            local div = 10000-s
+            local left = math.floor((math.max(0,w+2*b)*s+div)/(2*div))
+            local top = math.floor((math.max(0,h+2*c)*s+div)/(2*div))
+            if b ~= 0 then host.cx = cx + left + (w-host.w)*.5 end
+            if c ~= 0 then host.cy = cy + top + (h-host.h)*.5 end
+        end
+        return true
+    end
+
+    -- The V1 slot and outline scripts use "color" for the tint. V2
+    -- expects 色. Only normalize the validated tint signature, so other
+    -- filters (including Gradient) keep their exact argument list.
+    local function effect_fallback(host,name,...)
+        if name=="単色化" and effect_args(name,...)==2 then
+            for i=1,select("#",...),2 do
+                if select(i,...)=="color" then
+                    local args={...}
+                    args[i]="色"
+                    return host.effect(name,_unpack(args))
                 end
             end
         end
-        return false
+        return host.effect(name,...)
     end
 
     function render.effect(host,name,...)
         host = B.unbind(host)
         if try_effect(host,name,...) then return true end
-        return host.effect(name,...)
+        return effect_fallback(host,name,...)
     end
 
-    -- Request native presentation of the existing object texture, once at
-    -- the end of a single-object script. The bridge owns the final-stack
-    -- and shared-group checks. A request is never proof of a native write.
+    -- Only camera-linked objects need native depth-aware presentation.
     local function request_present(host)
+        local camera=host.getoption and host.getoption("camera_mode")
+        if not camera or camera==0 then return false end
         local id = host.effect_id
         if raw_type(id) ~= "number" or not (id > 0 and id <= 9007199254740991 and id % 1 == 0)
             or raw_type(host.effect) ~= "function" or raw_type(host.module) ~= "function"
@@ -920,6 +760,36 @@ do
         end
         if not ok or raw_type(token)~="number" or token<=0 then return false end
         return render.submit(host,"gfx",gfx,token)
+    end
+
+    -- Opt-in for procedurally generated media. Never reinterpret the
+    -- host's random state in arbitrary scripts that call obj.effect().
+    function render.procedural(host,name,...)
+        host = B.unbind(host)
+        local t = host.time
+        if raw_type(t) == "number" and t >= 0 and t <= 1e6 and raw_type(host.module) == "function" then
+            local opts = {}
+            for i=1,select("#",...),2 do
+                local k,v=select(i,...)
+                if raw_type(k)~="string" or raw_type(v)~="number" or not (v>=-1e6 and v<=1e6)
+                    or opts[k]~=nil then return host.effect(name,...) end
+                opts[k]=v
+            end
+            if name=="ノイズ" and opts["周期X"] and opts["周期Y"] then
+                local params={opts["周期X"],opts["周期Y"],opts["速度X"] or 0,opts["速度Y"] or 0,
+                    opts["変化速度"] or 0,t,(opts["しきい値"] or 0)*.01,(opts["強さ"] or 100)*.01,
+                    opts.type or 0,opts.mode or 0}
+                if shader(host,"aul2_motion_field","object","object",params,0,0,0,0) then return true end
+            elseif name=="ラスター" and opts["ランダム振幅"]==1 and opts["横幅"] and opts["高さ"] and opts["周期"] then
+                local gfx=resolve("gfx",host)
+                if gfx and raw_type(gfx.prepare_builtin)=="function" and raw_type(gfx.dispatch_status)=="function" then
+                    local ok,token=pcall(gfx.prepare_builtin,opts["縦ラスター"]==1 and 38 or 37,
+                        math.min(1000,math.max(0,opts["横幅"])),math.min(400,math.max(1,opts["高さ"])),opts["周期"],t)
+                    if ok and render.submit(host,"gfx",gfx,token) then return true end
+                end
+            end
+        end
+        return host.effect(name,...)
     end
 
     function render.pixel(host,...)
@@ -1006,7 +876,7 @@ do
         return host.computeshader(...)
     end
 
-    function render.quads(o, mode, data, w, h, nx, ny, size)
+    function render.quads(o, mode, data, w, h, nx, ny, size, translated)
         local mod = resolve("gfx", o)
         if not mod or raw_type(mod.prepare_quads) ~= "function" or raw_type(o.effect) ~= "function" then return false end
         local start = render.begin(o)
@@ -1015,15 +885,17 @@ do
         local ok,token
         local screen=(mode>=14 and mode<=18) or (mode>=24 and mode<=29) or (mode>=35 and mode<=39)
         local layer=screen and o.getoption and o.getoption("group_info",1)
+        if translated then mode=mode+80 end
         if raw_type(layer)=="number" and layer>0 then
             if not o.getvalue then return false end
             local depth=1
-            while depth<=15 do
+            while depth<=65535 do
                 local parent=o.getoption("group_info",depth+1)
                 if not parent or parent==0 then break end
+                if raw_type(parent)~="number" or not (parent>0 and parent<layer) then return false end
                 layer,depth=parent,depth+1
             end
-            if depth>15 then return false end
+            if depth>65535 then return false end
             local x=o.getvalue(layer,"グループ制御","X")
             local y=o.getvalue(layer,"グループ制御","Y")
             if raw_type(x)~="number" or raw_type(y)~="number" then return false end
@@ -1070,15 +942,13 @@ do
         return blend+(sampler and sample_ids[sampler]*32 or 0)+(frame and cull==1 and 256 or 0)
             +(frame and forced[o] and 512 or 0)+facing*2048
     end
-    local function sprite_target(o)
-        if not o.getoption or o.getoption("drawtarget")~="tempbuffer" then return false end
-        local options=draw_options(o,false)
-        return options~=nil,options
-    end
-    local function frame_target(o)
-        if not o.getoption or not o.setoption or o.getoption("drawtarget") ~= "framebuffer"
-            or (o.index and o.index~=0) or (o.num and o.num~=1)
-            or (o.effect_layer and o.layer and o.effect_layer~=o.layer) then return false end
+    local function frame_target(o,target)
+        if not o.getoption or not o.setoption or (target or o.getoption("drawtarget"))~="framebuffer" then return false end
+        -- Read SDK attributes only once within a draw. The next draw may have different state.
+        local index,num=o.index,o.num
+        if (index and index~=0) or (num and num~=1) then return false end
+        local effect_layer,layer=o.effect_layer,o.layer
+        if effect_layer and layer and effect_layer~=layer then return false end
         local options=draw_options(o,true)
         if not options then return false end
         local multi=o.getoption("multi_object")
@@ -1089,14 +959,19 @@ do
         return gfx and raw_type(gfx.dispatch_status)=="function" and owner,options
     end
     local function polygon_target(o)
-        local ok,options=sprite_target(o)
-        if ok then return true,options end
-        return frame_target(o)
+        if not o.getoption then return false end
+        local target=o.getoption("drawtarget")
+        if target=="tempbuffer" then
+            local options=draw_options(o,false)
+            return options~=nil,options
+        end
+        if target=="framebuffer" then return frame_target(o,target) end
+        return false
     end
     local function draw_mode(mode,options)
         return options>=32 and mode+21 or options>0 and mode+10 or mode
     end
-    local function submit_polygon(o,mode,packed,w,h,target,options)
+    local function submit_polygon(o,mode,packed,w,h,target,options,translated)
         if target==true then
             if options==0 then return render.quads(o,mode,packed,w,h) end
             return render.quads(o,draw_mode(mode,options),packed,w,h,0,0,options)
@@ -1104,7 +979,7 @@ do
         if (o.getoption("camera_mode") or 0)~=0 and o.getoption("draw_state")==true then
             options=options+1024
         end
-        if not render.quads(o,draw_mode(mode+6,options),packed,w,h,0,target,options) then return false end
+        if not render.quads(o,draw_mode(mode+6,options),packed,w,h,0,target,options,translated) then return false end
         o.setoption("draw_state",true)
         return true
     end
@@ -1121,23 +996,145 @@ do
         o.setoption("draw_state",true)
         return true
     end
-    function render.sprites(o,vertices,alpha,arity)
+    -- Repeated particle sprites, tiles and marks need only a single
+    -- complete face plus the translation of every instance. Check every
+    -- coordinate and attribute, including the final vertex. No tolerance
+    -- or frame-to-frame assumption is used for the compact stream.
+    local function translated_faces(vertices,n,arity,fields,alpha,offsets)
+        local colored=fields==7
+        local stride=colored and 7 or 6
+        local base=vertices[1]
+        local header=arity*stride
+        local data=tnew and tnew(header+n/arity*3,0) or {}
+        for j=1,arity do
+            local v=vertices[j]
+            if raw_type(v)~="table" or #v~=fields then return end
+            local k=(j-1)*stride
+            for c=1,fields do
+                local x=v[c]
+                if raw_type(x)~="number" then return end
+                if colored and c>3 and not (x>=0 and x<=1) then return end
+                data[k+c]=not offsets and c<=3 and x-base[c] or x
+            end
+            data[k+stride]=colored and v[7]*alpha or alpha
+        end
+        local k=header
+        if offsets then
+            for i=1,#offsets do
+                local x=offsets[i]
+                if raw_type(x)~="number" or not (x>=-1e6 and x<=1e6) then return end
+                data[k+i]=x
+            end
+            return data
+        end
+        -- The hot color-triangle layout uses a single loop. Compare
+        -- the original alpha in every row even when global opacity is zero.
+        if arity==3 and colored then
+            local u,v,w=vertices[1],vertices[2],vertices[3]
+            local bx,by,bz,cx,cy,cz=data[8],data[9],data[10],data[15],data[16],data[17]
+            for i=1,n,3 do
+                local a,b,c=vertices[i],vertices[i+1],vertices[i+2]
+                if raw_type(a)~="table" or raw_type(b)~="table" or raw_type(c)~="table"
+                    or #a~=7 or #b~=7 or #c~=7 then return end
+                local x,y,z=a[1],a[2],a[3]
+                if raw_type(x)~="number" or raw_type(y)~="number" or raw_type(z)~="number"
+                    or b[1]~=x+bx or b[2]~=y+by or b[3]~=z+bz
+                    or c[1]~=x+cx or c[2]~=y+cy or c[3]~=z+cz
+                    or a[4]~=u[4] or a[5]~=u[5] or a[6]~=u[6] or a[7]~=u[7]
+                    or b[4]~=v[4] or b[5]~=v[5] or b[6]~=v[6] or b[7]~=v[7]
+                    or c[4]~=w[4] or c[5]~=w[5] or c[6]~=w[6] or c[7]~=w[7] then return end
+                data[k+1],data[k+2],data[k+3]=x,y,z
+                k=k+3
+            end
+            return data
+        end
+        -- Textured quads share UVs as well as relative positions. Keep
+        -- the per-sprite check in a single loop like the color triangles.
+        if arity==4 and not colored then
+            local u,v,w,h=vertices[1],vertices[2],vertices[3],vertices[4]
+            local bx,by,bz,cx,cy,cz=data[7],data[8],data[9],data[13],data[14],data[15]
+            local dx,dy,dz=data[19],data[20],data[21]
+            for i=1,n,4 do
+                local a,b,c,d=vertices[i],vertices[i+1],vertices[i+2],vertices[i+3]
+                if raw_type(a)~="table" or raw_type(b)~="table" or raw_type(c)~="table" or raw_type(d)~="table"
+                    or #a~=5 or #b~=5 or #c~=5 or #d~=5 then return end
+                local x,y,z=a[1],a[2],a[3]
+                if raw_type(x)~="number" or raw_type(y)~="number" or raw_type(z)~="number"
+                    or b[1]~=x+bx or b[2]~=y+by or b[3]~=z+bz
+                    or c[1]~=x+cx or c[2]~=y+cy or c[3]~=z+cz
+                    or d[1]~=x+dx or d[2]~=y+dy or d[3]~=z+dz
+                    or a[4]~=u[4] or a[5]~=u[5] or b[4]~=v[4] or b[5]~=v[5]
+                    or c[4]~=w[4] or c[5]~=w[5] or d[4]~=h[4] or d[5]~=h[5] then return end
+                data[k+1],data[k+2],data[k+3]=x,y,z
+                k=k+3
+            end
+            return data
+        end
+        for i=1,n,arity do
+            local a=vertices[i]
+            if raw_type(a)~="table" then return end
+            local x,y,z=a[1],a[2],a[3]
+            if raw_type(x)~="number" or raw_type(y)~="number" or raw_type(z)~="number" then return end
+            local h=0
+            for j=1,arity do
+                local v=vertices[i+j-1]
+                if raw_type(v)~="table" or #v~=fields or v[1]~=x+data[h+1] or v[2]~=y+data[h+2]
+                    or v[3]~=z+data[h+3] or v[4]~=data[h+4] or v[5]~=data[h+5] then return end
+                if colored and (v[6]~=data[h+6] or v[7]~=vertices[j][7]) then return end
+                h=h+stride
+            end
+            data[k+1],data[k+2],data[k+3]=x,y,z
+            k=k+3
+        end
+        return data
+    end
+    -- A shared local-space triangle or quad plus a flat XYZ translation
+    -- stream. Rejection leaves drawing to the caller, like render.sprites.
+    function render.instances(o,face,offsets,alpha)
+        if raw_type(face)~="table" or raw_type(offsets)~="table" or raw_type(face[1])~="table" then return false end
+        local arity,fields,count=#face,#face[1],#offsets
+        if (arity~=3 and arity~=4) or (fields~=5 and fields~=7)
+            or count<6 or count%3~=0 or count>(arity==3 and 65535 or 12288) then return false end
+        if alpha==nil then alpha=1 end
+        if raw_type(alpha)~="number" or not (alpha>=0 and alpha<=1) then return false end
+        o=originals[o] or o
+        local ok,owner,options=pcall(frame_target,o)
+        if not ok or not owner then return false end
+        local data=translated_faces(face,count/3*arity,arity,fields,alpha,offsets)
+        if not data then return false end
+        local mode=fields==7 and (arity==4 and 10 or 11) or (arity==4 and 9 or 12)
+        return submit_polygon(o,mode,data,o.w,o.h,owner,options,true)
+    end
+    function render.sprites(o,vertices,alpha,arity,order)
         o = originals[o] or o
         arity = arity or 4
         if (arity ~= 3 and arity ~= 4) or raw_type(vertices) ~= "table" then return false end
         local n = #vertices
-        if n < arity or n > (arity==3 and 65535 or 16384) or n % arity ~= 0 or raw_type(vertices[1]) ~= "table" then return false end
+        if (n == arity and order~="camera") or n < arity or n > (arity==3 and 65535 or 16384) or n % arity ~= 0 or raw_type(vertices[1]) ~= "table" then return false end
         local fields = #vertices[1]
         if fields ~= 5 and fields ~= 7 and fields ~= 8 and fields ~= 10 then return false end
         local ok,allowed,blend = pcall(polygon_target,o)
         if not ok or not allowed then return false end
-        local gfx = resolve("gfx",o)
-        if not gfx or raw_type(gfx.prepare_quads) ~= "function" or raw_type(gfx.dispatch_status) ~= "function" then return false end
-        local packed = {}
+        if allowed==true then
+            local gfx=resolve("gfx",o)
+            if not gfx or raw_type(gfx.dispatch_status)~="function" then return false end
+        end
+        if order=="camera" then
+            if allowed==true or o.getoption("camera_mode")==0 then return false end
+            blend=blend+8192
+        elseif order~=nil and order~="stable" then return false end
         local by_face = raw_type(alpha) == "table"
+        if not by_face and (raw_type(alpha)~="number" or not (alpha>=0 and alpha<=1)) then return false end
         local colored = fields == 7 or fields == 10
         local mode = colored and (arity == 4 and 10 or 11) or (arity == 4 and 9 or 12)
         local stride = colored and 7 or 6
+        if n>=(arity==4 and fields==5 and 256 or 384) and fields<=7 and not by_face and allowed~=true then
+            local compact=translated_faces(vertices,n,arity,fields,alpha)
+            if compact and submit_polygon(o,mode,compact,o.w,o.h,allowed,blend,true) then return true end
+        end
+        -- Avoid growing and rehashing a half-million-element vertex array.
+        local packed = tnew and tnew(n*stride,0) or {}
+        local a,k=alpha,0
         for i = 1,n do
             local v = vertices[i]
             if raw_type(v) ~= "table" or #v ~= fields then return false end
@@ -1149,32 +1146,30 @@ do
                     if raw_type(x)~="number" or not (x>=-1e6 and x<=1e6) then return false end
                 end
             end
-            local a = by_face and alpha[math_floor((i-1)/arity)+1] or alpha
-            if raw_type(a) ~= "number" or not (a >= 0 and a <= 1) then return false end
-            local k = (i-1)*stride
-            packed[k+1],packed[k+2],packed[k+3] = v[1],v[2],v[3]
-            if colored then
-                -- Keep straight RGB for both resource and GPU submission.
-                -- The vertex shader premultiplies before interpolation.
-                local va=v[7]
-                if raw_type(va) ~= "number" or not (va >= 0 and va <= 1) then return false end
-                local opacity=va*a
-                packed[k+7]=opacity
-                for j=4,6 do
-                    local c = v[j]
-                    if raw_type(c) ~= "number" or not (c >= 0 and c <= 1) then return false end
-                    packed[k+j] = c
-                end
-            else
-                packed[k+4],packed[k+5],packed[k+6] = v[4],v[5],a
+            if by_face and (i-1)%arity==0 then
+                a=alpha[math_floor((i-1)/arity)+1]
+                if raw_type(a)~="number" or not (a>=0 and a<=1) then return false end
             end
+            packed[k+1],packed[k+2],packed[k+3]=v[1],v[2],v[3]
+            if colored then
+                -- Keep a single inner loop for LuaJIT. The vertex shader
+                -- premultiplies this straight RGB before interpolation.
+                local r,g,b,va=v[4],v[5],v[6],v[7]
+                if raw_type(va)~="number" or raw_type(r)~="number" or raw_type(g)~="number"
+                    or raw_type(b)~="number" or not (va>=0 and va<=1 and r>=0 and r<=1
+                    and g>=0 and g<=1 and b>=0 and b<=1) then return false end
+                packed[k+4],packed[k+5],packed[k+6],packed[k+7]=r,g,b,va*a
+            else
+                packed[k+4],packed[k+5],packed[k+6]=v[4],v[5],a
+            end
+            k=k+stride
         end
         return submit_polygon(o,mode,packed,o.w,o.h,allowed,blend)
     end
 
-    function render.drawpoly(o,vertices,arity,alpha)
+    function render.drawpoly(o,vertices,arity,alpha,order)
         o = B.unbind(o)
-        if not render.sprites(o,vertices,alpha,arity) then return o.drawpoly(vertices,arity,alpha) end
+        if not render.sprites(o,vertices,alpha,arity,order) then return o.drawpoly(vertices,arity,alpha) end
     end
 
     -- Local Script2 facade.
@@ -1185,56 +1180,10 @@ do
         return originals[host] or host
     end
 
-    local function try_draw(o,...)
-        local n=select("#",...)
-        if n>8 then return false end
-        for i=1,n do
-            local value=select(i,...)
-            if raw_type(value)~="number" or not (value>=-1e6 and value<=1e6) then return false end
-        end
-        local x,y,z,zoom,a,rx,ry,rz=...
-        if (z or 0)<=-1023 then return false end
-        -- Offscreen draw projects the size around the translated centre.
-        -- drawpoly projects the centre too and clamps the texture edges.
-        local scale=(zoom or 1)*1024/(1024+(z or 0))
-        if scale<=0 or scale>100 or (a and (a<0 or a>1)) then return false end
-        local ok,allowed,blend=pcall(sprite_target,o)
-        if not ok or not allowed then return false end
-        local gfx=resolve("gfx",o)
-        if not gfx or raw_type(gfx.dispatch_status)~="function" then return false end
-        return render.quads(o,draw_mode(13,blend),{x or 0,y or 0,scale,a or 1,rx or 0,ry or 0,rz or 0},o.w,o.h,0,0,blend)
-    end
-
-    -- A framebuffer draw is an explicit submission, including when another
-    -- draw follows. Keep the source and all transform fields reusable.
-    local function bound_draw(host,...)
-        local ok,owner,blend=pcall(frame_target,host)
-        if ok and owner then
-            local n=select("#",...)
-            if n>8 then return host.draw(...) end
-            for i=1,n do
-                local v=select(i,...)
-                if raw_type(v)~="number" or not (v>=-1e6 and v<=1e6) then return host.draw(...) end
-            end
-            local x,y,z,zoom,a,rx,ry,rz=...
-            if (z or 0)<=-1023 or (zoom and (zoom<=0 or zoom>100)) or
-               (a and (a<=0 or a>1)) then return host.draw(...) end
-            if (host.getoption("camera_mode") or 0)~=0 and host.getoption("draw_state")==true then
-                blend=blend+1024
-            end
-            local t={owner,x or 0,y or 0,z or 0,zoom or 1,a or 1,rx or 0,ry or 0,rz or 0}
-            if render.quads(host,draw_mode(14,blend),t,host.w,host.h,0,0,blend) then
-                host.setoption("draw_state",true)
-                return
-            end
-        elseif try_draw(host,...) then return end
-        return host.draw(...)
-    end
-    -- The legacy row and numeric overloads use pixel coordinates for UV.
-    -- The five-field vertex overload already uses normalized coordinates.
+    -- Batched legacy rows use pixel UVs. Single draws stay with Script2.
     local function try_pixel_quads(o,rows,alpha)
         local count=#rows
-        if count<1 or count>4096 or raw_type(alpha)~="number" or not (alpha>=0 and alpha<=1) then return false end
+        if count<2 or count>4096 or raw_type(alpha)~="number" or not (alpha>=0 and alpha<=1) then return false end
         local ok,allowed,blend=pcall(polygon_target,o)
         if not ok or not allowed then return false end
         local w,h=o.w,o.h
@@ -1283,23 +1232,12 @@ do
             elseif n==1 or arity==3 or arity==4 then
                 if render.sprites(host,vertices,n<3 and 1 or alpha,n==1 and 4 or arity) then return end
             end
-        elseif raw_type(vertices)=="number" and (n==12 or n==20 or n==21) then
-            local row={...}
-            local a=1
-            if n==12 then
-                row[13],row[14],row[15],row[16]=0,0,host.w,0
-                row[17],row[18],row[19],row[20]=host.w,host.h,0,host.h
-            elseif n==21 then a,row[21]=row[21],nil end
-            if try_pixel_quads(host,{row},a) then return end
         end
         return host.drawpoly(...)
     end
-    local function bound_effect(host,...)
-        if select("#",...)==0 then return host.effect() end
-        if not try_effect(host,...) then return host.effect(...) end
-    end
-    local routes={effect=bound_effect,draw=bound_draw,drawpoly=bound_poly,setoption=bound_option,
-                  pixelshader=render.pixel,computeshader=render.compute}
+    -- Pixel/compute passes are opt-in via render.*. No forwarding closure
+    -- for single draws, built-ins, or the host's standalone shader calls.
+    local routes={drawpoly=bound_poly,setoption=bound_option}
     function B.bind(host)
         if raw_type(host)~="table" and raw_type(host)~="userdata" then return host end
         if originals[host] then return host end
@@ -1308,13 +1246,13 @@ do
         local methods={}
         proxy=setmt({},{
             __index=function(_,key)
-                local route=routes[key]
-                if not route or raw_type(host[key])~="function" then return host[key] end
                 local method=methods[key]
-                if not method then
-                    method=function(...) return route(host,...) end
-                    methods[key]=method
-                end
+                if method then return method end
+                local route=routes[key]
+                local value=host[key]
+                if not route or raw_type(value)~="function" then return value end
+                method=function(...) return route(host,...) end
+                methods[key]=method
                 return method
             end,
             __newindex=host,
@@ -3755,7 +3693,6 @@ do
     end
 
     -- Exact closed-form unit-step response on u in [0,1] with optional C1 u^3 end closure (zero snap at u=1)
-    -- vm-begin spring
     local function spring_unit_raw(u, omega, zeta, r)
         local z = max_safe(safe_num(zeta, 0.65), 0.0)
         local w = max_safe(safe_num(omega, TWO_PI * 2.0), 1e-4)
@@ -3790,7 +3727,6 @@ do
         return y
     end
 
-    -- vm-end spring
 
     -- Streaming second-order dynamics (exact matrix-exp transition)
     function B.dynamics2_new(f, zeta, r, x0)
@@ -3818,7 +3754,6 @@ do
     end
 
     -- Exact safeguarded Horner Newton-Raphson + Bisection Cubic-Bezier solver returning (val, dy_dt)
-    -- vm-begin bezier
     local function cubic_bezier_solve_x(t, x1, x2)
         t = safe_num(t, 0.0)
         if t <= 0.0 then return 0.0 end
@@ -3881,7 +3816,6 @@ do
         return y
     end
 
-    -- vm-end bezier
 
     -- Converts AE Keyframe Velocity (in_inf, in_spd, out_inf, out_spd) to normalized (x1,y1,x2,y2)
     function spring.ae_influence_to_bezier(in_inf, in_spd, out_inf, out_spd, dur, dv)
@@ -3901,7 +3835,6 @@ do
     B.spring = spring
 
     -- Single Canonical 60+ Analytical Easing Suite (Horner + exp(LN2_10*x), zero math.pow, NaN-safe)
-    -- vm-begin curves
     local LN2_10  = 10.0 * LN2
     local INV_275 = 1.0 / 2.75
     local E = {}
@@ -4103,7 +4036,6 @@ do
         e_inBack, e_outBack, e_inOutBack, e_outInBack,
         e_inBounce, e_outBounce, e_inOutBounce, e_outInBounce,
     }
-    -- vm-end curves
     local ft_original = {
         e_linear,
         e_inSine, e_outSine, e_inOutSine, e_outInSine,
@@ -4211,7 +4143,6 @@ do
         return a + (b - a) * (p - i)
     end
 
-    -- vm-begin preset
     local function motion_preset(id, t)
         id = math_floor(clamp(safe_num(id, 1), 0, 50) + 0.5)
         if id == 0 then return 0.0 end
@@ -4230,7 +4161,6 @@ do
         return B.cubic_bezier_ease(t, 0.0, 0.0, 0.58, 1.0)
     end
 
-    -- vm-end preset
 
     -- Clamp the input only. Back, elastic and custom handles may overshoot.
     function B.motion_ease(obj, t, mode, id, slot, x1, y1, x2, y2)
@@ -5868,6 +5798,18 @@ do
         return req
     end
 
+    -- Earlier modules silently ignore trailing sky and bloom parameters.
+    -- Check before enqueueing either pass. Cache only the stable capability.
+    local film_provider, film_supported
+    local function supports_film_chain(gn)
+        if film_provider ~= gn then
+            local ok, caps = pcall(gn.get_capabilities)
+            if not ok or raw_type(caps) ~= "table" then return false end
+            film_provider, film_supported = gn, caps.has_cinematic_chain == 1
+        end
+        return film_supported
+    end
+
     local function prepare_pass(gn,op,params)
         local tok = nil
         if (op == "jfa_sdf" or op == "JfaSdf") and raw_type(gn.prepare_jfa_sdf) == "function" then
@@ -5875,6 +5817,21 @@ do
             tok = gn.prepare_jfa_sdf(
                 params.alpha_thresh or 0.5, params.max_dist or 64.0, params.output_mode or 0,
                 params.glow_intensity or 1.5, params.outline_width or 2.0, gR, gG, gB)
+        elseif op == "radiance_gi" and supports_film_chain(gn) then
+            local r, g, b = B.hex_to_rgb(params.sky_color or 0x0a101c)
+            tok = gn.prepare_radiance_cascades(
+                math_floor((params.cascades or 6) + 0.5), params.interval or 2.5, params.gi_intensity or 1.25,
+                params.emission_boost or 2, params.absorption or 1, r, g, b,
+                params.threshold or 0.2, params.sky_strength or 0.15)
+        elseif op == "cinematic_post" and supports_film_chain(gn) then
+            local r, g, b = B.hex_to_rgb(params.halation_tint or 0xff5c08)
+            tok = gn.prepare_agx_spectral(
+                math_floor((params.lut_slot or 0) + 0.5), params.lut_strength or 0, params.exposure or 0,
+                params.tonemap or 2, params.dispersion or 0.008, params.vignette or 0.15, params.grain or 0.02,
+                params.contrast or 1, params.saturation or 1, params.halation or 0.15, 0.55,
+                params.halation_threshold or 0.85, params.halation_radius or 1.2, r, g, b,
+                params.film_stock or 1, params.gate_weave or 0.04, params.bloom or 0.65,
+                params.bloom_threshold or 0.85, params.bloom_radius or 1)
         elseif (op == "radiance_cascades" or op == "RadianceCascades") and raw_type(gn.prepare_radiance_cascades) == "function" then
             local aR, aG, aB = B.hex_to_rgb(params.ambient_color or 0x080c14)
             local aS = params.ambient_strength or 0.08
@@ -6901,7 +6858,10 @@ do
                      raw_type(package)=="table" and raw_type(package.loaded)=="table" and package.loaded
     local vm_key = "aul2box.runtime.jit.v2"
     local vm = registry and rawget(registry,vm_key)
-    if raw_type(vm)~="table" or vm.engine~=jit or vm.optimizer~=jit_opt then vm=nil end
+    if registry and (raw_type(vm)~="table" or vm.engine~=jit or vm.optimizer~=jit_opt) then
+        vm={engine=jit,optimizer=jit_opt,profile="host"}
+        rawset(registry,vm_key,vm)
+    end
     local JIT_PROFILES = {
         -- Machine code pages are allocated on demand. Leave recording and
         -- unrolling thresholds intact for short, host-call-heavy scripts.
@@ -6924,29 +6884,13 @@ do
         local ok, err = pcall(jit_opt.start, _unpack(flags))
         if ok then
             _active_jit_profile = pname
-            if registry then
-                if not vm then
-                    vm={engine=jit,optimizer=jit_opt}
-                    rawset(registry,vm_key,vm)
-                end
-                vm.profile=pname
-            end
+            if vm then vm.profile=pname end
             return true,pname
         end
         return false, tostring(err)
     end
-    if HAS_JIT and raw_type(jit.status)=="function" and jit_opt and raw_type(jit_opt.start)=="function" then
-        local ok,enabled = pcall(jit.status)
-        if ok and enabled and vm and vm.profile then
-            _active_jit_profile=vm.profile
-        elseif ok and enabled then
-            local applied,reason = opt.jit_tune("render")
-            if not applied then
-                opt.jit_profile_error = reason
-                opt.jit_tune("balanced")
-            end
-        end
-    end
+    -- Loading a Script2 section must leave the host VM and other scripts alone.
+    if vm and vm.profile then _active_jit_profile=vm.profile end
 
     function opt.info(compact)
         local jit_on, jit_flags_str = false, ""
@@ -7374,7 +7318,8 @@ do
             end
             for j = k + 1, prev_sub do submit[j] = nil end
             prev_sub = k
-            B.render.drawpoly(obj,submit,3,alpha or 1)
+            if end_q-start_q==1 then B.unbind(obj).drawpoly(submit,3,alpha or 1)
+            else B.render.drawpoly(obj,submit,3,alpha or 1) end
             submitted_q = submitted_q + (end_q - start_q); calls = calls + 1; start_q = end_q
         end
         self._prev_submitted = prev_sub; self.draw_calls = self.draw_calls + calls; self.count = 0; self._sorted = false
@@ -7543,6 +7488,7 @@ do
     opt.shader_pack = shader_pack
     opt.PingPong = shader_pack.pingpong
 
+    local noise_provider, fractal_supported
     function opt.gpu_fast(op, params)
         params = params or {}
         local nat = opt.native()
@@ -7610,10 +7556,31 @@ do
             elseif (op == "noise" or op == "grain" or op == "noise_grain") then
                 local fn = nat.prepare_noise_grain
                 if raw_type(fn) == "function" then
-                    tok = fn(clamp(math_floor(safe_num(params.mode, 0)), 0, 3),
-                        clamp(safe_num(params.strength, 0.15), 0.0, 4.0), clamp(safe_num(params.scale, 32.0), 1.0, 512.0),
-                        clamp(math_floor(safe_num(params.octaves, 3)), 1, 6), clamp(safe_num(params.speed, 0.0), 0.0, 20.0),
-                        saturate(safe_num(params.chroma, 0.0)), math_floor(safe_num(params.seed, 0.0)))
+                    local mode = clamp(math_floor(safe_num(params.mode, 0)), 0, 4)
+                    local scale = clamp(safe_num(params.scale, 32.0), 1.0, 512.0)
+                    local seed = math_floor(safe_num(params.seed, 0))
+                    if mode == 4 then
+                        -- Older binaries clamp the mode to Worley. Let the caller
+                        -- choose a fallback instead of silently returning that image.
+                        if noise_provider ~= nat then
+                            local ok, caps = pcall(nat.get_capabilities)
+                            if not ok or raw_type(caps) ~= "table" then return false, "native_unavailable" end
+                            noise_provider, fractal_supported = nat, caps.has_fractal_noise == 1
+                        end
+                        if not fractal_supported then return false, "native_unavailable" end
+                        tok = fn(mode, saturate(safe_num(params.strength, 1)), scale,
+                            math_floor(safe_num(params.octaves, 4)), safe_num(params.speed, 1), 0, seed,
+                            math_floor(safe_num(params.kind, 0)), math_floor(safe_num(params.output, 0)),
+                            safe_num(params.roughness, 0.5), safe_num(params.evolution, 0),
+                            math_floor(safe_num(params.loop_frames, 0)), safe_num(params.stretch, 1),
+                            safe_num(params.offset_x, 0), safe_num(params.offset_y, 0),
+                            safe_num(params.contrast, 1), safe_num(params.threshold, 0.5),
+                            safe_num(params.softness, 0), params.invert == true or params.invert == 1)
+                    else
+                        tok = fn(mode, clamp(safe_num(params.strength, 0.15), 0.0, 4.0), scale,
+                            clamp(math_floor(safe_num(params.octaves, 3)), 1, 6), clamp(safe_num(params.speed, 0.0), 0.0, 20.0),
+                            saturate(safe_num(params.chroma, 0.0)), seed)
+                    end
                 end
             elseif (op == "stats" or op == "luma_stats" or op == "histogram" or op == "bbox") then
                 local fn = nat.prepare_stats
@@ -8394,10 +8361,9 @@ function B.bus.follow_layout(obj, bf_mode, bf_tslot, bf_row, bf_col, bf_seq, bf_
 end
 
 function B.bus.virtual_group(obj, pg_role, pg_slot, pg_hide_parent, pg_obj_idx, pg_delay, pg_mult, pg_pos, pg_rot,
-        pg_zoom, pg_alpha, pg_child_layout, pg_cl_cnt, pg_cl_rad, pg_cl_seed)
+        pg_zoom, pg_alpha, pg_child_layout, pg_cl_cnt, pg_cl_rad, pg_cl_seed, ring)
     obj = B.bind(obj)
     local DEG2RAD    = math.pi / 180.0
-    local TWO_PI     = math.pi * 2.0
 
     local function h01_pg(i, salt, sd)
         local x = math_sin(i * 127.1 + salt * 311.7 + sd * 74.7) * 43758.5453123
@@ -8428,7 +8394,7 @@ function B.bus.virtual_group(obj, pg_role, pg_slot, pg_hide_parent, pg_obj_idx, 
     _G._AUL2_BUS.groups = _G._AUL2_BUS.groups or {}
 
     local role      = math_floor(safe_clamp(pg_role, 0, 1, 0))
-    local slot      = B.bus.render_key(obj, math_floor(safe_clamp(pg_slot, 1, 16, 1)))
+    local slot      = B.bus.render_key(obj, math_floor(safe_clamp(pg_slot, 1, 100, 1)))
     local hide_p    = (safe_clamp(pg_hide_parent, 0, 1, 0) >= 0.5)
     local obj_idx_f = math_floor(safe_clamp(pg_obj_idx, -1, 128, -1))
     local delay     = math_floor(safe_clamp(pg_delay, 0, 120, 0))
@@ -8438,34 +8404,38 @@ function B.bus.virtual_group(obj, pg_role, pg_slot, pg_hide_parent, pg_obj_idx, 
     local u_zm      = (safe_clamp(pg_zoom, 0, 1, 1) >= 0.5)
     local u_alp     = (safe_clamp(pg_alpha, 0, 1, 1) >= 0.5)
     local c_lay     = math_floor(safe_clamp(pg_child_layout, 0, 2, 0))
-    local cl_cnt    = math_floor(safe_clamp(pg_cl_cnt, 1, 64, 6))
-    local cl_rad    = safe_clamp(pg_cl_rad, 0.0, 2000.0, 180.0)
-    local cl_seed   = math_floor(safe_clamp(pg_cl_seed, 0, 99999, 1))
+    local cl_cnt    = math_floor(safe_clamp(pg_cl_cnt, 1, 5000, 6))
+    local cl_rad    = safe_clamp(pg_cl_rad, -10000, 10000, 180)
+    local cl_seed   = math_floor(safe_clamp(pg_cl_seed, -99999, 99999, 1))
+
+    local function publish(slot,snap)
+        local g = B.bus.motion_history(_G._AUL2_BUS.groups[slot],obj)
+        _G._AUL2_BUS.groups[slot] = g
+        if raw_type(g.head) ~= "number" then g.head = 1; g.tail = #g.order + 1 end
+        g.latest = snap
+        if not g.history[frame] then
+            g.order[g.tail] = frame
+            g.tail = g.tail + 1
+            while (g.tail - g.head) > 160 do
+                local ev = g.order[g.head]
+                g.order[g.head] = nil
+                g.head = g.head + 1
+                if ev ~= nil then g.history[ev] = nil end
+            end
+        end
+        g.history[frame] = snap
+    end
 
     if role == 0 then
         local cur_idx = math_floor(safe_clamp(obj.index, 0, 100000, 0))
         if obj_idx_f < 0 or cur_idx == obj_idx_f then
-            local g = B.bus.motion_history(_G._AUL2_BUS.groups[slot],obj)
-            _G._AUL2_BUS.groups[slot] = g
-            if raw_type(g.head) ~= "number" then g.head = 1; g.tail = #g.order + 1 end
             local snap = {
                 x = safe_clamp(obj.x, -1e5, 1e5, 0.0), y = safe_clamp(obj.y, -1e5, 1e5, 0.0), z = safe_clamp(obj.z, -1e5, 1e5, 0.0),
                 ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0), oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0), oz = safe_clamp(obj.oz, -1e5, 1e5, 0.0),
                 rx = safe_clamp(obj.rx, -1e5, 1e5, 0.0), ry = safe_clamp(obj.ry, -1e5, 1e5, 0.0), rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0),
                 zoom = safe_clamp(obj.zoom, 0.001, 100.0, 1.0), alpha = saturate(safe_clamp(obj.alpha, 0.0, 1.0, 1.0)), frame = frame
             }
-            g.latest = snap
-            if not g.history[frame] then
-                g.order[g.tail] = frame
-                g.tail = g.tail + 1
-                while (g.tail - g.head) > 160 do
-                    local ev = g.order[g.head]
-                    g.order[g.head] = nil
-                    g.head = g.head + 1
-                    if ev ~= nil then g.history[ev] = nil end
-                end
-            end
-            g.history[frame] = snap
+            publish(slot,snap)
         end
         if hide_p then obj.alpha = 0.0 end
         return
@@ -8514,13 +8484,166 @@ function B.bus.virtual_group(obj, pg_role, pg_slot, pg_hide_parent, pg_obj_idx, 
         if u_zm then obj.zoom = safe_clamp(obj.zoom, 0.001, 100.0, 1.0) * pzm end
         if u_alp then obj.alpha = saturate(safe_clamp(obj.alpha, 0.0, 1.0, 1.0) * base_alp) end
     else
-        for ci = 0, cl_cnt - 1 do
+        ring = raw_type(ring)=="table" and ring or {}
+        local scatter = c_lay==2 and ring.dynamic==1
+        local dir = ring.reverse==1 and -1 or 1
+        local arc = safe_clamp(ring.arc,0,800,100)*3.6*dir
+        local phase = safe_clamp(ring.phase,-3600,3600,0)
+        local shift = safe_clamp(ring.shift,-20000,20000,0)
+        local first,last,stride=0,cl_cnt-1,1
+        if scatter and (obj.num or 1)>1 then
+            -- Distribute the requested total among independent pieces.
+            stride=math_floor(safe_clamp(obj.num,1,100000,1))
+            first=math_floor(safe_clamp(obj.index,0,stride-1,0))
+            if first>last then obj.alpha=0; return end
+        elseif ring.individual==1 then
+            -- Independent pieces replace their local offsets with the new ring positions.
+            cx,cy,cz=cx-(obj.ox or 0),cy-(obj.oy or 0),cz-(obj.oz or 0)
+            cl_cnt=math_floor(safe_clamp(obj.num,1,100000,1))
+            first=math_floor(safe_clamp(obj.index,0,cl_cnt-1,0))
+            last=first
+        end
+        local targets={}
+        if raw_type(ring.links)=="table" then
+            for j=1,math_min(#ring.links-1,511),2 do
+                local child=math_floor(safe_clamp(ring.links[j],0,100000,0))
+                local id=ring.links[j+1]
+                if child>=1 and raw_type(id)=="number" and id>=1 and id<=100 then
+                    local dest=B.bus.render_key(obj,math_floor(id))
+                    if dest~=slot then targets[child-1]=dest end
+                end
+            end
+        end
+        local random_copy,draw_prop,flush_props
+        if scatter then
+            local spatial=ring.spatial==1
+            local t=safe_clamp(obj.time,-1e6,1e6,0)
+            local drift=safe_clamp(ring.speed,-1000,1000,0)*t
+            local spin=ring.spin
+            local function rate(k)
+                local value=spin
+                if raw_type(spin)=="table" then value=spin[k] end
+                return safe_clamp(value,-36000,36000,0)*t*.001
+            end
+            local sx,sy,sz=rate(1),rate(2),rate(3)
+            local offset=math_abs(cl_seed)*11+(obj.index or 0)*13+1
+            local function rnd(a,b,i,k)
+                if obj.rand then return obj.rand(a,b,i,k) end
+                return a+math_floor(h01_pg(i,k,cl_seed)*(b-a+1))
+            end
+            if ring.bill==1 then obj.setoption("billboard",3) end
+            local prop=math_floor(safe_clamp(ring.prop,0,4,0))
+            if prop>0 then
+                local size=.5*s_fac*safe_clamp(ring.size,1,4000,20)
+                local color=safe_clamp(ring.color,0,0xffffff,0xffffff)
+                local verts={}
+                local cube={1,2,3,4,8,7,6,5,2,6,7,3,5,1,4,8,1,5,6,2,8,4,3,7}
+                flush_props=function()
+                    if #verts>0 then obj.drawpoly(verts,(prop==1 or prop==4) and 3 or 4);verts={} end
+                end
+                draw_prop=function(ci,x,y,z,alpha,rx,ry,rz)
+                    local i=(cl_seed<0 and -1 or 1)*(ci+1)
+                    local r,g,b=math_floor(color/65536)/255,math_floor(color/256)%256/255,color%256/255
+                    if ring.hue==1 then
+                        local hue=(rnd(0,100,i,offset+70)-50)*.01*math.pi
+                        r,g,b=math_max(0,math_sin(hue)),math_cos(hue),math_max(0,-math_sin(hue))
+                    end
+                    local aw,ax,ay,az=quat_from_euler_deg(rx,ry,rz)
+                    local function point(u,v,w,bright)
+                        local dx,dy,dz=quat_rot(aw,ax,ay,az,u*size,v*size,w*size)
+                        local a=alpha*(bright or 1)
+                        return {x+dx,y+dy,z+dz,r*a,g*a,b*a,alpha}
+                    end
+                    local function add(p) verts[#verts+1]=p end
+                    if prop==1 then
+                        local center,prev=point(0,0,0),point(1,0,0,.6)
+                        for k=1,16 do
+                            local t=k*math.pi/8
+                            local nextp=point(math_cos(t),math_sin(t),0,.6)
+                            add(center);add(prev);add(nextp)
+                            prev=nextp
+                        end
+                    elseif prop==2 then
+                        for k=0,3 do
+                            local d=rnd(1,1000,i,offset+50+k)*.001
+                            add(point((k==0 or k==3) and -d or d,k<2 and -d or d,0))
+                        end
+                    elseif prop==3 then
+                        local p={}
+                        for k=-1,1,2 do
+                            p[#p+1]=point(-1,-1,k)
+                            p[#p+1]=point(1,-1,k)
+                            p[#p+1]=point(1,1,k)
+                            p[#p+1]=point(-1,1,k)
+                        end
+                        for k=1,#cube do add(p[cube[k]]) end
+                    else
+                        local p={point(-.5,-.5,0),point(.5,-.5,0),point(.5,.5,0),point(-.5,.5,0)}
+                        local north,south=point(0,0,2),point(0,0,-2)
+                        for k=1,4 do
+                            add(p[k%4+1]);add(p[k]);add(north)
+                            add(p[k]);add(p[k%4+1]);add(south)
+                        end
+                    end
+                    if #verts>=12288 then flush_props() end
+                end
+            end
+            random_copy=function(ci)
+                local i=(cl_seed<0 and -1 or 1)*(ci+1)
+                local function sample(k) return .0001*rnd(0,10000,i,offset+k) end
+                local function signed(k) return .0001*rnd(-10000,10000,i,offset+k) end
+                local x,y,z=0,0,0
+                -- Radial CDFs preserve uniform area/volume instead of concentrating samples at the origin.
+                if ring.shape==1 then
+                    local r=cl_rad*sample(1)^(spatial and (1/3) or .5)
+                    local phi=math.pi*.0001*rnd(0,20000,i,offset+2)
+                    if spatial then
+                        local ca=1-2*sample(3)
+                        local rho=r*math.sqrt(math_max(0,1-ca*ca))
+                        x,y,z=r*ca,rho*math_sin(phi),rho*math_cos(phi)
+                    else
+                        x,y=r*math_cos(phi),r*math_sin(phi)
+                    end
+                elseif ring.shape==2 then
+                    if spatial then
+                        local h,r=sample(1)^(1/3),math.sqrt(sample(2))
+                        x=cl_rad*h*r*signed(3)
+                        y=cl_rad*(h-.75)*2*math.sqrt(6)/3
+                        z=cl_rad*h*(3*r-2)/math.sqrt(3)
+                    else
+                        local h=math.sqrt(sample(1))
+                        x,y=cl_rad*h*signed(2),cl_rad*(h-2/3)*math.sqrt(3)
+                    end
+                else
+                    x,y,z=cl_rad*signed(1),cl_rad*signed(2),spatial and cl_rad*signed(3) or 0
+                end
+                local az=math.pi*.002*rnd(0,1000,i,offset+5)
+                local dz=spatial and 1-.002*rnd(0,1000,i,offset+4) or 0
+                local d=drift*math.sqrt(math_max(0,1-dz*dz))
+                local function turn(axis,speed)
+                    local start=ring.random_angle==1 and rnd(0,359,i,offset+5+axis) or 0
+                    local sign=axis<3 and rnd(0,1,i,7+axis*2)==0 and -1 or 1
+                    return start+speed*sign*rnd(0,1000,i,offset+8+axis*2)
+                end
+                return x+d*math_cos(az),y+d*math_sin(az),z+drift*dz,turn(1,sx),turn(2,sy),turn(3,sz)
+            end
+        end
+        for ci = first,last,stride do
             local lx, ly, lz
+            local rx,ry,rz=0,0,0
             if c_lay == 1 then
-                local ang = (ci / cl_cnt) * TWO_PI
-                lx = math_cos(ang) * cl_rad
-                ly = math_sin(ang) * cl_rad
-                lz = 0.0
+                local angle=phase+ci*arc/cl_cnt
+                local ang=angle*DEG2RAD
+                lx = math_cos(ang)*cl_rad
+                ly = math_sin(ang)*cl_rad
+                lz = ci*shift/cl_cnt
+                if ring.turn==1 then rz=angle-90*dir end
+                if ring.horiz==1 then
+                    ly,lz=lz,ly
+                    ry,rz=180-rz,0
+                end
+            elseif random_copy then
+                lx,ly,lz,rx,ry,rz=random_copy(ci)
             else
                 lx = (h01_pg(ci + 1, 11, cl_seed) * 2.0 - 1.0) * cl_rad
                 ly = (h01_pg(ci + 1, 23, cl_seed) * 2.0 - 1.0) * cl_rad
@@ -8538,8 +8661,33 @@ function B.bus.virtual_group(obj, pg_role, pg_slot, pg_hide_parent, pg_obj_idx, 
             local drx = u_rot and prx or 0.0
             local dry = u_rot and pry or 0.0
             local drz = u_rot and prz or 0.0
-            obj.draw(tx - cx, ty - cy, tz - cz, s_fac, base_alp, drx, dry, drz)
+            drx,dry,drz=drx+rx,dry+ry,drz+rz
+            if (c_lay==1 or scatter) and has_rot then
+                -- The child's local orientation is applied before the parent transform.
+                local rx0,ry0,rz0=obj.rx or 0,obj.ry or 0,obj.rz or 0
+                local cw,cx0,cy0,cz0=quat_from_euler_deg(rx0+rx,ry0+ry,rz0+rz)
+                local rx1,ry1,rz1=B.quat_to_euler_zyx_deg(B.quat_mul(qw,qx,qy,qz,cw,cx0,cy0,cz0))
+                drx,dry,drz=rx1-rx0,ry1-ry0,rz1-rz0
+            end
+            local dest=targets[ci]
+            if dest then
+                publish(dest,{x=tx,y=ty,z=tz,ox=0,oy=0,oz=0,
+                    rx=(obj.rx or 0)+drx,ry=(obj.ry or 0)+dry,rz=(obj.rz or 0)+drz,
+                    zoom=(obj.zoom or 1)*s_fac,alpha=(obj.alpha or 1)*base_alp,frame=frame})
+            end
+            -- Hide only the selected copy. Its downstream children read its original alpha.
+            local opacity=dest and ring.hide==1 and 0 or base_alp
+            if ring.individual==1 then
+                obj.ox,obj.oy,obj.oz=tx-(obj.x or 0),ty-(obj.y or 0),tz-(obj.z or 0)
+                obj.rx,obj.ry,obj.rz=(obj.rx or 0)+drx,(obj.ry or 0)+dry,(obj.rz or 0)+drz
+                obj.zoom,obj.alpha=(obj.zoom or 1)*s_fac,(obj.alpha or 1)*opacity
+            elseif draw_prop then
+                draw_prop(ci,tx-cx,ty-cy,tz-cz,opacity,drx,dry,drz)
+            else
+                obj.draw(tx-cx,ty-cy,tz-cz,s_fac,opacity,drx,dry,drz)
+            end
         end
+        if flush_props then flush_props() end
     end
 end
 
@@ -13937,6 +14085,592 @@ function B.draw_split_tiles(o, w, h, count, transform, rows)
     if not drawn then o.alpha = 0.0 end
 end
 
+-- GA timing is indexed by the affected layer. A control may itself be
+-- inside another group, so prefer the layer that owns this effect.
+local ga_plan
+function B.ga_member(o, mode, first, count)
+    local layer = o.layer or 1
+    local idx, n = o.index or 0, math.max(1, o.num or 1)
+    if mode == 2 then
+        local i = layer - math.floor(first or 1)
+        if i < 0 or (count and i >= count) then return idx,n,false end
+        return i,math.max(1,math.floor(count or i+1)),true
+    end
+    local parent = o.effect_layer
+    if type(parent) ~= "number" or parent < 1 or parent >= layer then
+        parent = o.getoption and o.getoption("group_info",0)
+    end
+    if type(parent) ~= "number" or parent < 1 or parent >= layer then return idx,n,false end
+    local width = tonumber((o.getvalue(parent,"グループ制御","対象レイヤー数"))) or 0
+    local last = width > 0 and parent+math.floor(width)
+        or math.max(layer,tonumber((o.getinfo("layer_max"))) or layer)
+    if last < layer then return idx,n,false end
+    -- Reuse the occupied slots for all children in this render. An empty
+    -- track must neither advance timing nor reserve copies that never draw.
+    if not ga_plan or ga_plan.parent~=parent or ga_plan.last~=last or
+            not ga_plan:matches(o) or not ga_plan[layer] then
+        local map=B.bus.stamp_render({parent=parent,last=last,total=0},o)
+        for k=parent+1,last do
+            if k == layer or o.getvalue("layer"..k) == true then
+                map[k]=map.total
+                map.total=map.total+1
+            end
+        end
+        ga_plan=map
+    end
+    return ga_plan[layer],ga_plan.total,true
+end
+
+-- GA uses the same formulas for the public group panel and legacy single effects.
+function B.ga_motion(host, mode, track0, track1, track2, track3, flag, opts)
+    local obj = B.bind(host)
+    local check = flag == 1 or flag == true
+    local ga_basis = opts.basis or 0
+    local ga_i, ga_n, grouped = obj.index or 0, obj.num or 1, false
+    if ga_basis > 0 then
+        ga_i,ga_n,grouped = B.ga_member(obj,ga_basis,opts.first,mode==7 and opts.count or nil)
+    end
+    local motion_time = obj.time
+    local custom = opts.easing and opts.easing ~= 0
+    if custom and (mode < 2 or mode > 5) then
+        motion_time = B.motion_time(obj,opts.easing,opts.id,opts.slot,opts.x1,opts.y1,opts.x2,opts.y2)
+    end
+    local function remaining(t,dur)
+        if not custom then return t end
+        return B.motion_remaining(obj,t,dur,opts.easing,opts.id,opts.slot,opts.x1,opts.y1,opts.x2,opts.y2)
+    end
+    if mode == 0 then  -- 振り子
+        obj.rz = obj.rz + math.sin((motion_time * track0 + ga_i * track2 * 0.02) * math.pi) * track1
+    elseif mode == 1 then  -- 弾む
+        local fps = obj.framerate
+        local period = math.floor((10.0 / track0) * fps) / fps
+        if period <= 1e-9 then return end
+        local frac = (motion_time / period + ga_i * track3 * 0.01) % 1
+        local u = (frac - 0.5) * 2.0
+        local h = (1.0 - u * u) * track1
+        local r = track2 * (math.pi / 180.0)
+        obj.ox = obj.ox + math.sin(r) * h
+        obj.oy = obj.oy - math.cos(r) * h
+    elseif mode == 2 then  -- 画面外から登場
+        local math_sin = math.sin
+        local math_cos = math.cos
+        local DEG2RAD = math.pi / 180.0
+        local dur = track0
+        local t
+        if dur == 0 then
+            return
+        elseif dur < 0 then
+            t = (dur - obj.time + obj.totaltime) / dur
+        else
+            t = (dur - obj.time) / dur
+        end
+        if t > 0 then
+            t = remaining(t,dur)
+            local r = track1
+            if check then
+                r = (r + obj.rand(0, 360, ga_i, 0)) % 360
+            end
+            local n = track2
+            if n ~= n or n == math.huge or n == -math.huge or n < 1 then n = 1 elseif n > 64 then n = 64 end
+            n = math.floor(n)
+            local sw, sh = obj.screen_w, obj.screen_h
+            local diag = math.sqrt(sw * sw + sh * sh)
+            local dist = t * diag
+            local blur = diag / (math.abs(dur) * 75.0)
+            if blur > 100.0 then blur = 100.0 end
+            if n < 2 then
+                local rad = r * DEG2RAD
+                obj.ox = obj.ox + math_sin(rad) * dist
+                obj.oy = obj.oy - math_cos(rad) * dist
+                if blur >= 1.0 then
+                    B.render.effect(obj,"方向ブラー", "角度", r, "範囲", blur)
+                end
+            else
+                obj.effect()
+                local ox, oy, oz = obj.ox, obj.oy, obj.oz
+                local use_blur = (blur >= 1.0)
+                if use_blur then
+                    obj.copybuffer("tempbuffer", "object")
+                end
+                local step_ang = 360.0 / n
+                for i = 1, n do
+                    if use_blur then obj.load("tempbuffer") end
+                    local rad = r * DEG2RAD
+                    obj.ox = ox + math_sin(rad) * dist
+                    obj.oy = oy - math_cos(rad) * dist
+                    obj.oz = oz
+                    if use_blur then
+                        B.render.effect(obj,"方向ブラー", "角度", r, "範囲", blur)
+                    end
+                    obj.draw()
+                    if check then
+                        r = (r + obj.rand(0, 360, ga_i, i)) % 360
+                    else
+                        r = (r + step_ang) % 360
+                    end
+                end
+            end
+        end
+    elseif mode == 3 then  -- ランダム方向から登場
+        local math_sin = math.sin
+        local math_cos = math.cos
+        local DEG2RAD = math.pi / 180.0
+        local dur = track0
+        local t
+        if dur == 0 then
+            return
+        elseif dur < 0 then
+            t = (dur - obj.time + obj.totaltime) / dur
+        else
+            t = (dur - obj.time) / dur
+        end
+        if t > 0 then
+            t = remaining(t,dur)
+            if not custom and check then t = t * t end
+            local idx = ga_i
+            local r = t
+            if obj.rand(0, 1, idx, 0) == 0 then r = -r end
+            obj.rx = obj.rx + obj.rand(90, 360, idx, 0) * r * track1
+            if obj.rand(0, 1, idx, 1) == 0 then r = -r end
+            obj.ry = obj.ry + obj.rand(90, 360, idx, 1) * r * track1
+            if obj.rand(0, 1, idx, 2) == 0 then r = -r end
+            obj.rz = obj.rz + obj.rand(90, 360, obj.index, 2) * r * track1 * 2.0
+            local ang = obj.rand(0, 360, idx, 0)
+            local sw, sh = obj.screen_w, obj.screen_h
+            local l = math.sqrt(sw * sw + sh * sh) * t
+            obj.ox = obj.ox + math_sin(ang) * l
+            obj.oy = obj.oy - math_cos(ang) * l
+            obj.zoom = obj.zoom * (1.0 + t)
+            local lit = math.abs(math_cos((obj.rx - 45.0) * DEG2RAD) * math_cos((obj.ry + 45.0) * DEG2RAD))
+            -- Group membership changes the random seed, not the light gain.
+            local tr2 = track2
+            local bright
+            if lit > 0.5 then
+                bright = 100.0 + (lit - 0.5) * tr2
+                local lit2 = lit * lit
+                if lit2 > 0.9 then
+                    bright = bright + (lit2 - 0.9) * 10.0 * tr2
+                end
+            else
+                bright = 100.0 - (0.5 - lit) * tr2
+            end
+            obj.effect("色調補正", "明るさ", bright)
+        end
+    elseif mode == 4 then  -- ランダム間隔で落ちながら登場
+        local dur = track0
+        local t, v
+        if dur == 0 then
+            return
+        elseif dur < 0 then
+            t = (dur - obj.time + obj.totaltime - obj.rand(0, 100, ga_i, 0) * track1 * 0.01) / dur
+            v = track2
+        else
+            t = (dur - obj.time + obj.rand(0, 100, ga_i, 0) * track1 * 0.01) / dur
+            v = -track2
+        end
+        local overwrite = opts.classic == 1 or opts.classic == true
+        if t >= 1.0 and not overwrite then
+            obj.alpha = 0
+            return
+        end
+        if t > 0 then
+            t = remaining(t,dur)
+            if not custom and check then t = t * t end
+            obj.alpha = (overwrite and 1.0 or obj.alpha) * math.cos((custom and math.max(0, math.min(1, t)) or t) * (math.pi * 0.5))
+            obj.oy = obj.oy + v * t
+        end
+    elseif mode == 5 then  -- 何処からともなく登場
+        local dur = track0
+        local t
+        if dur == 0 then
+            return
+        elseif dur < 0 then
+            t = (dur - obj.time + obj.totaltime) / dur
+        else
+            t = (dur - obj.time) / dur
+        end
+        if t > 0 then
+            t = remaining(t,dur)
+            local amount = custom and math.max(0, math.min(1, t)) or 1
+            local idx = ga_i
+            local hx = obj.w * track2 * 0.5
+            local hy = obj.h * track2 * 0.5
+            obj.ox = obj.ox + obj.rand(-hx, hx, idx + 100) * amount
+            obj.oy = obj.oy + obj.rand(-hy, hy, idx + 200) * amount
+            local target = obj.rand(0, 100, idx + 300) * 0.01
+            obj.alpha = custom and (obj.alpha + (target - obj.alpha) * amount) or target
+            local asp = (0.5 + obj.rand(0, 40, idx + 500) * 0.01) * amount
+            local t1_safe = (track1 == track1 and track1 ~= math.huge and track1 ~= -math.huge) and track1 or 1.0
+            if t1_safe < 0 then t1_safe = 0 end
+            if obj.rand(0, 1, idx + 400) == 0 then
+                obj.aspect = -asp
+                B.render.effect(obj,"ぼかし", "縦横比", 90, "範囲", math.min(2000, t1_safe * amount * obj.w))
+            else
+                obj.aspect = asp
+                B.render.effect(obj,"ぼかし", "縦横比", -90, "範囲", math.min(2000, t1_safe * amount * obj.h))
+            end
+            obj.effect("色調補正", "明るさ", 100 + (obj.rand(100, 200, idx + 600) - 100) * amount)
+        end
+    elseif mode == 6 then  -- 反復移動
+        local l = math.sin((motion_time * track0 + ga_i * track3 * 0.2) * (math.pi * 0.1)) * track1
+        local r = track2 * (math.pi / 180.0)
+        obj.ox = obj.ox + math.sin(r) * l
+        obj.oy = obj.oy - math.cos(r) * l
+    elseif mode == 7 then  -- ランダム配置
+        obj.effect()
+        local num = track0
+        if num ~= num or num == math.huge or num == -math.huge or num < 0 then num = 0 elseif num > 4096 then num = 4096 end
+        num = math.floor(num)
+        local l = track1 * 0.5
+        local r = track2
+        local a = track3
+        local start, step
+        if grouped or obj.getoption("multi_object") then
+            start = (grouped and ga_i or obj.index or 0) + 1
+            step = grouped and ga_n or math.max(1, math.floor(tonumber(obj.num) or 1))
+            if start > num then
+                obj.setoption("draw_state", true)
+                return
+            end
+            obj.ox, obj.oy, obj.oz = 0, 0, 0
+        else
+            if num <= 0 then
+                obj.alpha = 0
+                obj.setoption("focus_mode", "fixed_size")
+                return
+            end
+            start = 1
+            step = 1
+        end
+        if opts.face == 1 or opts.face == true then
+            obj.setoption("billboard", 3)
+        end
+        local seed = (obj.id or obj.layer or 1) * 173 + 67
+        local use_hash = not grouped and B.rand01 ~= nil
+        local rand01 = use_hash and B.rand01 or nil
+        local tr_scale = motion_time * r * 36.0
+        local function rsigned(i, ch)
+            if use_hash then return rand01(seed, i, ch) * 2.0 - 1.0 end
+            return obj.rand(-10000, 10000, i, ch) * 0.0001
+        end
+        local function r01(i, ch)
+            if grouped then
+                local high = ch < 40 and 360 or 3600
+                return obj.rand(0, high, i, ch) / high
+            end
+            if use_hash then return rand01(seed, i, ch) end
+            return obj.rand(0, 10000, i, ch) * 0.0001
+        end
+        if check then
+            for i = start, num, step do
+                local x = rsigned(i, 10) * l
+                local y = rsigned(i, 11) * l
+                local z = rsigned(i, 12) * l
+                if a > 0 then
+                    x = x + rsigned(i, 20) * a
+                    y = y + rsigned(i, 21) * a
+                    z = z + rsigned(i, 22) * a
+                end
+                local rx, ry, rz
+                if opts.rotate == 1 or opts.rotate == true then
+                    rx = r01(i, 30) * 360.0
+                    ry = r01(i, 31) * 360.0
+                    rz = r01(i, 32) * 360.0
+                else
+                    rx, ry, rz = 0, 0, 0
+                end
+                if r > 0 then
+                    rx = rx + r01(i, 40) * tr_scale
+                    ry = ry + r01(i, 41) * tr_scale
+                    rz = rz + r01(i, 42) * tr_scale
+                end
+                obj.draw(x, y, z, 1, 1, rx, ry, rz)
+            end
+        else
+            for i = start, num, step do
+                local x = rsigned(i, 10) * l
+                local y = rsigned(i, 11) * l
+                if a > 0 then
+                    x = x + rsigned(i, 20) * a
+                    y = y + rsigned(i, 21) * a
+                end
+                local rz = (opts.rotate == 1 or opts.rotate == true) and (r01(i, 32) * 360.0) or 0.0
+                if r > 0 then
+                    rz = rz + r01(i, 42) * tr_scale
+                end
+                obj.draw(x, y, 0, 1, 1, 0, 0, rz)
+            end
+        end
+        obj.setoption("focus_mode", "fixed_size")
+    end
+end
+
+do
+    -- The classic scripts index a Fisher-Yates permutation generated by
+    -- LuaJIT math.random. Advance its four Tausworthe words privately so
+    -- seeking, or shuffling one object, never reseeds the rest of the VM.
+    local function classic_shuffle(n,seed)
+        local hi,lo,order={},{},{}
+        local d=seed
+        for i=1,4 do
+            d=d*math.pi+2.718281828459045
+            local m,e=math.frexp(math.abs(d))
+            m=m*9007199254740992
+            hi[i]=tobit(math_floor(m/4294967296)+(e+1021)*1048576+(d<0 and 2147483648 or 0))
+            lo[i]=tobit(m%4294967296)
+        end
+        local function advance(i,k,q,s)
+            local h,l=hi[i],lo[i]
+            local a=bxor(h,bor(lshift(h,q),rshift(l,32-q)))
+            local shift=k-s
+            local x,y=0,0
+            if shift>=32 then
+                y=rshift(a,shift-32)
+            else
+                local b=bxor(l,lshift(l,q))
+                x,y=rshift(a,shift),bor(lshift(a,32-shift),rshift(b,shift))
+            end
+            l=band(l,lshift(-1,64-k))
+            hi[i]=bxor(x,bor(lshift(h,s),rshift(l,32-s)))
+            lo[i]=bxor(y,lshift(l,s))
+        end
+        local function next_sample()
+            advance(1,63,31,18)
+            advance(2,58,19,28)
+            advance(3,55,24,7)
+            advance(4,47,21,8)
+            local h=bxor(bxor(hi[1],hi[2]),bxor(hi[3],hi[4]))
+            local l=bxor(bxor(lo[1],lo[2]),bxor(lo[3],lo[4]))
+            return (band(h,1048575)*4294967296+l%4294967296)/4503599627370496
+        end
+        for i=1,10 do next_sample() end
+        for i=1,n do order[i]=i-1 end
+        for i=n,2,-1 do
+            local j=1+math_floor(i*next_sample())
+            order[i],order[j]=order[j],order[i]
+        end
+        return order
+    end
+    local recent={}
+    function B.legacy_rank(n,seed,index)
+        n=math_floor(clamp(safe_num(n,1),1,4096))
+        seed=math_floor(clamp(safe_num(seed,0),-1e9,1e9))
+        local slot=n%8
+        local p=recent[slot]
+        if not p or p.seed~=seed or p.n~=n then
+            p=classic_shuffle(n,seed)
+            p.seed,p.n=seed,n
+            recent[slot]=p
+        end
+        return p[index+1] or index
+    end
+end
+
+-- 93 TA-Track. Both paths publish the coordinates for dependent scripts.
+-- The private shuffle must not reseed another script's math.random stream.
+do
+    local function rank(order, i, n, seed)
+        if order == 1 then return n-1-i end
+        if order == 2 then return math.abs(n-1-2*i) end
+        if order == 3 then return n-math.abs(n-1-2*i) end
+        if order ~= 4 then return i end
+        return B.legacy_rank(n,seed,i)
+    end
+
+    local function sequence(u,delay,k,n)
+        if u<0 then u,k=-u,n-1-k end
+        return saturate(u*(1+delay*(n-1))-delay*k)
+    end
+
+    local function curve(o,c,u,id,smooth)
+        if c.ease then return c.ease(u) end
+        if id>0 then return B.ease(id,u,0,1,1,nil,nil,nil,"original") end
+        if id<0 then return B.motion_slot(u,-id,o) or u*u*(3-2*u) end
+        return smooth and u*u*(3-2*u) or u
+    end
+
+    local function arrange(o,c,i,n,k)
+        local p, gap = c.position*.01,c.spacing
+        local function phase(start)
+            local u=sequence(saturate(p-start),c.delay*.01,k,n)
+            return curve(o,c,u,c.curve,true)
+        end
+        local function mix(a,b,t) return a+(b-a)*t end
+        local x,y,z=o.ox,o.oy,o.oz
+        local rx,ry,rz=o.rx,o.ry,o.rz
+        if p<2 then
+            local cols=c.cols>0 and c.cols or math.floor(math.sqrt(n))
+            local t=phase(0)
+            x=mix(x,(i%cols-(cols-1)*.5)*gap,t)
+            y=mix(y,(math.floor(i/cols)-(c.cols>0 and n/cols or cols-1)*.5)*gap,t)
+        end
+        if p>1 then
+            local theta=2*math.pi/n*i*c.rings
+            local radius=c.radius+gap*math.floor(i*c.rings/n)
+            local tangent=(360/n*i*c.rings+90+rz)%360
+            local yy=math.sin(theta)*radius
+            local t=phase(1)
+            x,y=mix(x,math.cos(theta)*radius,t),mix(y,yy,t)
+            if c.turn==1 then o.rz=mix(rz,tangent,t) end
+            if p>2 then
+                t=phase(2)
+                y,z=mix(y,0,t),mix(z,yy,t)
+                if c.turn==1 then o.ry=mix(ry,-tangent,t) end
+                o.rz=mix(o.rz,rz,t)
+            end
+        end
+        if c.rotate==1 then
+            local function spin(a,b,angle)
+                local r=math.rad(angle)
+                return a*math.cos(r)-b*math.sin(r),a*math.sin(r)+b*math.cos(r)
+            end
+            x,y=spin(x,y,rz)
+            z,x=spin(z,x,ry)
+            y,z=spin(y,z,rx)
+        end
+        o.ox,o.oy,o.oz=x,y,z
+    end
+
+    local tracks={}
+    local function blur_velocity(o,amount,i,mix)
+        local key=B.bus.render_key(o,tostring(o.layer).."_"..tostring(o.effect_id))
+        local tr=tracks[key]
+        if not tr or tr.n~=o.num or tr.id~=o.id then
+            tr={n=o.num,id=o.id}
+            tracks[key]=tr
+        end
+        local x,y=o.x+o.ox,o.y+o.oy
+        local prev=tr[i]
+        -- V1 measures displacement since the last evaluated sample, even
+        -- across a forward seek. Rewind resets it and a redisplay reuses it.
+        local rewind=prev and prev.time>o.time and prev
+        if not prev or prev.time~=o.time or o.time==o.totaltime then
+            local speed,angle=0,0
+            if prev and o.time>=prev.time then
+                local dx,dy=x-prev.x,y-prev.y
+                speed=math.log(1+math.sqrt(dx*dx+dy*dy)/10,10)
+                if speed>0 then angle=math.deg(math.atan2(dy,dx))+90 end
+            end
+            prev={x=x,y=y,time=o.time,speed=speed,angle=angle}
+            tr[i]=prev
+        end
+        -- On the seek itself TA returns the old velocity, then uses the
+        -- reset sample for any repaint of that frame and the next step.
+        prev=rewind or prev
+        if prev.speed>0 then
+            -- Shift width and blend strength are independent in TA-Normal.
+            local src="cache:aul2_ta_velocity"
+            local blend=mix and prev.speed<1 and o.copybuffer(src,"object")~=false
+            o.effect("色ずれ","type",4,"ずれ幅",amount*.75,"角度",prev.angle)
+            if blend then
+                B.render.pixel(o,mix,"object",{src,"object"},{prev.speed,0,0,0},"copy","clamp")
+            end
+            B.render.effect(o,"方向ブラー","範囲",amount*prev.speed,"角度",prev.angle)
+        end
+    end
+
+    local function value(v,j,default)
+        if type(v)=="table" then return safe_num(v[j],default) end
+        if j==1 then return safe_num(v,default) end
+        return default
+    end
+
+    local function animate(o,c,i,n,k)
+        local p,delay=c.prog*.01,c.delay*.01
+        local a,b=math.min(p,0),math.max(p,0)
+        local automatic=c.auto==1 and p~=0
+        if automatic then
+            local dur=math.abs(c.prog*.1)
+            a=saturate(o.time/dur)*(p<0 and -1 or 1)
+            b=saturate((o.time-o.totaltime+dur)/dur)
+        end
+        local u=sequence(a,delay,k,n)
+        if automatic then u=1-curve(o,c,u,c.curve,true)
+        elseif c.curve~=0 or c.ease then u=1-curve(o,c,1-u,c.curve,false) end
+        local v=0
+        if b>0 then
+            local last=rank(c.last,i,n,c.outseed)
+            v=1-curve(o,c,sequence(b-1,delay,last,n),c.outcurve,false)
+        end
+        local amount=1-(1-u)*(1-v)
+        local function combine(left,right,j,delta)
+            local x=value(left,j,0)
+            local d=u*x+v*value(right,j,x)
+            if delta and c.scatter~=0 then
+                d=d+o.rand(-100,100,c.seed+delta,i+1)*c.scatter*.02*amount
+            end
+            return d
+        end
+        o.ox=o.ox+combine(c.from,c.to,1,1)
+        o.oy=o.oy+combine(c.from,c.to,2,10)
+        o.oz=o.oz+combine(c.from,c.to,3,100)
+        o.rx=o.rx+combine(c.spin,c.endspin,1)
+        o.ry=o.ry+combine(c.spin,c.endspin,2)
+        o.rz=o.rz+combine(c.spin,c.endspin,3)
+        local zoom=value(c.scale,1,0)
+        o.zoom=o.zoom+.01*(zoom*amount*u+value(c.scale,2,zoom)*v)
+        if c.fade==1 then o.alpha=o.alpha*(1-math.abs(amount)) end
+        if c.blur>0 and amount>0 then B.render.effect(o,"ぼかし","範囲",c.blur*amount)
+        elseif c.blur<0 then blur_velocity(o,-c.blur,i,c.velocity_mix) end
+        _G.TA_N=amount
+    end
+
+    function B.ta_track(o,c)
+        local i,n=o.index or 0,math.max(1,o.num or 1)
+        local k=rank(c.order,i,n,c.seed)
+        if c.layout then arrange(o,c,i,n,k) else animate(o,c,i,n,k) end
+        local pos=_G.POS
+        if i==0 or type(pos)~="table" or type(pos.v)~="table" then
+            pos={v={}}
+            _G.POS=pos
+        end
+        local j=math.min(i+1,#pos.v+1)
+        local x,y,z=o.x+o.ox,o.y+o.oy,o.z+o.oz
+        pos.v[j]={x,y,z}
+        pos[3*j-2],pos[3*j-1],pos[3*j]=x,y,z
+    end
+end
+
+-- One pass computes the target glyphs and accumulated transforms in source
+-- order. Reuse it across the character callbacks, never across renders.
+local last_glyph_plan
+local function draw_classic_glyphs(o,c,i,n,tick,remaining)
+    o=B.bind(o)
+    local plan=last_glyph_plan
+    if i==0 or not plan or plan.id~=o.id or plan.layer~=o.layer or plan.effect~=o.effect_id
+            or plan.n~=n or plan.tick~=tick or not plan:matches(o) then
+        plan=B.bus.stamp_render({id=o.id,layer=o.layer,effect=o.effect_id,n=n,tick=tick},o)
+        last_glyph_plan=plan
+        local y,zoom,alpha=0,0,1
+        for j=0,n-1 do
+            local u=remaining(j)
+            local source=j
+            if u>0 then
+                if u>1 then alpha=0 end
+                local weight=math.min(1,u)^2
+                if c.tx_rn_fade==1 then alpha=alpha*(1-weight) end
+                y=y+c.tx_rn_dy*weight
+                zoom=zoom+weight*(c.tx_rn_sc-100)*.01
+                source=(tick+3*j)%n
+            end
+            if alpha>0 then
+                local list=plan[source] or {}
+                list[#list+1]={j*c.tx_spacing,y,zoom,alpha}
+                plan[source]=list
+            end
+        end
+    end
+    local targets=plan[i]
+    if not targets then o.alpha=0; return end
+    o.effect()
+    local y,zoom,alpha=o.oy,o.zoom,o.alpha
+    o.ox=0
+    for _,v in ipairs(targets) do
+        o.oy,o.zoom,o.alpha=y+v[2],zoom+v[3],alpha*v[4]
+        o.draw(v[1],0,0,1,1)
+    end
+end
+
 function B.text_anim(obj, cfg)
     obj = B.bind(obj)
 
@@ -14413,7 +15147,7 @@ function B.text_anim(obj, cfg)
             obj.oy = obj.oy + (r2 - 0.5) * math_min(amp * 0.16, 22.0)
             if has_ps then
                 local ep = math_floor(math_max(4, math_min(100, pad)))
-                B.render.effect(obj, "領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
+                obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
                 ow, oh = obj.w or ow, obj.h or oh
                 local br, bg, bb = G.lerp_oklab(c1r, c1g, c1b, c2r, c2g, c2b, r3)
                 B.render.pixel(obj,"ps_ta_preset_fx@TA定番演出@Aul2Box_Text", "object", "object", {
@@ -14424,7 +15158,7 @@ function B.text_anim(obj, cfg)
             local wipe_u = (num > 1) and u or u_global
             if has_ps then
                 local ep = math_floor(math_max(2, math_min(60, pad * 0.6)))
-                B.render.effect(obj, "領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
+                obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
                 ow, oh = obj.w or ow, obj.h or oh
                 B.render.pixel(obj,"ps_ta_preset_fx@TA定番演出@Aul2Box_Text", "object", "object", {
                     ow, oh, 2.0, wipe_u, 0.0, c1r, c1g, c1b, c2r, c2g, c2b, bg_a
@@ -14447,7 +15181,7 @@ function B.text_anim(obj, cfg)
             local e = eval_pole_zero(u, df, dz, dr)
             if has_ps then
                 local ep = math_floor(math_max(4, math_min(160, pad)))
-                B.render.effect(obj, "領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
+                obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
                 ow, oh = obj.w or ow, obj.h or oh
                 B.render.pixel(obj,"ps_ta_preset_fx@TA定番演出@Aul2Box_Text", "object", "object", {
                     ow, oh, 4.0, G.saturate(e), 0.0, c1r, c1g, c1b, c2r, c2g, c2b, bg_a
@@ -14616,7 +15350,15 @@ function B.text_anim(obj, cfg)
         obj.oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0)
         obj.oz = safe_clamp(obj.oz, -1e6, 1e6, 0.0)
 
-        local rank = calc_rank6(idx, num, ord_v, sd)
+        local classic = mode==2 and cfg.tx_classic==1
+        if classic and cfg.tx_dur==0 then return end
+        if classic then dur_v=cfg.tx_dur end
+        local function schedule(k)
+            -- Match the original division at the inclusive first frame.
+            if classic and ord_v==2 then return obj.rand(0,100*(num-1),-k-1,0)/100 end
+            return calc_rank6(k,num,ord_v,sd)
+        end
+        local rank = schedule(idx)
         local tb = sync_on and (step_v / math_max(num, 1)) or step_v
 
         local function ease_remaining(iv)
@@ -14626,9 +15368,10 @@ function B.text_anim(obj, cfg)
 
         local function calc_rem(rk)
             local t_a = sync_on and (dur_v * (1.0 - rk / math_max(num, 1))) or dur_v
-            if math_abs(t_a) < 0.005 then t_a = (t_a < 0.0) and -0.005 or 0.005 end
+            if not classic and math_abs(t_a) < 0.005 then t_a = (t_a < 0.0) and -0.005 or 0.005 end
             if t_a < 0.0 then
-                return ease_remaining((t_a - num * tb - t + totalt + rk * tb) / t_a)
+                local span = classic and cfg.tx_real_glyph==0 and num-1 or num
+                return ease_remaining((t_a - span * tb - t + totalt + rk * tb) / t_a)
             else
                 return ease_remaining((t_a - t + rk * tb) / t_a)
             end
@@ -14645,9 +15388,9 @@ function B.text_anim(obj, cfg)
                 if has_ps and bpx > 0.4 then
                     local ep = math_floor(math_min(160, math_max(4, bpx * 1.1)))
                     if is_h then
-                        B.render.effect(obj, "領域拡張", "左", ep, "右", ep)
+                        obj.effect("領域拡張", "左", ep, "右", ep)
                     else
-                        B.render.effect(obj, "領域拡張", "上", ep, "下", ep)
+                        obj.effect("領域拡張", "上", ep, "下", ep)
                     end
                     ow, oh = obj.w or ow, obj.h or oh
                     B.render.pixel(obj,"ps_ta_ext_dirblur@TA定番演出@Aul2Box_Text", "object", "object", {
@@ -14692,6 +15435,10 @@ function B.text_anim(obj, cfg)
             local iv = calc_rem(rank)
             local step_f = math_max(1, math_floor(safe_clamp(cfg.tx_rn_f, 1, 30, 3)))
             local real_g = (safe_clamp(cfg.tx_real_glyph, 0, 1, 0) >= 0.5)
+            if classic and not real_g then
+                return draw_classic_glyphs(obj,cfg,idx,num,math_floor(cur_frame/step_f),
+                    function(k) return calc_rem(schedule(k)) end)
+            end
             local key = tostring(obj.layer or 0) .. "_" .. tostring(obj.effect_id or 1)
             _G._AUL2_BUS = _G._AUL2_BUS or {}
             _G._AUL2_BUS.ta_glyphs = _G._AUL2_BUS.ta_glyphs or {}
@@ -14706,7 +15453,7 @@ function B.text_anim(obj, cfg)
                 slot.ready[idx] = true
             end
             if iv > 0.0 then
-                if iv >= 1.0 then obj.alpha = 0.0; return end
+                if iv > 1.0 or (iv == 1.0 and not classic) then obj.alpha = 0.0; return end
                 if real_g then
                     local pool_s = (type(cfg.tx_rn_chars) == "string" and cfg.tx_rn_chars ~= "") and cfg.tx_rn_chars or "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
                     local chars_p = {}
@@ -14734,12 +15481,16 @@ function B.text_anim(obj, cfg)
                         pcall(obj.copybuffer, "object", "cache:aul2_ta_rn_" .. key .. "_" .. tostring(pick))
                     end
                 end
-                local dy = safe_clamp(cfg.tx_rn_dy, -600.0, 600.0, 32.0)
-                local sc0 = safe_clamp(cfg.tx_rn_sc, 10.0, 300.0, 100.0) * 0.01
+                local dy = safe_clamp(cfg.tx_rn_dy, -1000.0, 1000.0, 32.0)
+                local sc0 = safe_clamp(cfg.tx_rn_sc, 0.0, 800.0, 100.0) * 0.01
                 local sc = sc0 + (1.0 - sc0) * (1.0 - iv)
                 obj.oy = obj.oy + dy * iv * iv
-                obj.sx = (obj.sx or 1.0) * math_max(0.01, sc)
-                obj.sy = (obj.sy or 1.0) * math_max(0.01, sc)
+                if classic then
+                    obj.zoom = obj.zoom + (sc0-1)*iv*iv
+                else
+                    obj.sx = (obj.sx or 1.0) * math_max(0.01, sc)
+                    obj.sy = (obj.sy or 1.0) * math_max(0.01, sc)
+                end
                 if safe_clamp(cfg.tx_rn_fade, 0, 1, 1) >= 0.5 then
                     obj.alpha = (obj.alpha or 1.0) * sat01(1.0 - iv * iv)
                 end
@@ -14980,11 +15731,11 @@ function B.text_anim(obj, cfg)
                     if use_ang then
                         local ex = math_floor(math_max(4, ep * math_abs(math_cos(rad_ax))))
                         local ey = math_floor(math_max(4, ep * math_abs(math_sin(rad_ax))))
-                        B.render.effect(obj, "領域拡張", "左", ex, "右", ex, "上", ey, "下", ey)
+                        obj.effect("領域拡張", "左", ex, "右", ex, "上", ey, "下", ey)
                     elseif is_v then
-                        B.render.effect(obj, "領域拡張", "上", ep, "下", ep)
+                        obj.effect("領域拡張", "上", ep, "下", ep)
                     else
-                        B.render.effect(obj, "領域拡張", "左", ep, "右", ep)
+                        obj.effect("領域拡張", "左", ep, "右", ep)
                     end
                     ow, oh = obj.w or ow, obj.h or oh
                     B.render.pixel(obj,"ps_ta_ext_dirblur@TA定番演出@Aul2Box_Text", "object", "object", {
@@ -15170,7 +15921,6 @@ function B.text_anim(obj, cfg)
     end
 end
 
--- vm-begin phase
 local function grid_random(k,seed)
     local a = math_sin(k*127.1+seed*74.7)*43758.5453123
     return a-math_floor(a)
@@ -15199,7 +15949,6 @@ local function grid_phase(nx,ny,order,seed,u,span)
         return math.max(0,math.min(1,(u-span*rank)/(1-span)))
     end
 end
--- vm-end phase
 
 function B.grid_entry(o, cfg)
     local w, h = o.w, o.h
@@ -16056,6 +16805,87 @@ do
         return pieces
     end
 
+    -- Sample once before multiobject changes the source. Geometry is cached
+    -- independently of time and must not acquire per-frame transforms.
+    local function card_dance(o,pieces,w,h,d)
+        if not d or not d.mode or d.mode==0 or d.amount==0 then return end
+        local mode,source=d.mode,d.mode==3 and d.layer or d.file
+        local mapped=mode==3 or mode==4
+        local save="cache:aul2_card_"..tostring(o.effect_id or 0)
+        if mapped then
+            if not source or source=="" or (mode==3 and (source==o.layer or source==o.effect_layer)) then return end
+            if not o.copybuffer(save,"object") then return end
+            if not B.load_material(o,source) then o.copybuffer("object",save) return end
+        end
+        local time=tonumber(o.time) or 0
+        local band={}
+        if mode==6 then
+            for i=1,3 do band[i]=B.frame_audio_level(o,i+1,0) end
+        elseif mode==7 then
+            band[1]=B.frame_audio_level(o,5,0)
+            if band[1]==0 and not B.media_tempo(o,0) then band[1]=B.frame_audio_level(o,5,1) end
+        end
+        local function transforms()
+            local out={}
+            local mw,mh=o.w,o.h
+            if (mapped or mode==2) and o.pixeloption then o.pixeloption("get","object") end
+            for i,p in ipairs(pieces) do
+                local u=clamp(.5+(p.x+p.dx)/w,0,1)
+                local v=clamp(.5+(p.y+p.dy)/h,0,1)
+                local rank=(i-1)/math.max(1,#pieces-1)
+                if d.delay<0 then rank=1-rank end
+                local t=time-rank*math.abs(d.delay)
+                local amount=d.amount*.01
+                if t<0 then amount=0
+                elseif d.ramp>0 then
+                    local r=math.min(1,t/d.ramp)
+                    amount=amount*(d.ease==0 and r or B.motion_ease(o,r,1,d.ease))
+                end
+                local x,y,z,m
+                if mode==1 then
+                    m=math.sin(2*math.pi*(d.speed*t-d.freq*(u+.5*v))+math.rad(d.phase))
+                elseif mode==5 then
+                    m=clamp(2*B.fbm3(d.freq*u,d.freq*v,d.speed*t,4),-1,1)
+                elseif mode==6 then
+                    local k=math.min(2,math.floor(3*u))
+                    m=band[k+1]
+                elseif mode==7 then m=band[1]
+                else
+                    local c,a=o.getpixel(math.min(mw-1,math.floor(u*mw)),math.min(mh-1,math.floor(v*mh)),"col")
+                    if type(c)~="number" then return end
+                    local s=(a or 1)/255
+                    local r,g,b=math.floor(c/65536)%256*s,math.floor(c/256)%256*s,c%256*s
+                    m=.2126*r+.7152*g+.0722*b
+                    if d.rgb==1 or d.rgb==true then x,y,z=r,g,b end
+                end
+                x,y,z=(x or m)*amount,(y or m)*amount,(z or m)*amount
+                local mag=math.abs(m*amount)*.01
+                out[i]={x=x*d.x,y=y*d.y,z=z*d.z,rx=x*d.rx,ry=y*d.ry,rz=z*d.rz,
+                        scale=math.max(0,1+d.zoom*mag),alpha=clamp(1-d.fade*mag,0,1)}
+            end
+            return out
+        end
+        local ok,rows=pcall(transforms)
+        if mapped then assert(o.copybuffer("object",save),"Cannot restore card source") end
+        if ok then return rows end
+    end
+
+    local function card_vertices(p,r,spacing)
+        local sx,cx=math.sin(math.rad(r.rx)),math.cos(math.rad(r.rx))
+        local sy,cy=math.sin(math.rad(r.ry)),math.cos(math.rad(r.ry))
+        local sz,cz=math.sin(math.rad(r.rz)),math.cos(math.rad(r.rz))
+        local ox,oy=(p.x+p.dx)*spacing+r.x,(p.y+p.dy)*spacing+r.y
+        local verts={}
+        for i,v in ipairs(p.verts) do
+            local x,y=(v[1]-p.dx)*r.scale,(v[2]-p.dy)*r.scale
+            local z=y*sx
+            y=y*cx
+            x,z=x*cy+z*sy,z*cy-x*sy
+            verts[i]={ox+x*cz-y*sz,oy+x*sz+y*cz,r.z+z,v[4],v[5]}
+        end
+        return verts
+    end
+
     function B.split_objects(o,kind,nx,ny,seed,spacing,options)
         o = B.bind(o)
         if o.w<1 or o.h<1 then return end
@@ -16073,11 +16903,12 @@ do
             if kind==13 then o.alpha=0 end
             return
         end
-        if #pieces==1 and kind<7 then return end
+        local dance=card_dance(o,pieces,tw,th,options and options.dance)
+        if not dance and #pieces==1 and kind<7 then return end
         local quality=options and options.aa or 0
         local factor=kind>=3 and (quality==2 and 4 or quality==1 and 2 or 1) or 1
         local solid=(kind<7 and spacing==1) or (kind==13 and (options.gap or 0)==0)
-        if solid then factor=1 end
+        if solid and not dance then factor=1 end
         local maxw,maxh=o.getinfo("image_max")
         local function render(verts,width,height)
             local n=factor
@@ -16101,6 +16932,23 @@ do
         end
         if filter then
             -- Filter objects must keep their input dimensions and have no child objects.
+            if dance then
+                local order={}
+                for i=1,#pieces do order[i]=i end
+                table.sort(order,function(i,j)
+                    if dance[i].z==dance[j].z then return i<j end
+                    return dance[i].z>dance[j].z
+                end)
+                o.setoption("drawtarget","tempbuffer",w,h)
+                o.clearbuffer("tempbuffer",w,h)
+                for _,i in ipairs(order) do
+                    local r=dance[i]
+                    if r.alpha>0 and r.scale>0 then o.drawpoly(card_vertices(pieces[i],r,spacing),3,r.alpha) end
+                end
+                o.copybuffer("object","tempbuffer")
+                o.setoption("drawtarget","framebuffer")
+                return
+            end
             if solid then return end
             local batch = {}
             for _,p in ipairs(pieces) do
@@ -16123,14 +16971,23 @@ do
         else
             o.copybuffer(src,"object")
         end
+        local oz,rx,ry,rz,zoom,alpha
+        if dance then oz,rx,ry,rz,zoom,alpha=o.oz or 0,o.rx or 0,o.ry or 0,o.rz or 0,o.zoom or 1,o.alpha or 1 end
         local function render_piece(p)
             o.copybuffer("object",src)
             render(p.verts,p.w,p.h)
             o.ox,o.oy = ox+(p.x+p.dx)*spacing,oy+(p.y+p.dy)*spacing
             o.cx,o.cy = cx+p.dx,cy+p.dy
+            if dance then
+                local r=dance[#pieces==1 and 1 or o.index+1]
+                o.ox,o.oy,o.oz=o.ox+r.x,o.oy+r.y,oz+r.z
+                o.rx,o.ry,o.rz=rx+r.rx,ry+r.ry,rz+r.rz
+                o.zoom,o.alpha=zoom*r.scale,alpha*r.alpha
+            end
         end
         if #pieces==1 then
             render_piece(pieces[1])
+            if dance then return end
         else
             -- The next effect runs once per child. Preserve centroids, never image buffers.
             local points={}
@@ -16143,6 +17000,7 @@ do
             o.multiobject(#pieces,function() render_piece(pieces[o.index+1]) end)
         end
         o.ox,o.oy,o.cx,o.cy = ox,oy,cx,cy
+        if dance then o.oz,o.rx,o.ry,o.rz,o.zoom,o.alpha=oz,rx,ry,rz,zoom,alpha end
     end
 end
 
@@ -17665,7 +18523,7 @@ function B.paint_motion(obj,
             local px = math_min(pad, math_max(0, math_floor((8192 - w) * 0.5)))
             local py = math_min(pad, math_max(0, math_floor((8192 - h) * 0.5)))
             if px > 0 or py > 0 then
-                B.render.effect(obj, "領域拡張", "左", px, "右", px, "上", py, "下", py)
+                obj.effect("領域拡張", "左", px, "右", px, "上", py, "下", py)
                 local nw, nh = obj.getpixel()
                 if raw_type(nw) == "number" and raw_type(nh) == "number" and nw > 0 and nh > 0 then w, h = nw, nh end
             end
@@ -20124,6 +20982,7 @@ do
     ]])
     group("particle", [[
         lua register=register_particle plexus=plexus_graph
+        gfx animation=particle_animation
         core links=proximity_links flight=vm_particle_flight boids_batch=vm_boids_step integrate=vm_particle_integrate create=particle_create emit=particle_emit field=particle_add_field clear_fields=particle_clear_fields
         core collider=particle_set_sdf_collider step=particle_step_frame boids=particle_boids_step sph=particle_sph_step
         core ribbons=particle_build_ribbons sort=particle_sort_depth stats=particle_get_stats hash=particle_state_hash
@@ -20282,7 +21141,7 @@ do
         lua dispatch=gpu_dispatch params=native_params
         gfx prepare_agx_spectral prepare_jfa_sdf prepare_kawase_bloom prepare_kuwahara prepare_radiance_cascades
         gfx prepare_spectrum prepare_chain prepare_quads prepare_shader prepare_builtin
-        gfx clear_vram=clear_vram_cache
+        gfx lens_preset clear_vram=clear_vram_cache
     ]])
     group("smart", [[
         smartfx inspect=inspect_model prepare_anime4k prepare_denoise prepare_depth_relight prepare_frame_interp

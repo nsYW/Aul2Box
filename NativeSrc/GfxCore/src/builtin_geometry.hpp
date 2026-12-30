@@ -215,7 +215,11 @@ inline bool dispatch_geometry(GpuEngine& engine, FILTER_PROC_VIDEO* video, const
     }
     if (polar) pass.sampler=1;
     pass.writes_all=true;
-    constexpr wchar_t scratch[]=L"resource:gfxcore_builtin_geometry";
+    // Sequential waves can have different destination dimensions. A named
+    // scratch allocated for an earlier pass must never be mistaken for this one.
+    const wchar_t* scratch=raster && cmd.shift_pair ?
+        (vertical ? L"resource:gfxcore_wave_y" : L"resource:gfxcore_wave_x") :
+        L"resource:gfxcore_builtin_geometry";
     if (pass.index<0 || video->get_image_resource_texture2d(scratch)) return false;
     video->create_image_resource(scratch,nullptr,w,h);
     auto* dst=video->get_image_resource_texture2d(scratch);
@@ -224,14 +228,15 @@ inline bool dispatch_geometry(GpuEngine& engine, FILTER_PROC_VIDEO* video, const
     dst->GetDesc(&desc);
     if (desc.Width!=UINT(w) || desc.Height!=UINT(h)) return false;
     const float constants[]={raster ? cmd.shift_x : polar ? float(radius) : float(h),
-                             raster ? cmd.shift_y : float(amount),float(amount),float(vertical)};
+                             raster ? cmd.shift_y : float(amount),float(amount),float(vertical),
+                             float(cmd.shift_pair)};
     GfxCorePassV1 raw{};
     raw.size=sizeof(raw);
     raw.sources=&src;
     raw.source_count=1;
     raw.destination=dst;
     raw.constants=constants;
-    raw.constant_count=raster ? 4 : polar ? 2 : 1;
+    raw.constant_count=raster ? 5 : polar ? 2 : 1;
     return engine.execute_script(video,pass,&raw) && video->copy_image_resource(L"object",scratch);
 }
 

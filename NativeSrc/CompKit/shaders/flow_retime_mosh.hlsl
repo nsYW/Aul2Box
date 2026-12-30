@@ -50,48 +50,128 @@ float in_bounds_mask(float2 uv) {
     return step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
 }
 
-// Match sparse luma patches once per macroblock. P-frame vectors deliberately
-// remain integer-valued and independent across block boundaries.
-float block_luma(float4 c) {
-    return dot(au2_sanitize_hdr_color(c).rgb, float3(.2126,.7152,.0722));
+// Match sparse perceptual RGB patches once per macroblock. P-frame vectors
+// deliberately remain integer-valued and independent across block boundaries.
+float3 block_rgb(float4 c) {
+    float3 rgb = au2_sanitize_hdr_color(c).rgb;
+    return rgb / (1.0 + rgb);
 }
+
+float3 mosh_rgb_to_ycbcr(float3 rgb) {
+    float y  = dot(rgb, float3(0.2126, 0.7152, 0.0722));
+    float cb = (rgb.b - y) * 0.538909;
+    float cr = (rgb.r - y) * 0.635001;
+    return float3(y, cb, cr);
+}
+
+float3 mosh_ycbcr_to_rgb(float3 ycc) {
+    float r = ycc.x + ycc.z * 1.5748;
+    float b = ycc.x + ycc.y * 1.8556;
+    float g = ycc.x - ycc.y * 0.187324 - ycc.z * 0.468124;
+    return max(float3(r, g, b), 0.0);
+}
+
 float hash_block(uint2 p, uint epoch) {
-    uint x = p.x*0x8da6b343u ^ p.y*0xd8163841u ^ epoch*0xcb1ab31fu;
-    x ^= x>>16; x *= 0x7feb352du; x ^= x>>15; x *= 0x846ca68bu;
-    return float(x ^ (x>>16)) * (1.0/4294967296.0);
+    uint x = p.x * 0x8da6b343u ^ p.y * 0xd8163841u ^ epoch * 0xcb1ab31fu;
+    x ^= x >> 16u; x *= 0x7feb352du; x ^= x >> 15u; x *= 0x846ca68bu;
+    return float(x ^ (x >> 16u)) * (1.0 / 4294967296.0);
 }
-float4 match_block(uint2 tile, int size) {
-    int2 high = int2(g_width,g_height)-1;
-    float src[16];
+
+float eval_block_sad(int2 v, float3 src[16], int2 pts[16], int2 high) {
+    float sad = 0.0008 * length(float2(v));
+    [unroll] for (uint j = 0u; j < 16u; ++j) {
+        float3 d = abs(src[j] - block_rgb(g_prev_color.Load(int3(clamp(pts[j] + v, int2(0, 0), high), 0))));
+        sad += dot(d, float3(0.30, 0.50, 0.20));
+    }
+    return sad;
+}
+
+float4 match_block(uint2 tile, uint usize) {
+    int2 high = int2(g_width, g_height) - 1;
+    uint2 base_px = tile * usize;
+    float3 src[16];
     int2 pts[16];
-    [unroll] for(int i=0;i<16;++i) {
-        pts[i]=min(high,int2(tile)*size+(((int2(i&3,i>>2)*2+1)*size)>>3));
-        src[i]=block_luma(g_curr_color.Load(int3(pts[i],0)));
+    [unroll] for (uint i = 0u; i < 16u; ++i) {
+        uint2 sub_off = ((uint2(i & 3u, i >> 2u) * 2u + 1u) * usize) >> 3u;
+        pts[i] = min(high, int2(base_px + sub_off));
+        src[i] = block_rgb(g_curr_color.Load(int3(pts[i], 0)));
     }
-    int2 best=0;
-    float cost=1e10;
-    float zero=0;
-    [loop] for(int stepPx=16;stepPx>=1;stepPx>>=1) {
-        int2 center=best;
-        [loop] for(uint k=0;k<9u;++k) {
-            if(k==4 && stepPx<16) continue;
-            int2 v=center+(int2(k%3u,k/3u)-1)*stepPx;
-            float sad=.002*dot(float2(v),float2(v))/(1+length(float2(v)));
-            [unroll] for(int j=0;j<16;++j)
-                sad+=abs(src[j]-block_luma(g_prev_color.Load(int3(clamp(pts[j]+v,0,high),0))));
-            if(k==4) zero=sad;
-            if(sad<cost) {best=v;cost=sad;}
+
+    // Seed multi-scale block search with coarse optical flow (curr -> prev, sign flipped)
+    // so fast rotation, zoom, and large pans lock onto true macroblock motion vectors.
+    float2 dims = max(float2((float)g_width, (float)g_height), float2(1.0, 1.0));
+    float2 inv_dim = 1.0 / dims;
+    float2 flow_sum = float2(0.0, 0.0);
+    float  conf_sum = 0.0;
+    float  conf_raw = 0.0;
+    if (g_has_bidir != 0u) {
+        [unroll] for (uint q = 0u; q < 4u; ++q) {
+            uint2 q_off = ((uint2(q & 1u, q >> 1u) * 2u + 1u) * usize) >> 2u;
+            float2 uv = (float2(min(high, int2(base_px + q_off))) + 0.5) * inv_dim;
+            float2 fv = au2_sanitize_vec2(g_flow_1to0.SampleLevel(g_samp_lin, uv, 0.0));
+            float  cf = saturate(au2_sanitize_scalar(g_conf_1to0.SampleLevel(g_samp_lin, uv, 0.0)));
+            float  wt = cf + 0.05;
+            flow_sum += fv * wt;
+            conf_sum += wt;
+            conf_raw += cf;
         }
-        if(zero<.002) break;
     }
-    float2 v=float2(best);
-    // A scene cut has no reliable predictor. Reuse coarse, misaddressed blocks.
-    if(cost>1.5 && zero-cost<.55*zero) {
-        uint t=uint(g_pad1)/3;
-        v=round(float2(hash_block(tile,t),hash_block(tile.yx+17,t)) * 4-2)*size;
+    float2 flow_avg = (conf_sum > 1e-4) ? (flow_sum / conf_sum) : float2(0.0, 0.0);
+    float  flow_conf = conf_raw * 0.25;
+    int    max_mv = max(256, int(max(g_width, g_height) >> 1u));
+    int2   seed_v = clamp(int2(round(-flow_avg)), int2(-max_mv, -max_mv), int2(max_mv, max_mv));
+
+    float zero = eval_block_sad(int2(0, 0), src, pts, high);
+    int2  best = int2(0, 0);
+    float cost = zero;
+    if (g_has_bidir != 0u && (seed_v.x != 0 || seed_v.y != 0)) {
+        float seed_cost = eval_block_sad(seed_v, src, pts, high);
+        if (seed_cost < cost) {
+            best = seed_v;
+            cost = seed_cost;
+        }
     }
-    float mismatch = smoothstep(.25, 2.25, cost);
-    return float4(length(v)<g_motion_thresh ? float2(0,0) : v, mismatch, 1);
+
+    // Wider multi-scale coarse-to-fine search: stepPx = 32, 16, 8, 4, 2, 1 (+/-63 px around seed)
+    if (zero >= 0.002) {
+        [loop] for (uint stepPx = 32u; stepPx >= 1u; stepPx >>= 1u) {
+            int2 center = best;
+            int  istep  = int(stepPx);
+            [loop] for (uint k = 0u; k < 9u; ++k) {
+                if (k == 4u) continue;
+                int2 dv = int2(int(k % 3u) - 1, int(k / 3u) - 1) * istep;
+                int2 v  = clamp(center + dv, int2(-max_mv, -max_mv), int2(max_mv, max_mv));
+                float sad = eval_block_sad(v, src, pts, high);
+                if (sad < cost) {
+                    best = v;
+                    cost = sad;
+                }
+            }
+        }
+    }
+
+    float2 v = float2(best);
+    float  mismatch = smoothstep(0.15, 1.35, cost);
+    float  reliability = 1.0;
+
+    // On scene cuts (high absolute SAD or poor reduction vs zero), do NOT inject
+    // synthetic random tiled jumps. Use coherent flow if confident, otherwise mark
+    // reliability=0 so Mode 2 propagates smooth neighbor vectors or cleanly holds
+    // the prior accumulated canvas for authentic I-frame-drop bloom/melt across cuts.
+    bool is_cut = (cost > 0.95) || (cost > 0.65 && (zero - cost) < 0.50 * zero);
+    if (is_cut) {
+        if (g_has_bidir != 0u && flow_conf > 0.25 && length(flow_avg) >= g_motion_thresh) {
+            v = float2(seed_v);
+            reliability = 0.65;
+        } else {
+            v = float2(0.0, 0.0);
+            reliability = 0.0;
+        }
+    }
+    if (length(v) < g_motion_thresh) {
+        v = float2(0.0, 0.0);
+    }
+    return float4(v, mismatch, reliability);
 }
 
 // Motion field processing. All offsets are forward motion in receiver pixels.
@@ -250,7 +330,7 @@ void cs_flow_retime_mosh(uint3 gid : SV_DispatchThreadID) {
     if (g_mode==3u) {
         uint block=max(8u,uint(g_block_size));
         if(all(gid.xy*block<uint2(g_width,g_height)))
-            g_dst_color[gid.xy]=match_block(gid.xy,int(block));
+            g_dst_color[gid.xy]=match_block(gid.xy,block);
         return;
     }
     int cx = (int)gid.x;
@@ -361,27 +441,78 @@ void cs_flow_retime_mosh(uint3 gid : SV_DispatchThreadID) {
         return;
     }
 
-    if (g_mode==2u) {
-        uint size=max(8u,uint(g_block_size));
-        uint2 tile=gid.xy/size;
-        uint epoch=uint(g_pad1)/3;
-        float gate=hash_block(tile,epoch);
-        float4 prediction=g_aux.Load(int3(tile,0));
-        float2 mv=prediction.xy;
-        float strength=g_advect_scale;
-        if (gate<.14) mv=0;
-        else {
-            float row=hash_block(uint2(tile.x/8u,tile.y),epoch);
-            if (row>.72 || gate>.78) {
-                float kick = row>.72 ? (row>.86 ? 1 : -1) : (gate>.89 ? 1 : -1);
-                mv.x += kick * size * (1 + 2 * prediction.z) * saturate(length(mv)*.5);
+    if (g_mode == 2u) {
+        uint  size = max(8u, uint(g_block_size));
+        uint2 tile = gid.xy / size;
+        uint2 grid_dim = (uint2(g_width, g_height) + size - 1u) / size;
+        float4 prediction = au2_sanitize_hdr(g_aux.Load(int3(tile, 0)));
+        float2 mv = prediction.xy;
+        float  mismatch = saturate(prediction.z);
+        float  rel = saturate(prediction.w);
+
+        // Coherent neighbor vector propagation for unmatched/occluded blocks;
+        // on full-frame hard scene cuts (no reliable neighbors), cleanly hold
+        // the prior accumulated canvas so subsequent P-frame motion vectors
+        // bloom/melt it authentically without synthetic tiled noise.
+        if (rel < 0.5) {
+            float2 n_sum = float2(0.0, 0.0);
+            float  w_sum = 0.0;
+            [unroll] for (int dy = -1; dy <= 1; ++dy) {
+                [unroll] for (int dx = -1; dx <= 1; ++dx) {
+                    if (dx == 0 && dy == 0) continue;
+                    int2 nt = clamp(int2(tile) + int2(dx, dy), int2(0, 0), int2(grid_dim) - 1);
+                    float4 np = au2_sanitize_hdr(g_aux.Load(int3(nt, 0)));
+                    float nr = saturate(np.w);
+                    if (nr >= 0.5) {
+                        float w = (dx == 0 || dy == 0) ? 2.0 : 1.0;
+                        n_sum += np.xy * (w * nr);
+                        w_sum += w * nr;
+                    }
+                }
+            }
+            if (w_sum > 1e-4) {
+                mv = round(n_sum / w_sum);
+            } else {
+                mv = float2(0.0, 0.0);
             }
         }
-        int2 src=clamp(int2(gid.xy)+int2(round(mv*strength)),0,int2(g_width,g_height)-1);
-        float4 pred=au2_sanitize_hdr_color(g_prev_color.Load(int3(src,0)));
-        float refresh=saturate(g_refresh_rate);
-        bool intra=hash_block(tile+197,uint(g_pad1))<refresh;
-        emit_mosh(gid.xy, (intra || refresh>=1) ? c_curr : pred, c_curr);
+
+        // Integer macroblock-aligned P-frame advection (crisp 8x8/16x16 block seams)
+        int2 high = int2(g_width, g_height) - 1;
+        int2 mv_px = int2(round(mv * g_advect_scale));
+        int2 src = clamp(int2(gid.xy) + mv_px, int2(0, 0), high);
+        float4 pred = au2_sanitize_hdr_color(g_prev_color.Load(int3(src, 0)));
+
+        // Authentic MPEG-4/H.264 4:2:0 chroma block subsampling & YCbCr quantization
+        // bleed on high-residual / moving macroblocks (HDR-safe, zero NaN/Inf).
+        float mv_len = length(float2(mv_px));
+        float res_amt = saturate(mismatch * 0.75 + saturate(mv_len / max(float(size) * 1.5, 8.0)) * 0.45);
+        if (res_amt > 0.02 || mv_len >= 1.0) {
+            uint2 usrc = uint2(src);
+            int2  c2_a = int2(usrc & ~1u);
+            int2  c2_b = min(c2_a + int2(1, 1), high);
+            float3 rgb_c2 = 0.5 * (au2_sanitize_hdr_color(g_prev_color.Load(int3(c2_a, 0))).rgb +
+                                   au2_sanitize_hdr_color(g_prev_color.Load(int3(c2_b, 0))).rgb);
+            float3 ycc_p  = mosh_rgb_to_ycbcr(pred.rgb);
+            float3 ycc_c2 = mosh_rgb_to_ycbcr(rgb_c2);
+
+            int2   c8 = clamp(int2((usrc & ~7u) + 3u), int2(0, 0), high);
+            float3 ycc_c8 = mosh_rgb_to_ycbcr(au2_sanitize_hdr_color(g_prev_color.Load(int3(c8, 0))).rgb);
+            float2 cbcr = lerp(ycc_c2.yz, ycc_c8.yz, saturate(res_amt * 0.60));
+
+            if (res_amt > 0.06) {
+                float q_c = lerp(0.008, 0.042, res_amt);
+                float q_y = lerp(0.004, 0.018, res_amt);
+                cbcr = round(cbcr / q_c) * q_c;
+                float y_quant = round(ycc_p.x / q_y) * q_y;
+                ycc_p.x = lerp(ycc_p.x, y_quant, saturate(res_amt * 0.55) * saturate(1.5 - ycc_p.x * 0.25));
+            }
+            pred.rgb = mosh_ycbcr_to_rgb(float3(ycc_p.x, cbcr.x, cbcr.y));
+        }
+
+        float refresh = saturate(g_refresh_rate);
+        bool intra = hash_block(tile + 197u, uint(g_pad1)) < refresh;
+        emit_mosh(gid.xy, (intra || refresh >= 1.0) ? c_curr : pred, c_curr);
         return;
     }
 

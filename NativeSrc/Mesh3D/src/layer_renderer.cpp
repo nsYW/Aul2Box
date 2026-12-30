@@ -18,7 +18,7 @@
 namespace mesh3d {
 using namespace DirectX;
 using Microsoft::WRL::ComPtr;
-bool collect_layer(FILTER_PROC_VIDEO*,ID3D11Texture2D*,const OBJECT_IMAGE_PARAM&,int,CAMERA_MODE,ID3D11Texture2D*,unsigned,OBJECT_HANDLE,bool,bool,const ScriptBatch*,unsigned,bool);
+bool collect_layer(FILTER_PROC_VIDEO*,ID3D11Texture2D*,const OBJECT_IMAGE_PARAM&,int,CAMERA_MODE,ID3D11Texture2D*,unsigned,OBJECT_HANDLE,bool,bool,const ScriptBatch*,unsigned,bool,bool);
 extern "C" bool Mesh3D_FinishStandardV1(FILTER_PROC_VIDEO*) noexcept;
 
 namespace {
@@ -84,38 +84,35 @@ bool ordered_cards(const ScriptBatch& batch,const Vertex* vertices) {
     return true;
 }
 
-// Use the identical near-plane guard and rounded, padded scissor as the
-// backdrop copy. Any common pixel (including an uncertain edge) takes the
-// per-fragment path instead. A folded quad can also overlap itself.
-bool separate_triangles(const ScriptBatch& batch,const XMFLOAT4X4& view,
-                        const XMFLOAT4X4& proj,UINT w,UINT h) {
-    D3D11_RECT boxes[128];
-    if (!batch.triangles || batch.count%3 || batch.count/3>std::size(boxes)) return false;
-    auto tri=batch;
-    tri.count=3;
-    for (unsigned i=0;i<batch.count/3;i++) {
-        if (batch.color) tri.data=static_cast<const VERTEX_COLOR*>(batch.data)+3*i;
-        else tri.data=static_cast<const VERTEX_TEXTURE*>(batch.data)+3*i;
-        const auto& a=boxes[i]=script_bounds(tri,view,proj,w,h);
-        for (unsigned j=0;j<i;j++) {
-            const auto& b=boxes[j];
-            if (a.left<b.right && b.left<a.right && a.top<b.bottom && b.top<a.bottom) return false;
-        }
-    }
-    return true;
-}
-
 bool ordered_cards(const ScriptBatch& batch) {
     return batch.color ? ordered_cards(batch,static_cast<const VERTEX_COLOR*>(batch.data)) :
                          ordered_cards(batch,static_cast<const VERTEX_TEXTURE*>(batch.data));
 }
 
-// Returning false terminates the *entire* remaining video chain. Verify the
-// position on every call so inserting a new filter after this one is safe.
+// Only cache explicit draw() ownership during a locked export. A terminal
+// pass must still check the remainder of the live chain on every callback.
 bool terminal(EDIT_SECTION* edit,const OBJECT_INFO& obj,int& mode,int64_t script_owner=0,bool explicit_draw=false) {
     if (!edit || !edit->get_effect_list || !edit->get_effect_type_flag ||
         !edit->get_effect_enable || !edit->get_effect_item_value || !edit->find_effect ||
         !obj.handle || !obj.effect_handle || obj.is_filter_object() || obj.num>1 || obj.effect_layer!=obj.layer) return false;
+    struct Ownership {
+        uint64_t epoch;
+        int64_t object, owner;
+        int layer, blend;
+    };
+    static thread_local Ownership draws[64]{};
+    auto& cached=draws[unsigned(obj.layer)%std::size(draws)];
+    const auto epoch=explicit_draw && script_owner && obj.id && edit->get_object_id &&
+        edit->get_object_id(obj.handle)==obj.id ? scene_output::output_generation() : 0;
+    if (epoch && cached.epoch==epoch && cached.object==obj.id && cached.owner==script_owner &&
+        cached.layer==obj.layer && obj.effect_id && edit->get_effect_id &&
+        edit->get_effect_id(obj.effect_handle)==obj.effect_id && edit->get_effect_name) {
+        const auto name=edit->get_effect_name(obj.effect_handle);
+        if (name && std::wstring_view(name)==L"GfxCore::Dispatch") {
+            mode=cached.blend;
+            return true;
+        }
+    }
     auto output=edit->find_effect(obj.handle,L"標準描画");
     if (!output || !edit->get_effect_enable(output)) return false;
     mode=parse_layer_blend(edit->get_effect_item_value(output,L"合成モード"));
@@ -156,7 +153,11 @@ bool terminal(EDIT_SECTION* edit,const OBJECT_INFO& obj,int& mode,int64_t script
         if (list[k]==caller) {
             // Script2 draw/drawpoly explicitly suppress later filters. The
             // zero-argument effect() remains the host's continuation.
-            if (script_owner && explicit_draw) return edit->get_effect_enable(caller);
+            if (script_owner && explicit_draw) {
+                if (!edit->get_effect_enable(caller)) return false;
+                if (epoch) cached={epoch,obj.id,script_owner,obj.layer,mode};
+                return true;
+            }
             found=true;
             continue;
         }
@@ -360,7 +361,7 @@ bool axial_camera(FILTER_PROC_VIDEO* v,OBJECT_HANDLE lens) {
 // A8 mask or a flat-to-camera clip. The bridge can supply that projected
 // image directly. A pair of camera cards must also share depth ordering.
 bool camera_clip_image(FILTER_PROC_VIDEO* v,OBJECT_HANDLE media,OBJECT_HANDLE bridge,
-                       bool nested,OBJECT_HANDLE& camera) {
+                       bool nested,OBJECT_HANDLE& camera,bool& tilted_pair,bool& queue_only) {
     if (!media || !bridge || !v->get_camera_control_object || !v->get_image_object ||
         !v->object->is_camera_target() || !v->edit->get_object_flag) return false;
     const auto& e=*v->edit;
@@ -383,27 +384,32 @@ bool camera_clip_image(FILTER_PROC_VIDEO* v,OBJECT_HANDLE media,OBJECT_HANDLE br
     if (lower && reads_previous(e,lower)) return false;
     const bool through=e.get_object_flag(media,Flag::CLIPPING_UPPER_OBJECT);
     const bool source=lower && e.get_object_flag(lower,Flag::CLIPPING_UPPER_OBJECT);
+    bool offset=false;
     auto planar=[&](OBJECT_HANDLE h) {
         OBJECT_IMAGE_PARAM p{};
-        return h && v->get_output_image_param(h,0,&p,sizeof(p)) && !p.rx && !p.ry &&
-               !p.z && !p.cz && p.sx && p.sy;
+        if (!h || !v->get_output_image_param(h,0,&p,sizeof(p)) || p.rx || p.ry ||
+            !std::isfinite(p.z) || p.cz || !p.sx || !p.sy) return false;
+        offset |= p.z!=0;
+        return true;
     };
     XMMATRIX matrix;
     if (!planar(media) || !planar(source ? lower : upper) || !v->get_group_matrix ||
         !v->get_group_matrix(&matrix) || !planar_clip_transform(matrix)) return false;
-    // When both links belong to the same camera the host projects the
-    // two cards into one depth pass. With an axial lens their common Z
-    // is exact. A tilted lens can reverse the order of filtered edge
-    // texels by a single ULP, so keep those links on the host together.
+    // An offset card needs both original transforms in the same depth pass.
     const bool pair=source ? e.get_object_flag(lower,Flag::ENABLE_CAMERA) :
         through && e.get_object_flag(upper,Flag::ENABLE_CAMERA);
+    if (offset && !pair) return false;
     if (pair) {
-        int blend=0;
+        int upper_blend=0,lower_blend=0;
         if (v->get_camera_mode()!=CAMERA_MODE::ON || !e.get_object_track_value ||
             !e.get_object_flag(source ? lower : upper,Flag::ENABLE_GROUP) ||
-            !scene_output::single_media(e,media,blend) || blend ||
-            !scene_output::single_media(e,source ? lower : upper,blend) || blend) return false;
-        if (!axial_camera(v,lens)) return false;
+            !scene_output::single_media(e,source ? media : upper,upper_blend) || upper_blend ||
+            !scene_output::single_media(e,source ? lower : media,lower_blend)) return false;
+        tilted_pair=!axial_camera(v,lens);
+        // Both callbacks must agree before the first card is written.
+        // Only the clipped card may read the sorted backdrop.
+        if (lower_blend && !(nested && tilted_pair)) return false;
+        queue_only=(offset && !(nested && tilted_pair)) || (!source && !through);
     }
     if (source) {
         if (through || (upper && marked(upper)) || e.get_object_flag(lower,Flag::CLIPPING_OBJECT) ||
@@ -421,7 +427,7 @@ bool camera_clip_image(FILTER_PROC_VIDEO* v,OBJECT_HANDLE media,OBJECT_HANDLE br
 // The host queues separate shadows outside group callbacks. Once another
 // plane is submitted to the private depth buffer it cannot be ordered
 // against that queue. Inspect the live camera range before the first draw.
-bool camera_has_media_shadow(FILTER_PROC_VIDEO& v,OBJECT_HANDLE camera) {
+bool camera_has_media_shadow(FILTER_PROC_VIDEO& v,OBJECT_HANDLE camera,bool& cutout) {
     const auto& e=*v.edit;
     const auto& s=*v.scene;
     const auto& o=*v.object;
@@ -431,13 +437,15 @@ bool camera_has_media_shadow(FILTER_PROC_VIDEO& v,OBJECT_HANDLE camera) {
     struct Check {
         int64_t render,camera,effect;
         int scene,origin,frame,last;
-        bool shadow;
+        bool shadow,cutout;
     };
     static thread_local Check memo{};
     if (id && s.rendering_id && o.effect_id && memo.render==s.rendering_id &&
         memo.camera==id && memo.effect==o.effect_id && memo.scene==s.id &&
-        memo.origin==s.origin_id && memo.frame==o.origin_frame && o.layer<=memo.last)
+        memo.origin==s.origin_id && memo.frame==o.origin_frame && o.layer<=memo.last) {
+        cutout=memo.cutout;
         return memo.shadow;
+    }
     const auto lens=e.find_effect(camera,L"カメラ制御");
     const int first=e.get_object_layer_frame(camera).layer+1;
     if (!lens || first<1 || first>o.layer) return false;
@@ -453,11 +461,16 @@ bool camera_has_media_shadow(FILTER_PROC_VIDEO& v,OBJECT_HANDLE camera) {
         (std::min)(last_clip_layer,clip_search_end(v,bounded));
     if (bounded) last=(std::min)(last,int(e.info->layer_max));
     bool shadow=false;
+    OBJECT_HANDLE pair[2]{};
+    unsigned media_count=0;
+
     for (int i=first;i<=last && !shadow;++i) {
         if (bounded && e.get_layer_enable && !e.get_layer_enable(i)) continue;
         auto h=v.get_image_object(i,0);
-        if (!h || !e.get_object_flag(h,OBJECT_FLAG_TYPE::ENABLE_CAMERA) ||
-            !e.find_effect(h,L"ドロップシャドウ")) continue;
+        if (!h || !e.get_object_flag(h,OBJECT_FLAG_TYPE::ENABLE_CAMERA)) continue;
+        if (media_count<2) pair[media_count]=h;
+        ++media_count;
+        if (!e.find_effect(h,L"ドロップシャドウ")) continue;
         EFFECT_HANDLE effects[128];
         const int n=e.get_effect_list(h,effects,128);
         for (int j=0;j<n && j<128;++j) {
@@ -468,11 +481,32 @@ bool camera_has_media_shadow(FILTER_PROC_VIDEO& v,OBJECT_HANDLE camera) {
             if (value && !std::strcmp(value,"1")) { shadow=true; break; }
         }
     }
-    memo={s.rendering_id,id,o.effect_id,s.id,s.origin_id,o.origin_frame,last,shadow};
+    // A depth-writing cutout uses coverage owned by the camera. Match
+    // its per-sample depth at crossings as well as coplanar cutout edges.
+    // Only share the SDK queue for a complete, isolated pair. Keep
+    // translucent-only and mixed 3D scenes on our fragment lists.
+    if (!shadow && !cutout && media_count==2 && v.get_output_image_param && v.draw_image && v.set_blend_mode) {
+        OBJECT_IMAGE_PARAM p[2]{};
+        int blends[2]{};
+        auto eligible=[&](int i) {
+            return e.get_object_flag(pair[i],OBJECT_FLAG_TYPE::ENABLE_GROUP) &&
+                !e.get_object_flag(pair[i],OBJECT_FLAG_TYPE::CLIPPING_OBJECT) &&
+                !e.get_object_flag(pair[i],OBJECT_FLAG_TYPE::CLIPPING_UPPER_OBJECT) &&
+                scene_output::eligible_media(e,pair[i],blends[i]) && blends[i]>=0 && blends[i]<=12 &&
+                v.get_output_image_param(pair[i],0,&p[i],sizeof(p[i])) && !p[i].cz &&
+                std::isfinite(p[i].z) && std::isfinite(p[i].rx) && std::isfinite(p[i].ry);
+        };
+        if (eligible(0) && eligible(1) && (p[0].alpha>=1.f || p[1].alpha>=1.f)) {
+            const bool tilted=p[0].rx || p[0].ry || p[1].rx || p[1].ry;
+            cutout=tilted ? !blends[0] && !blends[1] && (bounded || (layers>0 && layers<=65536-first)) :
+                            p[0].z==p[1].z;
+        }
+    }
+    memo={s.rendering_id,id,o.effect_id,s.id,s.origin_id,o.origin_frame,last,shadow,cutout};
     return shadow;
 }
 
-bool parallel_camera_parts(FILTER_PROC_VIDEO& video,OBJECT_HANDLE bridge) {
+bool parallel_camera_parts(FILTER_PROC_VIDEO& video,OBJECT_HANDLE bridge,bool& cutout) {
     auto group=video.get_group_control_object(0);
     if (!group || video.get_group_control_object(1)!=bridge) return false;
     XMMATRIX matrix;
@@ -484,18 +518,19 @@ bool parallel_camera_parts(FILTER_PROC_VIDEO& video,OBJECT_HANDLE bridge) {
     struct Check {
         int64_t render,group,effect;
         int scene,origin,frame;
-        bool valid;
+        bool valid,cutout;
     };
     static thread_local Check memo{};
     const auto& o=*video.object;
     const auto& s=*video.scene;
     const auto id=video.edit->get_object_id(group);
-    if (!id || !s.rendering_id || !o.effect_id) return scene_output::parallel_group_planes(video,group);
+    if (!id || !s.rendering_id || !o.effect_id) return scene_output::parallel_group_planes(video,group,cutout);
     if (memo.render!=s.rendering_id || memo.group!=id || memo.effect!=o.effect_id ||
         memo.scene!=s.id || memo.origin!=s.origin_id || memo.frame!=o.origin_frame) {
-        const bool valid=scene_output::parallel_group_planes(video,group);
-        memo={s.rendering_id,id,o.effect_id,s.id,s.origin_id,o.origin_frame,valid};
+        const bool valid=scene_output::parallel_group_planes(video,group,cutout);
+        memo={s.rendering_id,id,o.effect_id,s.id,s.origin_id,o.origin_frame,valid,cutout};
     }
+    cutout=memo.cutout;
     return memo.valid;
 }
 
@@ -520,7 +555,7 @@ OBJECT_HANDLE group_target(FILTER_PROC_VIDEO* v,int& blend,OBJECT_HANDLE& group,
         if (!e.get_object_flag) return nullptr;
         int below=o.layer;
         for (int depth=1;parent;++depth) {
-            if (depth>=15 || !group) return nullptr;
+            if (depth>o.layer || !group) return nullptr;
             const int layer=e.get_object_layer_frame(group).layer;
             if (layer<1 || layer>=below || !scene_output::image_group(e,group,&group_split,&group_shadow) ||
                 e.get_object_flag(group,OBJECT_FLAG_TYPE::CLIPPING_OBJECT) ||
@@ -637,7 +672,7 @@ thread_local PlaneRun plane_run;
 
 struct CameraDraw {
     unsigned blend;
-    bool force, continuation;
+    bool force, continuation, camera_order;
     const ScriptBatch* batch;
     unsigned billboard;
 };
@@ -664,12 +699,10 @@ bool render_layer(FILTER_PROC_VIDEO* video,bool grouped=false,int64_t script_own
         if (blend>12) return true;
     }
     const bool split=path.split;
-    // A separate drop shadow has no independent group callback. With
-    // a camera its deferred pass must stay behind its own media plane.
-    if (path.media_shadow && mode!=CAMERA_MODE::OFF) return true;
     if (path.flat_only && (nested || mode!=CAMERA_MODE::OFF || video->object->is_camera_target())) return true;
+    bool cutout=false;
     if (path.group_split && mode!=CAMERA_MODE::OFF &&
-        (path.group_shadow || blend || !parallel_camera_parts(*video,bridge))) return true;
+        (blend || !parallel_camera_parts(*video,bridge,cutout))) return true;
     OBJECT_HANDLE downstream=nullptr,camera=nullptr;
     auto* fb=video->get_framebuffer_texture2d();
     if (!fb) return true;
@@ -689,11 +722,35 @@ bool render_layer(FILTER_PROC_VIDEO* video,bool grouped=false,int64_t script_own
     // Never reconstruct an upper alpha from only a single split part.
     bool clipped=needs_host_clip(video,target,bridge,&mode,&downstream,&camera,isolated_alpha,nested);
     if (path.flat_only && (clipped || downstream)) return true;
-    if (clipped && mode!=CAMERA_MODE::OFF) {
-        if (!camera_clip_image(video,target,bridge,nested,camera)) return true;
+    bool tilted_pair=false, queue_only=false;
+    const bool camera_mask=clipped && mode!=CAMERA_MODE::OFF;
+    if (camera_mask) {
+        if (!camera_clip_image(video,target,bridge,nested,camera,tilted_pair,queue_only)) return true;
+        if (queue_only && (!grouped || split || blend || !video->draw_image)) return true;
         clipped=false;
     }
-    if (mode!=CAMERA_MODE::OFF && camera_has_media_shadow(*video,camera)) return true;
+    // Separate host shadows have already entered the camera queue when
+    // the group's output callback runs. Submit the matching object there
+    // too. draw_image's arguments are relative to the current pose, which
+    // includes the current part and its enclosing group. Never reapply p.
+    const bool shadow_queue=mode!=CAMERA_MODE::OFF &&
+        (path.group_shadow || path.media_shadow || (grouped && !camera_mask && !path.group_split && camera_has_media_shadow(*video,camera,cutout)));
+    // A new nested control can reorder an oblique parallel upper
+    // clip in the host queue on the cut frame. Keep both cards on the
+    // same private depth list throughout the shot. Dedicated masks
+    // and shadow participants still need that queue.
+    const bool local_pair=tilted_pair && nested && !queue_only;
+    const bool queue_clip=camera_mask && grouped && !split && !blend && video->draw_image && !local_pair;
+    if (shadow_queue || cutout || queue_clip) {
+        plane_run.last=-1;
+        if (!grouped || clipped || downstream || !video->draw_image ||
+            (blend && (!cutout || !video->set_blend_mode))) return true;
+        if (blend) video->set_blend_mode(static_cast<BLEND_MODE>(blend));
+        const bool sent=video->draw_image(nullptr,0,0,0,0,0,0,1,1,1,1);
+        if (blend) video->set_blend_mode(BLEND_MODE::NONE);
+        if (sent) return false;
+        if (shadow_queue || queue_only) return true;
+    }
     bool explicit_source=clipped && flat_clip_source(video,target,bridge);
     if (explicit_source && nested && inner_clip_groups(video,bridge,video->object->layer)<1) return true;
     if (clipped && !explicit_source &&
@@ -734,18 +791,43 @@ bool render_layer(FILTER_PROC_VIDEO* video,bool grouped=false,int64_t script_own
     if (!p.sx || !p.sy || p.alpha<=0) return true;
     p.alpha=std::min(p.alpha,1.f);
     if (mode!=CAMERA_MODE::OFF) {
+        // The SDK can switch winners inside a common plane. Only request
+        // that raster order explicitly. Ordinary scripts keep stable ties.
+        if (draw && draw->camera_order && draw->batch && blend && !draw->continuation && !draw->billboard &&
+            !draw->batch->cull && !draw->batch->sampler && video->draw_poly && video->set_blend_mode) {
+            const auto& b=*draw->batch;
+            const auto z=[&](unsigned i) { return b.color ? static_cast<const VERTEX_COLOR*>(b.data)[i].z :
+                static_cast<const VERTEX_TEXTURE*>(b.data)[i].z; };
+            bool tie=b.count>(b.triangles ? 3u : 4u);
+            for (unsigned i=1; tie && i<b.count; ++i) tie=z(i)==z(0);
+            if (tie) {
+                const auto kind=b.color ? (b.triangles ? VERTEX_TYPE::TRIANGLE_COLOR : VERTEX_TYPE::QUAD_COLOR) :
+                    (b.triangles ? VERTEX_TYPE::TRIANGLE_TEXTURE : VERTEX_TYPE::QUAD_TEXTURE);
+                video->set_blend_mode(static_cast<BLEND_MODE>(blend));
+                bool sent=video->draw_poly(kind,b.data,int(b.count),nullptr);
+                video->set_blend_mode(BLEND_MODE::NONE);
+                if (sent) { plane_run.last=-1; return false; }
+            }
+        }
         // Only continue the same layer after the owning Script2 object
         // has actually drawn. ScenePass still checks the render and target.
         const int previous=grouped ? plane_run.advance(video,split)
                            : draw && draw->continuation ? video->object->layer : -1;
         if (blend) plane_run.last=-1;
         if (!collect_layer(video,source,p,previous,mode,fb,unsigned(blend),camera,split,
-                           nested,draw ? draw->batch : nullptr,draw ? draw->billboard : 0,draw!=nullptr)) return true;
+                           nested,draw ? draw->batch : nullptr,draw ? draw->billboard : 0,draw!=nullptr,tilted_pair)) return true;
     } else {
         XMMATRIX group=XMMatrixIdentity();
         if (video->object->is_group_target() && (!video->get_group_matrix ||
             !video->get_group_matrix(&group) || XMMatrixIsNaN(group) || XMMatrixIsInfinite(group))) return true;
         if (supplies_clip && !(nested ? planar_clip_transform(group) : XMMatrixIsIdentity(group))) return true;
+        // Match the SDK's subpixel grid at oblique edges. This resource
+        // already has the group pose, so the submission is relative identity.
+        // A rejected submission leaves the D3D path available.
+        if (grouped && !poly && !split && !blend && !mask.texture && video->draw_image &&
+            !p.rx && !p.ry && !p.z && !p.cz && planar_clip_transform(group) &&
+            (std::remainder(p.rz,90.f)!=0 || nested) &&
+            video->draw_image(nullptr,0,0,0,0,0,0,1,1,1,1)) return false;
         // The script caller uses its original vertices and source. Validate
         // all drawing conditions before releasing the pose, with no writes.
         if (poly) {
@@ -812,9 +894,14 @@ static bool submit_script(FILTER_PROC_VIDEO* video,int64_t owner,OBJECT_IMAGE_PA
     const auto& e=*video->edit;
     if (video->object->is_group_target() && video->get_group_control_object &&
         e.find_effect && video->object->handle) {
-        for (int depth=0;depth<16;++depth) {
+        int below=video->object->layer;
+        if (below<1 || below>last_clip_layer || !e.get_object_layer_frame) return true;
+        for (int depth=0;depth<video->object->layer;++depth) {
             auto group=video->get_group_control_object(depth);
             if (!group) break;
+            const int layer=e.get_object_layer_frame(group).layer;
+            if (layer<0 || layer>=below) return true;
+            below=layer;
             auto out=e.find_effect(group,scene_output::output);
             if (!out || !scene_output::is_bridge(e,group,out)) continue;
             int unused=0;
@@ -844,11 +931,11 @@ extern "C" bool Mesh3D_DrawScriptCameraV1(FILTER_PROC_VIDEO* video,int64_t owner
                                              const void* data,unsigned count,unsigned sampler) noexcept {
     static_assert(sizeof(VERTEX_COLOR)==28 && sizeof(VERTEX_TEXTURE)==24);
     const ScriptBatch batch{data,count,sampler,(flags&4)!=0,(flags&8)!=0,(flags&16)!=0};
-    if (blend>12 || flags>127 || sampler>5) return false;
+    if (blend>12 || flags>255 || sampler>5) return false;
     if (data) {
         if (!count || count%(batch.triangles ? 3 : 4) || count>(batch.triangles ? 65535u : 16384u)) return false;
-    } else if (count || (flags&28u) || sampler>1) return false;
-    const CameraDraw draw{blend,(flags&1)!=0,(flags&2)!=0,data ? &batch : nullptr,flags>>5};
+    } else if (count || (flags&156u) || sampler>1) return false;
+    const CameraDraw draw{blend,(flags&1)!=0,(flags&2)!=0,(flags&128)!=0,data ? &batch : nullptr,(flags>>5)&3u};
     return !submit_script(video,owner,nullptr,nullptr,nullptr,&draw);
 }
 
@@ -904,7 +991,11 @@ struct GpuRenderer::LayerPipeline {
         ComPtr<ID3D11Buffer> vertices,indices;
         ComPtr<ID3D11SamplerState> samplers[6];
         ComPtr<ID3D11RasterizerState> backface;
-        UINT bytes=0;
+        // An effect often draws the same vertices across frames with
+        // different textures and blend constants. Keep a bounded copy of
+        // just the last small batch, never the caller's memory or SRV.
+        std::array<unsigned char,1024> recent{};
+        UINT bytes=0, cursor=0, recent_size=0, recent_offset=0;
 
         bool prepare(ID3D11Device* d,const ScriptBatch& batch,UINT needed) {
             if (!vs && FAILED(d->CreateVertexShader(g_script_camera_vs_dxbc,sizeof(g_script_camera_vs_dxbc),
@@ -925,12 +1016,13 @@ struct GpuRenderer::LayerPipeline {
                 bd.BindFlags=D3D11_BIND_VERTEX_BUFFER;
                 bd.Usage=D3D11_USAGE_DYNAMIC;
                 bd.CPUAccessFlags=D3D11_CPU_ACCESS_WRITE;
-                bd.ByteWidth=4096;
+                bd.ByteWidth=65536;
                 while (bd.ByteWidth<needed) bd.ByteWidth*=2;
                 ComPtr<ID3D11Buffer> replacement;
                 if (FAILED(d->CreateBuffer(&bd,nullptr,&replacement))) return false;
                 vertices=std::move(replacement);
                 bytes=bd.ByteWidth;
+                cursor=recent_size=0;
             }
             if (!batch.triangles && !indices) {
                 std::array<uint16_t,4096*6> list;
@@ -967,16 +1059,29 @@ struct GpuRenderer::LayerPipeline {
 
         bool draw(ID3D11Device* d,ID3D11DeviceContext* ctx,const ScriptBatch& batch,
                   ID3D11Buffer* params,ID3D11ShaderResourceView* image,ID3D11RasterizerState* raster,
-                  ID3D11ShaderResourceView* background=nullptr,bool ordered=false) {
+                  ID3D11ShaderResourceView* background=nullptr,const Constants* order=nullptr,
+                  UINT width=0,UINT height=0) {
             const UINT stride=batch.color ? sizeof(VERTEX_COLOR) : sizeof(VERTEX_TEXTURE);
-            const UINT offset=0, size=batch.count*stride;
+            const UINT size=batch.count*stride;
+            if (!size || !batch.data) return false;
             if (!prepare(d,batch,size)) return false;
             if (background && !blend_ps && FAILED(d->CreatePixelShader(g_script_camera_blend_dxbc,
                     sizeof(g_script_camera_blend_dxbc),nullptr,&blend_ps))) return false;
-            D3D11_MAPPED_SUBRESOURCE mapped{};
-            if (FAILED(ctx->Map(vertices.Get(),0,D3D11_MAP_WRITE_DISCARD,0,&mapped))) return false;
-            std::memcpy(mapped.pData,batch.data,size);
-            ctx->Unmap(vertices.Get(),0);
+            UINT offset=recent_offset;
+            if (size!=recent_size || std::memcmp(recent.data(),batch.data,size)!=0) {
+                // Never overwrite a referenced range. Renaming is needed
+                // only on wrapping the stream or replacing its buffer.
+                offset=size<=bytes-cursor ? cursor : 0;
+                D3D11_MAPPED_SUBRESOURCE mapped{};
+                const auto write=offset ? D3D11_MAP_WRITE_NO_OVERWRITE : D3D11_MAP_WRITE_DISCARD;
+                if (FAILED(ctx->Map(vertices.Get(),0,write,0,&mapped))) return false;
+                std::memcpy(static_cast<unsigned char*>(mapped.pData)+offset,batch.data,size);
+                ctx->Unmap(vertices.Get(),0);
+                cursor=(offset+size+15u)&~15u;
+                recent_size=size<=recent.size() ? size : 0;
+                if (recent_size) std::memcpy(recent.data(),batch.data,size);
+                recent_offset=offset;
+            }
             ctx->RSSetState(batch.cull ? backface.Get() : raster);
             ctx->IASetInputLayout(layouts[batch.color].Get());
             ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -988,17 +1093,13 @@ struct GpuRenderer::LayerPipeline {
             ctx->PSSetSamplers(0,1,samplers[batch.sampler].GetAddressOf());
             ID3D11ShaderResourceView* sources[]={image,background};
             ctx->PSSetShaderResources(0,2,sources);
-            // Allocate all nodes for one triangle before the next so an
-            // equal-depth sample has a stable draw-order tie breaker.
-            if (batch.triangles) {
-                if (ordered) for (UINT i=0; i<batch.count; i+=3) ctx->Draw(3,i);
-                else ctx->Draw(batch.count,0);
-            }
-            else {
-                ctx->IASetIndexBuffer(indices.Get(),DXGI_FORMAT_R16_UINT,0);
-                if (ordered) for (UINT i=0; i<batch.count/4*6; i+=3) ctx->DrawIndexed(3,i,0);
-                else ctx->DrawIndexed(batch.count/4*6,0,0);
-            }
+            if (!batch.triangles) ctx->IASetIndexBuffer(indices.Get(),DXGI_FORMAT_R16_UINT,0);
+            auto emit=[&](UINT first,UINT count) {
+                if (batch.triangles) ctx->Draw(count,first);
+                else ctx->DrawIndexed(count,first,0);
+            };
+            if (order) ordered_runs(batch,order->view,order->projection,width,height,emit);
+            else emit(0,batch.triangles ? batch.count : batch.count/4*6);
             ID3D11ShaderResourceView* none[2]{};
             ctx->PSSetShaderResources(0,2,none);
             return true;
@@ -1141,7 +1242,7 @@ bool GpuRenderer::draw_layer(ID3D11Texture2D* src,ID3D11Texture2D* dst,
         // need no map, GPU synchronization or re-upload. The comparison
         // includes image size, mask, projection, opacity and blend flags.
         LayerPipeline::PoseSlot* selected=nullptr;
-        if (!camera && !projected) {
+        if (!camera) {
             for (unsigned i=0;i<pipe.pose_count;++i) {
                 auto& slot=pipe.poses[i];
                 if (slot.buffer && !std::memcmp(&slot.data,&cb,sizeof(cb))) {
@@ -1242,14 +1343,26 @@ bool GpuRenderer::draw_layer(ID3D11Texture2D* src,ID3D11Texture2D* dst,
         if (projected && projected->script_batch) {
             const auto& batch=*projected->script_batch;
             cb.blend=(batch.color ? 0x04000000u : 0u) | projected->media_blend;
-            if (projected->media_blend) {
+            // A special blend starts its own empty list. Consecutive MSAA
+            // slots can carry submission order independently of allocation.
+            const bool primitive_order=projected->media_blend && m_msaa_samples>=2 &&
+                                       batch.count/(batch.triangles ? 3u : 2u)>32;
+            if (primitive_order) cb.blend|=0x02000000u;
+            {
                 const auto& b=m_plane_clip;
                 cb.maskX={float(b.left),float(b.top),float(b.right),float(b.bottom)};
+                // maskY holds scissor bounds in direct blends. Only the
+                // point sampler in the gather path passes viewport dimensions.
+                if (batch.sampler==5 && !batch.color) {
+                    cb.blend|=0x01000000u;
+                    cb.maskY={camera->width,camera->height,0,0};
+                }
             }
             if (!upload()) return false;
             if (projected->media_blend) ctx->PSSetShaderResources(2,1,m_backdrop_srv.GetAddressOf());
             const bool ok=pipe.script.draw(device.Get(),ctx,batch,active_cb,srv.Get(),pipe.raster.Get(),
-                                           nullptr,projected->media_blend!=0 || ordered_script_batch(batch));
+                                           nullptr,!primitive_order && (projected->media_blend || ordered_script_batch(batch)) ?
+                                           &cb : nullptr,m_rt_width,m_rt_height);
             if (projected->media_blend) {
                 ID3D11ShaderResourceView* empty=nullptr;
                 ctx->PSSetShaderResources(2,1,&empty);
@@ -1336,13 +1449,19 @@ bool GpuRenderer::draw_layer(ID3D11Texture2D* src,ID3D11Texture2D* dst,
         const auto* aim=req.cam_target;
         const auto eyePos=XMVectorSet(eye[0],eye[1],eye[2],1);
         const auto targetPos=XMVectorSet(aim[0],aim[1],aim[2],1);
+        const bool sorted_blend=custom && req.media_blend;
         const auto view=editing ? XMLoadFloat4x4(&req.editor.matrix) :
+            sorted_blend && !custom->color && req.use_explicit_cam ? camera::texture_view(eye,aim,req.cam_roll_deg) :
             camera::roll(camera::look_at(eyePos,targetPos),req.cam_roll_deg);
         const auto model=XMMatrixScaling(1.f/256,-1.f/256,-1.f/256)*XMLoadFloat4x4(&req.group_matrix);
         const auto pose=model*view;
         if (XMMatrixIsNaN(pose) || XMMatrixIsInfinite(pose) || !(fov>0 && fov<XM_PI)) return false;
         XMStoreFloat4x4(&cb.view,pose);
         XMStoreFloat4x4(&cb.projection,XMMatrixPerspectiveFovRH(fov,w/h,250.f,.08f));
+        if (sorted_blend && focal>0) {
+            cb.projection._11=2.f*focal/w;
+            cb.projection._22=2.f*focal/h;
+        }
         XMFLOAT4X4 basis;
         XMStoreFloat4x4(&basis,XMMatrixTranspose(view));
         cb.depth_eq=media_equation(req.media_support_plane,basis.m,cb.projection,w,h);
@@ -1355,7 +1474,7 @@ bool GpuRenderer::draw_layer(ID3D11Texture2D* src,ID3D11Texture2D* dst,
             // primitives in submission order. Varying depths still need
             // the sorted gather unless the projections are disjoint.
             if (req.media_blend) {
-                if (!separate_triangles(*custom,cb.view,cb.projection,out.Width,out.Height)) return false;
+                if (!disjoint_script_faces(*custom,cb.view,cb.projection,out.Width,out.Height)) return false;
             } else if (!cb.depth_eq.w && custom->count>(custom->triangles ? 3u : 4u) &&
                        (cb.view._13!=0 || cb.view._23!=0) && !ordered_cards(*custom)) return false;
             needs_backdrop=true;

@@ -30,6 +30,7 @@
 #include "plugin2.h"
 #include "fluid_vorticity_proj_dxbc.hpp"
 #include "../../PublicSDK/gfxcore_render.hpp"
+#include "../src/particle_animation.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -126,6 +127,7 @@ void mock_reg_clear_cache(void (*fn)(EDIT_SECTION*)) {
 struct MockModCall {
     std::vector<double> num_args;
     std::vector<float>  array_arg;
+    std::vector<int>    token_args;
     int                 array_arg_index = -1;
     std::string shader_name;
     std::string shader_src="object";
@@ -154,6 +156,7 @@ bool mock_get_param_boolean(int idx) {
     return mock_get_param_int(idx) != 0;
 }
 int mock_get_param_array_num(int idx) {
+    if (idx == 0 && !g_call.token_args.empty()) return int(g_call.token_args.size());
     if (idx==9) return int(g_call.steps.size());
     if (!g_call.shader_name.empty() && idx==2) return 1;
     if (idx == g_call.array_arg_index) return static_cast<int>(g_call.array_arg.size());
@@ -192,6 +195,7 @@ SCRIPT_MODULE_PARAM make_mock_mod_param() {
     p.get_param_boolean       = &mock_get_param_boolean;
     p.get_param_array_num     = &mock_get_param_array_num;
     p.get_param_array_double  = &mock_get_param_array_double;
+    p.get_param_array_int     = [](int idx, int k) { return idx == 0 ? g_call.token_args.at(k) : 0; };
     p.get_param_type          = &mock_get_param_type;
     p.push_result_int         = &mock_push_result_int;
     p.push_result_boolean     = &mock_push_result_boolean;
@@ -989,9 +993,9 @@ void check_sprites(FILTER_PLUGIN_TABLE* filter,FILTER_PROC_VIDEO video,
         return !std::wcscmp(src,L"object") &&
             ((type==VERTEX_TYPE::QUAD_TEXTURE && n==8) || (type==VERTEX_TYPE::TRIANGLE_TEXTURE && n==3));
     };
-    auto run=[&](int mode,const std::vector<float>& values,int kind=0,int blend=0) {
+    auto run=[&](int mode,const std::vector<float>& values,int kind=0,int blend=0,int owner=0) {
         g_call=MockModCall{};
-        g_call.num_args={double(mode),0,kW,kH,double(kind),0,double(blend)};
+        g_call.num_args={double(mode),0,kW,kH,double(kind),double(owner),double(blend)};
         g_call.array_arg_index=1;
         g_call.array_arg=values;
         prepare(&params);
@@ -1015,6 +1019,17 @@ void check_sprites(FILTER_PLUGIN_TABLE* filter,FILTER_PROC_VIDEO video,
     CHECK(run(9,bad)==0,"Invalid sprite positions are rejected");
     CHECK(run(15,quads)==0 && run(15,quads,1)==0,
           "Framebuffer polygons cannot be routed to an offscreen destination or anonymous owner");
+    std::vector<float> repeated(quads.begin(),quads.begin()+24);
+    CHECK(run(95,repeated,0,0,1)==0,"Translated draws require at least one XYZ origin");
+    repeated.insert(repeated.end(),{0,0,0, 100,0,0});
+    CHECK(run(95,repeated,0,0,1)==2 && !host_calls,"Valid instances retain the original ownership check");
+    repeated[27]=1.e6f;
+    CHECK(run(95,repeated,0,0,1)==0,"Expanded positions stay inside the normal vertex bounds");
+    repeated[27]=std::numeric_limits<float>::quiet_NaN();
+    CHECK(run(95,repeated,0,0,1)==0,"Non-finite instance origins are rejected");
+    repeated.resize(24+3*4097);
+    CHECK(run(95,repeated,0,0,1)==0 && run(89,repeated,0,0,1)==0,
+          "Reject oversized or offscreen translations");
     CHECK(run(14,{})==0 && run(14,{0,0,0,0,1,1,0,0,0})==0 &&
           run(14,{1.5f,0,0,0,1,1,0,0,0})==0 && run(14,{1,0,0,-1024,1,1,0,0,0})==0 &&
           run(14,{1,0,0,0,1,2,0,0,0})==0 && run(14,{1,0,0,0,1,1,0,0,0},1)==0,
@@ -1128,7 +1143,7 @@ void check_sprites(FILTER_PLUGIN_TABLE* filter,FILTER_PROC_VIDEO video,
           "Image failure never replays as a clamped polygon");
     target=saved_target;
     caps(&params);
-    CHECK(g_call.res_table_int["sprite_draws"]==7 && g_call.res_table_int["sprite_fallbacks"]==6,
+    CHECK(g_call.res_table_int["sprite_draws"]==7 && g_call.res_table_int["sprite_fallbacks"]==7,
           "Cumulative sprite counters distinguish native batches from host attempts");
     CHECK(run(19,quads)==0 && run(19,quads,1,1)==0 && run(19,quads,0,18)==0 &&
           run(29,quads,0,1)==0 && run(12,std::vector<float>(65538*6))==0,
@@ -1174,6 +1189,19 @@ void check_sprites(FILTER_PLUGIN_TABLE* filter,FILTER_PROC_VIDEO video,
 }
 
 int wmain(int argc, wchar_t** argv) {
+    {
+        using gfxcore::particle_animation::import_line;
+        bool changed=false;
+        std::string out;
+        CHECK(import_line("--dialog:Pair,local offset={1,-2};Speed,local speed=1.2;",out,changed) &&
+              import_line("--value@scale:Scale,{1,2}",out,changed) &&
+              import_line("obj.ox=offset[1]*scale[2]",out,changed) && changed &&
+              out=="--value@offset:,{1,-2}\n--value@speed:,1.2\n--value@scale:,{1,2}\nobj.ox=offset[1]*scale[2]\n",
+              "particle table controls preserve numeric fields, not labels");
+        CHECK(!import_line("--dialog:Pair,local offset={obj.time,3};",out,changed) &&
+              !import_line("--value@scale:Scale,callback()",out,changed),
+              "particle table defaults reject expressions");
+    }
     const wchar_t* dll_path = (argc >= 2) ? argv[1] : L"GfxCore.aux2";
     std::wprintf(L"=== GfxCore.aux2 Live D3D11 Verification Harness ===\n");
     std::wprintf(L"Target DLL: %ls\n", dll_path);
@@ -1275,12 +1303,13 @@ int wmain(int argc, wchar_t** argv) {
         g_call = MockModCall{};
         fn_caps(&mp);
         CHECK(g_call.res_table_int["shader_count"] == 17 &&
+              g_call.res_table_int["has_cinematic_chain"] == 1 &&
               g_call.res_table_int["render_api"] == 1 &&
-              g_call.res_table_int["script_shader_count"] == 356 &&
+              g_call.res_table_int["script_shader_count"] == 384 &&
               g_call.res_table_int["max_vram_mb"] == 256 &&
               g_call.res_table_int["has_hidemenu"] == 1 &&
               g_call.res_table_int["zero_copy_hdr"] == 1,
-              "get_capabilities() reports 17 built-in and 356 script shaders, 256MB VRAM cap, hidemenu=1, zero_copy_hdr=1");
+              "get_capabilities() reports 17 built-in and 384 script shaders, 256MB VRAM cap, hidemenu=1, zero_copy_hdr=1");
     }
 
     // Verify exposed Film Halation & Film Stock UI controls on GfxCore HDR Cinematic Post
@@ -1423,6 +1452,22 @@ int wmain(int argc, wchar_t** argv) {
             status(&params);
             return g_call.res_int;
         };
+        auto visibility=[&](float x,float mode,float inverse,float amount) {
+            std::vector<Pixel4f> matte(kW*kH,{0,0,0,0});
+            for(unsigned y=0;y<kH;++y) for(unsigned u=0;u<kW/2;++u)
+                matte[y*kW+u]={.25f,.25f,.25f,1};
+            upload_fp16(raw_ctx,hdr_tex.Get(),matte);
+            if(run("aul2_lens_visibility","object",{x,.5f,.125f,.125f,mode,1,inverse,amount,1,0,1,0},0)!=1)
+                return -1.f;
+            return readback_fp16(raw_ctx,hdr_tex.Get(),staging_tex.Get())[0].r;
+        };
+        CHECK(visibility(.25f,1,0,1)==0 && visibility(.75f,1,0,1)==1 &&
+              std::abs(visibility(.5f,1,0,1)-.5f)<.05f &&
+              visibility(.25f,1,1,1)==1 && visibility(.25f,1,0,.5f)==.5f &&
+              std::abs(visibility(.25f,2,0,1)-.75f)<.001f,
+              "Lens occlusion follows the light, including edge, inverse, strength and luma");
+        CHECK(visibility(.25f,4,0,1)==1 && visibility(.25f,4,1,1)==1 &&
+              visibility(.25f,5,0,-1)==1.25f,"Missing camera depth stays visible and luma can amplify");
         upload_fp16(raw_ctx,hdr_tex.Get(),make_hdr_test_scene(false));
         CHECK(run("jfa_seed","object",{128,128,.5f,0},0,{},3,12.25)==0,"Invalid script owner rejected");
         CHECK(run("jfa_seed","object",{128,128,.5f,0},0,{},3,42)==1,"Final shader can run without Mesh3D");
@@ -1484,7 +1529,7 @@ int wmain(int argc, wchar_t** argv) {
             while (pixelCount+computeCount<512 && api->shader_name(pixelCount+computeCount,&stage)) {
                 if (stage) ++computeCount; else ++pixelCount;
             }
-            CHECK(pixelCount==341 && computeCount==15,"Entire precompiled shader library accessible by API");
+            CHECK(pixelCount==369 && computeCount==15,"Entire precompiled shader library accessible by API");
             auto* src=hdr_tex.Get();
             float values[]={128,128,.5f,0};
             GfxCorePassV1 raw{sizeof(GfxCorePassV1),5,"jfa_seed",src,&src,values,1,4,0,0};
@@ -1558,6 +1603,26 @@ int wmain(int argc, wchar_t** argv) {
                       "Direct compute output preserves FP16 results, high-slot alias and source");
                 ID3D11ShaderResourceView* none=nullptr;
                 raw_ctx->PSSetShaderResources(127,1,&none);
+                // The text velocity pass reads the original and the displaced
+                // image while replacing the original. All values are exact FP16.
+                ID3D11Texture2D* inputs[]={src,destination.Get()};
+                const std::vector<Pixel4f> base(kW*kH,{.25f,0.f,.125f,.5f});
+                const std::vector<Pixel4f> shifted(kW*kH,{.75f,1.f,.375f,1.f});
+                upload_fp16(raw_ctx,destination.Get(),shifted);
+                bool velocity_ok=true;
+                for (float strength : {-.5f,.25f,1.5f}) {
+                    upload_fp16(raw_ctx,src,base);
+                    float mix[]={strength,0,0,0};
+                    GfxCorePassV1 velocity{sizeof(GfxCorePassV1),5,"ps_ta_velocity_mix",src,inputs,mix,2,4,0,0};
+                    if (!api->run_shader(&velocity)) { velocity_ok=false; break; }
+                    const auto pixels=readback_fp16(raw_ctx,src,staging_tex.Get());
+                    const float t=std::clamp(strength,0.f,1.f);
+                    velocity_ok=velocity_ok && pixels.size()==base.size();
+                    for (const auto& v : pixels)
+                        velocity_ok=velocity_ok && v.r==.25f+.5f*t && v.g==t &&
+                            v.b==.125f+.25f*t && v.a==.5f+.5f*t;
+                }
+                CHECK(velocity_ok,"Text velocity mixes both inputs and clamps strength across all FP16 channels");
             }
         }
         UINT vn=1;
@@ -2019,6 +2084,108 @@ int wmain(int argc, wchar_t** argv) {
         auto st_post  = analyze_output(out_post, base_scene);
         CHECK(st_post.non_finite_count == 0 && st_post.diff_from_orig > 0.05,
               "Direct filter 'GfxCore HDR Cinematic Post' produced finite HDR output");
+
+        // Compare the direct, two-filter reference to the one-submission script
+        // route on every channel. Include zero controls, non-white tints,
+        // separated/shared halation resources, moving grain and no bloom.
+        auto fn_rc = find_mod_fn(L"prepare_radiance_cascades");
+        auto fn_post = find_mod_fn(L"prepare_agx_spectral");
+        auto fn_chain = find_mod_fn(L"prepare_chain");
+        CHECK(fn_rc && fn_post && fn_chain, "Resolved GI and cinematic chain preparation");
+        auto track = [](FILTER_PLUGIN_TABLE* f, int i) -> double& {
+            return static_cast<FILTER_ITEM_TRACK*>(f->items[i])->value;
+        };
+        auto color = [](FILTER_PLUGIN_TABLE* f, int i) -> FILTER_ITEM_COLOR::VALUE& {
+            return static_cast<FILTER_ITEM_COLOR*>(f->items[i])->value;
+        };
+        auto select_item = [](FILTER_PLUGIN_TABLE* f, int i) -> int& {
+            return static_cast<FILTER_ITEM_SELECT*>(f->items[i])->value;
+        };
+        for (int variant = 0; variant < 3; ++variant) {
+            if (variant == 1) {
+                track(f_rc, 0) = 0.94; track(f_rc, 1) = 3.75;
+                track(f_rc, 2) = 3; track(f_rc, 3) = 4.5;
+                track(f_rc, 4) = 0; track(f_rc, 5) = 0.4;
+                color(f_rc, 6).code = 0xac5be2; track(f_rc, 7) = 0.75;
+                track(f_post, 0) = 1.23; track(f_post, 1) = 0.25; track(f_post, 2) = 1.65;
+                track(f_post, 3) = 0.73; track(f_post, 4) = 0.25; track(f_post, 5) = 1.65;
+                color(f_post, 6).code = 0x1a7bd6; select_item(f_post, 7) = 2;
+                track(f_post, 8) = 0.77; track(f_post, 9) = 0.027; track(f_post, 10) = -1.15;
+                track(f_post, 11) = 0.86; track(f_post, 12) = 1.15;
+                track(f_post, 13) = 0.65; track(f_post, 14) = 0.075; select_item(f_post, 15) = 3;
+                track(f_post, 16) = 0; track(f_post, 17) = 0.25;
+            } else if (variant == 2) {
+                track(f_rc, 7) = 0; track(f_post, 0) = 0;
+                select_item(f_post, 7) = 0; select_item(f_post, 15) = 0;
+            }
+            obj.frame = 5 + 12 * variant;
+            upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+            CHECK(f_rc->func_proc_video(&fpv) && f_post->func_proc_video(&fpv), "Direct GI then film reference");
+            const auto reference = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            auto render_chain = [&] {
+                const auto sky = color(f_rc, 6), tint = color(f_post, 6);
+                g_call = MockModCall{};
+                g_call.num_args = {track(f_rc, 2), track(f_rc, 3), track(f_rc, 0), track(f_rc, 1), track(f_rc, 4),
+                    sky.r/255., sky.g/255., sky.b/255., track(f_rc, 5), track(f_rc, 7)};
+                fn_rc(&mp);
+                const int t1 = g_call.res_int;
+                g_call = MockModCall{};
+                g_call.num_args = {track(f_post, 16), track(f_post, 17), track(f_post, 10), double(select_item(f_post, 15)),
+                    track(f_post, 9), track(f_post, 13), track(f_post, 14), track(f_post, 11), track(f_post, 12),
+                    track(f_post, 3), 0.55, track(f_post, 4), track(f_post, 5), tint.r/255., tint.g/255., tint.b/255.,
+                    double(select_item(f_post, 7)), track(f_post, 8), track(f_post, 0), track(f_post, 1), track(f_post, 2)};
+                fn_post(&mp);
+                const int t2 = g_call.res_int;
+                g_call = MockModCall{};
+                g_call.array_arg_index = 0;
+                g_call.token_args = {t1, t2};
+                fn_chain(&mp);
+                return t1 > 0 && t2 > 0 && g_call.res_int > 0 && dispatch_token(g_call.res_int, obj.frame);
+            };
+            upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+            CHECK(render_chain(),
+                  "Single submission for GI and film");
+            const auto output = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            CHECK(analyze_output(output, base_scene).non_finite_count == 0 &&
+                  std::memcmp(output.data(), reference.data(), output.size() * sizeof(Pixel4f)) == 0,
+                  "Chained GI and film match the direct filters exactly, including FP16 alpha");
+            if (variant == 0) {
+                // Alternate the order to limit warm-up bias. Time to the same
+                // staging fence for both paths, excluding CPU pixel conversion.
+                ComPtr<ID3D11Texture2D> original;
+                D3D11_TEXTURE2D_DESC desc{};
+                hdr_tex->GetDesc(&desc);
+                const bool ready = SUCCEEDED(raw_dev->CreateTexture2D(&desc, nullptr, original.GetAddressOf()));
+                CHECK(ready, "Allocated benchmark source for GI and film");
+                if (!ready) continue;
+                upload_fp16(raw_ctx, original.Get(), base_scene);
+                bool valid = true;
+                std::vector<double> samples[2];
+                constexpr int frames = 12;
+                for (int round = 0; round < 8; ++round) {
+                    for (int run = 0; run < 2; ++run) {
+                        int mode = run ^ (round & 1);
+                        const auto start = std::chrono::steady_clock::now();
+                        for (int i = 0; i < frames; ++i) {
+                            obj.frame = i + 20;
+                            raw_ctx->CopyResource(hdr_tex.Get(), original.Get());
+                            valid &= mode ? render_chain() : (f_rc->func_proc_video(&fpv) && f_post->func_proc_video(&fpv));
+                        }
+                        raw_ctx->CopyResource(staging_tex.Get(), hdr_tex.Get());
+                        D3D11_MAPPED_SUBRESOURCE map{};
+                        if (SUCCEEDED(raw_ctx->Map(staging_tex.Get(), 0, D3D11_MAP_READ, 0, &map))) {
+                            raw_ctx->Unmap(staging_tex.Get(), 0);
+                        } else valid = false;
+                        const auto dt = std::chrono::steady_clock::now() - start;
+                        if (round) samples[mode].push_back(std::chrono::duration<double, std::milli>(dt).count()/frames);
+                    }
+                }
+                CHECK(valid, "Completed alternating direct and chained GI and film samples");
+                for (auto& series : samples) std::sort(series.begin(), series.end());
+                std::printf("  [BENCH] GI and film 128x128, median of 7 x 12 frames: direct %.4f, chain %.4f ms/frame\n",
+                    samples[0][3], samples[1][3]);
+            }
+        }
     }
 
     {

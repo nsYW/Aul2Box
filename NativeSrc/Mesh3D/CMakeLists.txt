@@ -45,7 +45,9 @@ aul2_compile_hlsl(Mesh3D shaders/msaa_resolve_cs.hlsl cs_5_0 cs_resolve_min_dept
 aul2_compile_hlsl(Mesh3D shaders/xegtao_cs.hlsl       cs_5_0 cs_xegtao_main             g_xegtao_main_cs_dxbc   xegtao_main_cs_dxbc.hpp)
 aul2_compile_hlsl(Mesh3D shaders/xegtao_cs.hlsl       cs_5_0 cs_xegtao_apply            g_xegtao_apply_cs_dxbc  xegtao_apply_cs_dxbc.hpp)
 
+aul2_compile_hlsl(Mesh3D shaders/oit_sorted.hlsl     ps_5_0 ps_script_resolve g_script_resolve_dxbc script_resolve_dxbc.hpp)
 aul2_compile_hlsl(Mesh3D shaders/oit_sorted.hlsl     ps_5_0 ps_planes g_oit_planes_dxbc oit_planes_dxbc.hpp)
+aul2_compile_hlsl(Mesh3D shaders/oit_sorted.hlsl     ps_5_0 ps_plane_pair g_oit_plane_pair_dxbc oit_plane_pair_dxbc.hpp)
 aul2_compile_hlsl(Mesh3D shaders/layer.hlsl          ps_5_0 layer_direct g_layer_direct_dxbc layer_direct_dxbc.hpp)
 aul2_compile_hlsl(Mesh3D shaders/layer.hlsl          vs_5_0 script_camera_vs g_script_camera_vs_dxbc script_camera_vs_dxbc.hpp)
 aul2_compile_hlsl(Mesh3D shaders/layer.hlsl          ps_5_0 script_camera_blend g_script_camera_blend_dxbc script_camera_blend_dxbc.hpp)

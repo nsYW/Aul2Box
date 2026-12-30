@@ -545,6 +545,22 @@ apply_bloom(0.25)
 --hide@pl_ndot:pl_mode~=3
 --color@pl_ndcol:点カラー,0xffffff
 --hide@pl_ndcol:pl_mode~=3
+--track@pl_layers:格子の重ね数,1,100,1,1
+--hide@pl_layers:pl_mode~=3
+--track@pl_dx:一層の移動X,-5000,5000,0,0.1
+--track@pl_dy:一層の移動Y,-5000,5000,0,0.1
+--track@pl_dz:一層の移動Z,-5000,5000,0,0.1
+--trackgroup@pl_dx,pl_dy,pl_dz:層間移動XYZ
+--track@pl_ax:一層の回転X,-360,360,0,0.1
+--track@pl_ay:一層の回転Y,-360,360,0,0.1
+--track@pl_az:一層の回転Z,-360,360,0,0.1
+--trackgroup@pl_ax,pl_ay,pl_az:層間回転XYZ
+--hide@pl_dx:pl_mode~=3
+--hide@pl_dy:pl_mode~=3
+--hide@pl_dz:pl_mode~=3
+--hide@pl_ax:pl_mode~=3
+--hide@pl_ay:pl_mode~=3
+--hide@pl_az:pl_mode~=3
 --group:共通設定,true
 --track@canvas_w:出力幅,256,3840,1280,1
 --track@canvas_h:出力高,256,2160,720,1
@@ -980,6 +996,29 @@ elseif pl_m == 3 then
             end
         end
     end
+    local layers=math_floor(safe_clamp(pl_layers,1,100,1))
+    if layers>1 then
+        local n,ne=#raw_p,#edges
+        local dx,dy,dz=safe_clamp(pl_dx,-5000,5000,0),safe_clamp(pl_dy,-5000,5000,0),safe_clamp(pl_dz,-5000,5000,0)
+        local ax,ay,az=math.rad(pl_ax or 0),math.rad(pl_ay or 0),math.rad(pl_az or 0)
+        local sx,sy,sz=math_sin(ax),math_sin(ay),math_sin(az)
+        local cx,cy,cz=math_cos(ax),math_cos(ay),math_cos(az)
+        -- Transform a local copy successively, then add the world step separately.
+        for j=1,layers-1 do
+            for i=1,n do
+                local p=raw_p[i]
+                local x,y,z=p[1]*cz-p[2]*sz,p[1]*sz+p[2]*cz,p[3]
+                x,z=x*cy+z*sy,z*cy-x*sy
+                y,z=y*cx-z*sx,y*sx+z*cx
+                p[1],p[2],p[3]=x,y,z
+                raw_p[j*n+i]={x+j*dx,y+j*dy,z+j*dz,p[4]}
+            end
+            for i=1,ne do
+                local e=edges[i]
+                edges[j*ne+i]={e[1]+j*n,e[2]+j*n,e[3]}
+            end
+        end
+    end
     obj.setoption("drawtarget", "tempbuffer", w, h)
     obj.clearbuffer("tempbuffer", w, h)
     local verts = {}
@@ -1028,7 +1067,18 @@ elseif pl_m == 3 then
             verts[#verts + 1] = { p0[1] - nr, p0[2], 0, pr, pg, pb, na }
         end
     end
-    if #verts >= 3 then obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.setoption("blend", "none") end
+    if #verts>=3 then
+        obj.setoption("blend","add")
+        if #verts<=65535 then obj.drawpoly(verts,3)
+        else
+            for first=1,#verts,65535 do
+                local batch={}
+                for j=first,math_min(first+65534,#verts) do batch[#batch+1]=verts[j] end
+                obj.drawpoly(batch,3)
+            end
+        end
+        obj.setoption("blend","none")
+    end
     finish_graph()
     return
 end
@@ -1277,6 +1327,57 @@ finish_graph()
 --hide@wx_rip_sz:fx_kind~=4
 --track@wx_rip_spd:波紋速度,0.2,6,1.6,0.05
 --hide@wx_rip_spd:fx_kind~=4
+--check@wx_ground:雨滴に波紋を同期,0
+--hide@wx_ground:fx_kind~=4
+--track@wx_ceil:雨の天井Y,-4000,4000,-300,0.1
+--track@wx_end:雨の地面Y,-4000,4000,0,0.1
+--track@wx_half:降雨範囲,0,4000,200,1
+--track@wx_fall:落下速度px毎フレーム,-100,100,20,0.1
+--track@wx_dx:雨の速度X,-100,100,0,0.1
+--track@wx_dz:雨の速度Z,-100,100,0,0.1
+--track@wx_jitter:風のばらつき,0,100,0,1
+--track@wx_thick:雨滴の太さ,0.1,100,3,0.1
+--track@wx_age:波紋の持続距離,0,1000,400,1
+--track@wx_wid:波紋の線幅,0.1,100,10,0.1
+--track@wx_grow:波紋の広がり,0,500,20,0.1
+--check@wx_fade:波紋をフェード,1
+--figure@wx_fig:波紋の図形,円
+--check@wx_randfig:波紋の図形をランダム化,0
+--color@wx_wavecol:波紋の色,0xffffff
+--hide@wx_ceil:fx_kind~=4
+--hide@wx_ceil:wx_ground==0
+--hide@wx_end:fx_kind~=4
+--hide@wx_end:wx_ground==0
+--hide@wx_half:fx_kind~=4
+--hide@wx_half:wx_ground==0
+--hide@wx_fall:fx_kind~=4
+--hide@wx_fall:wx_ground==0
+--hide@wx_dx:fx_kind~=4
+--hide@wx_dx:wx_ground==0
+--hide@wx_dz:fx_kind~=4
+--hide@wx_dz:wx_ground==0
+--hide@wx_jitter:fx_kind~=4
+--hide@wx_jitter:wx_ground==0
+--hide@wx_thick:fx_kind~=4
+--hide@wx_thick:wx_ground==0
+--track@wx_dropblur:雨滴のぼかし,0,100,0,0.1
+--hide@wx_dropblur:fx_kind~=4
+--hide@wx_dropblur:wx_ground==0
+--hide@wx_age:fx_kind~=4
+--hide@wx_age:wx_ground==0
+--hide@wx_wid:fx_kind~=4
+--hide@wx_wid:wx_ground==0
+--hide@wx_grow:fx_kind~=4
+--hide@wx_grow:wx_ground==0
+--hide@wx_fade:fx_kind~=4
+--hide@wx_fade:wx_ground==0
+--hide@wx_fig:fx_kind~=4
+--hide@wx_fig:wx_ground==0
+--hide@wx_randfig:fx_kind~=4
+--hide@wx_randfig:wx_ground==0
+--hide@wx_wavecol:fx_kind~=4
+--hide@wx_wavecol:wx_ground==0
+--hide@wx_fig:wx_randfig==1
 --group@fl_precision:GPU,true
 --check@fl_paired:整合圧力投影,0
 --hide@fl_paired:fx_kind~=0
@@ -1611,6 +1712,56 @@ if kind == 0 then
         })
     end
     obj.copybuffer("object", dye_a)
+    return
+end
+
+if kind==4 and wx_ground==1 then
+    -- The original uses one phase for the air and ground portions of each drop.
+    local top=safe_clamp(wx_ceil,-4000,4000,-300)
+    local ground=math_max(top+.1,safe_clamp(wx_end,-4000,4000,0))
+    local age=safe_clamp(wx_age,0,1000,400)
+    local span=ground-top+age
+    local range=safe_clamp(wx_half,0,4000,200)
+    local t=safe_clamp(motion_frame,0,1e7,0)
+    local fall=safe_clamp(wx_fall,-100,100,20)
+    local dx,dz=safe_clamp(wx_dx,-100,100,0),safe_clamp(wx_dz,-100,100,0)
+    local jitter=math_floor(safe_clamp(wx_jitter,0,100,0))
+    local length=safe_clamp(wx_size,2,200,30)
+    local thickness=safe_clamp(wx_thick,.1,100,3)
+    local line=safe_clamp(wx_wid,.1,100,10)
+    local growth=safe_clamp(wx_grow,0,500,20)*.01
+    local seed=math_floor(safe_clamp(wx_seed,1,9999,777))-777
+    local shapes={"円","四角形","三角形","五角形","六角形","星型"}
+    local function wrap(x,lo,hi)
+        if lo>=hi then return lo end
+        if x>=lo and x<=hi then return x end
+        local period=hi-lo-1
+        if period<=0 then return lo+(x-lo)%(hi-lo) end
+        if x>hi then return hi-(hi-x)%period end
+        return lo+(x-lo)%period
+    end
+    local drops={}
+    for i=0,math_floor(safe_clamp(wx_count,1,1000,50)) do
+        local x=wrap(obj.rand(-range,range,1+seed,i)+(dx+obj.rand(-jitter,jitter,6+seed,i))*t,-range,range)
+        local z=wrap(obj.rand(-range,range,3+seed,i)+(dz+obj.rand(-jitter,jitter,7+seed,i))*t,-range,range)
+        local y=wrap(obj.rand(-span,span,2+seed,i)+fall*t,top,ground+age)
+        if y-length*.5<ground then
+            local a,b=y-length*.5,math_min(ground,y+length*.5)
+            for _,p in ipairs({{-1,a,0},{1,a,1},{1,b,1},{-1,b,0}}) do
+                drops[#drops+1]={x+p[1]*thickness*.5,p[2],z,p[3],(p[2]-a)/length}
+            end
+        end
+        if age>0 and y+length*.5>ground then
+            local fig=wx_randfig==1 and shapes[obj.rand(1,6,i+seed,1)] or wx_fig
+            obj.load("figure",fig,wx_wavecol,math_max(1,line*2+growth*y),line)
+            obj.draw(x,ground,z,1,wx_fade==1 and math_min(1,(ground+age-y)/age) or 1,90)
+        end
+    end
+    if #drops>0 then
+        obj.load("figure","円",wx_col,length)
+        if (wx_dropblur or 0)>0 then G.render.effect(obj,"ぼかし","範囲",wx_dropblur) end
+        obj.drawpoly(drops,4)
+    end
     return
 end
 

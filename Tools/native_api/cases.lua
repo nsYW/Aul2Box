@@ -188,6 +188,21 @@ local function plugin()
         if profile~="base" then C("get_capabilities") C("live_bus") end
         return
     elseif key=="gfx" then
+        local function animation(file)
+            return C("particle_animation",particle_root..file)
+        end
+        local program=animation("粒子アニメ이션.txt")
+        assert(program:find("obj.oy =",1,true) and not program:find("--",1,true))
+        if profile~="base" then
+            assert(animation("motion.anm2")=="@\n!\n@\n--track@shift:,0,50,20\n--check0:,1\nobj.ox=shift\n")
+        end
+        if edge then
+            assert(animation("max.anm")=="obj.ox=8\n")
+            for _,file in ipairs({"oversize.txt","unsupported.txt","input.wav","missing.txt","../missing.txt"}) do
+                assert(animation(file)=="",file)
+            end
+            assert(C("particle_animation","relative.txt")=="")
+        end
         local lut={}
         for i=0,7 do
             lut[#lut+1]=1-i%2

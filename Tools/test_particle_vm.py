@@ -28,7 +28,7 @@ def install(vm):
     return draw_billboards()
     """ + source[source.index("-- END particle parameter frame"):]
     output = sections["粒子出力"]
-    output = output[:output.index("local function build_links_mesh")] + "return sim_particles()"
+    output = output[:output.index("local function draw_links_mesh")] + "return sim_particles()"
     check(vm, f"""
         package.preload.aul2box=assert(loadstring([====[{LIBRARY.read_text(encoding='utf8')}]====]))
         body=assert(loadstring([====[{source}]====],'body'))
@@ -202,7 +202,7 @@ def bench(vm, defer, n, kind=None, modifiers=""):
             assert int(check(vm, f"return bench('{branch}',{loops})")) == n
             samples[branch].append((perf_counter() - start) * 1000 / loops)
     a, b = (median(times) for times in samples.values())
-    print(f"defer={defer} cm={kind} {modifiers} {n:4} particles: scalar {a:.3f} ms, VM {b:.3f} ms, {a/b:.2f}x")
+    print(f"defer={defer} cm={kind} {modifiers} {n:4} particles: scalar {a:.3f} ms, C++ {b:.3f} ms, {a/b:.2f}x")
 
 
 def validate_inputs(core):
@@ -359,7 +359,7 @@ def run(vm, core, bridge, timed):
             path(7) target(1,2) collision(4,1) curl(710,.06)
             return compare({mode},1)
         """))
-    print(f"Private particle VM: {total} exact scalar field comparisons", flush=True)
+    print(f"Native particle batches: {total} exact scalar field comparisons", flush=True)
     if timed:
         for defer in (1, 0):
             for n in (32, 48, 64, 480, 1500, 3000):

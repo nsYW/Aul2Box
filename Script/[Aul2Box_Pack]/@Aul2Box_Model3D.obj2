@@ -12,6 +12,8 @@
 --hide@model_scale:fmt_mode>1
 --check@auto_norm:正規化,1
 --hide@auto_norm:fmt_mode>1
+--value@pmd_skip:非表示の材質番号,{}
+--hide@pmd_skip:fmt_mode~=1
 --group@grp_dq:DQスキン,true
 --hide@grp_dq:fmt_mode~=2
 --track@dq_twist:捩じり角,0,180,45,1
@@ -403,6 +405,30 @@ local function build_geometry()
             local nm = read_u32le(raw, mat_pos)
             local bone_cnt_pos = mat_pos + 4 + (nm or 0) * 70
             if nm and nm <= 5000 and bone_cnt_pos + 1 <= #raw then
+                -- PMD materials reference consecutive runs of triangle indices.
+                -- Validate the entire table before removing any of those runs.
+                if type(pmd_skip) == "table" and #pmd_skip > 0 and in_c == ni then
+                    local skip, ends, total = {}, {}, 0
+                    for _,m in ipairs(pmd_skip) do
+                        if type(m) == "number" and m >= 1 and m <= nm then skip[math_floor(m)] = true end
+                    end
+                    for m = 1, nm do
+                        local size = read_u32le(raw, mat_pos + 4 + (m - 1) * 70 + 46)
+                        if not size or size % 3 ~= 0 or size > ni - total then break end
+                        total = total + size
+                        ends[m] = total
+                    end
+                    if total == ni and #ends == nm then
+                        local k, first = 0, 1
+                        for m = 1, nm do
+                            if not skip[m] then
+                                for j = first, ends[m] do k = k + 1; idx[k] = idx[j] end
+                            end
+                            first = ends[m] + 1
+                        end
+                        for j = k + 1, ni do idx[j] = nil end
+                    end
+                end
                 local nb = read_u16le(raw, bone_cnt_pos)
                 if nb and nb > 0 and nb <= 2048 and bone_cnt_pos + 2 + nb * 39 - 1 <= #raw then
                     local b_parent, b_hx, b_hy, b_hz = {}, {}, {}, {}
@@ -630,6 +656,7 @@ local function build_geometry()
 end
 
 local verts,idx,pose=build_geometry()
+if idx and #idx == 0 then obj.clearbuffer("object", 1, 1); return end
 local out_w = math_floor(safe_clamp(res_w, 64, 2048, 512))
 local out_h = math_floor(safe_clamp(res_h, 64, 2048, 512))
 local ar, ag, ab = unpack_rgb01(mat_albedo)
@@ -1016,6 +1043,8 @@ if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
 --hide@grp_ico26:prim_kind~=9
 --track@prim_cut:切込量,0,100,42,0.5
 --hide@prim_cut:prim_kind~=9
+--track@prim_frame:正方形の枠幅,0,100,100,0.1
+--hide@prim_frame:prim_kind~=9
 --color@prim_c2:斜面色,0x38bdf8
 --hide@prim_c2:prim_kind~=9
 --color@prim_c3:角面色,0xf43f5e
@@ -1410,9 +1439,26 @@ local function make_rhombicuboctahedron(rad, cut_pct)
         add_tri_out(i0, i1, i2, g)
         add_tri_out(i0, i2, i3, g)
     end
+    -- The original applies a framed square only to the six axis-aligned
+    -- faces. Make the openings real so they also work in camera/depth passes.
+    local inset=safe_clamp(prim_frame,0,100,100)*.01
     for f = 0, 5 do
         local b = f * 4
-        add_quad(b, b+1, b+2, b+3, 1)
+        if inset >= 1 then
+            add_quad(b, b+1, b+2, b+3, 1)
+        elseif inset > 0 then
+            local inner=#verts/3
+            for i=0,3 do
+                local p,q=(b+i)*3,(b+(i+2)%4)*3
+                for c=1,3 do
+                    verts[#verts+1]=verts[p+c]+(verts[q+c]-verts[p+c])*(inset*.5)
+                end
+            end
+            for i=0,3 do
+                local j=(i+1)%4
+                add_quad(b+i,b+j,inner+j,inner+i,1)
+            end
+        end
     end
     add_quad(1, 8, 11, 2, 2);   add_quad(9, 4, 7, 10, 2)
     add_quad(5, 12, 15, 6, 2);  add_quad(13, 0, 3, 14, 2)
@@ -1586,6 +1632,7 @@ if pk==8 then
 else
     local key={n=15,"primitive",pk,prim_rad,prim_segs,prim_rings,prim_cut,cb_sx,cb_sy,cb_sz,tr_minor,
                cg_nx,cg_ny,cg_nz,cg_size,cg_spread}
+    if pk==9 then key.n,key[16]=16,prim_frame end
     verts,idx,face_grp=B.mesh_template(key,make_primitive,sgfx,pk==10 and 0 or subdiv)
 end
 
@@ -2472,6 +2519,9 @@ end
 --check@auto_norm:正規化,1
 --hide@auto_norm:family_mode~=0
 --hide@auto_norm:fmt_mode>1
+--value@pmd_skip:非表示の材質番号,{}
+--hide@pmd_skip:family_mode~=0
+--hide@pmd_skip:fmt_mode~=1
 --group@grp_dq:DQスキン,true
 --hide@grp_dq:family_mode~=0
 --hide@grp_dq:fmt_mode~=2
@@ -2699,6 +2749,9 @@ end
 --track@prim_cut:切込量,0,100,42,0.1
 --hide@prim_cut:family_mode~=1
 --hide@prim_cut:prim_kind~=9
+--track@prim_frame:正方形の枠幅,0,100,100,0.1
+--hide@prim_frame:family_mode~=1
+--hide@prim_frame:prim_kind~=9
 --color@prim_c2:斜面色,0x38bdf8
 --hide@prim_c2:family_mode~=1
 --hide@prim_c2:prim_kind~=9
@@ -2910,7 +2963,7 @@ end
 --trackgroup@p1_rot_x,p1_rot_y,p1_rot_z:基本3D立体・回転角
 
 if family_mode == 0 then
-    return (function(fmt_mode,model_file,model_scale,auto_norm,dq_twist,scale_x,scale_y,scale_z,bone_idx,bone_rx,bone_ry,bone_rz,render_style,sync_cam,mat_metallic,mat_rough,mat_aniso,mat_clearcoat,mat_sheen,mat_irid,mat_film_nm,mat_bump,mat_emit,subdiv_lvl,obj_prog,obj_delay,obj_shuffle)
+    return (function(fmt_mode,model_file,model_scale,auto_norm,pmd_skip,dq_twist,scale_x,scale_y,scale_z,bone_idx,bone_rx,bone_ry,bone_rz,render_style,sync_cam,mat_metallic,mat_rough,mat_aniso,mat_clearcoat,mat_sheen,mat_irid,mat_film_nm,mat_bump,mat_emit,subdiv_lvl,obj_prog,obj_delay,obj_shuffle)
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
 local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
@@ -3129,6 +3182,30 @@ local function build_geometry()
             local nm = read_u32le(raw, mat_pos)
             local bone_cnt_pos = mat_pos + 4 + (nm or 0) * 70
             if nm and nm <= 5000 and bone_cnt_pos + 1 <= #raw then
+                -- PMD materials reference consecutive runs of triangle indices.
+                -- Validate the entire table before removing any of those runs.
+                if type(pmd_skip) == "table" and #pmd_skip > 0 and in_c == ni then
+                    local skip, ends, total = {}, {}, 0
+                    for _,m in ipairs(pmd_skip) do
+                        if type(m) == "number" and m >= 1 and m <= nm then skip[math_floor(m)] = true end
+                    end
+                    for m = 1, nm do
+                        local size = read_u32le(raw, mat_pos + 4 + (m - 1) * 70 + 46)
+                        if not size or size % 3 ~= 0 or size > ni - total then break end
+                        total = total + size
+                        ends[m] = total
+                    end
+                    if total == ni and #ends == nm then
+                        local k, first = 0, 1
+                        for m = 1, nm do
+                            if not skip[m] then
+                                for j = first, ends[m] do k = k + 1; idx[k] = idx[j] end
+                            end
+                            first = ends[m] + 1
+                        end
+                        for j = k + 1, ni do idx[j] = nil end
+                    end
+                end
                 local nb = read_u16le(raw, bone_cnt_pos)
                 if nb and nb > 0 and nb <= 2048 and bone_cnt_pos + 2 + nb * 39 - 1 <= #raw then
                     local b_parent, b_hx, b_hy, b_hz = {}, {}, {}, {}
@@ -3356,6 +3433,7 @@ local function build_geometry()
 end
 
 local verts,idx,pose=build_geometry()
+if idx and #idx == 0 then obj.clearbuffer("object", 1, 1); return end
 local out_w = math_floor(safe_clamp(res_w, 64, 2048, 512))
 local out_h = math_floor(safe_clamp(res_h, 64, 2048, 512))
 local ar, ag, ab = unpack_rgb01(mat_albedo)
@@ -3704,12 +3782,13 @@ for i = 1, tn do
     tvn = tvn + 1; tverts[tvn] = { tr[8], tr[9], tr[10], tr[11], tr[12], tr[13], 1.0 }
 end
 if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
-    end)(fmt_mode,model_file,model_scale,auto_norm,dq_twist,scale_x,scale_y,scale_z,bone_idx,bone_rx,bone_ry,bone_rz,render_style,sync_cam,mat_metallic,mat_rough,mat_aniso,mat_clearcoat,mat_sheen,mat_irid,mat_film_nm,mat_bump,mat_emit,subdiv_lvl,obj_prog,obj_delay,obj_shuffle)
+    end)(fmt_mode,model_file,model_scale,auto_norm,pmd_skip,dq_twist,scale_x,scale_y,scale_z,bone_idx,bone_rx,bone_ry,bone_rz,render_style,sync_cam,mat_metallic,mat_rough,mat_aniso,mat_clearcoat,mat_sheen,mat_irid,mat_film_nm,mat_bump,mat_emit,subdiv_lvl,obj_prog,obj_delay,obj_shuffle)
 end
 if family_mode == 1 then
     return (function(mat_metallic,mat_rough,mat_aniso,mat_clearcoat,mat_irid,mat_film_nm,mat_emit,subdiv_lvl,res_w,res_h,cam_dist,cam_fov,light_az,light_el,light_int,light_col,cast_shadow,ibl_int,tonemap,exposure,bg_trans,rot_x,rot_y,rot_z,prim_kind,prim_cam3d,prim_rad,prim_segs,prim_rings,cb_sx,cb_sy,cb_sz)
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
@@ -3896,9 +3975,26 @@ local function make_rhombicuboctahedron(rad, cut_pct)
         add_tri_out(i0, i1, i2, g)
         add_tri_out(i0, i2, i3, g)
     end
+    -- The original applies a framed square only to the six axis-aligned
+    -- faces. Make the openings real so they also work in camera/depth passes.
+    local inset=safe_clamp(prim_frame,0,100,100)*.01
     for f = 0, 5 do
         local b = f * 4
-        add_quad(b, b+1, b+2, b+3, 1)
+        if inset >= 1 then
+            add_quad(b, b+1, b+2, b+3, 1)
+        elseif inset > 0 then
+            local inner=#verts/3
+            for i=0,3 do
+                local p,q=(b+i)*3,(b+(i+2)%4)*3
+                for c=1,3 do
+                    verts[#verts+1]=verts[p+c]+(verts[q+c]-verts[p+c])*(inset*.5)
+                end
+            end
+            for i=0,3 do
+                local j=(i+1)%4
+                add_quad(b+i,b+j,inner+j,inner+i,1)
+            end
+        end
     end
     add_quad(1, 8, 11, 2, 2);   add_quad(9, 4, 7, 10, 2)
     add_quad(5, 12, 15, 6, 2);  add_quad(13, 0, 3, 14, 2)
@@ -4072,6 +4168,7 @@ if pk==8 then
 else
     local key={n=15,"primitive",pk,prim_rad,prim_segs,prim_rings,prim_cut,cb_sx,cb_sy,cb_sz,tr_minor,
                cg_nx,cg_ny,cg_nz,cg_size,cg_spread}
+    if pk==9 then key.n,key[16]=16,prim_frame end
     verts,idx,face_grp=B.mesh_template(key,make_primitive,sgfx,pk==10 and 0 or subdiv)
 end
 

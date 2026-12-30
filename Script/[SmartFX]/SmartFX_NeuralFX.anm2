@@ -2,10 +2,12 @@
 --information:SmartFX v1.0.0 Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub (4K Overlap-Tile SR / Depth+Temporal Stab / RVM+SAM2 Matting / Joint Denoise / RIFE Interp / LaMa Inpaint)
 --require:2003500
 --filter
---select@ai_mode:AI モード=0,Anime4K-v4 / 4Kタイル超解像=0,単眼深度 & 3D再ライティング・時間安定化=1,スマート前景マッティング (RVM/SAM2)=2,エッジ保持 Joint NLM ノイズ除去=3,RIFE 光学フローフレーム補間=4,LaMa AI インペインティング=5
+--select@ai_mode:AI モード=0,Anime4K-v4 / 4Kタイル超解像=0,単眼深度 & 3D再ライティング・時間安定化=1,スマート前景マッティング (RVM/SAM2)=2,エッジ保持 Joint NLM ノイズ除去=3,RIFE 光学フローフレーム補間=4,LaMa AI インペインティング=5,ロトブラシ=6,参照フレーム修復=7
 --check@use_aux2:SmartFX.aux2 ゼロコピーGPU優先,true
+--hide@use_aux2:ai_mode>5
 --file@onnx_model:任意 ONNX モデル (.onnx)
 --hide@onnx_model:use_aux2==0
+--hide@onnx_model:ai_mode>5
 --group@grp_a4k:Anime4K-v4 / 4K超解像設定,true
 --hide@grp_a4k:ai_mode~=0
 --track@a4k_strength:復元強度,0,3,1.0,0.05
@@ -141,6 +143,84 @@
 --track@inp_iters:拡散反復回数,1,8,4,1
 --hide@inp_iters:ai_mode~=5
 
+--group@grp_rb:正負のブラシ,true
+--hide@grp_rb:ai_mode~=6
+--select@rb_out:ロト出力=0,切り抜き=0,マット表示=1,選択プレビュー=2,選択を消去=3
+--hide@rb_out:ai_mode~=6
+--check@rb_show:ブラシ操作点を表示,true
+--hide@rb_show:ai_mode~=6
+--track@rb_pos:緑の点数,1,12,3,1
+--hide@rb_pos:ai_mode~=6
+--track@rb_neg:赤の点数,0,12,0,1
+--hide@rb_neg:ai_mode~=6
+--value@rb_fg:前景ブラシ座標,{}
+--hide@rb_fg
+--value@rb_bg:背景ブラシ座標,{}
+--hide@rb_bg
+--track@rb_rad:ブラシ半径,1,512,12,1
+--hide@rb_rad:ai_mode~=6
+--track@rb_reach:色の拡張範囲,0,4096,200,1
+--hide@rb_reach:ai_mode~=6
+--track@rb_tol:色の許容差,0,100,22,0.1
+--hide@rb_tol:ai_mode~=6
+--track@rb_soft:ブラシ境界ぼかし,0,128,3,0.1
+--hide@rb_soft:ai_mode~=6
+--group@grp_follow:動画の追跡,true
+--hide@grp_follow:ai_mode~=6
+--check@rb_track:基準から追跡,true
+--hide@rb_track:ai_mode~=6
+--track@rb_key:基準フレーム,1,1000000,1,1
+--hide@rb_key:ai_mode~=6
+--hide@rb_key:rb_track==0
+--track@rb_search:探索距離,0,256,64,1
+--hide@rb_search:ai_mode~=6
+--hide@rb_search:rb_track==0
+--check@rb_freeze:マットを固定,false
+--hide@rb_freeze:ai_mode~=6
+--track@rb_hold:固定フレーム,1,1000000,1,1
+--hide@rb_hold:ai_mode~=6
+--hide@rb_hold:rb_freeze==0
+--group@grp_plate:修復用の参照画像,true
+--hide@grp_plate:ai_mode~=7
+--select@rf_src:参照元=0,動画の指定フレーム=0,外部の静止画=1,参照レイヤー=2
+--hide@rf_src:ai_mode~=7
+--track@rf_frame:修復フレーム,1,1000000,1,1
+--hide@rf_frame:ai_mode~=7
+--hide@rf_frame:rf_src~=0
+--file@rf_file:参照画像ファイル
+--hide@rf_file:ai_mode~=7
+--hide@rf_file:rf_src~=1
+--track@rf_layer:参照レイヤー番号,1,1000,1,1
+--hide@rf_layer:ai_mode~=7
+--hide@rf_layer:rf_src~=2
+--track@rf_dx:参照位置X,-8192,8192,0,0.1
+--hide@rf_dx:ai_mode~=7
+--track@rf_dy:参照位置Y,-8192,8192,0,0.1
+--hide@rf_dy:ai_mode~=7
+--track@rf_light:照明補正,0,100,85,1
+--hide@rf_light:ai_mode~=7
+--track@rf_mix:修復の不透明度,0,100,100,1
+--hide@rf_mix:ai_mode~=7
+--group@grp_fill:修復範囲,true
+--hide@grp_fill:ai_mode~=7
+--select@rf_mask:修復マスク=0,透明領域を埋める=0,矩形を置き換え=1
+--hide@rf_mask:ai_mode~=7
+--track@rf_x:修復中心X,-8192,8192,0,0.1
+--hide@rf_x:ai_mode~=7
+--hide@rf_x:rf_mask~=1
+--track@rf_y:修復中心Y,-8192,8192,0,0.1
+--hide@rf_y:ai_mode~=7
+--hide@rf_y:rf_mask~=1
+--track@rf_w:修復幅,1,16384,180,1
+--hide@rf_w:ai_mode~=7
+--hide@rf_w:rf_mask~=1
+--track@rf_h:修復高さ,1,16384,120,1
+--hide@rf_h:ai_mode~=7
+--hide@rf_h:rf_mask~=1
+--track@rf_soft:修復境界ぼかし,0,512,8,0.1
+--hide@rf_soft:ai_mode~=7
+--hide@rf_soft:rf_mask~=1
+
 --group@grp_easing:動きの緩急,false
 --hide@grp_easing:ai_mode~=4
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
@@ -196,6 +276,117 @@ local math_floor = math.floor
 
 local w, h = obj.w or 0, obj.h or 0
 if w <= 0 or h <= 0 then return end
+
+-- Both tools keep the live, pre-multiplied object until the last write.
+-- A direct match against a base frame works in either direction, including seeks.
+if ai_mode == 6 or ai_mode == 7 then
+    local function number(x, low, high, fallback)
+        x = tonumber(x)
+        if not x or not (math.abs(x) < 1e8) then return fallback end
+        return math.max(low, math.min(x, high))
+    end
+    local function on(x) return x == true or x == 1 end
+    local saving = obj.getinfo and on(obj.getinfo("saving"))
+    local cache = "cache:sfxr" .. tostring(obj.effect_id or obj.id or obj.layer or 0)
+    local live = cache .. "live"
+    local function capture(tag, kind, source)
+        if kind == "layer" and source == obj.layer then return end
+        local arg
+        if kind == "movie" then
+            local fps = number(obj.framerate, 0, 10000, 0)
+            local count = number(obj.totalframe, 0, 1e7, 0)
+            if fps <= 0 or not obj.getvalue then return end
+            local frame = number(source, 1, count > 0 and count or 1e6, 1)
+            source = obj.getvalue("動画ファイル","ファイル")
+            if raw_type(source) ~= "string" or source == "" then return end
+            local t = obj.getvalue("動画ファイル","再生位置",(math_floor(frame)-1)/fps,0)
+            if not tonumber(t) or not (tonumber(t) >= 0 and tonumber(t) < 1e8) then return end
+            arg = tonumber(t)
+        elseif kind == "image" and (raw_type(source) ~= "string" or source == "") then
+            return
+        end
+        if obj.copybuffer(live,"object") == false then return end
+        local dst = cache .. tag
+        local function load()
+            local value
+            if kind == "movie" then value = obj.load(kind,source,arg)
+            elseif kind == "layer" then value = obj.load(kind,source,false)
+            else value = obj.load(kind,source) end
+            if not value or value == 0 or obj.w < 1 or obj.h < 1 then return false end
+            return obj.copybuffer(dst,"object") ~= false
+        end
+        local ok, found = pcall(load)
+        -- Even a failed load may clear or resize the object.
+        if obj.copybuffer("object", live) == false then return end
+        if ok and found then return dst end
+    end
+
+    if ai_mode == 6 then
+        local n = math_floor(number(rb_pos,1,12,3))
+        local m = math_floor(number(rb_neg,0,12,0))
+        local function defaults(count,x)
+            local a = {}
+            for i=1,count do
+                a[2*i-1] = x
+                a[2*i] = count == 1 and 0 or (i-1-(count-1)*0.5) * h * 0.24 / (count-1)
+            end
+            return a
+        end
+        local green, red = defaults(n,0), defaults(m,w*0.22)
+        if on(rb_show) and not saving and obj.setanchor then
+            obj.setanchor("rb_fg",n,"line","color",0x20ec65,green)
+            if m > 0 then obj.setanchor("rb_bg",m,"line","color",0xff423b,red) end
+        end
+        local function coord(a,initial,i,side)
+            local v = (raw_type(a) == "table" and a[i]) or initial[i]
+            return number(v,-side*0.5,side*0.5,initial[i] or 0)+side*0.5
+        end
+        local ref = on(rb_track) and capture("base","movie",rb_key)
+        local target = "object"
+        if on(rb_freeze) then
+            if ref and rb_hold == rb_key then target = ref
+            else target = capture("hold","movie",rb_hold) or target end
+        end
+        local search = ref and ref ~= target and number(rb_search,0,256,64) or 0
+        local r = number(rb_rad,1,512,12)
+        local points = {w,h,search,r,n,m,0,0}
+        for i=1,12 do
+            points[#points+1] = coord(rb_fg,green,2*i-1,w)
+            points[#points+1] = coord(rb_fg,green,2*i,h)
+            points[#points+1] = coord(rb_bg,red,2*i-1,w)
+            points[#points+1] = coord(rb_bg,red,2*i,h)
+        end
+        local seeds = cache .. "points"
+        if obj.clearbuffer(seeds,12,4) == false then return end
+        if _abpx(obj,"smartfx_brush_track",seeds,{ref or target,target},points,"copy","clamp") == false then return end
+        _ablast(obj,"smartfx_brush_mask","object",{"object",target,seeds},{
+            w,h,n,m,r,number(rb_reach,0,4096,200),number(rb_tol,0,100,22)*0.01,
+            number(rb_soft,0,128,3),number(rb_out,0,3,0)
+        },"copy","clamp")
+    else
+        local plate
+        if rf_src == 1 then plate = capture("plate","image",rf_file)
+        elseif rf_src == 2 then plate = capture("plate","layer",math_floor(number(rf_layer,1,1000,1)))
+        else plate = capture("plate","movie",rf_frame) end
+        if not plate or rf_mix == 0 then return end
+        if rf_mask == 1 and not saving and obj.setanchor then
+            obj.setanchor("rf_x,rf_y",0,"small")
+        end
+        local params = {
+            w,h,number(rf_dx,-8192,8192,0),number(rf_dy,-8192,8192,0),
+            w*0.5+number(rf_x,-8192,8192,0),h*0.5+number(rf_y,-8192,8192,0),
+            number(rf_w,1,16384,180)*0.5,number(rf_h,1,16384,120)*0.5,
+            rf_mask == 1 and 1 or 0,number(rf_soft,0,512,8),
+            number(rf_light,0,100,85)*0.01,number(rf_mix,0,100,100)*0.01
+        }
+        -- Fit only a small field, then interpolate per pixel.
+        local fit = cache .. "light"
+        if obj.clearbuffer(fit,12,8) == false then return end
+        if params[11] > 0 and _abpx(obj,"smartfx_plate_fit",fit,{"object",plate},params,"copy","clamp") == false then return end
+        _ablast(obj,"smartfx_plate_fill","object",{"object",plate,fit},params,"copy","clamp")
+    end
+    return
+end
 
 local function hex_to_rgb(hex)
     local n = tonumber(hex) or 0xffffff
@@ -869,4 +1060,215 @@ float4 smartfx_fb_inpaint_final(float4 pos : SV_Position, float2 uv : TEXCOORD) 
     return sai_san4(float4(outRgb, outA));
 }
 
+]]
+
+--[[pixelshader@smartfx_brush_track:
+Texture2D base : register(t0);
+Texture2D frame : register(t1);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float2 dimensions;
+    float searchRadius;
+    float brushRadius;
+    float2 counts;
+    float2 pad0;
+    float4 anchors[12];
+};
+
+// Sparse patch matching is independent of output resolution and playback order.
+// Rows 0,1 hold foreground/background positions. Rows 2,3 hold sample colors.
+float matchCost(float2 origin, float2 delta, float pitch) {
+    float error = 0;
+    [loop] for (int y=-2; y<=2; ++y) {
+        [loop] for (int x=-2; x<=2; ++x) {
+            float2 coord = (origin + float2(x,y)*pitch)/dimensions;
+            float4 d = base.SampleLevel(smp,coord,0)-frame.SampleLevel(smp,coord+delta/dimensions,0);
+            error += min(dot(d,d),1.0);
+        }
+    }
+    return error + dot(delta,delta) * 0.000001;
+}
+
+float4 smartfx_brush_track(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int idx = min(11,(int)pos.x);
+    int row = (int)pos.y;
+    bool neg = (row & 1) != 0;
+    if (idx >= (neg ? counts.y : counts.x)) return 0;
+    float2 origin = neg ? anchors[idx].zw : anchors[idx].xy;
+    if (row >= 2) return base.SampleLevel(smp,origin/dimensions,0);
+    float2 shift = 0;
+    if (searchRadius > 0) {
+        float stride = max(1,ceil(searchRadius/4));
+        [loop] for (int level=0; level<8; ++level) {
+            float pitch = max(stride,clamp(brushRadius*0.5,1.5,24));
+            float best = matchCost(origin,shift,pitch);
+            float2 next = shift;
+            int side = level == 0 ? 4 : 2;
+            [loop] for (int y=-side; y<=side; ++y) {
+                [loop] for (int x=-side; x<=side; ++x) {
+                    float2 delta = shift + float2(x,y)*stride;
+                    if ((x == 0 && y == 0) || any(abs(delta)>searchRadius) ||
+                        any(origin+delta<0) || any(origin+delta>dimensions)) continue;
+                    float score = matchCost(origin,delta,pitch);
+                    if (score < best) {
+                        best = score;
+                        next = delta;
+                    }
+                }
+            }
+            shift = next;
+            if (stride <= 0.5) break;
+            stride = stride <= 1 ? 0.5 : ceil(stride*0.5);
+        }
+    }
+    return float4(origin+shift,0,1);
+}
+]]
+
+--[[pixelshader@smartfx_brush_mask:
+Texture2D live : register(t0);
+Texture2D guide : register(t1);
+Texture2D seeds : register(t2);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float2 dimensions;
+    float2 counts;
+    float radius;
+    float reach;
+    float tolerance;
+    float feather;
+    float view;
+};
+
+float3 straight(float4 c) {
+    return c.rgb / max(c.a,0.0001);
+}
+
+float stroke(float2 p, float3 color, int row, int count) {
+    if (count == 0) return 0;
+    float2 a = seeds.Load(int3(0,row,0)).xy;
+    float2 coord = 0;
+    float best = 1e12;
+    [loop] for (int i=0; i<count; ++i) {
+        float2 b = seeds.Load(int3(i,row,0)).xy;
+        float2 d = b-a;
+        float u = saturate(dot(p-a,d)/max(0.0001,dot(d,d)));
+        float2 off = p-a-d*u;
+        float sq = dot(off,off);
+        if (sq < best) {
+            best = sq;
+            coord = float2(i,u);
+        }
+        a = b;
+    }
+    float dist = sqrt(best);
+    float width = max(0.5,feather);
+    float solid = 1-smoothstep(max(0,radius-width),radius+width,dist);
+    if (reach <= 0 || tolerance <= 0 || dist >= radius+reach+width) return solid;
+    int k = (int)coord.x;
+    float4 ca = seeds.Load(int3(max(0,k-1),row+2,0));
+    float4 cb = seeds.Load(int3(k,row+2,0));
+    float3 diff = color - straight(lerp(ca,cb,coord.y));
+    float err = sqrt(dot(diff,diff)/3);
+    float match = 1-smoothstep(tolerance*0.60,tolerance,err);
+    float growth = 1-smoothstep(max(radius,radius+reach-width),radius+reach+width,dist);
+    return max(solid,match*growth);
+}
+
+float4 smartfx_brush_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 src = live.SampleLevel(smp,uv,0);
+    float3 hint = straight(guide.SampleLevel(smp,uv,0));
+    float keep = stroke(uv*dimensions,hint,0,(int)counts.x);
+    float drop = stroke(uv*dimensions,hint,1,(int)counts.y);
+    float matte = saturate(keep*(1-drop));
+    if (view==1) return float4(matte.xxx,1);
+    if (view==2) {
+        float3 marked = lerp(src.rgb*0.35,src.rgb,matte);
+        marked = lerp(marked,float3(1,0.1,0.05)*src.a,drop*0.55);
+        return float4(marked,src.a);
+    }
+    return src*(view==3 ? 1-matte : matte);
+}
+]]
+
+--[[pixelshader@smartfx_plate_fit:
+Texture2D current : register(t0);
+Texture2D plate : register(t1);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float2 dimensions;
+    float2 delta;
+    float2 center;
+    float2 halfSize;
+    float box;
+    float feather;
+    float strength;
+    float pad0;
+};
+
+// A low-resolution, robust local color fit. The plate is sampled only where
+// a visible, unmasked pair exists. A second pass reduces moving-object bias.
+float4 smartfx_plate_fit(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float3 bias = 0;
+    [loop] for (int iteration=0; iteration<2; ++iteration) {
+        float3 acc = 0;
+        float weight = 0;
+        [loop] for (int y=0; y<14; ++y) {
+            [loop] for (int x=0; x<20; ++x) {
+                float2 p = (float2(x,y)+0.5)/float2(20,14);
+                float2 q = p - delta/dimensions;
+                if (any(q<0) || any(q>1)) continue;
+                if (box!=0 && all(abs(p*dimensions-center)<halfSize+feather+1)) continue;
+                float4 a = current.SampleLevel(smp,p,0);
+                float4 b = plate.SampleLevel(smp,q,0);
+                if (min(a.a,b.a)<0.99) continue;
+                float3 diff = a.rgb/a.a-b.rgb/b.a;
+                float2 off = p-uv;
+                float falloff = 1+dot(off,off)*36;
+                float3 residual = diff-bias;
+                float quality = iteration==0 ? 1 : 1/(1+64*dot(residual,residual));
+                float w = quality/(falloff*falloff);
+                acc += diff*w;
+                weight += w;
+            }
+        }
+        bias = acc/max(weight,0.00001);
+    }
+    return float4(clamp(bias,-1,1)*strength,1);
+}
+]]
+
+--[[pixelshader@smartfx_plate_fill:
+Texture2D current : register(t0);
+Texture2D plate : register(t1);
+Texture2D corrections : register(t2);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float2 dimensions;
+    float2 delta;
+    float2 center;
+    float2 halfSize;
+    float box;
+    float feather;
+    float strength;
+    float opacity;
+};
+
+float4 smartfx_plate_fill(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 src = current.SampleLevel(smp,uv,0);
+    float2 q = uv-delta/dimensions;
+    if (any(q<0) || any(q>1)) return src;
+    float4 bg = plate.SampleLevel(smp,q,0);
+    if (bg.a <= 0) return src;
+    if (strength>0) {
+        float3 correction = corrections.SampleLevel(smp,uv,0).rgb;
+        bg.rgb = max(bg.rgb + correction*bg.a,0);
+    }
+    if (box==0) return src + bg * (opacity*(1-saturate(src.a)));
+    float2 d = abs(uv*dimensions-center)-halfSize;
+    float edge = length(max(d,0))+min(max(d.x,d.y),0);
+    float width = max(feather,0.5);
+    float amount = opacity*(1-smoothstep(-width,width,edge));
+    return src*(1-amount*bg.a)+amount*bg;
+}
 ]]

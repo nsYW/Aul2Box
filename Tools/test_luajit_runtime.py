@@ -38,10 +38,11 @@ assert(calls==0 and not jit.status() and first.opt.info().jit_profile=="host")
 jit.on()
 package.loaded.aul2box = nil
 local second = require("aul2box")
-assert(calls==1 and second.opt.info().jit_profile=="render")
+assert(calls==0 and second.opt.info().jit_profile=="host")
 package.loaded.aul2box = nil
 local third = require("aul2box")
-assert(calls==1 and third.opt.info().jit_profile=="render")
+assert(calls==0 and third.opt.info().jit_profile=="host")
+assert(second.opt.jit_tune("render"))
 assert(third.opt.jit_tune("balanced"))
 assert(second.opt.info().jit_profile=="balanced")
 package.loaded.aul2box = nil
@@ -52,7 +53,7 @@ return "disabled JIT, reload and manual profile passed"
 
 TRACE_PRESSURE = """
 local util = require("jit.util")
-assert(require("aul2box").opt.info().jit_profile=="render")
+assert(require("aul2box").opt.jit_tune("render"))
 -- These independent chunks do not load or call the suite.
 local chunks = {}
 local function run()

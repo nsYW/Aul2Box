@@ -23,7 +23,8 @@
 --hide@ease_y2:ease_mode~=3
 
 local _abok, _ablib = pcall(require, "aul2box")
-local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
+local _heavyfx = _abok and _ablib and _ablib.render and _ablib.render.effect or function(o,...) return o.effect(...) end
+local _abfield = _abok and _ablib and _ablib.render and _ablib.render.procedural or function(o,...) return o.effect(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 then
@@ -36,10 +37,10 @@ local w = obj.track2
 if w > l * 0.5 then w = l * 0.5 end
 w = math.floor(w * 0.5)
 obj.load("figure", "四角形", color, l)
-obj.effect("ノイズ", "速度Y", -obj.track1 * clock_rate, "周期X", 20, "周期Y", 0.1, "しきい値", 100 - obj.track0)
+_abfield(obj,"ノイズ", "速度Y", -obj.track1 * clock_rate, "周期X", 20, "周期Y", 0.1, "しきい値", 100 - obj.track0)
 if w > 0 then
 	obj.effect("クリッピング", "上", w, "下", w)
-	obj.effect("ぼかし", "範囲", w, "縦横比", -100)
+	_heavyfx(obj,"ぼかし", "範囲", w, "縦横比", -100)
 end
 obj.effect("極座標変換", "中心幅", w * 2)
 local diag = math.sqrt(sw * sw + sh * sh)
@@ -176,6 +177,8 @@ float4 aul2_column_noise(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 
 local _abok, _ablib = pcall(require, "aul2box")
 local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
+local _heavyfx = _abok and _ablib and _ablib.render and _ablib.render.effect or function(o,...) return o.effect(...) end
+local _abfield = _abok and _ablib and _ablib.render and _ablib.render.procedural or function(o,...) return o.effect(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 local motion_frame = obj.frame
@@ -216,7 +219,7 @@ obj.setoption("blend", 1)
 local r = _clamp_fin(w * 0.2 * c_zoom_s * al, 1, 2000, 46)
 local a = 1.0
 obj.load("figure", "円", f_col, r)
-obj.effect("ぼかし", "範囲", math.min(2000, r / 2.5))
+_heavyfx(obj,"ぼかし", "範囲", math.min(2000, r / 2.5))
 local ow, oh = obj.w, obj.h
 for _ = 1, 5 do
 	obj.drawpoly(-r, -r, 0, r, -r, 0, r, r, 0, -r, r, 0, 0, 0, ow, 0, ow, oh, 0, oh, a)
@@ -226,8 +229,8 @@ end
 if cnum > 0 then
 	r = _clamp_fin(w * 2.0 * c_zoom_s * clen_s, 1, 4000, 400)
 	obj.load("figure", "四角形", f_col, r)
-	obj.effect("ノイズ", "type", 2, "周期X", 50, "周期Y", 0, "しきい値", 100 - cnum, "速度Y", -speed * clock_rate)
-	obj.effect("境界ぼかし", "範囲", math.min(2000, r), "縦横比", -100)
+	_abfield(obj,"ノイズ", "type", 2, "周期X", 50, "周期Y", 0, "しきい値", 100 - cnum, "速度Y", -speed * clock_rate)
+	_heavyfx(obj,"境界ぼかし", "範囲", math.min(2000, r), "縦横比", -100)
 	obj.effect("クリッピング", "上", r / 2.5)
 	obj.effect("極座標変換")
 	r = r * al / 2.5
@@ -240,11 +243,11 @@ if l_blend == 1 then
 end
 r = _clamp_fin(w * 0.66, 1, 2000, 150)
 obj.load("figure", "四角形", 0x20ff20, r)
-obj.effect("ノイズ", "type", 3, "周期X", 14.48, "周期Y", 0, "強さ", 80)
+_abfield(obj,"ノイズ", "type", 3, "周期X", 14.48, "周期Y", 0, "強さ", 80)
 obj.effect("グラデーション", "color", 0x2020ff, "no_color2", 1, "中心Y", -r / 9, "幅", r * 0.5)
 obj.effect("グラデーション", "color2", 0xff2020, "no_color", 1, "中心Y", r / 6, "幅", r * 0.5)
-obj.effect("境界ぼかし", "範囲", math.min(2000, r * 0.5), "縦横比", -100)
-obj.effect("ぼかし", "範囲", math.min(2000, r / 24), "サイズ固定", 1)
+_heavyfx(obj,"境界ぼかし", "範囲", math.min(2000, r * 0.5), "縦横比", -100)
+_heavyfx(obj,"ぼかし", "範囲", math.min(2000, r / 24), "サイズ固定", 1)
 a = r_alp * alpha
 ow, oh = obj.w, obj.h
 obj.setoption("culling", 1)
@@ -344,6 +347,7 @@ obj.setoption("focus_mode", "fixed_size")
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
 local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
+local _abfield = _abgpu and _abgpu.render and _abgpu.render.procedural or function(o,...) return o.effect(...) end
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
@@ -404,17 +408,17 @@ else
 	local by = size * (100.0 - pers) * 0.01
 	local cl = 100.0 - obj.track2
 	obj.load("figure", "四角形", col, size)
-	obj.effect("ノイズ", "速度X", vx1 * clock_rate, "速度Y", vy1 * clock_rate, "変化速度", change * 1.5, "周期X", frq * 2.0, "周期Y", frq * 0.5, "しきい値", cl)
+	_abfield(obj,"ノイズ", "速度X", vx1 * clock_rate, "速度Y", vy1 * clock_rate, "変化速度", change * 1.5, "周期X", frq * 2.0, "周期Y", frq * 0.5, "しきい値", cl)
 	obj.effect("斜めクリッピング", "中心Y", by, "ぼかし", size)
 	obj.oy = oy
 	obj.drawpoly(-w, sy, sz, w, sy, sz, w, ey, ez, -w, ey, ez, 0, 0, obj.w, 0, obj.w, obj.h, 0, obj.h)
 	obj.load("figure", "四角形", col, size)
-	obj.effect("ノイズ", "速度X", vx2 * clock_rate, "速度Y", vy2 * clock_rate, "変化速度", change * 2.0, "周期X", frq * 1.5, "周期Y", frq * 0.75, "しきい値", cl)
+	_abfield(obj,"ノイズ", "速度X", vx2 * clock_rate, "速度Y", vy2 * clock_rate, "変化速度", change * 2.0, "周期X", frq * 1.5, "周期Y", frq * 0.75, "しきい値", cl)
 	obj.effect("斜めクリッピング", "中心Y", by, "ぼかし", size)
 	obj.oy = oy
 	obj.drawpoly(-w, sy, sz, w, sy, sz, w, ey, ez, -w, ey, ez, 0, 0, obj.w, 0, obj.w, obj.h, 0, obj.h)
 	obj.load("figure", "四角形", col, size)
-	obj.effect("ノイズ", "速度X", vx3 * clock_rate, "速度Y", vy3 * clock_rate, "変化速度", change, "周期X", frq, "周期Y", frq, "しきい値", cl)
+	_abfield(obj,"ノイズ", "速度X", vx3 * clock_rate, "速度Y", vy3 * clock_rate, "変化速度", change, "周期X", frq, "周期Y", frq, "しきい値", cl)
 	obj.effect("斜めクリッピング", "中心Y", by, "ぼかし", size)
 	obj.oy = oy
 	obj.drawpoly(-w, sy, sz, w, sy, sz, w, ey, ez, -w, ey, ez, 0, 0, obj.w, 0, obj.w, obj.h, 0, obj.h)
@@ -617,6 +621,7 @@ float4 ps_cloud_au2(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
 
 local _abok, _ablib = pcall(require, "aul2box")
 local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
+local _heavyfx = _abok and _ablib and _ablib.render and _ablib.render.effect or function(o,...) return o.effect(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 then
@@ -626,7 +631,7 @@ local ok_mlib, mlib = pcall(require, "aul2box")
 local math_floor = math.floor
 local sz_star = (size == size and size ~= math.huge and size ~= -math.huge) and math.max(1, math.min(1024, size)) or 20
 obj.load("figure", name, col, sz_star)
-obj.effect("ぼかし", "範囲", math.min(2000, sz_star / 3.0))
+_heavyfx(obj,"ぼかし", "範囲", math.min(2000, sz_star / 3.0))
 obj.effect()
 obj.setoption("billboard", 3)
 local n = obj.track0
@@ -700,6 +705,7 @@ end
 
 local _abok, _ablib = pcall(require, "aul2box")
 local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
+local _heavyfx = _abok and _ablib and _ablib.render and _ablib.render.effect or function(o,...) return o.effect(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 then
@@ -715,7 +721,7 @@ if col_flag == 1 then
 end
 local sz_snow = (size == size and size ~= math.huge and size ~= -math.huge) and math.max(1, math.min(1024, size)) or 15
 obj.load("figure", name, col, sz_snow)
-obj.effect("ぼかし", "範囲", math.min(2000, sz_snow / 3.0))
+_heavyfx(obj,"ぼかし", "範囲", math.min(2000, sz_snow / 3.0))
 obj.effect()
 local w = obj.screen_w * 0.5 + obj.w
 local h = obj.screen_h * 0.5 + obj.h
@@ -789,6 +795,7 @@ end
 
 local _abok, _ablib = pcall(require, "aul2box")
 local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
+local _heavyfx = _abok and _ablib and _ablib.render and _ablib.render.effect or function(o,...) return o.effect(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 then
@@ -810,7 +817,7 @@ if sz ~= sz or sz < 2 then sz = 2 elseif sz > 4000 then sz = 4000 end
 obj.load("figure", "四角形", col, sz)
 obj.effect("クリッピング", "右", sz - 2)
 obj.effect("ぼかし", "範囲", 1)
-obj.effect("境界ぼかし", "範囲", math.min(2000, sz * 0.5), "縦横比", -100)
+_heavyfx(obj,"境界ぼかし", "範囲", math.min(2000, sz * 0.5), "縦横比", -100)
 obj.effect()
 local n = obj.track0
 if n ~= n or n == math.huge or n == -math.huge or n < 0 then n = 0 elseif n > 4096 then n = 4096 end
@@ -1213,8 +1220,6 @@ obj.setoption("focus_mode", "fixed_size")
 --track2:サイズ,0,2000,100
 --track3:ライン幅,0,2000,2000
 --color:0xffffff
-local _abok, _ablib = pcall(require, "aul2box")
-local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local l = math.floor(obj.track2 * 0.5)
 local r = 180.0 - obj.track0 * 0.5
 obj.load("figure", "円", color, l * 2, obj.track3)
@@ -1657,6 +1662,7 @@ end
 --dialog:縦横比補正/chk,adjust=0;光の強さ,bokeh=8;色ずれ量,colshf=50;旧拡張幅/chk,classic_extent=0;
 local _abok, _ablib = pcall(require, "aul2box")
 local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
+local _heavyfx = _abok and _ablib and _ablib.render and _ablib.render.effect or function(o,...) return o.effect(...) end
 local ox = obj.getvalue("x")
 local oy = obj.getvalue("y")
 obj.load("framebuffer")
@@ -1686,7 +1692,7 @@ if range > 0 then
 			obj.effect("色ずれ", "ずれ幅", cs, "角度", 90)
 		end
 	end
-	obj.effect("ぼかし", "サイズ固定", 1, "範囲", range, "光の強さ", bokeh)
+	_heavyfx(obj,"ぼかし", "サイズ固定", 1, "範囲", range, "光の強さ", bokeh)
 end
 if lumin ~= 100 then
 	obj.effect("色調補正", "明るさ", lumin)
@@ -1724,6 +1730,8 @@ obj.setoption("focus_mode", "fixed_size")
 
 local _abok, _ablib = pcall(require, "aul2box")
 local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
+local _heavyfx = _abok and _ablib and _ablib.render and _ablib.render.effect or function(o,...) return o.effect(...) end
+local _abfield = _abok and _ablib and _ablib.render and _ablib.render.procedural or function(o,...) return o.effect(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 local motion_frame = obj.frame
@@ -1749,7 +1757,7 @@ obj.setoption("blend", "add")
 local r = math.min(2000, w * 0.2)
 local a = 1.0
 obj.load("figure", "円", f_col, r)
-obj.effect("ぼかし", "範囲", math.min(2000, r / 2.5))
+_heavyfx(obj,"ぼかし", "範囲", math.min(2000, r / 2.5))
 r = r * al * zm
 local ow, oh = obj.w, obj.h
 for _ = 1, 5 do
@@ -1761,8 +1769,8 @@ if obj.track2 == obj.track2 and obj.track2 > 0 then
 	local t1_fl = (obj.track1 == obj.track1 and obj.track1 ~= math.huge and obj.track1 ~= -math.huge) and math.max(0, math.min(500, obj.track1)) or 85
 	r = math.max(1, math.min(4000, w * 2.0 * t1_fl * 0.01))
 	obj.load("figure", "四角形", f_col, r)
-	obj.effect("ノイズ", "type", 2, "周期X", 50, "周期Y", 0, "しきい値", 100 - obj.track2, "速度Y", -speed * clock_rate)
-	obj.effect("境界ぼかし", "範囲", math.min(2000, r), "縦横比", -100)
+	_abfield(obj,"ノイズ", "type", 2, "周期X", 50, "周期Y", 0, "しきい値", 100 - obj.track2, "速度Y", -speed * clock_rate)
+	_heavyfx(obj,"境界ぼかし", "範囲", math.min(2000, r), "縦横比", -100)
 	obj.effect("クリッピング", "上", r / 2.5)
 	obj.effect("極座標変換")
 	r = r / 2.5 * al * zm
@@ -1773,7 +1781,7 @@ if obj.track3 == obj.track3 and obj.track3 > 0 then
 	local l = math.min(4000, obj.track3)
 	r = math.max(1, math.min(2000, w * h_len * 0.25 * al))
 	obj.load("figure", "円", f_col, r)
-	obj.effect("ぼかし", "範囲", math.min(2000, r / 2.5))
+	_heavyfx(obj,"ぼかし", "範囲", math.min(2000, r / 2.5))
 	r = r * zm
 	ow, oh = obj.w, obj.h
 	local step = math_pi / hnum
@@ -1825,6 +1833,7 @@ obj.setoption("focus_mode", "fixed_size")
 
 local _abok, _ablib = pcall(require, "aul2box")
 local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
+local _abfield = _abok and _ablib and _ablib.render and _ablib.render.procedural or function(o,...) return o.effect(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 then
@@ -1857,17 +1866,17 @@ local lw, lh = size * 0.0125, size * 0.25
 local clip_y = size * 0.5 - hb
 
 obj.load("figure", "四角形", col, size)
-obj.effect("ノイズ", "強さ", 120, "速度X", vx * 0.5, "速度Y", vy * 0.5, "変化速度", 4 * clock_rate, "周期X", freq, "周期Y", freq, "しきい値", 0, "type", 1, "mode", 1)
-obj.effect("ラスター", "横幅", lw, "高さ", lh, "周期", 1, "ランダム振幅", 1)
-obj.effect("ラスター", "横幅", lw, "高さ", lh, "周期", 1, "縦ラスター", 1, "ランダム振幅", 1)
+_abfield(obj,"ノイズ", "強さ", 120, "速度X", vx * 0.5, "速度Y", vy * 0.5, "変化速度", 4 * clock_rate, "周期X", freq, "周期Y", freq, "しきい値", 0, "type", 1, "mode", 1)
+_abfield(obj,"ラスター", "横幅", lw, "高さ", lh, "周期", 1, "ランダム振幅", 1)
+_abfield(obj,"ラスター", "横幅", lw, "高さ", lh, "周期", 1, "縦ラスター", 1, "ランダム振幅", 1)
 obj.effect("斜めクリッピング", "中心Y", clip_y, "ぼかし", hb)
 obj.oy = oy
 obj.drawpoly(-w, sy, sz, w, sy, sz, w, ey, ez, -w, ey, ez, 0, 0, obj.w, 0, obj.w, obj.h, 0, obj.h)
 
 obj.load("figure", "四角形", 0xffffff, size)
-obj.effect("ノイズ", "強さ", 160, "速度X", vx, "速度Y", vy, "変化速度", 10 * clock_rate, "周期X", freq, "周期Y", freq, "しきい値", 0, "type", 1)
+_abfield(obj,"ノイズ", "強さ", 160, "速度X", vx, "速度Y", vy, "変化速度", 10 * clock_rate, "周期X", freq, "周期Y", freq, "しきい値", 0, "type", 1)
 obj.effect("波紋", "中心X", cx, "中心Y", cy, "幅", hw, "高さ", hh, "速度", (sp + 2.0) * hs * clock_rate)
-obj.effect("ラスター", "横幅", lw, "高さ", lh, "周期", 1, "縦ラスター", 1, "ランダム振幅", 1)
+_abfield(obj,"ラスター", "横幅", lw, "高さ", lh, "周期", 1, "縦ラスター", 1, "ランダム振幅", 1)
 obj.effect("斜めクリッピング", "中心Y", clip_y, "ぼかし", hb)
 obj.oy = oy
 obj.drawpoly(-w, sy, sz, w, sy, sz, w, ey, ez, -w, ey, ez, 0, 0, obj.w, 0, obj.w, obj.h, 0, obj.h)

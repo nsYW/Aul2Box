@@ -193,3 +193,77 @@ python -B Tools/render_coverage.py --check
 - `camera_coverage.py --full` 追加完整的 180 帧环绕。短抽样会漏掉第 105 帧的轮廓测试。另检验 3 组 9 帧的调用路径及 6 组 10 帧的交叉遮挡，检查深度顺序、无关物件隔离和逐像素误差。
 - `sprite_cases.py` 依次导出原始脚本、插件 GPU 和强制 SDK 路径，通过计数器确认分支。第 0 到 47 帧逐组测试纹理四边形、色彩四边形、色彩三角形、纹理三角形，余下 29 帧覆盖缩放和长宽比。`--dense` 额外单测逐块变更透明度时的顶点容量。
 - `render_coverage.py --json` 提供源码位置。修改分发或增加脚本后用 `--write` 生成清单。
+
+## 极限批次和剪贴
+
+在已授权的测试实例上，以下命令逐项运行。第一项校验图元序号跨越低位边界后能否保持原有顺序。第二、三项对照无共享组的宿主输出。最后两项启用严格阈值，任何超差都返回失败。
+
+```powershell
+python -B Tools/host_regression/ordered_batches.py --profile $qa
+python -B Tools/host_regression/camera_blend_cases.py --profile $qa --max-input
+python -B Tools/host_regression/camera_blend_cases.py --profile $qa --limits
+python -B Tools/host_regression/camera_blend_cases.py --profile $qa --mixed-input
+python -B Tools/host_regression/camera_blend_cases.py --profile $qa --mixed-quads
+python -B Tools/host_regression/layer_cases.py --profile $qa --strict-clips
+python -B Tools/host_regression/half_output.py --profile $qa --exact
+```
+
+
+### 转换精度与换段
+
+先设置 `$qa` 指向已授权的隔离目录。保持首轮原版为参照，查看两边各自的重复导出。只在同一时间运行一个实例。测试目录的相机脚本和共享库需要与工作区一致。
+
+`--layer-ramp` 从 1 层逐帧增加到 60 层，使用同一组相机和透明素材。核对 1,830 次提交和每帧全画幅 RGBA16F。单独运行时可加 `--exact` 检查每一位。
+
+当首轮比较中某帧有 1 到 16 个像素的通道绝对差超过 1/255 时，`outlier_samples` 记录帧号、从零开始的图像坐标和两边的预乘 RGBA。每个用例最多记录 256 个样本，只收录能完整放下的帧。`frame_errors` 仍统计全部差异，包括大范围换序和未收录的样本。
+
+```powershell
+python -B Tools/host_regression/half_output.py --profile $qa --layer-ramp
+python -B Tools/host_regression/half_output.py --profile $qa --sampling --strict
+python -B Tools/host_regression/half_output.py --profile $qa --polygons --strict
+python -B Tools/host_regression/half_output.py --profile $qa --sweep --strict
+python -B Tools/host_regression/half_output.py --profile $qa --depth-offsets --host-repeats 1 --active-repeats 1 --exact
+python -B Tools/host_regression/half_output.py --profile $qa --wide-offsets --strict
+python -B Tools/host_regression/half_output.py --profile $qa --holds --exact
+python -B Tools/host_regression/half_output.py --profile $qa --group-components --active-repeats 1 --stable
+python -B Tools/host_regression/half_output.py --profile $qa --stacked-clips --host-repeats 1 --active-repeats 1 --stable
+python -B Tools/host_regression/half_output.py --profile $qa --stacked-matrix --stable --active-repeats 1 --host-repeats 1
+python -B Tools/host_regression/half_output.py --profile $qa --stacked-stress
+python -B Tools/host_regression/half_output.py --profile $qa --offset-cuts --active-repeats 1 --stable
+python -B Tools/host_regression/half_output.py --profile $qa --clip-cuts --host-repeats 1 --active-repeats 1 --exact
+python -B Tools/host_regression/group_coverage.py --profile $qa --only deep-masks
+python -B Tools/host_regression/group_coverage.py --profile $qa --only deep-color
+python -B Tools/host_regression/transition_kernels.py --profile $qa
+```
+
+`--stacked-clips` 测四组原有的层数和混合方式。`--stacked-matrix` 保持同一层数的坐标与深度偏移不变，补测剩下 12 组。层数为 2、17、33、65，混合为普通、加算、乘算和滤色。用 `--stable` 检查静止镜头下切点前后的插件帧及重复导出。原版自身的换序与两边的像素差分别记录。`--stacked-stress` 在六个插件工程中每三帧重新开始内层组，共 1,152 帧。该项只检查插件导出的稳定性。
+
+`deep-color` 用 65 层组、斜切模糊遮罩和四种特殊混合检查分割图形与文字。每帧须同时看得到原版和插件绘制的前景。`transition_kernels.py` 在脚本控制中直接提交亮度键和模糊滑动着色器，检查派发状态及画面变化。完整场景切换另测。
+
+`--holds` 固定斜视第 25 帧的相机，分别在 0、+0.01、+0.10 三个深度上切换嵌套剪贴组。`--clip-cuts` 固定相机与画面内容，分开控制两个物件和组控制的换段。帧索引从 0 开始，`host_changes` 与 `plugin_changes` 表示各自第一次导出和同一导出首帧的差异。静止画面出现变化或与原版不同都会触发严格检查。保留超限时的 JSON 输出。
+
+`--group-components` 固定相机和两张素材，每三帧重启内层组，依次测无变换、平移、旋转、缩放和组合。每组 192 帧。`--stable` 要求插件同一轮静态画面不跳变，重复导出还须与插件首轮逐帧相同。原版和插件间的所有差异仍写进 JSON。可同时加 `--strict` 检查 1/255 阈值，或用 `--exact` 检查逐位一致性。
+
+`--offset-cuts` 对同一组控制保留组合变换，只改变下方素材的 Z，依次为 −0.01、+0.01、−0.10、+0.10。每组三帧一段，共 64 段。核对 `host_changes` 与 `plugin_changes` 可区分两方各自的换序。
+
+`--stacked-clips` 保留索引 24 的镜头和两个剪贴物件，分别放进 2、17、33、65 层带位移和旋转的分组。最内层每三帧重启，四组分别采用普通、加算、乘算和滤色。每组 24 帧，要求 48 次标准绘制和零回退，检查工程另存结果中实际启用的特殊混合。
+
+`--mixed-input` 逐项改动最后一个三角形的 XYZ 和 RGBA。`--mixed-quads` 逐项改动第 64 或 65 个四边形的 XYZ 和 UV。两者都测静止与移动相机，分别导出 42 和 80 帧。加入 `--plugin-first` 可交换导出顺序，加入 `--pixel-report` 和新的 CSV 路径可保留逐帧差异。
+
+`standard_output.py --benchmark 3` 可加 `--pixel-report` 和新的 CSV 路径，记录首对的全部帧并复核后续成对导出的摘要。`camera_blend_cases.py` 可分别选择 `--installed`、`--limits`、`--max-input`、`--instances`，每次给 `--pixel-report` 一个新路径。第二轮加 `--plugin-first` 交替顺序。批次测试的 case 0 为静止，case 1 为移动。
+
+在 `--installed` 后加 `--sequence` 可把九个常规相机用例按原顺序放到同一工程的 744 帧中。每段使用各自的物件和相机。逐帧记录仍按原用例编号和段内帧号写出，便于与九次独立导出比较。计时仅覆盖整个工程，须和分开导出的耗时分列。检查两种导出顺序下的 1,135 次脚本提交、回退数和逐帧差值。
+
+## 跨物件传递与单色化
+
+以下命令使用已获准的隔离配置，输出目录须在非系统盘且本次新建。每个 CSV 文件必须尚不存在。每次只运行一个宿主。
+
+```powershell
+python -B Tools/host_regression/trajectory_bus.py --profile $profile --output "$work/linear.csv"
+python -B Tools/host_regression/trajectory_bus.py --profile $profile --curve --output "$work/curve.csv"
+python -B Tools/host_regression/scene_buffers.py --profile $profile --output "$work/layers.csv"
+```
+
+289 号测试从工作区读取实际轨迹发布及跟随代码。在两个独立的内联脚本中运行，名义时长 15,400 帧，采样率为 500%，导出 11 个指定位置。直线对照解析位置与角度。曲线测试包含三维控制点、摆动和重力，对照同一脚本内的完整求值。两者都要求 8 位 BGR 逐像素一致。
+
+235 号测试分别运行共享图像发布端和三路合成端，前景在当前物件和第三个槽位之间切换。原版对照使用相同尺寸的三张半透明画面顺序绘制。内联控制不能加载 Lua 模块，因此测试从源码抽取总线和提交函数。每帧要求两次原生着色器回执，禁用测试脚本内的其他着色器路径，逐通道容差为 1。上述用例不覆盖完整菜单交互。一代与二代单色化的运行方式见 `legacy/README.md`。

@@ -152,6 +152,25 @@ end
 
 local function sort_ids(a, b) return a < b end
 
+-- AP21: the two eccentricities use different Y scales. Preserve
+-- the original sign of the rotation term in the second row.
+local function eccentric_pose(f,t)
+    if f.poses then
+        local frame=math.min(#f.poses,t*f.fps)
+        local i=math.floor(frame)
+        local a,b=f.poses[i],f.poses[i+1]
+        if not b then return a[1],a[2],a[3] end
+        local u=frame-i
+        return a[1]+(b[1]-a[1])*u,a[2]+(b[2]-a[2])*u,a[3]+(b[3]-a[3])*u
+    end
+    local theta=(f[1]+t*f[9])*math.pi/180
+    local phi=(f[5]+t*f[10])*math.pi/180
+    local st,ct,sp,cp=math.sin(theta),math.cos(theta),math.sin(phi),math.cos(phi)
+    local dx=f[2]*ct-f[3]*st+f[6]*(ct*cp-f[8]*st*sp)+f[7]*(-ct*sp-f[8]*st*cp)
+    local dy=f[4]*(f[2]*st+f[3]*ct+f[6]*(st*cp-f[8]*ct*sp)+f[7]*(-st*sp+f[8]*ct*cp))
+    return dx,dy,f[1]+f[5]+t*(f[9]+f[10])
+end
+
 local function run_lua_phys2d_fallback(cfg, ids, specs, target_frame, fps)
     local bodies = {}
     local nb = #ids
@@ -161,7 +180,7 @@ local function run_lua_phys2d_fallback(cfg, ids, specs, target_frame, fps)
             id = sp.id, btype = sp.body_type, shape = sp.shape,
             x = sp.px, y = sp.py, angle = sp.angle,
             base_x = sp.base_px or sp.px, base_y = sp.base_py or sp.py, base_angle = sp.base_angle or sp.angle,
-            kin_mode = sp.kin_mode or 0, orb_w = sp.orb_w or 0.0, orb_rx = sp.orb_rx or 0.0, orb_ry = sp.orb_ry or 0.0, spin_w = sp.spin_w or 0.0,
+            eccentric = sp.eccentric, kin_mode = sp.kin_mode or 0, orb_w = sp.orb_w or 0.0, orb_rx = sp.orb_rx or 0.0, orb_ry = sp.orb_ry or 0.0, spin_w = sp.spin_w or 0.0,
             vx = sp.vx, vy = sp.vy, angvel = sp.angvel,
             hw = sp.sx * 0.5, hh = sp.sy * 0.5,
             mass = sp.mass, fric = sp.friction, rest = sp.restitution,
@@ -182,7 +201,13 @@ local function run_lua_phys2d_fallback(cfg, ids, specs, target_frame, fps)
             sim_t = sim_t + dt
             for i = 1, nb do
                 local b = bodies[i]
-                if b.kin_mode == 3 then
+                if b.kin_mode == 5 and b.eccentric then
+                    local dx,dy,angle=eccentric_pose(b.eccentric,sim_t)
+                    local x,y=b.base_x+dx,b.base_y+dy
+                    b.vx,b.vy=(x-b.x)/dt,(y-b.y)/dt
+                    b.angvel=b.eccentric.poses and (b.base_angle+angle-b.angle)/dt or b.eccentric[9]+b.eccentric[10]
+                    b.x,b.y,b.angle=x,y,b.base_angle+angle
+                elseif b.kin_mode == 3 then
                     local ox, oy = b.x, b.y
                     local a_rad = b.orb_w * sim_t * DEG2RAD
                     b.x = b.base_x + math_cos(a_rad) * b.orb_rx

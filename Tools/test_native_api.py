@@ -33,6 +33,13 @@ def compile_host(work):
 
 
 def fixtures(path):
+    (path / "粒子アニメ이션.txt").write_bytes((ROOT / "Examples/Particle-Orbit.txt").read_bytes())
+    (path / "motion.anm2").write_text(
+        "@other\nobj.draw()\n@move\n--track@shift:偏移,0,50,20\n--check0:启用,1\nobj.ox=shift\n",
+        encoding="utf-8-sig")
+    (path / "max.anm").write_bytes(b"obj.ox=8\n".ljust(32768))
+    (path / "oversize.txt").write_bytes(b"obj.ox=8\n".ljust(32769))
+    (path / "unsupported.txt").write_bytes(b"obj.ox=8\nobj.draw()\n")
     with (path / "camera.vmd").open("wb") as f:
         f.write(struct.pack("<30s20sIII", b"Vocaloid Motion Data 0002", b"Camera", 0, 0, 2))
         for i in (0, 30):
@@ -107,6 +114,7 @@ def run(work, binary, key, mode, dll=None, profile="base"):
     rows.append('obj={module=function(id) if id=="'+modules[key]+'" then return native end end}')
     rows.append('package.preload.aul2box=assert(loadstring([====['+script+']====]))')
     rows.append(f'profile="{profile}"')
+    rows.append("particle_root=" + json.dumps(path.as_posix() + "/", ensure_ascii=False))
     extra = "\n".join((HERE / name).read_text(encoding="utf8") for name in ("gpu_cases.lua", "core_cases.lua"))
     cases = (HERE / "cases.lua").read_text(encoding="utf8")
     rows.append(cases.replace("-- Include GPU and CPU cases here", extra)

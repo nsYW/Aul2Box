@@ -168,7 +168,7 @@ struct GpuCommand {
     unsigned sprite_billboard=0;
     unsigned sprite_blend=0; // Script2 blend, independent of the object's output mode
     unsigned sprite_sampler=0; // 0 default, 1 clip, 2 clamp, 3 loop, 4 mirror, 5 dot
-    bool sprite_cull=false, force_blend=false, continuation=false;
+    bool sprite_cull=false, force_blend=false, continuation=false, camera_order=false;
     // The combined group matrix omits the final projection pivot.
     unsigned outer_depth=0;
     float outer_x{}, outer_y{};

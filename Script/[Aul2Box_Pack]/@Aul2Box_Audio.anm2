@@ -6,6 +6,47 @@
 --select@band_mode:解析種別=0,CQT音高=0,12音階=1,ビート検=2,3帯域=3,音声連動=4
 --select@audio_signal:連動信号=6,全帯域=1,低域=2,中域=3,高域=4,ビート=5,キック=6,スネア=7,ハイハット=8,アタック=9,強拍=10,小節の進行=11,音高=12,ラウドネス=13
 --hide@audio_signal:band_mode~=4
+--select@at_mode:周波数の反映先=0,信号=0,効果=1,物体=2,両方=3
+--hide@at_mode:band_mode~=4
+--track@at_bands:周波数分割数,1,256,32,1
+--hide@at_bands:band_mode~=4
+--hide@at_bands:at_mode==0
+--track@at_band:周波数番号,1,256,1,1
+--hide@at_band:band_mode~=4
+--hide@at_band:at_mode==0
+--track@at_mul:信号倍率,-5,5,1,0.0001
+--hide@at_mul:band_mode~=4
+--hide@at_mul:at_mode==0
+--track@at_add:信号オフセット,-10000,10000,0,0.01
+--hide@at_add:band_mode~=4
+--hide@at_add:at_mode==0
+--track@at_min:反映下限,-10000,10000,-10000,1
+--hide@at_min:band_mode~=4
+--hide@at_min:at_mode==0
+--track@at_max:反映上限,-10000,10000,10000,1
+--hide@at_max:band_mode~=4
+--hide@at_max:at_mode==0
+--select@at_obj:物体の属性=0,X=0,Y=1,Z=2,RX=3,RY=4,RZ=5,Zoom=6,Alpha=7,CX=8,CY=9,CZ=10,SX=11,SY=12,SZ=13,Aspect=14
+--hide@at_obj:band_mode~=4
+--hide@at_obj:at_mode==0
+--string@at_fx:反映する効果,色ずれ
+--hide@at_fx:band_mode~=4
+--hide@at_fx:at_mode==0
+--string@at_key:信号の項目,ずれ幅
+--hide@at_key:band_mode~=4
+--hide@at_key:at_mode==0
+--string@at_k1:追加項目1,角度
+--hide@at_k1:band_mode~=4
+--hide@at_k1:at_mode==0
+--track@at_v1:追加値1,-10000,10000,0,0.01
+--hide@at_v1:band_mode~=4
+--hide@at_v1:at_mode==0
+--string@at_k2:追加項目2,
+--hide@at_k2:band_mode~=4
+--hide@at_k2:at_mode==0
+--track@at_v2:追加値2,-10000,10000,0,0.01
+--hide@at_v2:band_mode~=4
+--hide@at_v2:at_mode==0
 --group@grp_ar0:CQT設定,true
 --hide@grp_ar0:band_mode~=0
 --track@cqt_note:対象音高,0,83,24,1
@@ -198,6 +239,25 @@ local function safe_clamp(x, lo, hi, def)
 end
 
 local bmode  = math_floor(safe_clamp(band_mode, 0, 4, 0))
+if bmode==4 and (at_mode or 0)>0 then
+    if (obj.time or 0)<0 then return end
+    local n=math_floor(safe_clamp(at_bands,1,256,32))
+    local ok,count,_,buf=G.read_audio_block(obj.getaudio,"spectrum",n)
+    local raw=ok and buf[math_floor(safe_clamp(at_band,1,count,1))] or 0
+    local lo,hi=at_min or -10000,at_max or 10000
+    local value=safe_clamp(raw*(at_mul or 1)+(at_add or 0),math_min(lo,hi),math_max(lo,hi),0)
+    if at_mode>=2 then
+        local key=({"ox","oy","oz","rx","ry","rz","zoom","alpha","cx","cy","cz","sx","sy","sz","aspect"})[(at_obj or 0)+1]
+        if key and type(obj[key])=="number" then obj[key]=obj[key]+value end
+    end
+    if at_mode~=2 and at_fx and at_fx~="" and at_key and at_key~="" then
+        local args={at_key,value}
+        if at_k1 and at_k1~="" then args[#args+1]=at_k1; args[#args+1]=at_v1 or 0 end
+        if at_k2 and at_k2~="" then args[#args+1]=at_k2; args[#args+1]=at_v2 or 0 end
+        obj.effect(at_fx,unpack(args))
+    end
+    return
+end
 local cnote  = safe_clamp(cqt_note, 0, 83, 24)
 local cspan  = safe_clamp(cqt_span, 1, 24, 6)
 local cpc    = math_floor(safe_clamp(chroma_pc, 0, 12, 0))
@@ -1273,6 +1333,75 @@ obj.setoption("drawtarget", "framebuffer")
 --hide@audio_signal:family_mode~=0
 --hide@audio_signal:filter==1
 --hide@audio_signal:band_mode~=4
+--select@at_mode:周波数の反映先=0,信号=0,効果=1,物体=2,両方=3
+--hide@at_mode:family_mode~=0
+--hide@at_mode:filter==1
+--hide@at_mode:band_mode~=4
+--track@at_bands:周波数分割数,1,256,32,1
+--hide@at_bands:family_mode~=0
+--hide@at_bands:filter==1
+--hide@at_bands:band_mode~=4
+--hide@at_bands:at_mode==0
+--track@at_band:周波数番号,1,256,1,1
+--hide@at_band:family_mode~=0
+--hide@at_band:filter==1
+--hide@at_band:band_mode~=4
+--hide@at_band:at_mode==0
+--track@at_mul:信号倍率,-5,5,1,0.0001
+--hide@at_mul:family_mode~=0
+--hide@at_mul:filter==1
+--hide@at_mul:band_mode~=4
+--hide@at_mul:at_mode==0
+--track@at_add:信号オフセット,-10000,10000,0,0.01
+--hide@at_add:family_mode~=0
+--hide@at_add:filter==1
+--hide@at_add:band_mode~=4
+--hide@at_add:at_mode==0
+--track@at_min:反映下限,-10000,10000,-10000,1
+--hide@at_min:family_mode~=0
+--hide@at_min:filter==1
+--hide@at_min:band_mode~=4
+--hide@at_min:at_mode==0
+--track@at_max:反映上限,-10000,10000,10000,1
+--hide@at_max:family_mode~=0
+--hide@at_max:filter==1
+--hide@at_max:band_mode~=4
+--hide@at_max:at_mode==0
+--select@at_obj:物体の属性=0,X=0,Y=1,Z=2,RX=3,RY=4,RZ=5,Zoom=6,Alpha=7,CX=8,CY=9,CZ=10,SX=11,SY=12,SZ=13,Aspect=14
+--hide@at_obj:family_mode~=0
+--hide@at_obj:filter==1
+--hide@at_obj:band_mode~=4
+--hide@at_obj:at_mode==0
+--string@at_fx:反映する効果,色ずれ
+--hide@at_fx:family_mode~=0
+--hide@at_fx:filter==1
+--hide@at_fx:band_mode~=4
+--hide@at_fx:at_mode==0
+--string@at_key:信号の項目,ずれ幅
+--hide@at_key:family_mode~=0
+--hide@at_key:filter==1
+--hide@at_key:band_mode~=4
+--hide@at_key:at_mode==0
+--string@at_k1:追加項目1,角度
+--hide@at_k1:family_mode~=0
+--hide@at_k1:filter==1
+--hide@at_k1:band_mode~=4
+--hide@at_k1:at_mode==0
+--track@at_v1:追加値1,-10000,10000,0,0.01
+--hide@at_v1:family_mode~=0
+--hide@at_v1:filter==1
+--hide@at_v1:band_mode~=4
+--hide@at_v1:at_mode==0
+--string@at_k2:追加項目2,
+--hide@at_k2:family_mode~=0
+--hide@at_k2:filter==1
+--hide@at_k2:band_mode~=4
+--hide@at_k2:at_mode==0
+--track@at_v2:追加値2,-10000,10000,0,0.01
+--hide@at_v2:family_mode~=0
+--hide@at_v2:filter==1
+--hide@at_v2:band_mode~=4
+--hide@at_v2:at_mode==0
 --group@grp_ar0:CQT設定,true
 --hide@grp_ar0:family_mode~=0
 --hide@grp_ar0:filter==1
@@ -1614,6 +1743,25 @@ local function safe_clamp(x, lo, hi, def)
 end
 
 local bmode  = math_floor(safe_clamp(band_mode, 0, 4, 0))
+if bmode==4 and (at_mode or 0)>0 then
+    if (obj.time or 0)<0 then return end
+    local n=math_floor(safe_clamp(at_bands,1,256,32))
+    local ok,count,_,buf=G.read_audio_block(obj.getaudio,"spectrum",n)
+    local raw=ok and buf[math_floor(safe_clamp(at_band,1,count,1))] or 0
+    local lo,hi=at_min or -10000,at_max or 10000
+    local value=safe_clamp(raw*(at_mul or 1)+(at_add or 0),math_min(lo,hi),math_max(lo,hi),0)
+    if at_mode>=2 then
+        local key=({"ox","oy","oz","rx","ry","rz","zoom","alpha","cx","cy","cz","sx","sy","sz","aspect"})[(at_obj or 0)+1]
+        if key and type(obj[key])=="number" then obj[key]=obj[key]+value end
+    end
+    if at_mode~=2 and at_fx and at_fx~="" and at_key and at_key~="" then
+        local args={at_key,value}
+        if at_k1 and at_k1~="" then args[#args+1]=at_k1; args[#args+1]=at_v1 or 0 end
+        if at_k2 and at_k2~="" then args[#args+1]=at_k2; args[#args+1]=at_v2 or 0 end
+        obj.effect(at_fx,unpack(args))
+    end
+    return
+end
 local cnote  = safe_clamp(cqt_note, 0, 83, 24)
 local cspan  = safe_clamp(cqt_span, 1, 24, 6)
 local cpc    = math_floor(safe_clamp(chroma_pc, 0, 12, 0))
@@ -1941,6 +2089,8 @@ end
 end
 if family_mode == 1 then
     return (function()
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 and iw_mode ~= 0 then

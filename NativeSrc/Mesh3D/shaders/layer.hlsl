@@ -194,7 +194,7 @@ void layer_collect(Varyings i, uint coverage : SV_Coverage, uint tri : SV_Primit
                 if ((edge.x*pixel.x+edge.y*pixel.y)*16+edge.z<0) return;
             }
         }
-        p=projected_sample(source,filtering,center,i.position.xy,
+        p=projected_sample(source,filtering,center+float2(gatherU2.w,gatherV2.w),i.position.xy,
             gatherU.xyz,gatherV.xyz,gatherZ.xyz,gatherU2.xyz,gatherV2.xyz,gatherZ2.xyz,
             imageSize,opacity,maskX.z==2,z);
     } else p=media_sample(source,filtering,i.uv,dx,dy,imageSize,opacity);
@@ -244,6 +244,12 @@ ScriptVertex script_camera_vs(float3 pos : POSITION, float4 attr : TEXCOORD0) {
     ScriptVertex o;
     float4 view=mul(float4(pos,1),localToView);
     o.position=mul(view,projection);
+    // Quantize relative to the viewport centre. Adding the viewport
+    // origin first can wipe out the last bit on a half-subpixel tie.
+    if ((blendMode&0x01000000u) && o.position.w>0 && all(maskY.xy>0) && all(abs(o.position.xy)<o.position.w)) {
+        float2 scale=maskY.xy*128;
+        o.position.xy=round(o.position.xy*scale/o.position.w)*(o.position.w/scale);
+    }
     o.viewZ=view.z;
     if (blendMode&0x04000000u) attr.rgb*=attr.a;
     o.attr=attr;
@@ -265,7 +271,7 @@ float4 script_camera_blend(ScriptVertex i) : SV_Target {
 }
 
 [earlydepthstencil]
-void script_camera_collect(ScriptVertex i) {
+void script_camera_collect(ScriptVertex i, uint primitive : SV_PrimitiveID) {
     float2 dx=ddx(i.attr.xy), dy=ddy(i.attr.xy);
     uint2 px=uint2(i.position.xy)-origin;
     uint coverage=(1u<<samples)-1u;
@@ -275,20 +281,33 @@ void script_camera_collect(ScriptVertex i) {
     else p=sample_footprint(source,filtering,i.attr.xy,dx,dy,imageSize,opacity*i.attr.z);
     if (p.a<=0 || !all(isfinite(p))) return;
     uint mode=blendMode&255u;
+    // The direct resolve shares a conservative scissor with the CPU
+    // allocation proof, including for normal-blend Script2 polygons.
+    if ((mode || (flags.x&1024u)) &&
+        (any(i.position.xy<maskX.xy) || any(i.position.xy>=maskX.zw))) return;
     [branch] if (mode) {
-        if (any(i.position.xy<maskX.xy) || any(i.position.xy>=maskX.zw)) return;
         float4 bg=clipSource.Load(int3(i.position.xy,0));
         p.rgb=host_layer_blend(p,bg,mode).rgb-(1-p.a)*bg.rgb;
     }
     Node node;
     node.rgba=p;
-    node.depth=-max(1e-5,-media_view_z(depthEquation,i.position.xy,i.viewZ));
+    // Ordinary overlapping script draws use interpolated fragment depth.
+    // Keep a common support plane for media, meshes and special blends.
+    bool orderedScript=(flags.x&768u)==512u && !mode && (flags.x&8u)==0;
+    float z=orderedScript ? i.viewZ : media_view_z(depthEquation,i.position.xy,i.viewZ);
+    node.depth=-max(1e-5,-z);
+    // All samples of a fragment occupy consecutive slots. Tag each pair
+    // with a 15-bit primitive ID, also on 2x MSAA. Nonzero tags with
+    // positive depth distinguish this batch from mesh and particle nodes.
+    bool ordered=(blendMode&0x02000000u)!=0;
+    if (ordered) node.depth=-node.depth;
     uint base=1+(px.y*extent.x+px.x)*samples;
     uint slot;
     InterlockedAdd(heads[0],countbits(coverage),slot);
     [loop] while (coverage && slot<capacity) {
         uint head=base+firstbitlow(coverage);
         InterlockedExchange(heads[head],slot+1,node.next);
+        if (ordered) node.next|=(1u+((slot&1u) ? primitive>>7 : primitive&127u))<<24;
         nodes[slot++]=node;
         coverage &= coverage-1;
     }

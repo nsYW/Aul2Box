@@ -1,6 +1,8 @@
 #include "gpu_engine.hpp"
 #include "frame_pool.hpp"
 #include "lens_contour.hpp"
+#include "lens_preview.hpp"
+#include "../../PublicSDK/aul2box_bus.hpp"
 #include "../../PublicSDK/d3d11_state_guard.hpp"
 #include "sprite_vs_dxbc.hpp"
 #include "sprite_ps_dxbc.hpp"
@@ -78,6 +80,11 @@ public:
 }
 
 int script_shader_count() noexcept { return int(std::size(shaders)); }
+
+bool lens::init_preview(Preview& p) {
+    const int i=shader_index("aul2_lens_stack",false);
+    return i>=0 && p.init(bytecode_0,sizeof(bytecode_0),shaders[i].code,shaders[i].bytes);
+}
 
 int shader_index(const char* name, bool compute) noexcept {
     if (!name) return -1;
@@ -619,6 +626,30 @@ bool GpuEngine::execute_script(FILTER_PROC_VIDEO* video, const ScriptShader& pas
             FAILED(dev->CreateShaderResourceView(src,nullptr,&input[i]))) return false;
         views[i]=input[i].Get();
     }
+    // Resolve external AOVs before locking GfxCore. A stale or unrelated
+    // camera must not turn the flare's input image into a depth texture.
+    ComPtr<ID3D11ShaderResourceView> depth;
+    const bool depthMask=!raw && sources==1 && values>=12 &&
+        pass.constants[4]==4 && std::string_view(code.name)=="aul2_lens_visibility";
+    if(depthMask && video) {
+        const auto host=g_host_version.load(std::memory_order_relaxed);
+        if(host>=2011500 && video->get_camera_control_object) {
+            aul2box_bus::RenderScope scope(video,host);
+            auto stamp=aul2box_bus::current_render;
+            stamp.effect_id=stamp.object_id=0;
+            using Acquire=ID3D11ShaderResourceView* (*)(ID3D11Device*,const Aul2RenderStamp*,Aul2DepthInfo*,uintptr_t);
+            const auto camera=reinterpret_cast<uintptr_t>(video->get_camera_control_object());
+            if(stamp.valid && camera) {
+                if(auto fn=aul2box_bus::resolve_symbol<Acquire>(aul2box_bus::kModMesh3D,"Mesh3D_AcquireCameraDepthV1")) {
+                    Aul2DepthInfo info{};
+                    info.struct_size=sizeof(info);
+                    depth.Attach(fn(dev.Get(),&stamp,&info,camera));
+                    if(info.encoding!=1) depth.Reset();
+                    if(depth) views[0]=depth.Get();
+                }
+            }
+        }
+    }
     const auto started=qpc_now_us();
     {
         std::lock_guard<std::mutex> lock(m_gpu_mtx);
@@ -660,9 +691,13 @@ bool GpuEngine::execute_script(FILTER_PROC_VIDEO* video, const ScriptShader& pas
             }
         }
         ensure_script_scope_locked(dev.Get());
-        ScriptScope guard(ctx.Get(),scripts_.isolated.Get(),code.compute,UINT(sources));
+        const bool lensStack=sources==1 && std::string_view(code.name)=="aul2_lens_stack";
+        const UINT bindings=lensStack ? 2u : UINT(sources);
+        ScriptScope guard(ctx.Get(),scripts_.isolated.Get(),code.compute,bindings);
         float constants[kDynamicCbBytes/sizeof(float)]{};
         if (values) std::copy_n(raw ? raw->constants : pass.constants.data(),values,constants);
+        if(depthMask) constants[10]=depth ? 1.f : 0.f;
+        if(lensStack) views[1]=scripts_.lensImages.prepare(dev.Get(),ctx.Get(),constants,values);
         if (feedback) constants[pass.varying]=pass.steps.front();
         if (!upload_cb_locked(ctx.Get(),constants,sizeof(constants))) return false;
         auto* cb=m_cb_dynamic.Get();
@@ -702,7 +737,7 @@ bool GpuEngine::execute_script(FILTER_PROC_VIDEO* video, const ScriptShader& pas
             ctx->PSSetShader(scripts_.pixel[pass.index].Get(),nullptr,0);
             ctx->PSSetConstantBuffers(0,1,&cb);
             ctx->PSSetSamplers(0,1,&sampler);
-            ctx->PSSetShaderResources(0,UINT(sources),views);
+            ctx->PSSetShaderResources(0,bindings,views);
             ctx->OMSetRenderTargets(1,direct ? direct_rtv.GetAddressOf() : &out.rtv,nullptr);
             ctx->OMSetDepthStencilState(nullptr,0);
             ctx->OMSetBlendState(nullptr,nullptr,0xffffffffu);

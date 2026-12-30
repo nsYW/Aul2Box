@@ -52,7 +52,7 @@ return a + (b - a) * u
 --information:Aul2Box 解析補間 (41種Penner/向心CR/TCB/クロソイド/乱数/カスタム反発/PennerCR/部分到達＋前区間結合)
 --label:Aul2Box\イージング
 --speed:0,0
---param:補間種/select/Penner=0/CR曲線=1/TCB=2/クロソ=3/離散乱=4/滑乱数=5/閾乱数=6/反発弾=7/PennerCR=8/部分到達=9/旧二択乱数=10/旧閾値移動=11/動きプリセット=12/ベジェ軌道槽=13/ベジェ制御点=14,0
+--param:補間種/select/Penner=0/CR曲線=1/TCB=2/クロソ=3/離散乱=4/滑乱数=5/閾乱数=6/反発弾=7/PennerCR=8/部分到達=9/旧二択乱数=10/旧閾値移動=11/動きプリセット=12/ベジェ軌道槽=13/ベジェ制御点=14/旧多軸テーブル=15/旧閾値移動（呼出順）=16,0
 --param:種番号,12
 --param:係数A,0.25
 --param:係数B,0.10
@@ -210,6 +210,17 @@ join_prev = (safe_num(tonumber(join_prev), 0) ~= 0)
 local num = safe_num(getpoint("num"), 2)
 if num < 2 then return safe_num(getpoint(0), 0.0) end
 
+if mode == 16 then
+    -- Explicit compatibility option. Consume exactly one roll on a miss,
+    -- two on a hit. Mode 11 remains independent of evaluation order.
+    local i = math_floor(safe_num(getpoint("index"), 0))
+    if i < 0 then i = 0 end
+    local a = safe_num(getpoint(i), 0)
+    if i >= num - 1 or math.random(100) >= p1 then return a end
+    local b = safe_num(getpoint(i + 1), a)
+    return a + (b - a) * math.random(100) / 100
+end
+
 local tc_idx = getpoint("timecontrol", "index")
 if tc_idx == nil then tc_idx = getpoint("index") or 0.0 end
 tc_idx = safe_num(tc_idx, 0.0)
@@ -249,6 +260,125 @@ else
     end
 end
 
+if mode == 15 then
+    -- Read only numeric data. Never import scripts or invoke table callbacks.
+    local function field(t,k)
+        if type(t)=="table" then return rawget(t,k) end
+        return nil
+    end
+    -- The producer is addressed by layer, not by its Bézier slot. Reject
+    -- stale batches, reference renders and records from other scenes.
+    local layer=math_floor(idx_seed)
+    if layer<1 or not B or not B.bus or not B.bus.read_render then return 0 end
+    -- Unknown scene identity must not accidentally resolve to scene zero.
+    if obj.scene_id==nil then return 0 end
+    local scope=obj
+    if type(obj.originframe)~="number" and
+       (type(obj.frame)~="number" or type(obj.frame_s)~="number") then
+        -- Some track contexts expose timing only through getpoint().
+        local start,fps,t=getpoint("frame_s"),getpoint("framerate"),getpoint("time")
+        if type(start)~="number" or type(fps)~="number" or fps<=0 or type(t)~="number" then return 0 end
+        scope={scene_id=obj.scene_id,getinfo=obj.getinfo,originframe=start+math_floor(t*fps+.5)}
+    end
+    local param=field(B.bus.read_render("uf_axes",scope,layer),"param")
+    if not param and global then
+        local key=B.bus.render_key(scope,layer)
+        local data=global["Aul2Box_axes_"..key]
+        local stamp=B.bus.stamp_render({},scope)
+        local tag=stamp.frame..":"..stamp.batch.."|"
+        if type(data)~="string" or #data>3145728 or data:sub(1,#tag)~=tag then return 0 end
+        local first=data:sub(#tag+1,#tag+2)
+        if first~="1;" and first~="0;" then return 0 end
+        param={UNION_FIRST=first=="1;" and 1 or 0}
+        local names={"et_list","cp_list","bn_list","br_list","un_list"}
+        local lo,hi={-99999999,-99,0,-100,0},{99999999,99,5,400,1}
+        local pos=#tag+3
+        while pos<=#data do
+            local stop=data:find(";",pos,true)
+            if not stop or stop-pos>38 then return 0 end
+            local a,b,c,d=data:sub(pos,stop-1):match("^([1-5]),(%d+),(%d+),(.+)$")
+            local k,i,j,x=tonumber(a),tonumber(b),tonumber(c),tonumber(d)
+            if not k or i<1 or i>1024 or j<1 or j>16 or not x or not (x>=lo[k] and x<=hi[k]) then return 0 end
+            local name=names[k]
+            local rows=param[name] or {}
+            rows[i]=rows[i] or {}
+            rows[i][j]=x
+            param[name]=rows
+            pos=stop+1
+        end
+    end
+    if type(param)~="table" then return 0 end
+    local axis=1+safe_num(getpoint("link"),0)
+    local function at(name,i)
+        local row=field(field(param,name),i)
+        local v=field(row,axis) or field(row,1)
+        if type(v)=="number" then return safe_num(v,0) end
+    end
+    local first,last=index+1,index+1
+    while first>1 and at("un_list",first)==1 do first=first-1 end
+    while last<num-1 and at("un_list",last+1)==1 do last=last+1 end
+    -- All merged segments keep the first segment's easing. UNION_FIRST
+    -- changes the endpoint shared with the following segment.
+    local use_first = field(param,"UNION_FIRST")==1
+    local from,to = first-1,last
+    if use_first then
+        to=first
+        while from>1 and at("un_list",from)==1 do from=from-1 end
+    end
+    local a,b=safe_num(getpoint("time",first-1),0),safe_num(getpoint("time",last),0)
+    local t=safe_num(getpoint("timecontrol","time") or getpoint("time"),a)
+    if b>a then ratio=math.max(0,math.min(1,(t-a)/(b-a))) end
+    if first~=last or from~=index then
+        st,ed=safe_num(getpoint(from),st),safe_num(getpoint(to),ed)
+    end
+    if ratio>=1 and last==num-1 then return ed end
+    local id=math_floor(at("et_list",first) or 1)
+    local n=math.min(5,math.max(0,math_floor(at("bn_list",first) or 3)))
+    local strength=math.min(400,math.max(-100,at("br_list",first) or 0))*.01
+    local function bounce(t)
+        -- Each successive parabola spans half as much time. Compute in
+        -- that time scale to avoid a per-sample allocation of breakpoints.
+        local x=t*(3-2^(1-n))
+        if x<1 or n==0 then return x*x end
+        local half=.5
+        for i=1,n do
+            if i==n or x<3-2*half then
+                local delta=x-(3-3*half)
+                return math.min(1,1+(delta*delta-half*half)*(1+strength*i))
+            end
+            half=half*.5
+        end
+    end
+    local function single(k,t)
+        if k==0 then return 1 end
+        if not B then return t end
+        return B.ease(k,t,0,1,1,nil,nil,nil,id<0 and "original" or nil)
+    end
+    local key=math_abs(id)
+    local function curve(t)
+        if key==38 then return 1-bounce(1-t) end
+        if key==39 then return bounce(t) end
+        if key==40 then return t<.5 and .5*(1-bounce(1-2*t)) or .5*(1+bounce(2*t-1)) end
+        if key==41 then return t<.5 and .5*bounce(2*t) or 1-.5*bounce(2-2*t) end
+        -- Packed ID: two two-digit family numbers and a three-digit
+        -- percentage. Five-digit forms implicitly start with linear.
+        if key>=1000 and key<=9999999 then
+            local a=single(key<100000 and 1 or math_floor(key/100000),t)
+            local b=single(math_floor(key/1000)%100,t)
+            return a+(b-a)*(key%1000)*.01
+        end
+        return single(key,t)
+    end
+    -- Positive joins trim this interval's start, negative joins trim the
+    -- preceding end. Renormalize both axes, including overshooting curves.
+    local right=math.max(-.99,math.min(0,(at("cp_list",last+1) or 0)*.01))
+    local left=first==1 and 0 or math.max(0,math.min(.99+right,(at("cp_list",first) or 0)*.01))
+    local lo=left>0 and curve(left) or 0
+    local hi=right<0 and curve(1+right) or 1
+    local y=curve(left+(1+right-left)*ratio)
+    local e=math_abs(hi-lo)>1e-12 and (y-lo)/(hi-lo) or ratio
+    return safe_num(st+(ed-st)*e,st)
+end
 if mode >= 12 and mode <= 14 then
     local e = B and B.motion_ease and B.motion_ease(obj, ratio, mode - 11, idx_seed, idx_seed, p1, p2, p3, p4) or ratio
     return st + (ed - st) * e
@@ -562,7 +692,7 @@ return st + (ed - st) * e
 --information:Aul2Box ベジェ速度 (AE速度影響度・3次ベジェ Newton-Raphson 1e-15・視覚軌道槽連動)
 --label:Aul2Box\イージング
 --speed:0,0
---param:方式/select/AE速度=0/3次曲線=1/軌道槽=2/旧ベジェ連動=3,0
+--param:方式/select/AE速度=0/3次曲線=1/軌道槽=2/旧ベジェ連動=3/軌道T・数値コード=4,0
 --param:出影響,0.33
 --param:出速度,0.00
 --param:入影響,0.33
@@ -637,11 +767,51 @@ end
 
 if mode == 3 then
     local flow = _G.Bezier_flow
+    local lut = type(flow) == "table" and flow[slot_id]
+    if type(lut) == "table" and #lut > 0 then
+        local i,f = math_modf(ratio*#lut)
+        local a,b = safe_num(lut[i],0),safe_num(lut[i+1],1)
+        return st + (ed-st)*(a+(b-a)*f)
+    end
     if type(flow) == "table" and type(flow.Interpolation) == "function" then
         local ok, v = pcall(flow.Interpolation)
         if ok then return safe_num(v, st + (ed-st)*ratio) end
     end
-    return st + (ed-st)*ratio
+    -- Slot publishers are optional. With none, use the four panel handles.
+    if slot_id>0 and B and B.motion_slot then
+        local e = B.motion_slot(ratio,slot_id,obj)
+        if e then return st+(ed-st)*e end
+    end
+elseif mode == 4 then
+    local x1,y1,x2,y2,axis = p1,p2,p3,p4,0
+    if slot_id<0 then
+        local n=-slot_id
+        axis=math_floor(n/100000000)
+        x1,y1=math_floor(n/1000000)%100/50,math_floor(n/10000)%100/50
+        x2,y2=math_floor(n/100)%100/50,n%100/50
+    elseif slot_id>0 then
+        local orbit=type(_G.OrbitNumber)=="table" and _G.OrbitNumber[slot_id]
+        if type(orbit)=="table" then
+            x1,y1,x2,y2,axis=safe_num(orbit[1],p1),safe_num(orbit[2],p2),
+                             safe_num(orbit[3],p3),safe_num(orbit[4],p4),safe_num(orbit[5],0)
+        elseif B and B.motion_slot then
+            local e=B.motion_slot(ratio,slot_id,obj)
+            if e then return st+(ed-st)*e end
+        end
+    end
+    if axis~=0 and axis~=safe_num(getpoint("link"),0)+1 then
+        return safe_num(getpoint("default"),st+(ed-st)*ratio)
+    end
+    -- Preserve the T format's ten halvings, including controls above one.
+    local function cubic(t,a,b)
+        return t*(3*(1-t)*(1-t)*a+t*(3*(1-t)*b+t))
+    end
+    local a,b=0,1
+    for _=1,10 do
+        local m=(a+b)*.5
+        if ratio<cubic(m,x1,x2) then b=m else a=m end
+    end
+    return st+(ed-st)*cubic((a+b)*.5,y1,y2)
 end
 if mode == 2 and B and B.motion_slot then
     local sid = (slot_id >= 1) and slot_id or math_floor(safe_num(p1, 1.0) + 0.5)
@@ -773,7 +943,17 @@ if mode == 2 then
     local data = _G.AUDIOBUF
     local bus = _G._AUL2_BUS
     local channel = bus and bus.audio and current_channel(bus.audio[p_ch])
-    if type(data) ~= "table" then data = channel and channel.spectrum64 or {} end
+    if type(data) ~= "table" then data = channel and channel.spectrum64 end
+    if type(data) ~= "table" then
+        -- Direct input for projects without a separate V1/V2 audio publisher.
+        local ok,n,_,buf=block("spectrum",64)
+        data={}
+        if ok and type(buf)=="table" then
+            for i=1,math.min(n or 0,#buf,64) do
+                data[i]=math_max(0,math.min(1,safe_num(buf[i],0)*0.0025))
+            end
+        end
+    end
     local k = math_floor(p_steps + 0.5)
     local value
     if k < 1 then
@@ -1021,9 +1201,10 @@ if num < 2 then return safe_num(obj.getpoint(0), 0.0) end
 num = math_floor(num + 0.5)
 
 local bus_im = _G._AUL2_BUS and _G._AUL2_BUS.ignore_mid
-local cfg = bus_im and bus_im[slot]
+local scope = B and B.bus and B.bus.render_key
+local cfg = bus_im and bus_im[scope and scope(obj, slot) or slot]
 if type(cfg) ~= "table" and _G._AUL2_BUS and _G._AUL2_BUS.ignore_mid_layer and obj and obj.layer then
-    cfg = _G._AUL2_BUS.ignore_mid_layer[obj.layer]
+    cfg = _G._AUL2_BUS.ignore_mid_layer[scope and scope(obj, obj.layer) or obj.layer]
 end
 
 local ignore_all = tra_all or (type(cfg) == "table" and cfg.all == true)

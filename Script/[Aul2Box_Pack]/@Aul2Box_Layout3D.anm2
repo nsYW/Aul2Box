@@ -297,11 +297,26 @@
 --hide@bf_col:layout~=8
 --select@bf_seq:連番配置=0,固定セル=0,横順自動=1,縦順自動=2
 --hide@bf_seq:layout~=8
+--select@bf_chain:自動配置の連結=0,個別番号を使用=0,連続配置=1,ここで終了=2
+--hide@bf_chain:layout~=8
+--hide@bf_chain:bf_seq==0
 --select@bf_fit:サイズ調整=0,なし=0,収める=1,埋める=2,縮小のみ=3
 --hide@bf_fit:layout~=8
 --track@bf_pad:内側余白,0,200,8,0.5
 --hide@bf_pad:layout~=8
 --hide@bf_pad:bf_fit==0
+--track@bf_lastrow:範囲の最終行,0,100,0,1
+--hide@bf_lastrow:layout~=8
+--hide@bf_lastrow:bf_seq~=0
+--track@bf_lastcol:範囲の最終列,0,100,0,1
+--hide@bf_lastcol:layout~=8
+--hide@bf_lastcol:bf_seq~=0
+--check@bf_mirrorx:列を逆順,0
+--hide@bf_mirrorx:layout~=8
+--check@bf_mirrory:行を逆順,0
+--hide@bf_mirrory:layout~=8
+--track@bf_scale:入格倍率%,0,1000,100,0.1
+--hide@bf_scale:layout~=8
 --group@grp_bf_tip:筆跡先端設定,true
 --hide@grp_bf_tip:layout~=9
 --track@bf_tip_lyr:参照層(0:最新),0,100,0,1
@@ -379,6 +394,62 @@ if (layout == 7 or layout == 8 or layout == 9) and not B then return end
 if layout == 7 then
     return B.bus.parallax(obj, px_depth, px_rand_on, px_dmin, px_seed, px_str, px_cx, px_cy, px_auto,
         px_cam_basis, px_camd, px_fog)
+end
+if layout==8 and (bf_seq~=0 or bf_mirrorx==1 or bf_mirrory==1 or bf_scale~=100 or
+        (bf_seq==0 and ((bf_lastrow or 0)>0 or (bf_lastcol or 0)>0))) then
+    local t=B.bus.read_render("table_cells",obj,bf_tslot)
+    if not t or not t.rows or not t.cols then return end
+    local function bounded(x,n,default)
+        if not x or not (x>=1) then return default end
+        return math_min(n,math_floor(x))
+    end
+    local r,c=bounded(bf_row,t.rows,1),bounded(bf_col,t.cols,1)
+    local r2,c2=bounded(bf_lastrow,t.rows,r),bounded(bf_lastcol,t.cols,c)
+    if bf_seq~=0 then
+        local a,b,m,n=r,c,t.rows,t.cols
+        if bf_seq==2 then a,b,m,n=c,r,t.cols,t.rows end
+        local offset=obj.index or 0
+        if (obj.num or 1)==1 or (bf_chain or 0)>0 then
+            -- A table is published for this render only. Keep a stable ordinal
+            -- for each layer and effect even if the host evaluates it twice.
+            local orders=t.auto_order or {}
+            t.auto_order=orders
+            local origin=(bf_chain or 0)>0 and "shared" or bf_seq..":"..a..":"..b
+            local order=orders[origin] or {count=0}
+            orders[origin]=order
+            local key=tostring(obj.layer or 0)..":"..tostring(obj.effect_id or 0)
+            if (bf_chain or 0)>0 then key=key..":"..offset end
+            if order[key]==nil then
+                order[key]=order.count
+                order.count=order.count+1
+                if bf_chain==2 and offset+1>=(obj.num or 1) then order.count=0 end
+            end
+            offset=order[key]
+        end
+        local ix=(a-1)*n+b-1+offset
+        a,b=1+math_floor(ix/n)%m,1+ix%n
+        if bf_seq==2 then a,b=b,a end
+        r,c,r2,c2=a,b,a,b
+    end
+    if bf_mirrorx==1 then c,c2=t.cols+1-c,t.cols+1-c2 end
+    if bf_mirrory==1 then r,r2=t.rows+1-r,t.rows+1-r2 end
+    local row,col=math_min(r,r2),math_min(c,c2)
+    local row2,col2=math_max(r,r2),math_max(c,c2)
+    local a,b=t[row] and t[row][col],t[row2] and t[row2][col2]
+    if not a or not b then return end
+    local left,right=a.cx-a.w*.5,b.cx+b.w*.5
+    local top,bottom=a.cy-a.h*.5,b.cy+b.h*.5
+    local aff=B.clamp(bf_aff*.01,0,1)
+    obj.ox=(obj.ox or 0)*(1-aff)+((left+right)*.5+bf_ox-(obj.x or 0))*aff
+    obj.oy=(obj.oy or 0)*(1-aff)+((top+bottom)*.5+bf_oy-(obj.y or 0))*aff
+    local scale=B.clamp(bf_scale*.01,0,10)
+    if bf_fit>0 then
+        local x=math_max(1,right-left-2*bf_pad)/math_max(1,obj.w)
+        local y=math_max(1,bottom-top-2*bf_pad)/math_max(1,obj.h)
+        scale=scale*(bf_fit==1 and math_min(x,y) or bf_fit==2 and math_max(x,y) or math_min(1,x,y))
+    end
+    obj.zoom=math_max(0,(obj.zoom or 1)*(1-aff+scale*aff))
+    return
 end
 if layout == 8 or layout == 9 then
     return B.bus.follow_layout(obj, layout - 8, bf_tslot, bf_row, bf_col, bf_seq, bf_fit, bf_pad, bf_tip_lyr, bf_frot,
@@ -737,6 +808,7 @@ local function push_inst(x, y, z, nx, ny, nz, u_norm, sc_mul)
     n_inst = n_inst + 1; inst[n_inst] = { x, y, z, nx, ny, nz, u_norm, sc_mul or 1.0 }
 end
 
+local function collect_layout()
 if cur_layout == 0 then
     local cnt = math_floor(safe_clamp(fb_count, 1, 300, 36))
     local rad = safe_clamp(fb_rad, 0.0, 3000.0, 260.0)
@@ -869,6 +941,9 @@ else
     end
 end
 
+end
+collect_layout()
+local function draw_layout()
 if n_inst <= 0 then return end
 local cmix = safe_clamp(col_mix, 0.0, 100.0, 60.0) * 0.01
 local cs_r, cs_g, cs_b = unpack_rgb01(col_start)
@@ -926,6 +1001,9 @@ for i = 1, #draw_list do
     end
     obj.draw(d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8])
 end
+
+end
+return draw_layout()
 
 @3D螺旋軌道
 --information:Aul2Box 3D軌道と曲面配置（螺旋・曲線・円・UV）
@@ -1499,7 +1577,7 @@ end
 --track@pm_sy:Y倍率,10,400,100,0.5
 --track@pm_sz:Z倍率,10,400,100,0.5
 --trackgroup@pm_sx,pm_sy,pm_sz:XYZ倍率
---track@pm_segs:周分割,6,72,28,1
+--track@pm_segs:周分割,3,100,28,1
 --hide@pm_segs:pm_shape==0
 --hide@pm_segs:pm_shape>5
 --track@pm_rings:縦分割,4,48,18,1
@@ -1515,8 +1593,20 @@ end
 --hide@pm_vcut:pm_shape==2
 --hide@pm_vcut:pm_shape==3
 --hide@pm_vcut:pm_shape>5
+--check@pm_cone_exact:半径と高さを直接指定,0
+--hide@pm_cone_exact:pm_shape~=3
+--track@pm_bottom:下半径,0,10000,300,0.1
+--hide@pm_bottom:pm_shape~=3
+--hide@pm_bottom:pm_cone_exact==0
+--track@pm_top:上半径,0,10000,100,0.1
+--hide@pm_top:pm_shape~=3
+--hide@pm_top:pm_cone_exact==0
+--track@pm_h:錐の高さ,0,20000,200,0.1
+--hide@pm_h:pm_shape~=3
+--hide@pm_h:pm_cone_exact==0
 --track@pm_top_r:上半径比%,0,200,0,0.5
 --hide@pm_top_r:pm_shape~=3
+--hide@pm_top_r:pm_cone_exact==1
 --track@pm_star:星型くびれ%,0,85,0,0.5
 --hide@pm_star:pm_shape~=3
 --check@pm_cap:蓋を描画,1
@@ -1673,7 +1763,7 @@ local hmul      = safe_clamp(pm_height, 10.0, 400.0, 100.0) * 0.01
 local sc_x      = safe_clamp(pm_sx, 10.0, 400.0, 100.0) * 0.01
 local sc_y      = safe_clamp(pm_sy, 10.0, 400.0, 100.0) * 0.01
 local sc_z      = safe_clamp(pm_sz, 10.0, 400.0, 100.0) * 0.01
-local segs      = math_floor(safe_clamp(pm_segs, 6, 72, 28))
+local segs      = math_floor(safe_clamp(pm_segs, 3, 100, 28))
 local rings     = math_floor(safe_clamp(pm_rings, 4, 48, 18))
 local arc_rad   = safe_clamp(pm_arc_deg, 10.0, 360.0, 360.0) * DEG2RAD
 local vcut      = safe_clamp(pm_vcut, 0.0, 90.0, 0.0) * 0.01
@@ -1872,9 +1962,16 @@ elseif shp == 3 then
     local R_bot = rad * 0.72
     local R_top = R_bot * top_r_rat
     local hh_c = rad * hmul
+    local exact = pm_cone_exact == 1 or pm_cone_exact == true
+    if exact then
+        R_bot, R_top = pm_bottom * prog, pm_top * prog
+        hh_c = pm_h * 0.5 * prog
+    end
     local v_spans = rep_spans(v_rep)
     local c_segs = math_max(segs, math_ceil(u_rep) * 2)
-    if star_p > 1e-4 and (c_segs % 2 == 1) then c_segs = c_segs + 1 end
+    if star_p > 1e-4 then
+        if exact then c_segs = c_segs * 2 else c_segs = c_segs + c_segs % 2 end
+    end
     for si = 0, c_segs - 1 do
         local u_a, u_b = si / c_segs, (si + 1) / c_segs
         local th0, th1 = u_a * arc_rad, u_b * arc_rad
@@ -2104,6 +2201,7 @@ if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 --label:Aul2Box\3D配置
 --require:2003500
 --track@cam_target_slot:目標枠,1,16,1,1
+--check@cam_lock_rot:元の回転を相殺,0
 --track@off_x:補正X,-5000,5000,0,1
 --track@off_y:補正Y,-5000,5000,0,1
 --track@off_z:補正Z,-5000,5000,0,1
@@ -2113,6 +2211,44 @@ if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 --hide@off_x:pub_on==0
 --hide@off_y:pub_on==0
 --hide@off_z:pub_on==0
+--select@cd_mode:距離透過=0,無効=0,近くで消す=1,遠くで消す=2
+--track@cd_near:基準距離,-500,5000,200,0.1
+--hide@cd_near:cd_mode==0
+--track@cd_span:減衰幅,0,5000,100,0.1
+--hide@cd_span:cd_mode==0
+--select@cd_curve:減衰曲線=0,線形=0,三次減速=1,四次減速=2
+--hide@cd_curve:cd_mode==0
+--check@cd_opacity:距離を透明度に反映,1
+--track@cd_blur:距離ぼかし,-200,200,0,0.1
+--check@cd_lens:距離レンズぼかし,0
+--track@cd_tint:距離で着色%,-100,100,0,0.1
+--color@cd_color:距離の色,0xffffff
+--check@cd_luma:元の明るさを保つ,0
+--check@cd_bill:距離効果を正面向き,0
+--hide@cd_opacity:cd_mode==0
+--hide@cd_blur:cd_mode==0
+--hide@cd_lens:cd_mode==0
+--hide@cd_tint:cd_mode==0
+--hide@cd_color:cd_mode==0
+--hide@cd_luma:cd_mode==0
+--hide@cd_bill:cd_mode==0
+
+--[[pixelshader@cd_distance_color:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float3 tint;
+    float amount;
+    float hold;
+};
+float4 cd_distance_color(float4 pos:SV_Position, float2 uv:TEXCOORD):SV_Target {
+    float4 c=src.SampleLevel(smp,uv,0.0f);
+    float3 color=tint*c.a;
+    float3 weight=float3(0.299f,0.587f,0.114f);
+    if (hold>0.5f) color=clamp(color+dot(c.rgb-color,weight),0.0f,c.a);
+    return float4(lerp(c.rgb,color,saturate(amount)),c.a);
+}
+]]
 
 local function safe_num(v, def)
     local x = tonumber(v)
@@ -2125,6 +2261,49 @@ local function safe_clamp(v, lo, hi, def)
     return x
 end
 
+if cd_mode == 1 or cd_mode == 2 then
+    local ok, cam = pcall(obj.getoption, "camera_param")
+    if ok and type(cam) == "table" and safe_num(cam.x) and safe_num(cam.y) and safe_num(cam.z) then
+        -- In AviUtl2 the camera position and target are world-space points.
+        local dx = safe_num(obj.x, 0) + safe_num(obj.ox, 0) - cam.x
+        local dy = safe_num(obj.y, 0) + safe_num(obj.oy, 0) - cam.y
+        local dz = safe_num(obj.z, 0) + safe_num(obj.oz, 0) - cam.z
+        local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+        local near = safe_clamp(cd_near, -500, 5000, 200)
+        local span = safe_clamp(cd_span, 0, 5000, 100) + math.abs(near) - near
+        local alpha = span > 0 and safe_clamp((distance - near) / span, 0, 1, 1)
+                      or (distance > near and 1 or 0)
+        if cd_curve == 1 or cd_curve == 2 then alpha = 1 - (1 - alpha) ^ (cd_curve + 2) end
+        if cd_mode == 2 then alpha = 1 - alpha end
+        if cd_opacity~=0 and cd_opacity~=false then obj.alpha=safe_num(obj.alpha,1)*alpha end
+        if cd_bill==1 or cd_bill==true then obj.setoption("billboard",3) end
+        local blur=safe_clamp(cd_blur,-200,200,0)
+        local tint=safe_clamp(cd_tint,-100,100,0)
+        if (blur~=0 or tint~=0) and (obj.alpha or 1)>0 then
+            local B=require("aul2box")
+            local radius=math.abs(blur)*(blur<0 and alpha or 1-alpha)
+            if radius>0 then
+                if cd_lens==1 or cd_lens==true then
+                    B.render.effect(obj,"レンズブラー","範囲",radius)
+                else
+                    B.render.effect(obj,"ぼかし","範囲",radius)
+                end
+            end
+            local amount=math.abs(tint)*.01*(tint<0 and alpha or 1-alpha)
+            if amount>0 then
+                local r,g,b=B.hex_to_rgb(cd_color)
+                local keep=(cd_luma==1 or cd_luma==true) and 1 or 0
+                B.render.pixel(obj,"cd_distance_color","object","object",{r,g,b,amount,keep,0,0,0},"copy","clamp")
+            end
+        end
+    end
+end
+if cam_lock_rot == 1 then
+    for _,axis in ipairs({"rx","ry","rz"}) do
+        local ok,angle = pcall(obj.getvalue,axis)
+        if ok then obj[axis]=safe_num(obj[axis],0)-safe_num(angle,0) end
+    end
+end
 if pub_on ~= 0 then
     _G._AUL2_BUS = _G._AUL2_BUS or {}
     _G._AUL2_BUS.cam_targets = _G._AUL2_BUS.cam_targets or {}
@@ -2168,7 +2347,7 @@ end
 --information:Aul2Box ベジェ移動 (2次/3次/多段/キーフレーム間ベジェ・等弧長匀速・TA文字整列)
 --label:Aul2Box\3D配置
 --require:2003500
---select@bz_mode:方式=1,2次移動=0,3次移動=1,多段移動=2,文字整列=3,キーフレーム間ベジェ=4
+--select@bz_mode:方式=1,2次移動=0,3次移動=1,多段移動=2,文字整列=3,キーフレーム間ベジェ=4,立体リボン軌道=5
 --track@bz_prog:進行度,0,100,0,0.1
 --check@bz_auto:時間連動,1
 --hide@bz_prog:bz_auto==1
@@ -2192,6 +2371,105 @@ end
 --check@bz_guide:補助線,1
 --color@bz_gcol:線色,0x38bdf8
 --hide@bz_gcol:bz_guide==0
+--hide@bz_arc:bz_mode==5
+--hide@bz_tan:bz_mode==5
+--hide@bz_affect:bz_mode==5
+--hide@bz_pts:bz_mode==5
+--hide@bz_z1:bz_mode==5
+--hide@bz_z2:bz_mode==5
+--hide@bz_z3:bz_mode==5
+--hide@bz_guide:bz_mode==5
+--hide@bz_gcol:bz_mode==5
+--select@mp_input:軌道入力=0,空間アンカー=0,極座標リスト=1,直交キーフレーム=2,極座標キーフレーム=3,旧極座標リスト=4,連結・開始点=5,連結・中間点を追加=6,連結・終点で描画（XYZ）=7,連結・終点で描画（極座標）=8,連結・終点で描画（旧極座標）=9
+--hide@mp_input:bz_mode~=5
+--check@mp_origin:先頭に原点を追加,0
+--hide@mp_origin:bz_mode~=5
+--hide@mp_origin:mp_input==2
+--hide@mp_origin:mp_input==3
+--hide@mp_origin:mp_input>5
+--track@mp_stw:原点のねじれ角,-3600,3600,0,0.1
+--hide@mp_stw:bz_mode~=5
+--hide@mp_stw:mp_input==2
+--hide@mp_stw:mp_input==3
+--hide@mp_stw:mp_input>5
+--hide@mp_stw:mp_origin==0
+--track@mp_n:軌道点数,0,4096,4,1
+--hide@mp_n:bz_mode~=5
+--hide@mp_n:mp_input==2
+--hide@mp_n:mp_input==3
+--hide@mp_n:mp_input>4
+--value@mp_xyz:軌道XYZ,{-300,60,0,-120,-80,-50,120,40,60,300,-100,0}
+--hide@mp_xyz:bz_mode~=5
+--hide@mp_xyz:mp_input~=0
+--value@mp_rtp:半径・θ・φ,{0,0,0,150,0,0,220,60,30,320,40,90}
+--hide@mp_rtp:bz_mode~=5
+--hide@mp_rtp:mp_input==0
+--hide@mp_rtp:mp_input==2
+--hide@mp_rtp:mp_input==3
+--hide@mp_rtp:mp_input>4
+--value@mp_tw:各点のねじれ角,{0,30,-30,0}
+--hide@mp_tw:bz_mode~=5
+--hide@mp_tw:mp_input==2
+--hide@mp_tw:mp_input==3
+--hide@mp_tw:mp_input>4
+--track@mp_x:X・半径,-10000,10000,0,0.1
+--hide@mp_x:bz_mode~=5
+--hide@mp_x:mp_input<2
+--hide@mp_x:mp_input==4
+--track@mp_y:Y・θ,-10000,10000,-100,0.1
+--hide@mp_y:bz_mode~=5
+--hide@mp_y:mp_input<2
+--hide@mp_y:mp_input==4
+--track@mp_z:Z・φ,-10000,10000,0,0.1
+--hide@mp_z:bz_mode~=5
+--hide@mp_z:mp_input<2
+--hide@mp_z:mp_input==4
+--track@mp_angle:キーフレームねじれ,-3600,3600,0,0.1
+--hide@mp_angle:bz_mode~=5
+--hide@mp_angle:mp_input<2
+--hide@mp_angle:mp_input==4
+--check@mp_relative:各点を相対加算,0
+--hide@mp_relative:bz_mode~=5
+--hide@mp_relative:mp_input==5
+--hide@mp_relative:mp_input==6
+--select@mp_draw:軌道の描画=0,リボン全体=0,リボン出現=1,リボン伸縮=2,順次複製=3,全区間複製=4,先頭のみ=5
+--hide@mp_draw:bz_mode~=5
+--hide@mp_draw:mp_input==5
+--hide@mp_draw:mp_input==6
+--track@mp_steps:区間ごとの分割数,1,128,20,1
+--hide@mp_steps:bz_mode~=5
+--hide@mp_steps:mp_input==5
+--hide@mp_steps:mp_input==6
+--select@mp_axis:ねじれ基準=0,XY平面=0,ZX平面=1,ZY平面=2
+--hide@mp_axis:bz_mode~=5
+--hide@mp_axis:mp_input==5
+--hide@mp_axis:mp_input==6
+--hide@mp_axis:mp_draw==3
+--hide@mp_axis:mp_draw==4
+--select@mp_guide:軌道補助表示=0,表示なし=0,プレビューのみ=1,出力にも描画=2
+--hide@mp_guide:bz_mode~=5
+--hide@mp_guide:mp_input==5
+--hide@mp_guide:mp_input==6
+--track@mp_focus:強調する軌道点,0,65536,0,1
+--hide@mp_focus:bz_mode~=5
+--hide@mp_focus:mp_input==5
+--hide@mp_focus:mp_input==6
+--hide@mp_focus:mp_guide==0
+--track@mp_fs:区間番号の文字倍率,0,2,0.5,0.01
+--hide@mp_fs:bz_mode~=5
+--hide@mp_fs:mp_guide==0
+--hide@mp_fs:mp_input<2
+--hide@mp_fs:mp_input>3
+--color@mp_path_col:軌道点と補助線の色,0xff0000
+--hide@mp_path_col:bz_mode~=5
+--hide@mp_path_col:mp_input==5
+--hide@mp_path_col:mp_input==6
+--hide@mp_path_col:mp_guide==0
+--color@mp_focus_col:強調点の色,0x0000ff
+--hide@mp_focus_col:bz_mode~=5
+--hide@mp_focus_col:mp_input==5
+--hide@mp_focus_col:mp_input==6
+--hide@mp_focus_col:mp_guide==0
 --group@grp_easing:動きの緩急,false
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
@@ -2247,6 +2525,289 @@ local function hex_rgb01(col)
     return (math_floor(c / 65536) % 256) / 255.0,
            (math_floor(c / 256) % 256) / 255.0,
            (c % 256) / 255.0
+end
+
+-- MP interpolates XYZ and roll together. Adjacent three-knot parabolas
+-- overlap on each inner interval, where we crossfade them using the local t.
+if bz_mode == 5 then
+    local input, style = mp_input or 0, mp_draw or 0
+    local axis = (style == 3 or style == 4) and 0 or (mp_axis or 0)
+    local pts, n = {}, math_floor(safe_num(mp_n,0,4096,4))-1
+    local xyz = (input == 1 or input == 4) and mp_rtp or mp_xyz
+    local keys = input == 2 or input == 3
+    local first = (not keys and mp_origin==1) and 1 or 0
+    local start_twist=mp_stw
+    local chain
+    if input>=5 then
+        -- A1/B1 starts one point chain for this object. Each repeated A2/B2
+        -- contributes its animated inputs, then A3/B3 consumes the chain.
+        -- A render-scoped directory also expires unfinished chains on a seek.
+        local bus=_abok and _ablib.bus
+        if not bus then return end
+        local dir=bus.read_render("mp_chains",obj,0)
+        local owner=tostring(obj.layer or 0).."_"..tostring(obj.id or 0).."_"..tostring(obj.index or 0)
+        if input==5 then
+            if not dir then
+                local g=bus.raw()
+                g.mp_chains=g.mp_chains or {}
+                dir=bus.stamp_render({pending={}},obj)
+                g.mp_chains[bus.render_key(obj,0)]=dir
+            end
+            chain={first=first,start_twist=mp_stw}
+            dir.pending[owner]=chain
+        else
+            chain=dir and dir.pending[owner]
+            if not chain then return end
+        end
+        chain[#chain+1]={mp_x,mp_y,mp_z,mp_angle}
+        if input<7 then return end
+        dir.pending[owner]=nil
+        input=input==7 and 0 or (input==8 and 1 or 4)
+        n,first,start_twist=#chain-1,chain.first,chain.start_twist
+    elseif keys then
+        local ok, count = pcall(obj.getoption, "section_num")
+        if not ok or raw_type(count)~="number" or count<1 or count~=count or count==math.huge then return end
+        n=math_floor(count)
+    else
+        -- Zero takes all complete XYZ triples. A rejected handle request
+        -- changes only the editable prefix, never the curve or its sampling.
+        if n<0 then n=raw_type(xyz)=="table" and math_floor(#xyz/3)-1 or -1 end
+        if n<0 or n+first<1 then return end
+        if input==0 and obj.setanchor then
+            local handles=n+1
+            repeat
+                local ok,value=pcall(obj.setanchor,"mp_xyz",handles,"xyz","line")
+                if ok and value~=false then break end
+                handles=handles>128 and 128 or math_floor(handles/2)
+            until handles<1
+        end
+    end
+    -- MP-A1/B1 add an implicit knot. The input list and editable handles
+    -- still refer to the user-supplied knots, not that fixed starting point.
+    n=n+first
+    for i=0,n do
+        local j = (i-first)*3+1
+        local x,y,z,r
+        if i<first then
+            x,y,z,r=0,0,0,start_twist
+        elseif chain then
+            local p=chain[i-first+1]
+            x,y,z,r=p[1],p[2],p[3],p[4]
+        elseif keys then
+            local k = i == n and -1 or i
+            x = safe_gv("track.mp_x",0,mp_x or 0,k)
+            y = safe_gv("track.mp_y",0,mp_y or -100,k)
+            z = safe_gv("track.mp_z",0,mp_z or 0,k)
+            r = safe_gv("track.mp_angle",0,mp_angle or 0,k)
+        else
+            x,y,z,r = xyz and xyz[j],xyz and xyz[j+1],xyz and xyz[j+2],mp_tw and mp_tw[i-first+1]
+        end
+        x,y,z,r = safe_num(x,-1e5,1e5,0),safe_num(y,-1e5,1e5,-100),safe_num(z,-1e5,1e5,0),safe_num(r,-1e5,1e5,0)
+        if input == 3 or ((input == 1 or input == 4) and i>0) then
+            local th,ph = y*math.pi/180,(input==4 and z or z+90)*math.pi/180
+            local radial=x*math.sin(th)
+            x,y,z = radial*math.sin(ph),-x*math.cos(th),-radial*math.cos(ph)
+        end
+        if axis == 1 then x,y,z,r = z,x,y,r+90
+        elseif axis == 2 then x,z,r = z,x,r+90 end
+        if mp_relative == 1 and i>0 then
+            local prev=pts[i-1]
+            x,y,z = x+prev[1],y+prev[2],z+prev[3]
+        end
+        pts[i]={x,y,z,r}
+    end
+    local function draw_guides()
+        if (mp_guide or 0)==0 then return end
+        if mp_guide==1 then
+            local ok,saving=pcall(obj.getinfo,"saving")
+            if not ok or saving==1 or saving==true then return end
+        end
+        local radius=safe_num(obj.screen_w,1,16384,1280)/80
+        local cr,cg,cb=hex_rgb01(mp_path_col)
+        local fr,fg,fb=hex_rgb01(mp_focus_col)
+        local function vertex(p,plane,a,b,focus)
+            local x,y,z=p[1],p[2],p[3]
+            if plane==1 then x,y=x+a,y+b
+            elseif plane==2 then x,z=x+a,z+b
+            else y,z=y+a,z+b end
+            if axis==1 then x,y,z=y,z,x elseif axis==2 then x,z=z,x end
+            if focus then return {x,y,z,fr,fg,fb,1} end
+            return {x,y,z,cr,cg,cb,1}
+        end
+        local lines={}
+        for i=1,n do
+            local prev,p=pts[i-1],pts[i]
+            local focus=keys and i==mp_focus
+            for k=1,3 do
+                local a,b=k==1 and 1 or 0,k==1 and 0 or 1
+                local plane=k<3 and 1 or 2
+                local j=#lines
+                lines[j+1],lines[j+2]=vertex(prev,plane,a,b,focus),vertex(prev,plane,-a,-b,focus)
+                lines[j+3],lines[j+4]=vertex(p,plane,-a,-b,focus),vertex(p,plane,a,b,focus)
+            end
+            if #lines>=12288 then obj.drawpoly(lines,4); lines={} end
+        end
+        if #lines>0 then obj.drawpoly(lines,4) end
+        local ring,marks={},{}
+        for k=0,19 do
+            local angle=k*math.pi/10
+            ring[k]={radius*math.cos(angle),radius*math.sin(angle)}
+        end
+        for i=0,n do
+            local p,focus=pts[i],(keys and i+1 or i)==mp_focus
+            local center=vertex(p,1,0,0,focus)
+            for plane=1,3 do
+                local prev=vertex(p,plane,ring[19][1],ring[19][2],focus)
+                for k=0,19 do
+                    local point=vertex(p,plane,ring[k][1],ring[k][2],focus)
+                    local j=#marks
+                    marks[j+1],marks[j+2],marks[j+3]=center,prev,point
+                    prev=point
+                end
+            end
+            if #marks>=4000 or i==n then obj.drawpoly(marks,3); marks={} end
+        end
+        -- MP-C/D number the segments, with the label at the chord midpoint.
+        local fs=safe_num(mp_fs,0,2,.5)
+        if keys and fs>0 then
+            local ox,oy,oz=obj.ox,obj.oy,obj.oz
+            obj.setfont("Georgia",math_min(1024,math_max(1,radius*80*70/128*fs)),1,0xffffff,0)
+            for i=1,n do
+                local a,b=pts[i-1],pts[i]
+                local x,y,z=(a[1]+b[1])*.5,(a[2]+b[2])*.5,(a[3]+b[3])*.5
+                if axis==1 then x,y,z=y,z,x elseif axis==2 then x,z=z,x end
+                obj.load("text",tostring(i))
+                obj.ox,obj.oy,obj.oz=x,y,z
+                obj.draw()
+            end
+            obj.ox,obj.oy,obj.oz=ox,oy,oz
+        end
+    end
+    -- Precompute each quadratic once. Using MP's evaluation order also
+    -- avoids cancellation when adjacent samples have large world offsets.
+    local curves={}
+    for i=1,n-1 do
+        local p,q,r=pts[i-1],pts[i],pts[i+1]
+        local c={}
+        for j=1,4 do
+            c[j]=2*p[j]-4*q[j]+2*r[j]
+            c[4+j]=-3*p[j]+4*q[j]-r[j]
+            c[8+j]=p[j]
+        end
+        curves[i]=c
+    end
+    local function eval(c,t)
+        return c[1]*t*t+c[5]*t+c[9], c[2]*t*t+c[6]*t+c[10],
+               c[3]*t*t+c[7]*t+c[11], c[4]*t*t+c[8]*t+c[12]
+    end
+    local function sample(t)
+        local s=math_min(n,math_max(0,t*n))
+        local k=math_floor(s)
+        local f=s-k
+        if k==n then return unpack(pts[n]) end
+        if n==1 then
+            local a,b=pts[0],pts[1]
+            return a[1]*(1-f)+b[1]*f,a[2]*(1-f)+b[2]*f,a[3]*(1-f)+b[3]*f,a[4]*(1-f)+b[4]*f
+        end
+        if k==0 then return eval(curves[1],f*.5) end
+        if k==n-1 then return eval(curves[k],.5+f*.5) end
+        local x,y,z,r=eval(curves[k],.5+f*.5)
+        local u,v,w,a=eval(curves[k+1],f*.5)
+        return x*(1-f)+f*u,y*(1-f)+f*v,z*(1-f)+f*w,r*(1-f)+f*a
+    end
+    local count=n*math_floor(safe_num(mp_steps,1,128,20))
+    local u=(bz_auto==1) and (1+(obj.frame or 0))/(1+math_max(0,obj.totalframe or 0)) or (bz_prog or 0)*.01
+    if ease_mode~=0 and _abok and _ablib.motion_ease then
+        u=_ablib.motion_ease(obj,u,ease_mode,ease_id,ease_slot,ease_x1,ease_y1,ease_x2,ease_y2)
+    end
+    local stop=(style==0 or style==4) and count or count*safe_num(u,0,1,0)
+    if style==3 or style==4 then
+        local ox,oy,oz=obj.ox,obj.oy,obj.oz
+        local k,last=0,math_floor(stop)
+        -- A local translation is the same as an object offset for an
+        -- untransformed sprite. Other transforms must stay on obj.draw.
+        local instances=_abok and _ablib.render and _ablib.render.instances
+        if instances and last>=32 and obj.zoom==1 and (obj.aspect or 0)==0
+            and obj.rx==0 and obj.ry==0 and obj.rz==0
+            and (obj.cx or 0)==0 and (obj.cy or 0)==0 and (obj.cz or 0)==0
+            and obj.getoption and obj.getoption("drawtarget")=="framebuffer"
+            and (obj.getoption("camera_mode") or 0)==0 and (obj.getoption("billboard") or 0)==0 then
+            local w,h=obj.w*.5,obj.h*.5
+            local face={{-w,-h,0,0,0},{w,-h,0,1,0},{w,h,0,1,1},{-w,h,0,0,1}}
+            obj.ox,obj.oy,obj.oz=0,0,0
+            while k<=last do
+                local finish,offsets=math_min(k+4095,last),{}
+                for i=k,finish do
+                    local j=(i-k)*3
+                    offsets[j+1],offsets[j+2],offsets[j+3]=sample(i/count)
+                end
+                if not instances(obj,face,offsets,1) then break end
+                k=finish+1
+            end
+        end
+        for i=k,last do
+            obj.ox,obj.oy,obj.oz=sample(i/count)
+            obj.draw()
+        end
+        obj.ox,obj.oy,obj.oz=ox,oy,oz
+        draw_guides()
+        return
+    end
+    local verts={}
+    local function vertex(x,y,z,u1,v1)
+        if axis==1 then x,y,z=y,z,x elseif axis==2 then x,z=z,x end
+        return {x,y,z,u1,v1}
+    end
+    local function edge(x,y,z,r,dx,dy,dz,v)
+        local xy=math_sqrt(dx*dx+dy*dy)
+        local angle=r/180*math.pi
+        local c,s=math.cos(angle),math.sin(angle)
+        local ax,ay,az
+        if xy<1e-8 then
+            ax,ay,az=obj.w*c*.5,obj.w*s*.5,0
+        else
+            local u,w,h=dx*dz,dy*dz,-dx*dx-dy*dy
+            local len=math_sqrt(u*u+w*w+h*h)
+            ax=obj.w*(dy/xy*c+u/len*s)*.5
+            ay=obj.w*(-dx/xy*c+w/len*s)*.5
+            az=obj.w*(h/len*s)*.5
+        end
+        return vertex(x-ax,y-ay,z-az,0,v),vertex(x+ax,y+ay,z+az,1,v)
+    end
+    if style==5 then
+        local pos=math_max(.5,stop)
+        local x,y,z,r=sample(pos/count)
+        local px,py,pz=sample((pos-.5)/count)
+        local dx,dy,dz=x-px,y-py,z-pz
+        local length=math_sqrt(dx*dx+dy*dy+dz*dz)
+        if length<1e-8 then draw_guides(); return end
+        local f=obj.h*.5/length
+        dx,dy,dz=dx*f,dy*f,dz*f
+        verts[1],verts[2]=edge(x+dx,y+dy,z+dz,r,dx,dy,dz,0)
+        verts[4],verts[3]=edge(x-dx,y-dy,z-dz,r,dx,dy,dz,1)
+    elseif stop>0 then
+        local px,py,pz,pr=sample(0)
+        local x,y,z=sample(.5/count)
+        local a,b=edge(px,py,pz,pr,x-px,y-py,z-pz,1)
+        local span=style==1 and count+(stop-math_floor(stop)) or stop
+        for i=1,math.ceil(stop) do
+            local k=math_min(i,stop)
+            local tx,ty,tz,tw=sample(k/count)
+            local d,c=edge(tx,ty,tz,tw,tx-px,ty-py,tz-pz,1-k/span)
+            local j=#verts
+            verts[j+1],verts[j+2],verts[j+3],verts[j+4]=a,b,c,d
+            px,py,pz,a,b=tx,ty,tz,d,c
+            -- Keep the previous edge across batches, including a partial
+            -- last segment. Never coarsen a long path to fit one submission.
+            if #verts==12288 then
+                obj.drawpoly(verts,4,1.0)
+                verts={}
+            end
+        end
+    end
+    if #verts>0 then obj.drawpoly(verts,4,1.0) end
+    draw_guides()
+    return
 end
 
 local mode = math_floor(safe_num(bz_mode, 0, 4, 1) + 0.5)
@@ -2521,7 +3082,28 @@ end
 --information:Aul2Box 位相差動画＆連番画像 3D格子・円形・2D円形・3D螺旋・乱数・球状配列
 --label:Aul2Box\3D配置
 --require:2003500
---select@sq_layout:配置種別=0,格子配列=0,円形配列=1,乱数散乱=2,球状配列=3,2D円形=4,3D螺旋=5
+--select@sq_layout:配置種別=0,格子配列=0,円形配列=1,乱数散乱=2,球状配列=3,2D円形=4,3D螺旋=5,レイヤ円形XY=6,レイヤ円形XZ=7,円形の子レイヤ=8
+--track@sq_ring_id:円形共有番号,0,16,0,1
+--hide@sq_ring_id:sq_layout<6
+--track@sq_phase:円の開始角,-720,720,0,0.1
+--hide@sq_phase:sq_layout<6
+--hide@sq_phase:sq_layout==8
+--check@sq_out:外向きに配置,0
+--hide@sq_out:sq_layout<4
+--hide@sq_out:sq_layout==5
+--hide@sq_out:sq_layout>6
+--track@sq_dur:円の登場秒数,-5,5,0,0.01
+--hide@sq_dur:sq_layout~=4
+--track@sq_gap:円の登場間隔,0,5,0.3,0.01
+--hide@sq_gap:sq_layout~=4
+--select@sq_char:文字別の螺旋=0,全体を複製=0,個別に配置=1,個別で反転=2
+--hide@sq_char:sq_layout~=5
+--track@sq_dzoom:文字ごとの倍率差%,-100,100,0,0.1
+--hide@sq_dzoom:sq_layout~=5
+--hide@sq_dzoom:sq_char==0
+--track@sq_dalpha:文字ごとの濃度差%,-100,100,0,0.1
+--hide@sq_dalpha:sq_layout~=5
+--hide@sq_dalpha:sq_char==0
 --group@grp_sq_grid:格子設定,true
 --hide@grp_sq_grid:sq_layout~=0
 --track@sq_nx:横個数,1,16,4,1
@@ -2543,12 +3125,16 @@ end
 --hide@sq_depth_stag:sq_layout~=0
 --group@grp_sq_rad:空間配置,true
 --hide@grp_sq_rad:sq_layout==0
+--hide@grp_sq_rad:sq_layout==8
 --track@sq_cnt:総個数,1,120,16,1
 --hide@sq_cnt:sq_layout==0
---track@sq_rad:半径範囲,10,3000,280,1
+--hide@sq_cnt:sq_layout==8
+--track@sq_rad:半径範囲,-20000,20000,280,1
 --hide@sq_rad:sq_layout==0
+--hide@sq_rad:sq_layout==8
 --check@sq_face:法線整列,1
 --hide@sq_face:sq_layout==0
+--hide@sq_face:sq_layout>5
 --group@grp_sq_scatter:ランダム移動と回転,false
 --hide@grp_sq_scatter:sq_layout~=2
 --check@sq_custom:軸別に設定,0
@@ -2601,37 +3187,56 @@ end
 --check@sq_hsync:回転同期軸移動,0
 --hide@sq_hsync:sq_layout~=5
 --group@grp_sq_src:素材再生,false
+--hide@grp_sq_src:sq_layout>5
 --select@sq_src:素材元=0,現オブジェクト=0,動画時差=3,動画ファイル=1,連番画像=2
+--hide@sq_src:sq_layout>5
 --file@sq_file:素材指定
+--hide@sq_file:sq_layout>5
 --hide@sq_file:sq_src==0
 --hide@sq_file:sq_src==3
 --track@sq_ph:位相ずれ,0,60,0.25,0.01
+--hide@sq_ph:sq_layout>5
 --hide@sq_ph:sq_src==0
 --track@sq_spd:再生速度,-400,400,100,1
+--hide@sq_spd:sq_layout>5
 --hide@sq_spd:sq_src==0
 --hide@sq_spd:sq_src==3
 --track@sq_seqn:連番枚数,1,10000,24,1
+--hide@sq_seqn:sq_layout>5
 --hide@sq_seqn:sq_src~=2
 --check@sq_randph:位相乱数,0
+--hide@sq_randph:sq_layout>5
 --hide@sq_randph:sq_src==0
---group:共通設定,true
---track@sq_scale:個別拡大,5,300,65,0.5
+--group@grp_sq_common:共通設定,true
+--hide@grp_sq_common:sq_layout==8
+--track@sq_scale:個別拡大,0,800,65,0.1
+--hide@sq_scale:sq_layout==8
 --track@sq_seed:シード,1,9999,101,1
+--hide@sq_seed:sq_layout>5
 --group@grp_easing:動きの緩急,false
+--hide@grp_easing:sq_layout>5
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:sq_layout>5
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:sq_layout>5
 --hide@ease_pick:ease_mode~=4
 --track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:sq_layout>5
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:sq_layout>5
 --hide@ease_slot:ease_mode~=2
 --track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:sq_layout>5
 --hide@ease_x1:ease_mode~=3
 --track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:sq_layout>5
 --hide@ease_y1:ease_mode~=3
 --track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:sq_layout>5
 --hide@ease_x2:ease_mode~=3
 --track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:sq_layout>5
 --hide@ease_y2:ease_mode~=3
 
 local _abok, _ablib = pcall(require, "aul2box")
@@ -2694,13 +3299,13 @@ end
 
 local function sort_desc_z(a, b) return a.z > b.z end
 
-local lay   = math_floor(safe_clamp(sq_layout, 0, 5, 0) + 0.5)
+local lay   = math_floor(safe_clamp(sq_layout, 0, 8, 0) + 0.5)
 local src_m = math_floor(safe_clamp(sq_src, 0, 3, 0) + 0.5)
 local nx    = math_floor(safe_clamp(sq_nx, 1, 16, 4) + 0.5)
 local ny    = math_floor(safe_clamp(sq_ny, 1, 16, 3) + 0.5)
 local nz    = math_floor(safe_clamp(sq_nz, 1, 12, 1) + 0.5)
 local cnt   = math_floor(safe_clamp(sq_cnt, 1, 120, 16) + 0.5)
-local rad   = safe_clamp(sq_rad, 10.0, 3000.0, 280.0)
+local rad   = safe_clamp(sq_rad, -20000, 20000, 280)
 local sx    = safe_clamp(sq_sx, 10.0, 2000.0, 180.0)
 local sy    = safe_clamp(sq_sy, 10.0, 2000.0, 140.0)
 local sz    = safe_clamp(sq_sz, 10.0, 2000.0, 180.0)
@@ -2713,14 +3318,90 @@ local hrot   = safe_clamp(sq_hrot, -3600.0, 3600.0, 0.0)
 local hsync  = (sq_hsync ~= 0)
 local ph_s  = safe_clamp(sq_ph, 0.0, 60.0, 0.25)
 local spd   = safe_clamp(sq_spd, -400.0, 400.0, 100.0) * 0.01
-local sc    = safe_clamp(sq_scale, 5.0, 300.0, 65.0) * 0.01
+local sc    = safe_clamp(sq_scale, 0, 800, 65) * 0.01
 local seqn  = math_floor(safe_clamp(sq_seqn, 1, 10000, 24) + 0.5)
 local rndph = (sq_randph ~= 0)
 local face  = (sq_face ~= 0)
 local sd    = math_floor(safe_clamp(sq_seed, 1, 9999, 101) + 0.5)
 local t_now = safe_clamp(obj.time, 0.0, 1e6, 0.0)
 local custom = sq_custom == 1 or sq_custom == true
-if (src_m ~= 0 or (lay == 2 and (face or custom))) and ease_mode ~= 0 and B and B.motion_time then t_now = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) end
+if lay>=6 then
+    local bus=B and B.bus
+    if not bus then return end
+    local id=math_floor(safe_clamp(sq_ring_id,0,16,0))
+    _G._AUL2_BUS=_G._AUL2_BUS or {}
+    local cache=_G._AUL2_BUS
+    cache.layer_ring=cache.layer_ring or {}
+    local layer=obj.layer or 1
+    local p
+    -- A/B scripts used the last ring encountered above the child. Keep a
+    -- directory per render, without leaking a parent into the next scene.
+    local directory=bus.read_render("layer_ring",obj,0)
+    if lay==8 then
+        if id>0 then
+            p=bus.read_render("layer_ring",obj,id)
+        elseif directory then
+            p=directory.highest
+            if p and p.layer>=layer then
+                p=nil
+                for l,ring in pairs(directory.parents) do
+                    if l<layer and (not p or l>p.layer) then p=ring end
+                end
+            end
+        end
+        if not p then return end
+    else
+        p={layer=layer,x=obj.x or 0,y=obj.y or 0,z=obj.z or 0,
+           scale=safe_clamp(sq_scale,0,800,65)/100,count=cnt,r=rad,
+           phase=safe_clamp(sq_phase,-720,720,0),out=sq_out==1,xz=lay==7}
+        if id>0 then cache.layer_ring[bus.render_key(obj,id)]=bus.stamp_render(p,obj) end
+        if not directory then
+            directory=bus.stamp_render({parents={}},obj)
+            cache.layer_ring[bus.render_key(obj,0)]=directory
+        end
+        directory.parents[layer]=p
+        if not directory.highest or layer>=directory.highest.layer then directory.highest=p end
+    end
+    local angle=360*(layer-p.layer)/p.count+p.phase
+    local theta=angle*math.pi/180
+    local x=math_sin(theta)*p.r*p.scale+(lay==8 and p.x or 0)
+    local offset=-math_cos(theta)*p.r*p.scale
+    obj.zoom=(obj.zoom or 1)*p.scale
+    if p.xz then
+        obj.ox,obj.oz=x,offset+(lay==8 and p.z or 0)
+        if lay==8 then obj.oy=p.y end
+    else
+        obj.ox=p.out and -x or x
+        obj.oy=offset+(lay==8 and p.y or 0)
+        if lay==8 then obj.oz=p.z end
+        obj.rz=p.out and -angle-180 or angle
+    end
+    return
+end
+if lay==5 and (sq_char or 0)>0 then
+    local i=obj.index or 0
+    local angle=hrot+i*hdang
+    local r=rad+hdrad*i
+    local theta=angle*math.pi/180
+    local z=hpitch*i
+    if hsync and hdang~=0 then z=z+(hpitch/hdang)*hrot end
+    local spin=angle+(sq_char==2 and 180 or 0)
+    if haxis==0 then
+        obj.ox,obj.oy,obj.oz=z,r*math_sin(theta),-r*math_cos(theta)
+        if face then obj.rx=spin end
+    elseif haxis==1 then
+        obj.ox,obj.oy,obj.oz=-r*math_sin(theta),z,-r*math_cos(theta)
+        if face then obj.ry=spin end
+    else
+        theta=(-90+hrot+hdang*i)*math.pi/180
+        obj.ox,obj.oy,obj.oz=r*math_cos(theta),r*math_sin(theta),z
+        if face then obj.rz=spin end
+    end
+    obj.zoom=(obj.zoom or 1)*sc+(sq_dzoom or 0)/100*i
+    obj.alpha=(obj.alpha or 1)+(sq_dalpha or 0)/100*i
+    return
+end
+if (src_m ~= 0 or (lay == 4 and sq_dur~=0) or (lay == 2 and (face or custom))) and ease_mode ~= 0 and B and B.motion_time then t_now = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) end
 local fps   = safe_clamp(obj.framerate, 1.0, 240.0, 30.0)
 
 local function media_value(item, t)
@@ -2838,13 +3519,18 @@ elseif lay == 3 then
         cells[i + 1] = { x = nx_v * rad, y = n_y * rad, z = nz_v * rad, rx = rx_d, ry = ry_d, rz = 0.0, idx = i + 1 }
     end
 elseif lay == 4 then
-    -- 2D XY ring
-    if submit_sequence({}) then return end
-    for i = 0, cnt - 1 do
-        local ang = (i / cnt) * TWO_PI - math_pi * 0.5
-        local ca, sa = math_cos(ang), math_sin(ang)
-        local rz_d = face and (ang * RAD2DEG + 90.0) or 0.0
-        cells[i + 1] = { x = ca * rad, y = sa * rad, z = 0.0, rx = 0.0, ry = 0.0, rz = rz_d, idx = i + 1 }
+    local outward=sq_out==1
+    local dur,gap=sq_dur or 0,sq_gap or 0
+    if dur==0 and not outward and submit_sequence({}) then return end
+    for i=0,cnt-1 do
+        local phase=360*i/cnt
+        local a=math.rad(phase)
+        local t=1
+        if dur>0 then t=(t_now-i*gap)/dur
+        elseif dur<0 then t=((obj.totaltime or 0)-t_now-(cnt-i-1)*gap)/(-dur) end
+        local rotation=outward and -phase-180 or phase
+        cells[i+1]={x=(outward and -1 or 1)*math_sin(a)*rad,y=-math_cos(a)*rad,z=0,
+            rx=0,ry=0,rz=face and rotation or 0,alpha=math_max(0,math_min(1,t)),idx=i+1}
     end
 else
     -- 3D Spiral sequence layout (pitch, radius delta, angle delta, screw-sync)
@@ -2877,7 +3563,8 @@ else
 end
 
 if not mov_dur and not seq_base then
-    if #cells>=4 and #cells<=4096 and B and B.render and B.render.quads then
+    -- The packed transform batch has no per-copy alpha channel.
+    if not (lay==4 and sq_dur~=0) and #cells>=4 and #cells<=4096 and B and B.render and B.render.quads then
         local w,h = obj.getpixel()
         if w and h and w>0 and h>0 then
             local packed = {}
@@ -2889,14 +3576,14 @@ if not mov_dur and not seq_base then
             if B.render.quads(obj,3,packed,w,h) then return end
         end
     end
-    table_sort(cells,sort_desc_z)
+    if lay~=4 then table_sort(cells,sort_desc_z) end
     for ci = 1, #cells do
         local c = cells[ci]
-        obj.draw(c.x, c.y, c.z, c.scale or sc, 1.0, c.rx, c.ry, c.rz)
+        obj.draw(c.x, c.y, c.z, c.scale or sc, c.alpha or 1.0, c.rx, c.ry, c.rz)
     end
     return
 end
-table_sort(cells,sort_desc_z)
+if lay~=4 then table_sort(cells,sort_desc_z) end
 local nat = seq_base and B and B.core() or nil
 local w, h = obj.getpixel()
 local has_orig = raw_type(w) == "number" and raw_type(h) == "number" and w >= 1 and h >= 1
@@ -2941,7 +3628,7 @@ for ci = 1, #cells do
     if not drew_ext and has_orig then
         obj.copybuffer("object", "cache:aul2_seq_orig")
     end
-    if drew_ext or has_orig then obj.draw(c.x, c.y, c.z, c.scale or sc, 1.0, c.rx, c.ry, c.rz) end
+    if drew_ext or has_orig then obj.draw(c.x, c.y, c.z, c.scale or sc, c.alpha or 1.0, c.rx, c.ry, c.rz) end
 end
 if has_orig and last_sample then obj.copybuffer("object", "cache:aul2_seq_orig") end
 

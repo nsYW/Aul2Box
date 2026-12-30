@@ -4,7 +4,7 @@
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=flat-square)](https://github.com/nsYW/Aul2Box)
 [![AviUtl2](https://img.shields.io/badge/AviUtl2-v2.00%20beta35%2B-6C5CE7?style=flat-square)](https://github.com/nsYW/Aul2Box/releases)
-[![Native](https://img.shields.io/badge/C%2B%2B20%20%7C%20AVX2%20%7C%20D3D11%20FP16-316%20Exports%20%2F%20537%20GPU%20Shaders-00B894?style=flat-square)](Docs/ja/API_REFERENCE.md)
+[![Native](https://img.shields.io/badge/C%2B%2B20%20%7C%20AVX2%20%7C%20D3D11%20FP16-318%20Exports%20%2F%20567%20GPU%20Shaders-00B894?style=flat-square)](Docs/ja/API_REFERENCE.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-FDCB6E?style=flat-square)](LICENSE)
 
 Aul2Box は AviUtl ExEdit2（AviUtl2）向けの **9 種のネイティブプラグイン**と **156 項目のスクリプト**を収録し、合成・カラーグレーディング・文字アニメーション・3D 描画・粒子シミュレーション・音声解析に対応します。
@@ -41,7 +41,7 @@ Aul2Box ネイティブ D3D11 FP16 ＆ HLSL 5.0 パイプラインで直接生�
 
 1. **`Script/aul2box.lua`** (`local B = require("aul2box")`) — LuaJIT 2.1 の数学・幾何・色彩・物理ライブラリ。`B.common` (24) / `B.api` (48)。 `B.pga`, `B.bishop_frame`, `B.nurbs`, `B.clothoid`, `B.spring`, `B.mpm`, `B.opt`, `B.bus`, `B.mixbox`, `B.layout2d`, `B.phys2d` · Oklab/Oklch, JzAzBz, CIEDE2000, AgX, Philox, PCG32, OpenSimplex2S.
 2. **`Script/aul2box_core.mod2`** — C++20/AVX2 コアは `B.core()` から **220** 関数を提供します。Lua の静的リンクは不要です。曲線の一括計算、モーション、Boids、粒子の飛行と発生時の軌道計算は読み込み済みの LuaJIT.dll で独立した状態を使います。Lua での計算も可能です。
-3. **`Script/@Aul2Box_Shader.anm2`** — 12 個の `--hidemenu` セクション、74 シェーダー。全 42 Script2 ファイル合計 **358** インライン HLSL 5.0 シェーダー（**343** `ps_5_0` ＋ **15** `cs_5_0`、総計 **537** GPU シェーダー）、`fxc.exe /WX /Ges /O3` 全件 0 エラー・0 警告
+3. **`Script/@Aul2Box_Shader.anm2`** — 12 個の `--hidemenu` セクション、75 シェーダー。全 42 Script2 ファイル合計 **386** インライン HLSL 5.0 シェーダー（**371** `ps_5_0` ＋ **15** `cs_5_0`、総計 **567** GPU シェーダー）、`fxc.exe /WX /Ges /O3` 全件 0 エラー・0 警告
 
 ```mermaid
 flowchart LR
@@ -57,7 +57,7 @@ flowchart LR
         CompS["伴生スクリプト 8 本"]
     end
 
-    subgraph NativeAux["9 ネイティブ .aux2 プラグイン (96 Lua 橋渡し / 179 DXBC)"]
+    subgraph NativeAux["9 ネイティブ .aux2 プラグイン (96 Lua 橋渡し / 181 DXBC)"]
         Gfx["GfxCore.aux2<br/>STBN 藍噪波 / GI / Bloom"]
         Perf["PerfOpt.aux2<br/>高速フィルタ / 監視 / VRAM 制御"]
         Audio["AudioKit.aux2<br/>AVX2 DSP / LUFS / BPM"]
@@ -86,7 +86,7 @@ flowchart LR
 
 ## ネイティブモジュールとゼロコピー GPU バス (v2.0)
 
-x64 モジュール 10 個が計 **316** 関数を公開します（コア 220、プラグイン 96）。 **537** GPU シェーダー = **358** HLSL + **179** DXBC.
+x64 モジュール 10 個が計 **318** 関数を公開します（コア 220、プラグイン 98）。 **567** GPU シェーダー = **386** HLSL + **181** DXBC.
 
 Mesh3D は共有グループ内で条件を満たすオブジェクトを描画します。GfxCore はスクリプトから呼ぶ一部の標準効果とオフスクリーンの粒子描画を処理します。プロジェクトの実行、その他の標準効果、Lua 仮想マシンは AviUtl2 が管理します。
 
@@ -95,10 +95,10 @@ Mesh3D は共有グループ内で条件を満たすオブジェクトを描画�
 | ファイル | スクリプトモジュール | 関数 | DXBC | 機能 |
 |---|---|---:|---:|---|
 | `Script/aul2box_core.mod2` | `aul2box_core` | 220 | 0 (AVX2/SSE2) | 3D PBR, BVH, AVX2, XPBD, 2D MLS-MPM, Shewchuk, DCT-II Poisson, Helmholtz, CDT, SVG, FFT, Canny, RANSAC, IK, A*, ORCA, WFC |
-| `Plugin/GfxCore/GfxCore.aux2` | `GfxCore_GPU` | 17 | 17 | 2D Radiance Cascades GI・Jimenez 13-Tap Bloom・MacCormack 流体・JFA SDF・Kuwahara・7 波長色収差・AgX・3D LUT。**STBN 藍噪波 & `Aul2AovMeta` 供給** |
+| `Plugin/GfxCore/GfxCore.aux2` | `GfxCore_GPU` | 19 | 17 | 2D Radiance Cascades GI・Jimenez 13-Tap Bloom・MacCormack 流体・JFA SDF・Kuwahara・7 波長色収差・AgX・3D LUT。**STBN 藍噪波 & `Aul2AovMeta` 供給** |
 | `Plugin/PerfOpt/PerfOpt.aux2` | `PerfOpt` | 17 | 16 | **実 D3D11 GPU タイムスタンプ (`Aul2GpuTimerRing`) + DXGI `Trim()`**・Bus v2・高速フィルタ 6 種・1.2 KB GPU リダクション・監視ドック・タイムライン監査 |
 | `Plugin/AudioKit/AudioKit.aux2` | `AudioKit_Bridge` | 7 | 1 | **8 バンド EQ**・**O(1) 4× True Peak リミッター**・**FFT 畳み込みリバーブ**・**スペクトル降噪**・**ライブ LUFS ドック & MIR バス (`AudioKit_GetLiveBus`)**・WSOLA・Undo 対応 BPM 自動化 |
-| `Plugin/Mesh3D/Mesh3D.aux2` | `Mesh3D` | 8 | 41 | 4×MSAA PBR・**HDRI IBL**・**PCSS 軟影**・**Shadow Catcher**・**XeGTAO**・**512 ボーン / VMD / モーフ**（`.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx`）。**3D Depth & Normal 供給** |
+| `Plugin/Mesh3D/Mesh3D.aux2` | `Mesh3D` | 8 | 43 | 4×MSAA PBR・**HDRI IBL**・**PCSS 軟影**・**Shadow Catcher**・**XeGTAO**・**512 ボーン / VMD / モーフ**（`.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx`）。**3D Depth & Normal 供給** |
 | `Plugin/SmartFX/SmartFX.aux2` | `SmartFX` | 10 | 21 | **ゼロコピー D3D11↔D3D12 DirectML**・**RVM** 動画マット・**RIFE** 補間・**SAM2** 分割・**LaMa** 消去修復・**4K タイル超解像**・Anime4K-v4・深度 3D 再照明。**Depth / Normal / Matte 供給** |
 | `Plugin/ParticleFX/ParticleFX.aux2` | `ParticleFX` | 7 | 38 | **100 万基数ソート GPU 粒子 + 深度衝突**・**256² RGB ピクセル融解 2D MLS-MPM**・Nubis 3D 体積雲・体積炎煙・ゴッドレイ霧。**Depth & STBN 消費** |
 | `Plugin/CompKit/CompKit.aux2` | `CompKit` | 14 | 34 | **McGuire タイル最大速度 RSMB**・**双方向光流補間**・**4 点平面トラッカー**・**マルチスプライン Roto**・**Depth-Peel Z-Defocus**・SVGF・IBK・光学フレア・SmartVector・ラプラシアン融合。**Flow 供給** |

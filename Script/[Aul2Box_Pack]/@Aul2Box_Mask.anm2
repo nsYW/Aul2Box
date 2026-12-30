@@ -179,6 +179,8 @@ end
 --hide@pr_op:hm_preset~=2
 --track@pr_n:頂点数,3,16,5,1
 --hide@pr_n:hm_preset~=2
+--check@pr_send:後の多角形に頂点を追加,0
+--hide@pr_send:hm_preset~=2
 --track@pr_fth:境界幅,0,100,3,0.2
 --hide@pr_fth:hm_preset~=2
 --color@pr_col:指定色,0x38bdf8
@@ -1081,7 +1083,7 @@ cbuffer constant0 : register(b0) {
     float pad1;
     float pad2;
     float pad3;
-    float4 verts[8];
+    float4 verts[48];
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -1149,7 +1151,7 @@ float4 ps_poly_region_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
     float Wf = max(width, 1.0f);
     float Hf = max(height, 1.0f);
     float2 invS = 1.0f / float2(Wf, Hf);
-    uint N = (uint)clamp(round(numVerts), 3.0f, 16.0f);
+    uint N = (uint)clamp(round(numVerts), 3.0f, 96.0f);
     uint op = (uint)clamp(round(opMode), 0.0f, 12.0f);
     float fth = max(featherPx, 0.75f);
 
@@ -1510,7 +1512,15 @@ local function run_poly_region(w, h)
     local op = safe_int(pr_op, 0, 12, 0)
     local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
     local is_saving = (type(obj.getinfo) == "function") and (obj.getinfo("saving") == true) or false
-    if op == 6 and not is_filter and type(obj.effect) == "function" then
+    local bus=safe_require("aul2box").bus
+    local chain=bus.raw()
+    local poly=chain.extra_polygon or {}
+    chain.extra_polygon=poly
+    local key=bus.render_key(obj,table.concat({obj.id or 0,obj.layer or 0,obj.index or 0},"/"))
+    local prior=poly[key]
+    if prior and not prior:matches(obj) then prior=nil end
+    if pr_send~=1 then poly[key]=nil end
+    if op == 6 and pr_send~=1 and not is_filter and type(obj.effect) == "function" then
         obj.effect()
         local nw, nh = tonumber(obj.w), tonumber(obj.h)
         if nw and nh and nw == nw and nh == nh and nw > 0 and nh > 0 and nw < 65536 and nh < 65536 then
@@ -1541,10 +1551,21 @@ local function run_poly_region(w, h)
     end
 
     local pts = (type(pr_pts) == "table" and #pr_pts >= n * 2) and pr_pts or init_pts
+    if prior or pr_send==1 then
+        local joined=prior and prior.points or {}
+        for j=1,math_min(192-#joined,n*2) do
+            joined[#joined+1]=safe_num(pts[j],-8192,8192,def_pts[j])
+        end
+        if pr_send==1 then
+            poly[key]=bus.stamp_render({points=joined},obj)
+            return
+        end
+        pts,n=joined,#joined/2
+    end
     local coords_local = {}
     local cb_verts = {}
     local cx, cy = 0.0, 0.0
-    for i = 1, 16 do
+    for i = 1, 96 do
         if i <= n then
             local lx = safe_num(pts[i * 2 - 1], -8192.0, 8192.0, def_pts[i * 2 - 1])
             local ly = safe_num(pts[i * 2],     -8192.0, 8192.0, def_pts[i * 2])
@@ -1594,7 +1615,7 @@ local function run_poly_region(w, h)
         pcnt, vibx, viby, 0.0,
         0.0, 0.0, 0.0, 0.0
     }
-    for i = 1, 32 do cb_args[#cb_args + 1] = cb_verts[i] end
+    for i = 1, 192 do cb_args[#cb_args + 1] = cb_verts[i] end
 
     if op ~= 6 then
         local done = false
@@ -2222,6 +2243,29 @@ end
 --hide@alpha_fill_col:alpha_op==3
 --hide@alpha_fill_col:alpha_op==6
 --hide@alpha_fill_col:alpha_op==8
+--select@alpha_space:色キー空間=0,Oklab=0,輝度と色差=1
+--hide@alpha_space:comp_kind~=1
+--hide@alpha_space:alpha_op~=4
+--track@alpha_y:輝度許容差,0,4096,300,1
+--hide@alpha_y:comp_kind~=1
+--hide@alpha_y:alpha_op~=4
+--hide@alpha_y:alpha_space~=1
+--track@alpha_uv:色差許容差,0,4096,300,1
+--hide@alpha_uv:comp_kind~=1
+--hide@alpha_uv:alpha_op~=4
+--hide@alpha_uv:alpha_space~=1
+--select@alpha_fix:縁補正方法=0,背景除去=0,差分減算=1,単純除算=2,隣接色補間=3
+--hide@alpha_fix:comp_kind~=1
+--hide@alpha_fix:alpha_op~=5
+--track@alpha_low:補正α下限,0,255,0,1
+--hide@alpha_low:comp_kind~=1
+--hide@alpha_low:alpha_op~=5
+--track@alpha_high:補正α上限,0,255,255,1
+--hide@alpha_high:comp_kind~=1
+--hide@alpha_high:alpha_op~=5
+--check@alpha_refit:補正後のα調整,1
+--hide@alpha_refit:comp_kind~=1
+--hide@alpha_refit:alpha_op~=5
 --check@alpha_inv:反転(色抽出/市松),0
 --hide@alpha_inv:comp_kind~=1
 --hide@alpha_inv:alpha_op<4
@@ -2541,7 +2585,14 @@ cbuffer constant0 : register(b0) {
     float invFlag;
     float chkA1;
     float chkA2;
-    float pad0;
+    float keySpace;
+    float yRange;
+    float uvRange;
+    float fixMode;
+    float fixAlpha;
+    float lowAlpha;
+    float highAlpha;
+    float2 padding;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -2637,6 +2688,14 @@ float4 alpha_tools_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
         float tol = max(thresh * 0.65f, 0.01f);
         float sW = max(softness * 0.45f, 0.01f);
         float keep = smoothstep(tol, tol + sW, d);
+        if (keySpace > .5f) {
+            float3 delta = st - float3(keyR,keyG,keyB);
+            float y = dot(delta,float3(.299f,.587f,.114f));
+            float2 uvDelta = (delta.br - y)*float2(.564334f,.713267f);
+            float outside = max(abs(y)-yRange, length(uvDelta)-uvRange);
+            float spread = max(.00024414f, softness*.1f);
+            keep = smoothstep(0,spread,outside + (thresh-.3f)*spread);
+        }
         if (invFlag > 0.5f) {
             // Color extraction mode: keep only matching color pixels
             float ext = 1.0f - keep;
@@ -2651,13 +2710,28 @@ float4 alpha_tools_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
         return float4(safe_f(pre.r, 0.0f, 65000.0f), safe_f(pre.g, 0.0f, 65000.0f), safe_f(pre.b, 0.0f, 65000.0f), safe_f(newA, 0.0f, 1.0f));
     } else if (aop == 5u) {
         // Matte background defringe unpremultiply
-        if (oa <= 1e-4f || oa >= 0.995f) {
+        if (oa <= 1e-4f || oa >= 0.995f || oa < lowAlpha || oa > highAlpha) {
             return float4(safe_f(c.r, 0.0f, 65000.0f), safe_f(c.g, 0.0f, 65000.0f), safe_f(c.b, 0.0f, 65000.0f), oa);
         }
         float3 bgM = float3(keyR, keyG, keyB);
         float3 unm = saturate((st - (1.0f - oa) * bgM) / max(oa, 0.04f));
+        if (fixMode > 2.5f) {
+            float3 sum = 0;
+            float weight = 0;
+            [unroll] for(int y=-1;y<=1;y++) {
+                [unroll] for(int x=-1;x<=1;x++) {
+                    int2 q = clamp(ip + int2(x,y), int2(0,0), int2(width,height)-1);
+                    float4 neighbor = src.Load(int3(q,0));
+                    float w = max(neighbor.a-oa,0);
+                    sum += neighbor.rgb*w;
+                    weight += w*neighbor.a;
+                }
+            }
+            if (weight>1e-5f) unm = saturate(sum/weight);
+        } else if (fixMode > 1.5f) unm = saturate(st / max(oa,.04f));
+        else if (fixMode > .5f) unm = saturate(st - (1-oa)*bgM);
         float3 outRgb = lerp(st, unm, saturate(0.25f + thresh));
-        float outA = saturate((oa - softness * 0.15f) / max(1.0f - softness * 0.15f, 0.05f));
+        float outA = fixAlpha > .5f ? saturate((oa - softness * 0.15f) / max(1.0f - softness * 0.15f, 0.05f)) : oa;
         float3 pre = outRgb * outA;
         return float4(safe_f(pre.r, 0.0f, 65000.0f), safe_f(pre.g, 0.0f, 65000.0f), safe_f(pre.b, 0.0f, 65000.0f), outA);
     } else if (aop == 6u) {
@@ -2929,7 +3003,10 @@ else
             (alpha_inv and alpha_inv ~= 0) and 1.0 or 0.0,
             safe_num(ma_a1, 0.0, 100.0, 100.0) * 0.01,
             safe_num(ma_a2, 0.0, 100.0, 0.0) * 0.01,
-            0.0
+            safe_int(alpha_space,0,1,0),
+            safe_num(alpha_y,0,4096,300)/4096, safe_num(alpha_uv,0,4096,300)/4096,
+            safe_int(alpha_fix,0,3,0), alpha_refit == 0 and 0 or 1,
+            safe_num(alpha_low,0,255,0)/255, safe_num(alpha_high,0,255,255)/255, 0,0
         }, "copy", "dot")
     end
 end
@@ -4584,11 +4661,13 @@ end
 --label:Aul2Box\マスク合成
 --require:2003500
 --filter
---select@wipe_type:種類=0,時計=0,放射帯=1,扇形=2,斜め=3,輝度=4
---track@wipe_progress:進行度,0,100,50,0.1
+--select@wipe_type:種類=0,時計=0,放射帯=1,扇形=2,斜め=3,輝度=4,同心円スライス=5,交互回転マスク=6
+--track@wipe_progress:進行度,-100,100,50,0.01
 --track@wipe_af2:終了進捗AF2,0,100,0,0.1
+--hide@wipe_af2:wipe_type>4
 --track@wipe_angle:角度,-3600,3600,0,0.1
---hide@wipe_angle:wipe_type==4
+--track@wipe_luma_dir:輝度の方向成分%,0,100,0,0.1
+--hide@wipe_luma_dir:wipe_type~=4
 --check@wipe_use_end:終了角指定,0
 --hide@wipe_use_end:wipe_type~=0
 --track@wipe_end_ang:終了角,-3600,3600,360,0.1
@@ -4608,8 +4687,10 @@ end
 --hide@wipe_auto_diag:wipe_type~=3
 --check@wipe_cross2:二角度X交差,0
 --hide@wipe_cross2:wipe_type~=3
---track@wipe_stagger:帯時間差%,0,95,0,0.1
---hide@wipe_stagger:wipe_type~=3
+--track@wipe_stagger:帯時間差%,0,100,0,0.1
+--hide@wipe_stagger:wipe_type<3
+--hide@wipe_stagger:wipe_type==4
+--hide@wipe_stagger:wipe_type==6
 --track@wipe_feather:ぼかし,0,100,2,0.1
 --track@wipe_cx:中心X,-2000,2000,0,0.1
 --hide@wipe_cx:wipe_type==4
@@ -4617,6 +4698,27 @@ end
 --hide@wipe_cy:wipe_type==4
 --trackgroup@wipe_cx,wipe_cy:WipeCenter
 --check@wipe_invert:反転,0
+--hide@wipe_invert:wipe_type>4
+--track@ring_size:直径の補正,-200,1000,0,1
+--hide@ring_size:wipe_type~=5
+--track@ring_rot:スライス回転角,-3600,3600,360,0.1
+--hide@ring_rot:wipe_type~=5
+--check@ring_alt:交互に回転,0
+--hide@ring_alt:wipe_type~=5
+--track@ring_random:回転のランダム度%,0,100,0,1
+--hide@ring_random:wipe_type~=5
+--check@ring_vary:幅をランダムに,1
+--hide@ring_vary:wipe_type~=5
+--check@ring_parts:円ごとに後続効果,0
+--hide@ring_parts:wipe_type~=5
+--track@ring_seed:帯の乱数シード,0,99999,2018,1
+--hide@ring_seed:wipe_type~=5
+--select@ring_order:帯の順番=0,外から=0,内から=1,中央から=2,両端から=3,ランダム順=4
+--hide@ring_order:wipe_type~=5
+--track@ring_width:マスクの直径間隔,5,500,200,1
+--hide@ring_width:wipe_type~=6
+--select@ring_shape:帯の輪郭=0,円形=0,三角形=3,四角形=4,五角形=5,六角形=6,七角形=7,八角形=8
+--hide@ring_shape:wipe_type~=6
 --group@grp_easing:動きの緩急,false
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
@@ -4633,6 +4735,72 @@ end
 --hide@ease_x2:ease_mode~=3
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
+--[[pixelshader@slice_ring_hdr:
+Texture2D source : register(t0);
+SamplerState samp : register(s0);
+cbuffer constant0 : register(b0) {
+    float2 sizePx;
+    float2 centerPx;
+    float softness;
+    float bands;
+    float ringStep;
+    float sides;
+    float4 rings[20];
+};
+float2 ringSourcePoint(float2 p, float2 cs) {
+    return float2(dot(p,cs),dot(p,float2(-cs.y,cs.x))) + sizePx*0.5f;
+}
+float4 ringTexture(float2 q) {
+    float2 uv=q/sizePx;
+    return source.SampleLevel(samp,saturate(uv),0) * ((all(uv>=0.0f) && all(uv<=1.0f)) ? 1.0f : 0.0f);
+}
+// Odd and even annuli rotate in opposite directions. Inverse-map both
+// families independently before evaluating polygon distance. At most one
+// annulus of each parity covers the sample, even at a shared feathered edge.
+float4 ringLayer(float2 p,int parity,out float id) {
+    float2 q=ringSourcePoint(p,rings[parity].xy);
+    float2 delta=q-centerPx;
+    float r=length(delta);
+    if (sides>=3.0f && r>1.0e-5f) {
+        float sector=6.283185307f/sides;
+        float a=(atan2(delta.y,delta.x)+1.570796327f)/sector;
+        r*=cos((frac(a)-0.5f)*sector)/cos(0.5f*sector);
+    }
+    id=2.0f*floor(0.5f*(r/ringStep+0.5f-parity))+parity;
+    if (id<0.0f || id>=bands) return 0.0f;
+    float aa=min(max(softness,0.5f),ringStep*0.5f);
+    float edge=id*ringStep;
+    float outer=1.0f-smoothstep(-aa,aa,r-edge-ringStep);
+    float inner=(id==0.0f)?1.0f:smoothstep(-aa,aa,r-edge);
+    return ringTexture(q)*(outer*inner);
+}
+float4 slice_ring_hdr(float4 pos:SV_Position, float2 uv:TEXCOORD) : SV_Target {
+    if (ringStep>0.0f) {
+        float2 p=pos.xy-rings[2].zw*0.5f-float2(rings[0].w,rings[1].w);
+        float i,j;
+        float4 a=ringLayer(p,0,i);
+        float4 b=ringLayer(p,1,j);
+        return i>j ? a+b*(1.0f-saturate(a.a)) : b+a*(1.0f-saturate(b.a));
+    }
+    float2 p=pos.xy-sizePx*0.5f;
+    float aa=max(softness,0.5f);
+    float base=1.0f-smoothstep(-aa,aa,length(p)-rings[0].w);
+    if (base<=0.0f) return 0.0f;
+    float4 result=0.0f;
+    [loop] for (int k=0;k<(int)bands;++k) {
+        float4 band=rings[k];
+        float2 q=ringSourcePoint(p,band.xy);
+        float coverage=1.0f-smoothstep(-aa,aa,length(q-centerPx)-band.z);
+        float4 layer=ringTexture(q)*(base*coverage);
+        // V1 draws the flattened disks with double opacity. Keep straight
+        // colour stable when the resulting premultiplied alpha reaches one.
+        if (rings[1].w>1.0f) layer*=min(rings[1].w,rcp(max(1.0e-6f,layer.a)));
+        result=layer+result*(1.0f-saturate(layer.a));
+    }
+    return result;
+}
+]]
+
 --[[pixelshader@analytic_wipe_hdr:
 Texture2D src : register(t0);
 
@@ -4767,8 +4935,20 @@ float4 analytic_wipe_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
     } else {
         float3 rgb = max(c.rgb / max(oa, 1e-5f), 0.0f);
         float luma = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
-        mask1 = eval_wipe_coord(luma, p1, f * 0.5f);
-        if (useAf2) mask2 = eval_wipe_coord(luma, p2, f * 0.5f);
+        // Directional luma key. endSpan is unused by non-clock modes.
+        if (endSpan > 0.0f) {
+            float2 normal = float2(cos(angleRad), sin(angleRad));
+            float2 size = float2(width,height);
+            float ramp = 0.5f + dot((uv-0.5f)*size,normal)/max(length(size),1.0f);
+            luma = lerp(saturate(luma),ramp,endSpan) + 0.5f*f;
+            float t1 = (1.0f+f)*p1;
+            float t2 = (1.0f+f)*p2;
+            mask1 = 1.0f-smoothstep(t1-0.5f*f,t1+0.5f*f,luma);
+            if (useAf2) mask2 = 1.0f-smoothstep(t2-0.5f*f,t2+0.5f*f,luma);
+        } else {
+            mask1 = eval_wipe_coord(luma, p1, f * 0.5f);
+            if (useAf2) mask2 = eval_wipe_coord(luma, p2, f * 0.5f);
+        }
     }
 
     float mask = useAf2 ? saturate(mask1 * (1.0f - mask2)) : mask1;
@@ -4791,13 +4971,13 @@ if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end 
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local wipe_progress, wipe_af2 = wipe_progress, wipe_af2
+local wipe_progress, wipe_af2, ring_ease = wipe_progress, wipe_af2
 if ease_mode and ease_mode ~= 0 then
     local B = require("aul2box")
     local function ease_percent(v)
         return B.motion_ease(obj, v * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
     end
-    wipe_progress = ease_percent(wipe_progress)
+    if wipe_type==5 then ring_ease=ease_percent else wipe_progress=ease_percent(wipe_progress) end
     wipe_af2 = ease_percent(wipe_af2)
 end
 
@@ -4823,7 +5003,7 @@ end
 local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
-local wt = safe_int(wipe_type, 0, 4, 0)
+local wt = safe_int(wipe_type, 0, 6, 0)
 if wt ~= 4 and type(obj.setanchor) == "function" then
     obj.setanchor("wipe_cx,wipe_cy", 0, "small")
 end
@@ -4833,7 +5013,7 @@ local ang_rad = ang_deg * DEG2RAD
 if wt == 3 and wipe_auto_diag and wipe_auto_diag ~= 0 then
     ang_rad = math_atan2(h, w) + ang_rad
 end
-local end_span = 0.0
+local end_span = wt == 4 and safe_num(wipe_luma_dir,0,100,0)*.01 or 0.0
 if wt == 0 and wipe_use_end and wipe_use_end ~= 0 then
     local end_deg = safe_num(wipe_end_ang, -3600.0, 3600.0, 360.0)
     end_span = safe_num((end_deg - ang_deg) / 360.0, -1.0, 1.0, 1.0)
@@ -4841,6 +5021,138 @@ end
 
 local cu = 0.5 + safe_num(wipe_cx, -4000.0, 4000.0, 0.0) / w
 local cv = 0.5 + safe_num(wipe_cy, -4000.0, 4000.0, 0.0) / h
+if wt>=5 then
+    local count=safe_int(wipe_count,1,wt==5 and 20 or 100,5)
+    local width=wt==6 and safe_num(ring_width,5,500,200)*.5 or 0
+    local cb={w,h,cu*w,cv*h,safe_num(wipe_feather,0,100,2),count,width,safe_int(ring_shape,0,8,0)}
+    -- CircleSlicer offsets each disk independently; spacing is based on the unadjusted diameter.
+    local diameter=math.min(w,h)
+    local extra=safe_num(ring_size,-200,1000,0)
+    local t=safe_num(wipe_progress,wt==5 and -100 or 0,100,50)*.01
+    local direction=t<0 and -1 or 1
+    t=math.abs(t)
+    local amount=safe_num(ring_random,0,100,0)*.01
+    local seed=safe_int(ring_seed,0,99999,2018)
+    local lag=safe_num(wipe_stagger,0,100,0)*.01
+    local order=safe_int(ring_order,0,4,0)
+    local function noise(i,k)
+        local x=math.sin(seed*.09461+i*93.147+k*17.53)*43758.5453
+        return x-math_floor(x)
+    end
+    local seq={}
+    for i=0,count-1 do seq[i]=i end
+    if wt==5 and order==4 then
+        -- Local L'Ecuyer TW223 stream for LuaJIT's seeded Fisher-Yates permutation.
+        -- Other effects share math.random, so leave that stream untouched.
+        local function shuffled()
+            local ffi,bit=require("ffi"),require("bit")
+            local bits,value=ffi.new("uint64_t[1]"),ffi.new("double[1]")
+            local x=seed
+            local function initial()
+                x=x*math.pi+2.718281828459045
+                value[0]=x
+                ffi.copy(bits,value,8)
+                return bits[0]
+            end
+            local a,b,c,d=initial(),initial(),initial(),initial()
+            local l,r,xor=bit.lshift,bit.rshift,bit.bxor
+            local function advance(v,trim,tap,shift)
+                return xor(l(r(v,trim),trim+shift),r(xor(l(v,tap),v),64-trim-shift))
+            end
+            local mask=ffi.new("uint64_t",4503599627370495)
+            local indices={}
+            for k=1,count+9 do
+                a,b=advance(a,1,31,18),advance(b,6,19,28)
+                c,d=advance(c,9,24,7),advance(d,17,21,8)
+                if k>10 then
+                    local f=tonumber(bit.band(xor(a,b,c,d),mask))/4503599627370496
+                    local i=count+10-k
+                    indices[i]=math_floor(f*(i+1))
+                end
+            end
+            return indices
+        end
+        local ok,indices=pcall(shuffled)
+        for i=count-1,1,-1 do
+            local j=ok and indices[i] or math_floor(noise(i,3)*(i+1))
+            seq[i],seq[j]=seq[j],seq[i]
+        end
+    end
+    local function ring_rand(lo,hi,i)
+        if type(obj.rand)=="function" then
+            local ok,v=pcall(obj.rand,lo,hi,seed,i)
+            if ok and type(v)=="number" and v>=math.floor(math.min(lo,hi)) and v<=math.ceil(math.max(lo,hi)) then return v end
+        end
+        if hi<=lo then return lo end
+        local r=lo<0 and 1-noise(i,1) or noise(i,2)
+        return lo+(hi-lo)*r
+    end
+    local rz=wt==6 and (obj.getvalue("rz") or obj.rz or 0) or 0
+    local current,visible=diameter,count
+    for i=0,19 do
+        local angle
+        local next_diameter=current
+        if wt==5 and i<visible then
+            if ring_vary==1 then
+                next_diameter=current-ring_rand(10,current/count*2.5,i)
+            elseif i<count-1 then
+                next_diameter=diameter-diameter/(count-1)*(i+1)
+            end
+        end
+        if wt==6 then
+            angle=(i%2==0 and 1 or -2)*(rz+ang_deg)*DEG2RAD*t
+        else
+            local rank=order==1 and count-1-i or order==2 and math.abs(count-1-2*i)
+                or order==3 and count-math.abs(count-1-2*i) or seq[i] or i
+            if direction<0 then rank=count-1-rank end
+            local progress=math.max(0,math.min(1,t*(1+lag*(count-1))-lag*rank))
+            if ring_ease and i<visible then progress=ring_ease(progress*100)*.01 end
+            local sign=1
+            if ring_alt==1 then
+                sign=i%2==0 and -1 or 1
+            elseif amount>0 and i<visible then
+                local scale=ring_vary==1 and 1000 or 100
+                sign=1+amount*(ring_rand(-scale,scale,i)/scale-1)
+            end
+            angle=ang_rad+direction*sign*safe_num(ring_rot,-3600,3600,360)*DEG2RAD*progress
+            if i<visible and ring_vary==1 and next_diameter<=0 then visible=i end
+        end
+        local k=9+4*i
+        cb[k],cb[k+1],cb[k+2],cb[k+3]=math.cos(angle),math.sin(angle),(current+extra)*.5,0
+        current=next_diameter
+    end
+    cb[6]=visible
+    if wt==6 then
+        -- Legacy MaskingSlider accumulates into a square of the longer side.
+        -- Rotate the object and each mask together, then apply the object offset.
+        local side=math.max(w,h)
+        cb[12],cb[16],cb[19],cb[20]=obj.ox or 0,obj.oy or 0,w,h
+        if w~=h and obj.getinfo("filter")~=true and type(obj.clearbuffer)=="function" then
+            local dst="cache:__aul2_mask_slider"
+            if obj.clearbuffer(dst,side,side)~=false then
+                cb[19],cb[20]=side,side
+                if _abpx(obj,"slice_ring_hdr",dst,"object",cb,"copy","clamp")~=false
+                    and obj.copybuffer("object",dst) then return end
+                cb[19],cb[20]=w,h
+            end
+        end
+    else
+        cb[12],cb[16]=(diameter+extra)*.5,ring_parts==1 and 1 or 2
+    end
+    if wt==5 and visible>0 and ring_parts==1 and type(obj.multiobject)=="function" and obj.getinfo("filter")~=true then
+        -- Nested disks let the host run downstream filters separately on each child.
+        local function slice()
+            local k=9+4*(obj.index or 0)
+            local disk={w,h,cu*w,cv*h,cb[5],1,0,0,cb[k],cb[k+1],cb[k+2],cb[12]}
+            for j=13,88 do disk[j]=0 end
+            _abpx(obj,"slice_ring_hdr","object","object",disk,"copy","clamp")
+        end
+        obj.multiobject(visible,slice)
+        return
+    end
+    _ablast(obj,"slice_ring_hdr","object","object",cb,"copy","clamp")
+    return
+end
 _ablast(obj,"analytic_wipe_hdr", "object", "object", {
     w, h, wt,
     safe_num(wipe_progress, 0.0, 100.0, 50.0) * 0.01,
@@ -4939,8 +5251,22 @@ _ablast(obj,"analytic_wipe_hdr", "object", "object", {
 --hide@sl_rand:sp_mode==4
 --group@grp_qd:四角変形,true
 --hide@grp_qd:sp_mode~=7
---select@qd_shape:図形種=0,四角=0,楕円=1,菱形=2,星型=3
+--select@qd_shape:図形種=0,四角=0,楕円=1,菱形=2,星型=3,任意図形=4
 --hide@qd_shape:sp_mode~=7
+--figure@qd_fig:選択した図形,円
+--hide@qd_fig:sp_mode~=7
+--hide@qd_fig:qd_shape~=4
+--select@qd_geom:図形の投影=4,透視補正=4,三角分割=0,三角分割（滑らか）=1,四角分割=2,四角分割（滑らか）=3
+--hide@qd_geom:sp_mode~=7
+--hide@qd_geom:qd_shape~=4
+--track@qd_div:投影の分割数,1,50,8,1
+--hide@qd_div:sp_mode~=7
+--hide@qd_div:qd_shape~=4
+--hide@qd_div:qd_geom==4
+--track@qd_size:図形解像度,1,2000,100,1
+--hide@qd_size:sp_mode~=7
+--hide@qd_size:qd_shape~=4
+--hide@qd_size:qd_geom==4
 --track@qd_line:枠幅,0,50,0,0.5
 --hide@qd_line:sp_mode~=7
 --check@qd_anchor:四隅表示,1
@@ -5037,6 +5363,28 @@ _ablast(obj,"analytic_wipe_hdr", "object", "object", {
 --hide@ease_y2:sp_mode==5
 --hide@ease_y2:sp_mode==6
 --hide@ease_y2:ease_mode~=3
+--[[pixelshader@ps_quad_figure:
+Texture2D src : register(t0);
+Texture2D shapeTex : register(t1);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float h0; float h1; float h2; float h3;
+    float h4; float h5; float h6; float h7;
+    float h8; float inv; float sx; float sy;
+};
+float4 ps_quad_figure(float4 pos:SV_Position,float2 uv:TEXCOORD) : SV_Target {
+    float cov=0;
+    [unroll] for(int i=0;i<4;++i){
+        float2 p=uv+float2((i&1)?sx:-sx,(i&2)?sy:-sy);
+        float z=dot(p,float2(h6,h7))+h8;
+        if(abs(z)>1.0e-6f){
+            float2 q=float2(dot(p,float2(h0,h1))+h2,dot(p,float2(h3,h4))+h5)/z;
+            if(all(q>=0)&&all(q<=1)) cov+=saturate(shapeTex.SampleLevel(smp,q,0).a)*0.25f;
+        }
+    }
+    return src.Load(int3(int2(pos.xy),0))*lerp(cov,1.0f-cov,inv);
+}
+]]
 --[[pixelshader@ps_special_clip_hdr:
 Texture2D src : register(t0);
 
@@ -5531,6 +5879,69 @@ else
     end
     H = solve_h_clip(q_uv, { 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0 })
     p0 = safe_int(qd_shape, 0, 3, 0)
+    if qd_shape==4 and obj.getinfo("filter")~=true then
+        local key="cache:__aul2_qd_source"
+        if obj.copybuffer(key,"object") then
+            local method=safe_int(qd_geom,0,4,4)
+            local size=method==4 and math.min(2048,math.max(128,w,h)) or safe_int(qd_size,1,2000,100)
+            local line=math.floor(safe_num(qd_line,0,50,0)*size*.01+.5)
+            if method~=4 and line==0 then line=4000 end
+            local ok,loaded=pcall(obj.load,"figure",qd_fig or "円",0xffffff,size,line)
+            local shape="cache:__aul2_qd_shape"
+            local got=ok and loaded~=false
+            if got and method~=4 then
+                -- V1 interpolates the two side edges at each row, then
+                -- interpolates across that row. A homography is not equivalent
+                -- for a trapezoid or for a concave intermediate keyframe.
+                local div=safe_int(qd_div,1,50,8)
+                local scale=(method%2==1 and math.max(w,h)<=4096) and 2 or 1
+                local arity=method<2 and 3 or 4
+                local function render_grid()
+                    local _abpoly=_abgpu and _abgpu.render and _abgpu.render.drawpoly
+                        or function(o,...) return o.drawpoly(...) end
+                    if obj.setoption("drawtarget","tempbuffer",w*scale,h*scale)==false then return false end
+                    obj.clearbuffer("tempbuffer",w*scale,h*scale)
+                    local batch,prev={},{}
+                    for j=0,div do
+                        local v=j/div
+                        local ax=q_uv[1]+(q_uv[7]-q_uv[1])*v
+                        local ay=q_uv[2]+(q_uv[8]-q_uv[2])*v
+                        local bx=q_uv[3]+(q_uv[5]-q_uv[3])*v
+                        local by=q_uv[4]+(q_uv[6]-q_uv[4])*v
+                        local row={}
+                        for i=0,div do
+                            local u=i/div
+                            row[i]={(ax+(bx-ax)*u-.5)*w*scale,(ay+(by-ay)*u-.5)*h*scale,0,u,v}
+                            if i>0 and j>0 then
+                                local n=#batch
+                                batch[n+1],batch[n+2],batch[n+3]=prev[i-1],prev[i],row[i]
+                                if arity==3 then batch[n+4],batch[n+5],batch[n+6]=prev[i-1],row[i],row[i-1]
+                                else batch[n+4]=row[i-1] end
+                                if #batch>=3072 then
+                                    if _abpoly(obj,batch,arity,1)==false then return false end
+                                    batch={}
+                                end
+                            end
+                        end
+                        prev=row
+                    end
+                    if #batch>0 and _abpoly(obj,batch,arity,1)==false then return false end
+                    return obj.copybuffer(shape,"tempbuffer")
+                end
+                local old_target=obj.getoption("drawtarget") or "framebuffer"
+                local rendered,ready=pcall(render_grid)
+                obj.setoption("drawtarget",old_target)
+                got=rendered and ready
+                if got then H={1,0,0,0,1,0,0,0,1} end
+            elseif got then got=obj.copybuffer(shape,"object") end
+            if not obj.copybuffer("object",key) then return end
+            if got then
+                _ablast(obj,"ps_quad_figure","object",{"object",shape},
+                    {H[1],H[2],H[3],H[4],H[5],H[6],H[7],H[8],H[9],inv,method%2==0 and method~=4 and 0 or .25/w,method%2==0 and method~=4 and 0 or .25/h},"copy","clamp")
+                return
+            end
+        end
+    end
     p1 = safe_num(qd_line, 0.0, 50.0, 0.0) * 0.02
 end
 
@@ -6672,6 +7083,9 @@ _ablast(obj,"ps_so_compose", "object", { cur_dst, orig_c }, {
 --track@pr_n:頂点数,3,16,5,1
 --hide@pr_n:family_mode~=0
 --hide@pr_n:hm_preset~=2
+--check@pr_send:後の多角形に頂点を追加,0
+--hide@pr_send:family_mode~=0
+--hide@pr_send:hm_preset~=2
 --track@pr_fth:境界幅,0,100,3,0.1
 --hide@pr_fth:family_mode~=0
 --hide@pr_fth:hm_preset~=2
@@ -6877,15 +7291,18 @@ _ablast(obj,"ps_so_compose", "object", { cur_dst, orig_c }, {
 --hide@timing_scope:gm_type~=6
 --group@grp_page2:解析ワイプ,true
 --hide@grp_page2:family_mode~=2
---select@wipe_type:解析ワイプ・種類=0,時計=0,放射帯=1,扇形=2,斜め=3,輝度=4
+--select@wipe_type:解析ワイプ・種類=0,時計=0,放射帯=1,扇形=2,斜め=3,輝度=4,同心円スライス=5,交互回転マスク=6
 --hide@wipe_type:family_mode~=2
---track@wipe_progress:解析ワイプ・進行度,0,100,50,0.1
+--track@wipe_progress:解析ワイプ・進行度,-100,100,50,0.01
 --hide@wipe_progress:family_mode~=2
 --track@wipe_af2:終了進捗AF2,0,100,0,0.1
+--hide@wipe_af2:wipe_type>4
 --hide@wipe_af2:family_mode~=2
 --track@wipe_angle:解析ワイプ・角度,-3600,3600,0,0.1
 --hide@wipe_angle:family_mode~=2
---hide@wipe_angle:wipe_type==4
+--track@wipe_luma_dir:輝度の方向成分%,0,100,0,0.1
+--hide@wipe_luma_dir:family_mode~=2
+--hide@wipe_luma_dir:wipe_type~=4
 --check@wipe_use_end:終了角指定,0
 --hide@wipe_use_end:family_mode~=2
 --hide@wipe_use_end:wipe_type~=0
@@ -6913,9 +7330,11 @@ _ablast(obj,"ps_so_compose", "object", { cur_dst, orig_c }, {
 --check@wipe_cross2:二角度X交差,0
 --hide@wipe_cross2:family_mode~=2
 --hide@wipe_cross2:wipe_type~=3
---track@wipe_stagger:帯時間差%,0,95,0,0.1
+--track@wipe_stagger:帯時間差%,0,100,0,0.1
 --hide@wipe_stagger:family_mode~=2
---hide@wipe_stagger:wipe_type~=3
+--hide@wipe_stagger:wipe_type<3
+--hide@wipe_stagger:wipe_type==4
+--hide@wipe_stagger:wipe_type==6
 --track@wipe_feather:解析ワイプ・ぼかし,0,100,2,0.1
 --hide@wipe_feather:family_mode~=2
 --track@wipe_cx:解析ワイプ・中心X,-2000,2000,0,0.1
@@ -6926,7 +7345,38 @@ _ablast(obj,"ps_so_compose", "object", { cur_dst, orig_c }, {
 --hide@wipe_cy:wipe_type==4
 --trackgroup@wipe_cx,wipe_cy:WipeCenter
 --check@wipe_invert:解析ワイプ・反転,0
+--hide@wipe_invert:wipe_type>4
 --hide@wipe_invert:family_mode~=2
+--track@ring_size:直径の補正,-200,1000,0,1
+--hide@ring_size:family_mode~=2
+--hide@ring_size:wipe_type~=5
+--track@ring_rot:スライス回転角,-3600,3600,360,0.1
+--hide@ring_rot:family_mode~=2
+--hide@ring_rot:wipe_type~=5
+--check@ring_alt:交互に回転,0
+--hide@ring_alt:family_mode~=2
+--hide@ring_alt:wipe_type~=5
+--track@ring_random:回転のランダム度%,0,100,0,1
+--hide@ring_random:family_mode~=2
+--hide@ring_random:wipe_type~=5
+--check@ring_vary:幅をランダムに,1
+--hide@ring_vary:family_mode~=2
+--hide@ring_vary:wipe_type~=5
+--check@ring_parts:円ごとに後続効果,0
+--hide@ring_parts:family_mode~=2
+--hide@ring_parts:wipe_type~=5
+--track@ring_seed:帯の乱数シード,0,99999,2018,1
+--hide@ring_seed:family_mode~=2
+--hide@ring_seed:wipe_type~=5
+--select@ring_order:帯の順番=0,外から=0,内から=1,中央から=2,両端から=3,ランダム順=4
+--hide@ring_order:family_mode~=2
+--hide@ring_order:wipe_type~=5
+--track@ring_width:マスクの直径間隔,5,500,200,1
+--hide@ring_width:family_mode~=2
+--hide@ring_width:wipe_type~=6
+--select@ring_shape:帯の輪郭=0,円形=0,三角形=3,四角形=4,五角形=5,六角形=6,七角形=7,八角形=8
+--hide@ring_shape:family_mode~=2
+--hide@ring_shape:wipe_type~=6
 --group@grp_page3:特殊クリップ,true
 --hide@grp_page3:family_mode~=3
 --select@sp_mode:クリップ種=0,片側ぼかし=0,ギザ円=1,三角端切=2,斜め三角=3,切れ込み=4,反転斜め=5,斜めEX=6,四角変形=7,境界ノイズ暈=8
@@ -7035,9 +7485,27 @@ _ablast(obj,"ps_so_compose", "object", { cur_dst, orig_c }, {
 --group@grp_qd:四角変形,true
 --hide@grp_qd:family_mode~=3
 --hide@grp_qd:sp_mode~=7
---select@qd_shape:図形種=0,四角=0,楕円=1,菱形=2,星型=3
+--select@qd_shape:図形種=0,四角=0,楕円=1,菱形=2,星型=3,任意図形=4
 --hide@qd_shape:family_mode~=3
 --hide@qd_shape:sp_mode~=7
+--figure@qd_fig:選択した図形,円
+--hide@qd_fig:family_mode~=3
+--hide@qd_fig:sp_mode~=7
+--hide@qd_fig:qd_shape~=4
+--select@qd_geom:図形の投影=4,透視補正=4,三角分割=0,三角分割（滑らか）=1,四角分割=2,四角分割（滑らか）=3
+--hide@qd_geom:family_mode~=3
+--hide@qd_geom:sp_mode~=7
+--hide@qd_geom:qd_shape~=4
+--track@qd_div:投影の分割数,1,50,8,1
+--hide@qd_div:family_mode~=3
+--hide@qd_div:sp_mode~=7
+--hide@qd_div:qd_shape~=4
+--hide@qd_div:qd_geom==4
+--track@qd_size:図形解像度,1,2000,100,1
+--hide@qd_size:family_mode~=3
+--hide@qd_size:sp_mode~=7
+--hide@qd_size:qd_shape~=4
+--hide@qd_size:qd_geom==4
 --track@qd_line:特殊クリップ・枠幅,0,50,0,0.1
 --hide@qd_line:family_mode~=3
 --hide@qd_line:sp_mode~=7
@@ -7380,7 +7848,15 @@ local function run_poly_region(w, h)
     local op = safe_int(pr_op, 0, 12, 0)
     local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
     local is_saving = (type(obj.getinfo) == "function") and (obj.getinfo("saving") == true) or false
-    if op == 6 and not is_filter and type(obj.effect) == "function" then
+    local bus=safe_require("aul2box").bus
+    local chain=bus.raw()
+    local poly=chain.extra_polygon or {}
+    chain.extra_polygon=poly
+    local key=bus.render_key(obj,table.concat({obj.id or 0,obj.layer or 0,obj.index or 0},"/"))
+    local prior=poly[key]
+    if prior and not prior:matches(obj) then prior=nil end
+    if pr_send~=1 then poly[key]=nil end
+    if op == 6 and pr_send~=1 and not is_filter and type(obj.effect) == "function" then
         obj.effect()
         local nw, nh = tonumber(obj.w), tonumber(obj.h)
         if nw and nh and nw == nw and nh == nh and nw > 0 and nh > 0 and nw < 65536 and nh < 65536 then
@@ -7411,10 +7887,21 @@ local function run_poly_region(w, h)
     end
 
     local pts = (type(pr_pts) == "table" and #pr_pts >= n * 2) and pr_pts or init_pts
+    if prior or pr_send==1 then
+        local joined=prior and prior.points or {}
+        for j=1,math_min(192-#joined,n*2) do
+            joined[#joined+1]=safe_num(pts[j],-8192,8192,def_pts[j])
+        end
+        if pr_send==1 then
+            poly[key]=bus.stamp_render({points=joined},obj)
+            return
+        end
+        pts,n=joined,#joined/2
+    end
     local coords_local = {}
     local cb_verts = {}
     local cx, cy = 0.0, 0.0
-    for i = 1, 16 do
+    for i = 1, 96 do
         if i <= n then
             local lx = safe_num(pts[i * 2 - 1], -8192.0, 8192.0, def_pts[i * 2 - 1])
             local ly = safe_num(pts[i * 2],     -8192.0, 8192.0, def_pts[i * 2])
@@ -7464,7 +7951,7 @@ local function run_poly_region(w, h)
         pcnt, vibx, viby, 0.0,
         0.0, 0.0, 0.0, 0.0
     }
-    for i = 1, 32 do cb_args[#cb_args + 1] = cb_verts[i] end
+    for i = 1, 192 do cb_args[#cb_args + 1] = cb_verts[i] end
 
     if op ~= 6 then
         local done = false
@@ -7718,13 +8205,13 @@ if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end 
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local wipe_progress, wipe_af2 = wipe_progress, wipe_af2
+local wipe_progress, wipe_af2, ring_ease = wipe_progress, wipe_af2
 if ease_mode and ease_mode ~= 0 then
     local B = require("aul2box")
     local function ease_percent(v)
         return B.motion_ease(obj, v * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
     end
-    wipe_progress = ease_percent(wipe_progress)
+    if wipe_type==5 then ring_ease=ease_percent else wipe_progress=ease_percent(wipe_progress) end
     wipe_af2 = ease_percent(wipe_af2)
 end
 
@@ -7750,7 +8237,7 @@ end
 local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
-local wt = safe_int(wipe_type, 0, 4, 0)
+local wt = safe_int(wipe_type, 0, 6, 0)
 if wt ~= 4 and type(obj.setanchor) == "function" then
     obj.setanchor("wipe_cx,wipe_cy", 0, "small")
 end
@@ -7760,7 +8247,7 @@ local ang_rad = ang_deg * DEG2RAD
 if wt == 3 and wipe_auto_diag and wipe_auto_diag ~= 0 then
     ang_rad = math_atan2(h, w) + ang_rad
 end
-local end_span = 0.0
+local end_span = wt == 4 and safe_num(wipe_luma_dir,0,100,0)*.01 or 0.0
 if wt == 0 and wipe_use_end and wipe_use_end ~= 0 then
     local end_deg = safe_num(wipe_end_ang, -3600.0, 3600.0, 360.0)
     end_span = safe_num((end_deg - ang_deg) / 360.0, -1.0, 1.0, 1.0)
@@ -7768,6 +8255,138 @@ end
 
 local cu = 0.5 + safe_num(wipe_cx, -4000.0, 4000.0, 0.0) / w
 local cv = 0.5 + safe_num(wipe_cy, -4000.0, 4000.0, 0.0) / h
+if wt>=5 then
+    local count=safe_int(wipe_count,1,wt==5 and 20 or 100,5)
+    local width=wt==6 and safe_num(ring_width,5,500,200)*.5 or 0
+    local cb={w,h,cu*w,cv*h,safe_num(wipe_feather,0,100,2),count,width,safe_int(ring_shape,0,8,0)}
+    -- CircleSlicer offsets each disk independently; spacing is based on the unadjusted diameter.
+    local diameter=math.min(w,h)
+    local extra=safe_num(ring_size,-200,1000,0)
+    local t=safe_num(wipe_progress,wt==5 and -100 or 0,100,50)*.01
+    local direction=t<0 and -1 or 1
+    t=math.abs(t)
+    local amount=safe_num(ring_random,0,100,0)*.01
+    local seed=safe_int(ring_seed,0,99999,2018)
+    local lag=safe_num(wipe_stagger,0,100,0)*.01
+    local order=safe_int(ring_order,0,4,0)
+    local function noise(i,k)
+        local x=math.sin(seed*.09461+i*93.147+k*17.53)*43758.5453
+        return x-math_floor(x)
+    end
+    local seq={}
+    for i=0,count-1 do seq[i]=i end
+    if wt==5 and order==4 then
+        -- Local L'Ecuyer TW223 stream for LuaJIT's seeded Fisher-Yates permutation.
+        -- Other effects share math.random, so leave that stream untouched.
+        local function shuffled()
+            local ffi,bit=require("ffi"),require("bit")
+            local bits,value=ffi.new("uint64_t[1]"),ffi.new("double[1]")
+            local x=seed
+            local function initial()
+                x=x*math.pi+2.718281828459045
+                value[0]=x
+                ffi.copy(bits,value,8)
+                return bits[0]
+            end
+            local a,b,c,d=initial(),initial(),initial(),initial()
+            local l,r,xor=bit.lshift,bit.rshift,bit.bxor
+            local function advance(v,trim,tap,shift)
+                return xor(l(r(v,trim),trim+shift),r(xor(l(v,tap),v),64-trim-shift))
+            end
+            local mask=ffi.new("uint64_t",4503599627370495)
+            local indices={}
+            for k=1,count+9 do
+                a,b=advance(a,1,31,18),advance(b,6,19,28)
+                c,d=advance(c,9,24,7),advance(d,17,21,8)
+                if k>10 then
+                    local f=tonumber(bit.band(xor(a,b,c,d),mask))/4503599627370496
+                    local i=count+10-k
+                    indices[i]=math_floor(f*(i+1))
+                end
+            end
+            return indices
+        end
+        local ok,indices=pcall(shuffled)
+        for i=count-1,1,-1 do
+            local j=ok and indices[i] or math_floor(noise(i,3)*(i+1))
+            seq[i],seq[j]=seq[j],seq[i]
+        end
+    end
+    local function ring_rand(lo,hi,i)
+        if type(obj.rand)=="function" then
+            local ok,v=pcall(obj.rand,lo,hi,seed,i)
+            if ok and type(v)=="number" and v>=math.floor(math.min(lo,hi)) and v<=math.ceil(math.max(lo,hi)) then return v end
+        end
+        if hi<=lo then return lo end
+        local r=lo<0 and 1-noise(i,1) or noise(i,2)
+        return lo+(hi-lo)*r
+    end
+    local rz=wt==6 and (obj.getvalue("rz") or obj.rz or 0) or 0
+    local current,visible=diameter,count
+    for i=0,19 do
+        local angle
+        local next_diameter=current
+        if wt==5 and i<visible then
+            if ring_vary==1 then
+                next_diameter=current-ring_rand(10,current/count*2.5,i)
+            elseif i<count-1 then
+                next_diameter=diameter-diameter/(count-1)*(i+1)
+            end
+        end
+        if wt==6 then
+            angle=(i%2==0 and 1 or -2)*(rz+ang_deg)*DEG2RAD*t
+        else
+            local rank=order==1 and count-1-i or order==2 and math.abs(count-1-2*i)
+                or order==3 and count-math.abs(count-1-2*i) or seq[i] or i
+            if direction<0 then rank=count-1-rank end
+            local progress=math.max(0,math.min(1,t*(1+lag*(count-1))-lag*rank))
+            if ring_ease and i<visible then progress=ring_ease(progress*100)*.01 end
+            local sign=1
+            if ring_alt==1 then
+                sign=i%2==0 and -1 or 1
+            elseif amount>0 and i<visible then
+                local scale=ring_vary==1 and 1000 or 100
+                sign=1+amount*(ring_rand(-scale,scale,i)/scale-1)
+            end
+            angle=ang_rad+direction*sign*safe_num(ring_rot,-3600,3600,360)*DEG2RAD*progress
+            if i<visible and ring_vary==1 and next_diameter<=0 then visible=i end
+        end
+        local k=9+4*i
+        cb[k],cb[k+1],cb[k+2],cb[k+3]=math.cos(angle),math.sin(angle),(current+extra)*.5,0
+        current=next_diameter
+    end
+    cb[6]=visible
+    if wt==6 then
+        -- Legacy MaskingSlider accumulates into a square of the longer side.
+        -- Rotate the object and each mask together, then apply the object offset.
+        local side=math.max(w,h)
+        cb[12],cb[16],cb[19],cb[20]=obj.ox or 0,obj.oy or 0,w,h
+        if w~=h and obj.getinfo("filter")~=true and type(obj.clearbuffer)=="function" then
+            local dst="cache:__aul2_mask_slider"
+            if obj.clearbuffer(dst,side,side)~=false then
+                cb[19],cb[20]=side,side
+                if _abpx(obj,"slice_ring_hdr@解析ワイプ@Aul2Box_Mask",dst,"object",cb,"copy","clamp")~=false
+                    and obj.copybuffer("object",dst) then return end
+                cb[19],cb[20]=w,h
+            end
+        end
+    else
+        cb[12],cb[16]=(diameter+extra)*.5,ring_parts==1 and 1 or 2
+    end
+    if wt==5 and visible>0 and ring_parts==1 and type(obj.multiobject)=="function" and obj.getinfo("filter")~=true then
+        -- Nested disks let the host run downstream filters separately on each child.
+        local function slice()
+            local k=9+4*(obj.index or 0)
+            local disk={w,h,cu*w,cv*h,cb[5],1,0,0,cb[k],cb[k+1],cb[k+2],cb[12]}
+            for j=13,88 do disk[j]=0 end
+            _abpx(obj,"slice_ring_hdr@解析ワイプ@Aul2Box_Mask","object","object",disk,"copy","clamp")
+        end
+        obj.multiobject(visible,slice)
+        return
+    end
+    _ablast(obj,"slice_ring_hdr@解析ワイプ@Aul2Box_Mask","object","object",cb,"copy","clamp")
+    return
+end
 _ablast(obj,"analytic_wipe_hdr@解析ワイプ@Aul2Box_Mask", "object", "object", {
     w, h, wt,
     safe_num(wipe_progress, 0.0, 100.0, 50.0) * 0.01,
@@ -7957,6 +8576,69 @@ else
     end
     H = solve_h_clip(q_uv, { 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0 })
     p0 = safe_int(qd_shape, 0, 3, 0)
+    if qd_shape==4 and obj.getinfo("filter")~=true then
+        local key="cache:__aul2_qd_source"
+        if obj.copybuffer(key,"object") then
+            local method=safe_int(qd_geom,0,4,4)
+            local size=method==4 and math.min(2048,math.max(128,w,h)) or safe_int(qd_size,1,2000,100)
+            local line=math.floor(safe_num(qd_line,0,50,0)*size*.01+.5)
+            if method~=4 and line==0 then line=4000 end
+            local ok,loaded=pcall(obj.load,"figure",qd_fig or "円",0xffffff,size,line)
+            local shape="cache:__aul2_qd_shape"
+            local got=ok and loaded~=false
+            if got and method~=4 then
+                -- V1 interpolates the two side edges at each row, then
+                -- interpolates across that row. A homography is not equivalent
+                -- for a trapezoid or for a concave intermediate keyframe.
+                local div=safe_int(qd_div,1,50,8)
+                local scale=(method%2==1 and math.max(w,h)<=4096) and 2 or 1
+                local arity=method<2 and 3 or 4
+                local function render_grid()
+                    local _abpoly=_abgpu and _abgpu.render and _abgpu.render.drawpoly
+                        or function(o,...) return o.drawpoly(...) end
+                    if obj.setoption("drawtarget","tempbuffer",w*scale,h*scale)==false then return false end
+                    obj.clearbuffer("tempbuffer",w*scale,h*scale)
+                    local batch,prev={},{}
+                    for j=0,div do
+                        local v=j/div
+                        local ax=q_uv[1]+(q_uv[7]-q_uv[1])*v
+                        local ay=q_uv[2]+(q_uv[8]-q_uv[2])*v
+                        local bx=q_uv[3]+(q_uv[5]-q_uv[3])*v
+                        local by=q_uv[4]+(q_uv[6]-q_uv[4])*v
+                        local row={}
+                        for i=0,div do
+                            local u=i/div
+                            row[i]={(ax+(bx-ax)*u-.5)*w*scale,(ay+(by-ay)*u-.5)*h*scale,0,u,v}
+                            if i>0 and j>0 then
+                                local n=#batch
+                                batch[n+1],batch[n+2],batch[n+3]=prev[i-1],prev[i],row[i]
+                                if arity==3 then batch[n+4],batch[n+5],batch[n+6]=prev[i-1],row[i],row[i-1]
+                                else batch[n+4]=row[i-1] end
+                                if #batch>=3072 then
+                                    if _abpoly(obj,batch,arity,1)==false then return false end
+                                    batch={}
+                                end
+                            end
+                        end
+                        prev=row
+                    end
+                    if #batch>0 and _abpoly(obj,batch,arity,1)==false then return false end
+                    return obj.copybuffer(shape,"tempbuffer")
+                end
+                local old_target=obj.getoption("drawtarget") or "framebuffer"
+                local rendered,ready=pcall(render_grid)
+                obj.setoption("drawtarget",old_target)
+                got=rendered and ready
+                if got then H={1,0,0,0,1,0,0,0,1} end
+            elseif got then got=obj.copybuffer(shape,"object") end
+            if not obj.copybuffer("object",key) then return end
+            if got then
+                _ablast(obj,"ps_quad_figure@特殊クリップ@Aul2Box_Mask","object",{"object",shape},
+                    {H[1],H[2],H[3],H[4],H[5],H[6],H[7],H[8],H[9],inv,method%2==0 and method~=4 and 0 or .25/w,method%2==0 and method~=4 and 0 or .25/h},"copy","clamp")
+                return
+            end
+        end
+    end
     p1 = safe_num(qd_line, 0.0, 50.0, 0.0) * 0.02
 end
 

@@ -199,8 +199,6 @@ end
 --hidemenu
 --require:2003500
 -- The original plug-in displays a fixed April Fools message for every track setting.
-local _abok, _ablib = pcall(require, "aul2box")
-local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 obj.setfont("",50,4)
 obj.load("text","4月1日(エプリルフール)って残酷です")
 obj.draw()

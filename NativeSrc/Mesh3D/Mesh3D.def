@@ -10,6 +10,7 @@ EXPORTS
     Mesh3D_GetLastNormalSRV
     Aul2Box_GetAovMeta
     Aul2Box_AcquireDepth
+    Mesh3D_AcquireCameraDepthV1
     Mesh3D_AcquireIBL
     Mesh3D_DrawParticleScene
     Mesh3D_FinishStandardV1

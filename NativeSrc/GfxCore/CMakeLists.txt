@@ -50,7 +50,11 @@ aul2_compile_hlsl(GfxCore "shaders/sprite_batch.hlsl" ps_5_0 sprite_color_ps "g_
 
 aul2_configure_native_binary(GfxCore ".aux2" "${CMAKE_SOURCE_DIR}/Plugin/GfxCore/GfxCore.aux2")
 
-target_link_libraries(GfxCore PRIVATE kernel32)
+target_link_libraries(GfxCore PRIVATE kernel32 d3d11 user32 gdi32 comdlg32 shell32 ole32 windowscodecs)
+aul2_add_native_test(test_lens_preset GfxCore tests/test_lens_preset.cpp PASS_DLL_ARG FALSE LIBS d3d11 shell32 ole32 windowscodecs)
+if(TARGET test_lens_preset)
+    target_compile_definitions(test_lens_preset PRIVATE LENS_GPU_TEST)
+endif()
 
 aul2_add_native_test(test_gfxcore_d3d11 GfxCore tests/test_gfxcore_d3d11.cpp
     LIBS d3d11 dxgi

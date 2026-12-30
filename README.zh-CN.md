@@ -4,7 +4,7 @@
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=flat-square)](https://github.com/nsYW/Aul2Box)
 [![AviUtl2](https://img.shields.io/badge/AviUtl2-v2.00%20beta35%2B-6C5CE7?style=flat-square)](https://github.com/nsYW/Aul2Box/releases)
-[![Native](https://img.shields.io/badge/C%2B%2B20%20%7C%20AVX2%20%7C%20D3D11%20FP16-316%20%E5%AF%BC%E5%87%BA%20%2F%20537%20GPU%20%E7%9D%80%E8%89%B2%E5%99%A8-00B894?style=flat-square)](Docs/zh-CN/API_REFERENCE.md)
+[![Native](https://img.shields.io/badge/C%2B%2B20%20%7C%20AVX2%20%7C%20D3D11%20FP16-318%20%E5%AF%BC%E5%87%BA%20%2F%20567%20GPU%20%E7%9D%80%E8%89%B2%E5%99%A8-00B894?style=flat-square)](Docs/zh-CN/API_REFERENCE.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-FDCB6E?style=flat-square)](LICENSE)
 
 Aul2Box 为 AviUtl ExEdit2（AviUtl2）提供 **9 个原生插件**和 **156 个可选脚本项目**，覆盖合成、调色、文字动画、3D 渲染、粒子模拟和音频分析。
@@ -41,14 +41,14 @@ Aul2Box 为 AviUtl ExEdit2（AviUtl2）提供 **9 个原生插件**和 **156 个
 
 1. **`Script/aul2box.lua`（`local B = require("aul2box")`）** — LuaJIT 2.1 核心库提供 **24 个常用函数（`B.common`）和 48 组接口（`B.api`）**，涵盖 NaN 安全数学、3D 向量/四元数/双四元数/自动微分对偶数、3D 射影几何代数 `R_{3,0,1}` 马达 (`B.pga`)、Oklab/Oklch/JzAzBz/CIEDE2000 与 AgX/PBR Neutral 色调映射、Bishop RMF (`B.bishop_frame`)、GL5 有理 NURBS (`B.nurbs`)、欧拉螺线 (`B.clothoid`)、AE 级解析弹簧 (`B.spring`)、51 个运动预设选项（00–50）、Philox/PCG32/IGN/R2/OpenSimplex2S/旋度/Worley 噪波、2D MLS-MPM (`B.mpm`)、零 GC 内存池与分析器 (`B.opt`)、跨层与创作模块（`B.bus`、`B.caps`、`B.harmony`、`B.utf8`、`B.time`、`B.poly`），以及**完整 2D 动态图形套件**：`B.vec2`、`B.mat2d`（含变换栈）、`B.mat3`、`B.aabb2`/`B.obb2`/`B.rect`、`B.bezier2`、`B.hobby_curve`、**36** 个 `B.sdf` IQ 2D 图元与 CSG/域算子、`B.mixbox` Kubelka-Munk 光谱颜料混色、`B.oklch_gamut_clip`、`B.blend2d`、`B.layout2d`（Flexbox/Grid/Anchor）、`B.geom2d_extra`（可见多边形、Truchet、Penrose、次级运动）与 `B.phys2d`。
 2. **`Script/aul2box_core.mod2`** — C++20/AVX2 核心通过 `B.core()` 提供 **220** 个导出函数，无需静态链接 Lua。曲线采样、运动批处理、群集模拟、粒子飞行和发射积分在已加载 LuaJIT.dll 时使用独立状态，套件也保留 Lua 计算路径。
-3. **`Script/@Aul2Box_Shader.anm2`** — 统一隐藏 HLSL 5.0 着色器库（**12** 个 `--hidemenu` 分节、**74** 个内嵌着色器，含新增 `@SDF_IQ2D`；全套件 **42** 份 Script2 文件共内嵌 **358** 个 HLSL 5.0 着色器 = **343** 个 `ps_5_0` + **15** 个 `cs_5_0`，100% 通过 `fxc.exe /WX /Ges /O3` 且具备 IEEE-754 有限值防护）。
+3. **`Script/@Aul2Box_Shader.anm2`** — 统一隐藏 HLSL 5.0 着色器库（**12** 个 `--hidemenu` 分节、**75** 个内嵌着色器，含新增 `@SDF_IQ2D`；全套件 **42** 份 Script2 文件共内嵌 **386** 个 HLSL 5.0 着色器 = **371** 个 `ps_5_0` + **15** 个 `cs_5_0`，100% 通过 `fxc.exe /WX /Ges /O3` 且具备 IEEE-754 有限值防护）。
 
 ```mermaid
 flowchart LR
     subgraph ScriptCore["脚本核心"]
         Lua["aul2box.lua<br/>B.common · 24 / B.api · 48"]
         Mod["aul2box_core.mod2<br/>C++20 / AVX2 · 220"]
-        Shd["@Aul2Box_Shader.anm2<br/>12 / 74 HLSL 5.0"]
+        Shd["@Aul2Box_Shader.anm2<br/>12 / 75 HLSL 5.0"]
     end
 
     subgraph UserScripts["41 份用户脚本 · 156 项"]
@@ -57,7 +57,7 @@ flowchart LR
         CompS["8 份伴生脚本"]
     end
 
-    subgraph NativeAux["9 .aux2 · 96 Lua / 179 DXBC"]
+    subgraph NativeAux["9 .aux2 · 96 Lua / 181 DXBC"]
         Gfx["GfxCore.aux2<br/>STBN / GI / Bloom"]
         Perf["PerfOpt.aux2<br/>高速滤镜 / 性能分析 / VRAM"]
         Audio["AudioKit.aux2<br/>AVX2 DSP / LUFS / BPM"]
@@ -86,7 +86,7 @@ flowchart LR
 
 ## 原生模块与零拷贝 GPU 总线 (v2.0)
 
-10 个 x64 模块共导出 **316** 个函数（核心库 220 个，插件 96 个）。 **537** 个 GPU 着色器 = **358** HLSL + **179** DXBC.
+10 个 x64 模块共导出 **318** 个函数（核心库 220 个，插件 98 个）。 **567** 个 GPU 着色器 = **386** HLSL + **181** DXBC.
 
 Mesh3D 可在共享组中绘制符合条件的物件，GfxCore 处理部分脚本内置效果调用和离屏粒子批次。工程调度、其余内置效果和 Lua 虚拟机仍由 AviUtl2 管理。
 
@@ -95,10 +95,10 @@ Mesh3D 可在共享组中绘制符合条件的物件，GfxCore 处理部分脚�
 | 二进制文件 | 脚本模块 | 导出数 | DXBC | 功能 |
 |---|---|---:|---:|---|
 | `Script/aul2box_core.mod2` | `aul2box_core` | 220 | 0 (AVX2/SSE2) | 3D PBR、BVH、AVX2 粒子/流体/XPBD、2D MLS-MPM、Shewchuk 谓词、DCT-II 泊松、热测地线、Helmholtz，及 **28** 项 2D 矢量/CDT/SVG/FFT/Canny/RANSAC/修复/Seam Carve/IK/A*/ORCA/WFC 导出 |
-| `Plugin/GfxCore/GfxCore.aux2` | `GfxCore_GPU` | 17 | 17 | 零拷贝 HDR 2D Radiance Cascades GI、Jimenez 13-Tap 6-Mip 辉光、MacCormack 流体、JFA+1 SDF、各向异性 Kuwahara、3D LUT；导出 `STBN` 3D 蓝噪波与 `Aul2AovMeta` |
+| `Plugin/GfxCore/GfxCore.aux2` | `GfxCore_GPU` | 19 | 17 | 零拷贝 HDR 2D Radiance Cascades GI、Jimenez 13-Tap 6-Mip 辉光、MacCormack 流体、JFA+1 SDF、各向异性 Kuwahara、3D LUT；导出 `STBN` 3D 蓝噪波与 `Aul2AovMeta` |
 | `Plugin/PerfOpt/PerfOpt.aux2` | `PerfOpt` | 17 | 16 | **真 D3D11 硬件 GPU 时间戳 (`Aul2GpuTimerRing`) + DXGI `Trim()` 显存回收**、Bus v2（`Aul2Box_BusRegisterPluginV2` / `PerfOpt_ReportGpuMetrics`）、6 项高速 DXBC 滤镜、1.2 KB GPU 规约、实时性能监控面板与时间轴审计 |
 | `Plugin/AudioKit/AudioKit.aux2` | `AudioKit_Bridge` | 7 | 1 | **8 段参数均衡**、**O(1) 4× 真峰值前瞻限制器** + BS.1770-4 LUFS、**FFT 分区卷积混响** + Hadamard FDN、**频谱降噪**、**实时 LUFS 停靠窗与 MIR 总线**（`AudioKit_GetLiveBus` / `live_bus()`）、WSOLA 与可撤销 BPM 自动化 |
-| `Plugin/Mesh3D/Mesh3D.aux2` | `Mesh3D` | 8 | 41 | 硬件 D3D11 4×MSAA PBR、**HDRI IBL**、**PCSS 变半影软阴影**、**Shadow Catcher 阴影捕手**、**XeGTAO**、**512 骨骼 / VMD 动作 / 表情形态键**、`.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx`；导出 `3D Depth` + `Normal` + `Aul2AovMeta` |
+| `Plugin/Mesh3D/Mesh3D.aux2` | `Mesh3D` | 8 | 43 | 硬件 D3D11 4×MSAA PBR、**HDRI IBL**、**PCSS 变半影软阴影**、**Shadow Catcher 阴影捕手**、**XeGTAO**、**512 骨骼 / VMD 动作 / 表情形态键**、`.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx`；导出 `3D Depth` + `Normal` + `Aul2AovMeta` |
 | `Plugin/SmartFX/SmartFX.aux2` | `SmartFX` | 10 | 21 | **零拷贝 D3D11↔D3D12 DirectML 互操作**、**RVM** 视频抠像、**RIFE** 神经补帧、**SAM2** 提示分割、**LaMa** 擦除修复、**4K 分块超分**、Anime4K-v4、单目深度 3D 重打光、`inspect_model()`；导出 `Depth`/`Normal`/`Matte` |
 | `Plugin/ParticleFX/ParticleFX.aux2` | `ParticleFX` | 7 | 38 | **百万基数排序 GPU 粒子 + 深度缓冲碰撞**、**256² RGB 像素融解 GPU 2D MLS-MPM**、Nubis 3D 体积云海、体积火/烟/丁达尔雾；消费 `Depth` 与 `STBN` |
 | `Plugin/CompKit/CompKit.aux2` | `CompKit` | 14 | 34 | **McGuire 分块最大速度 RSMB**、**双向遮挡感知光流补帧**与 Datamosh、**4 点平面追踪器**、**多曲线贝塞尔 Roto**、**深度剥离 Z-Defocus**、SVGF、IBK 抠像、HDR 光学耀斑、SmartVector UV、5 级拉普拉斯融合；导出 `Flow` |

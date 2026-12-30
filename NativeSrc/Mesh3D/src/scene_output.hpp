@@ -234,7 +234,7 @@ inline bool clip_member(const EDIT_SECTION& e,OBJECT_HANDLE h) {
 // Qualify the whole inner group before submitting the first piece. Coplanar
 // pieces use the timeline layer key. Tilted or unknown splits stay together
 // on the host because the individual poses are unavailable here.
-inline bool parallel_group_planes(FILTER_PROC_VIDEO& video,OBJECT_HANDLE group) {
+inline bool parallel_group_planes(FILTER_PROC_VIDEO& video,OBJECT_HANDLE group,bool& cutout) {
     const auto& e=*video.edit;
     auto owner=e.find_effect(group,control);
     if (!owner || !e.get_object_flag || !video.get_output_image_param || !video.get_image_object)
@@ -246,7 +246,8 @@ inline bool parallel_group_planes(FILTER_PROC_VIDEO& video,OBJECT_HANDLE group) 
     int layers=0;
     auto parsed=std::from_chars(count,end,layers);
     if (parsed.ec!=std::errc{} || parsed.ptr!=end || layers<=0 || layers>65536-first) return false;
-    bool found=false;
+    bool found=false,multiple=false,coincident=true,opaque=false;
+    float plane=0;
     for (int i=first;i<first+layers;++i) {
         auto h=video.get_image_object(i,0);
         if (!h || !e.get_object_flag(h,OBJECT_FLAG_TYPE::ENABLE_GROUP)) continue;
@@ -255,8 +256,13 @@ inline bool parallel_group_planes(FILTER_PROC_VIDEO& video,OBJECT_HANDLE group) 
         if (e.get_object_layer_frame(h).layer!=i || !single_media(e,h,blend) || blend ||
             !video.get_output_image_param(h,0,&p,sizeof(p)) || p.rx || p.ry || p.cz ||
             !std::isfinite(p.z)) return false;
+        if (!found) plane=p.z;
+        else { multiple=true; coincident &= p.z==plane; }
+        opaque |= p.alpha>=1.f;
         found=true;
     }
+    // Split alpha-tested cards share the SDK sample mask at equal depth.
+    cutout=multiple && coincident && opaque;
     return found;
 }
 

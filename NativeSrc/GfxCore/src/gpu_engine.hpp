@@ -11,6 +11,7 @@ namespace aul2box_bus {
 class D3D11StateGuard;
 }
 
+#include "lens_textures.hpp"
 namespace gfxcore {
 
 using aul2box_bus::D3D11StateGuard;
@@ -260,6 +261,7 @@ private:
         // Keep the private binding state only. Never retain a host context
         // or any host texture between invocations. Reset on device change.
         bool tried_isolation=false;
+        lens::TextureBank lensImages;
         Microsoft::WRL::ComPtr<ID3DDeviceContextState> isolated;
         Microsoft::WRL::ComPtr<ID3D11VertexShader> vertex;
         Microsoft::WRL::ComPtr<ID3D11VertexShader> sprite_vs;

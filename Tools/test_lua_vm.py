@@ -1,8 +1,9 @@
-"""Compare the embedded LuaJIT kernel and optional built Script2 module to the scalar library."""
+"""Compare native Script2 numeric batches and frozen Lua fixtures to the scalar library."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import ctypes as c
 import math
+import os
 from pathlib import Path
 import random
 import re
@@ -14,7 +15,7 @@ import verify_all as v
 from test_luajit_runtime import LIBRARY, check
 
 
-HEADER = LIBRARY.parents[1] / "NativeSrc/aul2box_core/src/fixed_lua_vm.hpp"
+REFERENCE = Path(__file__).parent / "reference"
 
 
 def cases():
@@ -195,16 +196,6 @@ def motion_scripts(dll):
 
 
 def motion_cases(vm, core, timed):
-    # Mirror CMake extraction so the interpreted-only suite also checks that
-    # the fixed chunk needs nothing but math. The SDK test uses the real DLL.
-    src = HEADER.with_name("motion_vm.hpp.in").read_text(encoding="utf8")
-    src = "".join(re.findall(r'R"AUL2VM\((.*?)\)AUL2VM"', src, re.S))
-    library = LIBRARY.read_text(encoding="utf8")
-    for part in ("spring", "bezier", "curves", "preset", "phase"):
-        begin, end = f"-- vm-begin {part}", f"-- vm-end {part}"
-        assert library.count(begin) == library.count(end) == 1
-        src = src.replace(f"@vm_{part}@", library[library.index(begin):library.index(end)])
-    check(vm, f"motion=setfenv(assert(loadstring([====[{src}]====])),{{math=math}})()")
     check(vm, """
         -- Independent reference for the original normalized split-tile order.
         local function rank(i,j,w,h,order,seed)
@@ -238,9 +229,7 @@ def motion_cases(vm, core, timed):
         end
         function motion_values(...)
             local ref=motion_ref(...)
-            local out=motion(...)
             for i=1,#ref do
-                assert(ref[i]==out[i],"motion mismatch at "..i)
                 ref[i]=string.format("%.17g",ref[i])
             end
             return table.concat(ref,",")
@@ -285,7 +274,7 @@ def motion_cases(vm, core, timed):
         local submitted,drawn=0,nil
         local function run(nx,ny,...)
             submitted=submitted+1
-            local src,copy=motion(nx,ny,...),{}
+            local src,copy=motion_ref(nx,ny,...),{}
             for i=1,nx*ny do copy[i]=src[i] end
             return copy
         end
@@ -350,7 +339,7 @@ def motion_cases(vm, core, timed):
         -- dispatch. Reuse a matching array here and time the module below.
         function split_loop(loops,opt)
             local w=64
-            local sample=motion(w,w,4,61,.53,.6,1,31,.25,.1,.25,1)
+            local sample=motion_ref(w,w,4,61,.53,.6,1,31,.25,.1,.25,1)
             mod.vm_motion_batch=function() return sample end
             B.render.module=function() return mod end
             B.render.quads=function(_,kind,values) drawn=values;return true end
@@ -436,8 +425,7 @@ def flight_reference(vm, args):
 
 
 def flight_cases(vm, core, timed):
-    source = re.search(r'particle_flight\[\] = R"LUA\((.*?)\)LUA";',
-                       HEADER.read_text(encoding="utf8"), re.S).group(1)
+    source = (REFERENCE / 'particle_flight.lua').read_text(encoding="utf8")
     check(vm, """
         local function samples(i,seed)
             local u,v,z,hue=B.philox4x32(i,seed,5,9,101,202)
@@ -676,6 +664,9 @@ class Core:
         self.bind_params()
         if not self.dll.InitializePlugin(2005300):
             raise RuntimeError("InitializePlugin failed")
+        if os.getenv("AUL2_TEST_SSE2") == "1":
+            assert not self.call((1,), "set_force_sse2")
+            assert not self.call(name="info")[b"avx2_active"]
 
     def bind_params(self):
         self.params = Params()
@@ -686,6 +677,7 @@ class Core:
             setattr(self.params, field, c.cast(self.refs[-1], c.c_void_p))
 
         bind("get_param_num", lambda: len(self.args), c.c_int)
+        bind("get_param_int", lambda i: int(self.args[i]), c.c_int, c.c_int)
         bind("get_param_double", lambda i: self.args[i], c.c_double, c.c_int)
         bind("get_param_array_num", lambda i: len(self.args[i]), c.c_int, c.c_int)
         bind("get_param_array_double", lambda i, j: self.args[i][j], c.c_double, c.c_int, c.c_int)
@@ -839,8 +831,8 @@ def concurrent_calls(vm, core):
     with ThreadPoolExecutor(max_workers=8) as pool:
         hits = sum(pool.map(task, jobs))
     after = core.call(name="info")
-    assert 1 <= after[b"vm_states"] <= 4
-    assert hits and after[b"vm_batches"] - before[b"vm_batches"] == hits
+    assert after[b"vm_states"] == 0
+    assert hits == 64 and after[b"vm_batches"] - before[b"vm_batches"] == hits
     assert after[b"vm_fallbacks"] - before[b"vm_fallbacks"] == 64 - hits
     print(f"8 concurrent callers: {hits} exact batches, {64-hits} busy fallbacks")
 
@@ -958,16 +950,13 @@ def brute_force(core):
 def run(core, dll, timed=False):
     valid = (.25, .1, .25, 1, 256)
     if core:
-        # In a fresh Python process the runtime is not yet loaded. The module
-        # must decline the job without trying to find or load a file itself.
-        assert core.call(valid) is False
+        # The native library works before LuaJIT is loaded.
+        assert len(core.call(valid)) == 256
         assert core.call(name="info")[b"vm_states"] == 0
     vm = v.LuaJITVM(dll)
     try:
-        kernel = re.search(r'bezier_lut\[\] = R"LUA\((.*?)\)LUA";',
-                           HEADER.read_text(encoding="utf8"), re.S).group(1)
-        arc = re.search(r'nurbs_arclen\[\] = R"LUA\((.*?)\)LUA";',
-                        HEADER.read_text(encoding="utf8"), re.S).group(1)
+        kernel = (REFERENCE / "bezier_lut.lua").read_text(encoding="utf8")
+        arc = (REFERENCE / "nurbs_arclen.lua").read_text(encoding="utf8")
         library = LIBRARY.read_text(encoding="utf8")
         check(vm, f"""
             package.preload.aul2box = assert(loadstring([====[{library}]====]))
@@ -1006,9 +995,9 @@ def run(core, dll, timed=False):
                 assert core.call(args, "vm_nurbs_arclen") is False, args
             stats = core.call(name="info")
             errors = len(invalid) + len(bad_arcs)
-            assert stats[b"vm_states"] == 1 and stats[b"vm_batches"] == count + arc_count
-            assert stats[b"vm_samples"] == total + arcs_total and stats[b"vm_fallbacks"] == errors + 1
-            print(f"Script2 parity, reused one state, {errors} invalid inputs and missing DLL declined")
+            assert stats[b"vm_states"] == 0 and stats[b"vm_batches"] == count + arc_count + 1
+            assert stats[b"vm_samples"] == total + arcs_total + 256 and stats[b"vm_fallbacks"] == errors
+            print(f"Script2 parity without a private VM, {errors} invalid inputs declined")
             if timed:
                 benchmark(vm, core)
                 check(vm, "jit.flush(); jit.on()")

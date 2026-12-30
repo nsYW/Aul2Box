@@ -229,8 +229,7 @@ static void core_properties(Call& call) {
     run("r2_seq",{i(31)});
     run("cubic_bezier",{d(.5)});
     {
-        // No DLL search or load in the module. The standalone harness exercises
-        // the missing-runtime branch; Tools/test_lua_vm.py also preloads LuaJIT.
+        // These six public entry points also work in a process without Lua.
         auto vm_lut=run("vm_bezier_lut",{i(0),i(0),i(1),i(1),i(16)})[0];
         auto vm_arc=run("vm_nurbs_arclen",{a({0,0,0,1, 3,4,0,1}),i(1),i(64)})[0];
         auto vm_flight=run("vm_particle_flight",{i(4),i(1),i(100),i(80),i(20),i(0),i(1),i(2),i(1),i(1)})[0];
@@ -239,21 +238,13 @@ static void core_properties(Call& call) {
              i(2),d(.25),i(10),i(1),i(1),i(1),i(50),i(100),i(100),i(100)})[0];
         auto vm_emitter=run("vm_particle_integrate",{a({1,1,42,1,0,1,3,0,0,120,0,1,260,1280,720,0}),
              a({0,240,0,0,0,.25,0}),a({.45,0,0,0})})[0];
-        if (GetModuleHandleW(L"luaJIT.dll")) {
-            CHECK(vm_lut.ad.size()==16 && vm_lut.ad[7]==.5 && vm_lut.ad.back()==1,"private VM linear easing");
-            CHECK(vm_arc.ad.size()==64 && std::abs(vm_arc.ad.back()-5)<1e-12,"private VM line length");
-            CHECK(vm_flight.ad==std::vector<double>({-50,-40,0,50,-40,0,-50,40,0,50,40,0}),"private VM grid flight");
-            CHECK(vm_motion.ad==std::vector<double>({.25,.5,.75,1}),"private VM uniform motion");
-            CHECK(vm_boids.ad==std::vector<double>({10,0,0,20,0,0}),"private VM Boids integration");
-            CHECK(vm_emitter.ad.size()==18 && vm_emitter.ad[0]==0 && vm_emitter.ad[1]==3,
-                  "private VM emitter at birth");
-        } else {
-            CHECK(vm_lut.kind==Val::BOOL && !vm_lut.b && vm_arc.kind==Val::BOOL && !vm_arc.b,"no implicit DLL load");
-            CHECK(vm_flight.kind==Val::BOOL && !vm_flight.b,"flight does not load the runtime");
-            CHECK(vm_motion.kind==Val::BOOL && !vm_motion.b,"motion does not load the runtime");
-            CHECK(vm_emitter.kind==Val::BOOL && !vm_emitter.b,"emitter does not load the runtime");
-            CHECK(vm_boids.kind==Val::BOOL && !vm_boids.b,"Boids does not load the runtime");
-        }
+        CHECK(vm_lut.ad.size()==16 && vm_lut.ad[7]==.5 && vm_lut.ad.back()==1,"native linear easing");
+        CHECK(vm_arc.ad.size()==64 && std::abs(vm_arc.ad.back()-5)<1e-12,"native line length");
+        CHECK(vm_flight.ad==std::vector<double>({-50,-40,0,50,-40,0,-50,40,0,50,40,0}),"native grid flight");
+        CHECK(vm_motion.ad==std::vector<double>({.25,.5,.75,1}),"native uniform motion");
+        CHECK(vm_boids.ad==std::vector<double>({10,0,0,20,0,0}),"native Boids integration");
+        CHECK(vm_emitter.ad.size()==18 && vm_emitter.ad[0]==0 && vm_emitter.ad[1]==3,
+              "native emitter at birth");
         CHECK(!run("vm_bezier_lut",{i(0),i(0),i(1),i(1),i(4097)})[0].b,"VM rejects oversized LUT");
         CHECK(!run("vm_nurbs_arclen",{a({0,0,0,1, 0,0,0,0}),i(1),i(8)})[0].b,"VM rejects zero weight");
         CHECK(!run("vm_particle_flight",{i(5),i(1),i(100),i(80),i(20),i(0),i(1),i(2),i(1),i(1)})[0].b,

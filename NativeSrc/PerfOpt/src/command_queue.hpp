@@ -82,6 +82,19 @@ struct NoiseGrainParams {
     float speed    = 1.0f;
     float chroma   = 0.25f;
     int   seed     = 0;
+    // Mode 4. Leave the positional API for the original modes unchanged.
+    int   kind        = 0;
+    int   output      = 0;
+    float roughness   = 0.5f;
+    float evolution   = 0.0f;
+    int   loop_frames = 0;
+    float stretch     = 1.0f;
+    float offset_x    = 0.0f;
+    float offset_y    = 0.0f;
+    float contrast    = 1.0f;
+    float threshold   = 0.5f;
+    float softness    = 0.0f;
+    bool  invert      = false;
 };
 
 struct ReduceStatsParams {

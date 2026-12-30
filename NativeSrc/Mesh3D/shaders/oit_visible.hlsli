@@ -2,6 +2,23 @@ StructuredBuffer<Layer> layers : register(t1);
 Texture2DMS<float> opaque_ms : register(t2);
 Texture2D<float> opaque_single : register(t3);
 
+// The initial special-blend call writes pairs of tagged 24-bit links.
+// A later untagged card still follows the entire call in allocation order.
+// Only exact depth ties need the extra reads. IDs are one based.
+uint primitiveTag(uint id) {
+    uint base=(id-1u)&~1u;
+    return ((layers[base+1].next>>24)<<7)+(layers[base].next>>24);
+}
+bool newer(uint a,uint b) {
+    bool result=a>b;
+    if (a && b) {
+        Layer x=layers[a-1], y=layers[b-1];
+        [branch] if (x.depth>0 && y.depth>0 && (x.next>>24)!=0 && (y.next>>24)!=0)
+            result=primitiveTag(a)>primitiveTag(b);
+    }
+    return result;
+}
+
 // In a pure media run each draw finishes allocating before the next. Its
 // newer IDs must stay in front, exactly like the incremental camera pass.
 // Mesh and particle fragments can be allocated concurrently within a draw;
@@ -10,7 +27,7 @@ bool earlier(Layer a, uint ai, Layer b, uint bi) {
     if (a.depth!=b.depth) return a.depth<b.depth;
     // Bit 9 also covers pure Script2 polygon runs with ordered allocation.
     // It does not enable the media-only color or depth resolve.
-    if ((reserved.x&768u)!=0) return ai>bi;
+    if ((reserved.x&768u)!=0) return newer(ai,bi);
     if (a.rgba.a!=b.rgba.a) return a.rgba.a<b.rgba.a;
     if (a.rgba.r!=b.rgba.r) return a.rgba.r<b.rgba.r;
     if (a.rgba.g!=b.rgba.g) return a.rgba.g<b.rgba.g;
@@ -32,6 +49,9 @@ Layer readLayer(uint index, float limit, out bool cutout) {
             float fade=exp2((float(width)-1)/16-11);
             node.rgba*=smoothstep(-fade,fade,limit-node.depth);
         } else if (node.depth>limit) node.rgba=0;
+    } else if (node.next>>24) {
+        node.next&=0xffffffu;
+        if (node.depth>limit) node.rgba=0;
     } else if (node.depth>limit || index<=reserved.y) {
         node.rgba=0;
     }
@@ -54,8 +74,8 @@ bool cameraOccluder(float alpha) { return alpha>=.99; }
 float4 cameraContribution(Layer f,uint id,Layer solid,bool cutout) {
     if (!solid.next) return f.rgba;
     float delta=solid.depth-f.depth;
-    if (cutout && (delta<0 || (delta==0 && id<solid.next))) return 0;
-    float visible=delta==0 && cameraOccluder(f.rgba.a) ? float(id>solid.next) : saturate(.5+delta*mediaDepthScale);
+    if (cutout && (delta<0 || (delta==0 && newer(solid.next,id)))) return 0;
+    float visible=delta==0 && cameraOccluder(f.rgba.a) ? float(newer(id,solid.next)) : saturate(.5+delta*mediaDepthScale);
     return f.rgba*visible;
 }
 

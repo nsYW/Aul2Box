@@ -2769,18 +2769,30 @@ int wmain(int argc, wchar_t** argv) {
                     auto b=capture();
                     submitted=cards(47) && submitted;
                     auto c=capture();
-                    const double t=std::pow(63./64,40),bg=t*t*t;
+                    // The isolated host's 1..60 layer ramp matches an FP16
+                    // write toward zero per card, not one final conversion.
+                    // Use a scalar reference independent of the HLSL bit mask.
+                    auto store16=[](double x) {
+                        int e=0;
+                        std::frexp(x,&e);
+                        int shift=(std::min)(24,11-e);
+                        return std::ldexp(std::trunc(std::ldexp(x,shift)),-shift);
+                    };
+                    double target[4]{};
+                    for(int j=119;j>=0;--j)
+                        for(int ch=0;ch<4;++ch)
+                            target[ch]=store16((ch==3 || ch==j/40 ? 1./64 : 0.)+target[ch]*(63./64));
+                    for(int ch=0;ch<3;++ch)
+                        target[ch]=store16(target[ch]+(1.-target[3])*std::ldexp(.0625,ch));
                     bool exact=!a.empty();
                     if (exact) {
                         const auto& pixel=a[(kSH/2)*kSW+kSW/2];
                         std::printf("  [CARDS] center rgb=%f,%f,%f target=%f,%f,%f n=%d ab=%d ac=%d submitted=%d\n",
-                            pixel.r,pixel.g,pixel.b,1-t+.0625*bg,t*(1-t)+.125*bg,t*t*(1-t)+.25*bg,diff(a,empty),diff(a,b),diff(a,c),int(submitted));
-                        exact=std::abs(pixel.r-(1-t+.0625*bg))<.002 &&
-                              std::abs(pixel.g-(t*(1-t)+.125*bg))<.002 &&
-                              std::abs(pixel.b-(t*t*(1-t)+.25*bg))<.002;
+                            pixel.r,pixel.g,pixel.b,target[0],target[1],target[2],diff(a,empty),diff(a,b),diff(a,c),int(submitted));
+                        exact=pixel.r==target[0] && pixel.g==target[1] && pixel.b==target[2];
                     }
                     CHECK(submitted && exact && diff(a,empty)>100 && !diff(a,b) && !diff(a,c),
-                          "120 media planes match analytic color and all FP16 pixels in three orders");
+                          "120 media planes match per-layer FP16 reference and all pixels in three orders");
                     // Force the general resolver after a 33+ sample list
                     // has already been drawn. For 120 layers this exact
                     // FP16 opacity puts a tree sum on a rounding midpoint
@@ -3098,6 +3110,25 @@ int wmain(int argc, wchar_t** argv) {
             for (int v=0;v<12;++v) {
                 double az=v*3.141592653589793/6;
                 clear_scene(); draw(0,az,.24); draw(1,az,.43);
+                if(!v) {
+                    using AcquireCamera=ID3D11ShaderResourceView* (*)(ID3D11Device*,const Aul2RenderStamp*,Aul2DepthInfo*,uintptr_t);
+                    auto acquire=reinterpret_cast<AcquireCamera>(GetProcAddress(hmod,"Mesh3D_AcquireCameraDepthV1"));
+                    aul2box_bus::RenderScope scope(&fpv256,2012300);
+                    auto stamp=aul2box_bus::current_render;
+                    stamp.effect_id=stamp.object_id=0;
+                    auto read=[&](uintptr_t camera) {
+                        Aul2DepthInfo meta{};
+                        meta.struct_size=sizeof(meta);
+                        ComPtr<ID3D11ShaderResourceView> srv;
+                        if(acquire) srv.Attach(acquire(raw_dev,&stamp,&meta,camera));
+                        return srv && meta.encoding==1;
+                    };
+                    CHECK(read(0x1234) && !read(0x1235) && !read(0),"Flare depth requires the same camera");
+                    ++stamp.rendering_id;
+                    CHECK(!read(0x1234),"Flare rejects previous render depth");
+                    stamp.valid=0;
+                    CHECK(!read(0x1234),"Flare rejects an unstamped render");
+                }
                 auto ab=capture();
                 clear_scene(); draw(1,az,.43); draw(0,az,.24);
                 auto ba=capture();

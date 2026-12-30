@@ -146,6 +146,11 @@ SubLanguage=English,Default
 48 Critical damping=48 반동 없이 멈춤
 49 Bézier In=49 천천히 출발
 50 Bézier Out=50 천천히 정지
+番号の基準=번호 기준
+個別オブジェクト順=글자 또는 조각 순서
+グループ内のレイヤー順=그룹 내 레이어 순서
+指定範囲のレイヤー順=지정 레이어부터
+先頭レイヤー=시작 레이어
 
 [弾む@ExEdit_Plus]
 弾む@ExEdit_Plus=바운스@ExEdit_Plus
@@ -218,6 +223,11 @@ SubLanguage=English,Default
 48 Critical damping=48 반동 없이 멈춤
 49 Bézier In=49 천천히 출발
 50 Bézier Out=50 천천히 정지
+番号の基準=번호 기준
+個別オブジェクト順=글자 또는 조각 순서
+グループ内のレイヤー順=그룹 내 레이어 순서
+指定範囲のレイヤー順=지정 레이어부터
+先頭レイヤー=시작 레이어
 
 [座標の拡大縮小(個別オブジェクト)@ExEdit_Plus]
 座標の拡大縮小(個別オブジェクト)@ExEdit_Plus=좌표 확대축소(개별 오브젝트)@ExEdit_Plus
@@ -296,6 +306,11 @@ SubLanguage=English,Default
 48 Critical damping=48 반동 없이 멈춤
 49 Bézier In=49 천천히 출발
 50 Bézier Out=50 천천히 정지
+番号の基準=번호 기준
+個別オブジェクト順=글자 또는 조각 순서
+グループ内のレイヤー順=그룹 내 레이어 순서
+指定範囲のレイヤー順=지정 레이어부터
+先頭レイヤー=시작 레이어
 
 [ランダム方向から登場@ExEdit_Plus]
 ランダム方向から登場@ExEdit_Plus=랜덤 방향에서 등장@ExEdit_Plus
@@ -368,6 +383,11 @@ SubLanguage=English,Default
 48 Critical damping=48 반동 없이 멈춤
 49 Bézier In=49 천천히 출발
 50 Bézier Out=50 천천히 정지
+番号の基準=번호 기준
+個別オブジェクト順=글자 또는 조각 순서
+グループ内のレイヤー順=그룹 내 레이어 순서
+指定範囲のレイヤー順=지정 레이어부터
+先頭レイヤー=시작 레이어
 
 [拡大縮小して登場@ExEdit_Plus]
 拡大縮小して登場@ExEdit_Plus=확대축소 등장@ExEdit_Plus
@@ -512,6 +532,11 @@ SubLanguage=English,Default
 48 Critical damping=48 반동 없이 멈춤
 49 Bézier In=49 천천히 출발
 50 Bézier Out=50 천천히 정지
+番号の基準=번호 기준
+個別オブジェクト順=글자 또는 조각 순서
+グループ内のレイヤー順=그룹 내 레이어 순서
+指定範囲のレイヤー順=지정 레이어부터
+先頭レイヤー=시작 레이어
 
 [弾んで登場@ExEdit_Plus]
 弾んで登場@ExEdit_Plus=튀며 등장@ExEdit_Plus
@@ -794,6 +819,11 @@ SubLanguage=English,Default
 48 Critical damping=48 반동 없이 멈춤
 49 Bézier In=49 천천히 출발
 50 Bézier Out=50 천천히 정지
+番号の基準=번호 기준
+個別オブジェクト順=글자 또는 조각 순서
+グループ内のレイヤー順=그룹 내 레이어 순서
+指定範囲のレイヤー順=지정 레이어부터
+先頭レイヤー=시작 레이어
 
 [反復移動@ExEdit_Plus]
 反復移動@ExEdit_Plus=왕복 이동@ExEdit_Plus
@@ -866,6 +896,11 @@ SubLanguage=English,Default
 48 Critical damping=48 반동 없이 멈춤
 49 Bézier In=49 천천히 출발
 50 Bézier Out=50 천천히 정지
+番号の基準=번호 기준
+個別オブジェクト順=글자 또는 조각 순서
+グループ内のレイヤー順=그룹 내 레이어 순서
+指定範囲のレイヤー順=지정 레이어부터
+先頭レイヤー=시작 레이어
 
 [座標の回転(個別オブジェクト)@ExEdit_Plus]
 座標の回転(個別オブジェクト)@ExEdit_Plus=좌표 회전(개별 오브젝트)@ExEdit_Plus
@@ -1303,6 +1338,12 @@ SubLanguage=English,Default
 48 Critical damping=48 반동 없이 멈춤
 49 Bézier In=49 천천히 출발
 50 Bézier Out=50 천천히 정지
+番号の基準=번호 기준
+個別オブジェクト順=글자 또는 조각 순서
+グループ内のレイヤー順=그룹 내 레이어 순서
+指定範囲のレイヤー順=지정 레이어부터
+先頭レイヤー=시작 레이어
+配分レイヤー数=복제 분배 레이어 수
 
 [手ぶれ@ExEdit_Plus]
 手ぶれ@ExEdit_Plus=손떨림@ExEdit_Plus
@@ -2394,6 +2435,8 @@ SubLanguage=English,Default
 緩急X2=X는 시간, Y는 진행률이며 0~1을 벗어나 오버슈트할 수 있습니다.
 緩急Y2=X는 시간, Y는 진행률이며 0~1을 벗어나 오버슈트할 수 있습니다.
 曲線プリセット=숫자는 기존 프리셋 번호와 같습니다. 베지어 곡선 편집기에서 미리 볼 수 있습니다.
+番号の基準=Apply this effect to a group control and select layer order in group to skip empty layers.
+先頭レイヤー=Compute the phase offset from this first layer.
 
 [Tips.弾む@ExEdit_Plus]
 動きの緩急=내부 시간 완급
@@ -2409,6 +2452,8 @@ SubLanguage=English,Default
 緩急X2=X는 시간, Y는 진행률이며 0~1을 벗어나 오버슈트할 수 있습니다.
 緩急Y2=X는 시간, Y는 진행률이며 0~1을 벗어나 오버슈트할 수 있습니다.
 曲線プリセット=숫자는 기존 프리셋 번호와 같습니다. 베지어 곡선 편집기에서 미리 볼 수 있습니다.
+番号の基準=Apply this effect to a group control and select layer order in group to skip empty layers.
+先頭レイヤー=Compute the phase offset from this first layer.
 
 [Tips.画面外から登場@ExEdit_Plus]
 動きの緩急=개별 동작 완급
@@ -2424,6 +2469,8 @@ SubLanguage=English,Default
 緩急X2=X는 시간, Y는 진행률이며 0~1을 벗어나 오버슈트할 수 있습니다.
 緩急Y2=X는 시간, Y는 진행률이며 0~1을 벗어나 오버슈트할 수 있습니다.
 曲線プリセット=숫자는 기존 프리셋 번호와 같습니다. 베지어 곡선 편집기에서 미리 볼 수 있습니다.
+番号の基準=Apply this effect to a group control and select layer order in group to skip empty layers.
+先頭レイヤー=Compute the phase offset from this first layer.
 
 [Tips.ランダム方向から登場@ExEdit_Plus]
 動きの緩急=개별 동작 완급
@@ -2439,6 +2486,8 @@ SubLanguage=English,Default
 緩急X2=X는 시간, Y는 진행률이며 0~1을 벗어나 오버슈트할 수 있습니다.
 緩急Y2=X는 시간, Y는 진행률이며 0~1을 벗어나 오버슈트할 수 있습니다.
 曲線プリセット=숫자는 기존 프리셋 번호와 같습니다. 베지어 곡선 편집기에서 미리 볼 수 있습니다.
+番号の基準=Apply this effect to a group control and select layer order in group to skip empty layers.
+先頭レイヤー=Compute the phase offset from this first layer.
 
 [Tips.拡大縮小して登場@ExEdit_Plus]
 動きの緩急=개별 동작 완급
@@ -2469,6 +2518,8 @@ SubLanguage=English,Default
 緩急X2=X는 시간, Y는 진행률이며 0~1을 벗어나 오버슈트할 수 있습니다.
 緩急Y2=X는 시간, Y는 진행률이며 0~1을 벗어나 오버슈트할 수 있습니다.
 曲線プリセット=숫자는 기존 프리셋 번호와 같습니다. 베지어 곡선 편집기에서 미리 볼 수 있습니다.
+番号の基準=Apply this effect to a group control and select layer order in group to skip empty layers.
+先頭レイヤー=Compute the phase offset from this first layer.
 
 [Tips.弾んで登場@ExEdit_Plus]
 動きの緩急=개별 동작 완급
@@ -2529,6 +2580,8 @@ SubLanguage=English,Default
 緩急X2=X는 시간, Y는 진행률이며 0~1을 벗어나 오버슈트할 수 있습니다.
 緩急Y2=X는 시간, Y는 진행률이며 0~1을 벗어나 오버슈트할 수 있습니다.
 曲線プリセット=숫자는 기존 프리셋 번호와 같습니다. 베지어 곡선 편집기에서 미리 볼 수 있습니다.
+番号の基準=Apply this effect to a group control and select layer order in group to skip empty layers.
+先頭レイヤー=Compute the phase offset from this first layer.
 
 [Tips.反復移動@ExEdit_Plus]
 動きの緩急=내부 시간 완급
@@ -2544,6 +2597,8 @@ SubLanguage=English,Default
 緩急X2=X는 시간, Y는 진행률이며 0~1을 벗어나 오버슈트할 수 있습니다.
 緩急Y2=X는 시간, Y는 진행률이며 0~1을 벗어나 오버슈트할 수 있습니다.
 曲線プリセット=숫자는 기존 프리셋 번호와 같습니다. 베지어 곡선 편집기에서 미리 볼 수 있습니다.
+番号の基準=Apply this effect to a group control and select layer order in group to skip empty layers.
+先頭レイヤー=Compute the phase offset from this first layer.
 
 [Tips.砕け散る@ExEdit_Plus]
 動きの緩急=내부 시간 완급
@@ -2619,6 +2674,9 @@ SubLanguage=English,Default
 緩急X2=X는 시간, Y는 진행률이며 0~1을 벗어나 오버슈트할 수 있습니다.
 緩急Y2=X는 시간, Y는 진행률이며 0~1을 벗어나 오버슈트할 수 있습니다.
 曲線プリセット=숫자는 기존 프리셋 번호와 같습니다. 베지어 곡선 편집기에서 미리 볼 수 있습니다.
+番号の基準=Apply this effect to a group control and select layer order in group to skip empty layers.
+先頭レイヤー=Compute the phase offset from this first layer.
+配分レイヤー数=Distribute the total number of copies across these layers.
 
 [Tips.手ぶれ@ExEdit_Plus]
 動きの緩急=내부 시간 완급

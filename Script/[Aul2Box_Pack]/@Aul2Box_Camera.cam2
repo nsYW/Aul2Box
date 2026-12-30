@@ -80,23 +80,47 @@
 
 --group@grp_track:追従設定,true
 --hide@grp_track:cam_mode~=4
---track@tr_layer:対象層,1,100,1,1
+--track@tr_layer:対象層,1,10000,1,1
 --hide@tr_layer:cam_mode~=4
+--check@tr_link:位置と回転を加算,0
+--hide@tr_link:cam_mode~=4
+--check@tr_relative:相対レイヤー指定,0
+--hide@tr_relative:cam_mode~=4
+--hide@tr_relative:tr_link==0
+--track@tr_at:参照時刻差ms,-3000,3000,0,0.01
+--hide@tr_at:cam_mode~=4
+--hide@tr_at:tr_link==0
+--track@tr_pos:位置の加算率%,0,200,100,0.1
+--hide@tr_pos:cam_mode~=4
+--hide@tr_pos:tr_link==0
+--track@tr_point:目標の加算率%,0,200,100,0.1
+--hide@tr_point:cam_mode~=4
+--hide@tr_point:tr_link==0
+--check@tr_rot:三軸回転を継承,1
+--hide@tr_rot:cam_mode~=4
+--hide@tr_rot:tr_link==0
 --track@tr_hz:追従Hz,0,20,4.5,0.1
 --hide@tr_hz:cam_mode~=4
+--hide@tr_hz:tr_link==1
 --track@tr_zeta:追従減衰,0.1,2.5,0.9,0.02
 --hide@tr_zeta:cam_mode~=4
+--hide@tr_zeta:tr_link==1
 --track@tr_fol:本体連動,0,100,0,1
 --hide@tr_fol:cam_mode~=4
+--hide@tr_fol:tr_link==1
 --track@tr_ox:補正X,-5000,5000,0,1
 --hide@tr_ox:cam_mode~=4
+--hide@tr_ox:tr_link==1
 --track@tr_oy:補正Y,-5000,5000,0,1
 --hide@tr_oy:cam_mode~=4
+--hide@tr_oy:tr_link==1
 --track@tr_oz:補正Z,-5000,5000,0,1
 --hide@tr_oz:cam_mode~=4
+--hide@tr_oz:tr_link==1
 --trackgroup@tr_ox,tr_oy,tr_oz:目標補正
 --track@tr_wt:適用率,0,100,100,0.5
 --hide@tr_wt:cam_mode~=4
+--hide@tr_wt:tr_link==1
 --group@grp_easing:動きの緩急,false
 --hide@grp_easing:cam_mode>2
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
@@ -451,7 +475,38 @@ elseif mode == 3 then
 
 else
     -- Target-layer smooth tracking lock
-    local lyr  = math_floor(clamp(tr_layer, 1, 100, 1) + 0.5)
+    local lyr  = math_floor(clamp(tr_layer, 1, 10000, 1) + 0.5)
+    if tr_link == 1 then
+        if tr_relative == 1 then lyr = lyr + (obj.layer or 0) end
+        if lyr > 10000 or lyr == obj.layer then return end
+        local at = math_max(0, (obj.time or 0) + clamp(tr_at,-3000,3000,0)*0.001)
+        local prefix = "layer"..lyr.."."
+        local function sample(k)
+            local ok,v=pcall(obj.getvalue, prefix..k, at)
+            return ok and clamp(v,-1e7,1e7,0) or 0
+        end
+        local x,y,z = sample("x"),sample("y"),sample("z")
+        local pos = clamp(tr_pos,0,200,100)*.01
+        local point = clamp(tr_point,0,200,100)*.01
+        cam.x,cam.y,cam.z = cx+x*pos,cy+y*pos,cz+z*pos
+        cam.tx,cam.ty,cam.tz = tx+x*point,ty+y*point,tz+z*point
+        if tr_rot == 1 then
+            -- Inherit yaw about the camera up vector, then pitch around the
+            -- rotated horizontal axis. Keep the original up at a singularity.
+            local ax,ay,az = vec3_norm(ux0,uy0,uz0,0,-1,0)
+            local vx,vy,vz = rodrigues(cam.x-cam.tx,cam.y-cam.ty,cam.z-cam.tz,
+                                      ax,ay,az,-sample("ry")*DEG2RAD)
+            local hx,hy,hz = vec3_cross(vx,vy,vz,ax,ay,az)
+            hx,hy,hz = vec3_norm(hx,hy,hz,rx,ry,rz)
+            local pitch = -sample("rx")*DEG2RAD
+            vx,vy,vz = rodrigues(vx,vy,vz,hx,hy,hz,pitch)
+            cam.x,cam.y,cam.z = cam.tx+vx,cam.ty+vy,cam.tz+vz
+            cam.ux,cam.uy,cam.uz = rodrigues(ax,ay,az,hx,hy,hz,pitch)
+            cam.rz = rz0-sample("rz")
+        end
+        obj.setoption("camera_param",cam)
+        return
+    end
     local hz   = clamp(tr_hz, 0.0, 20.0, 4.5)
     local zeta = clamp(tr_zeta, 0.1, 2.5, 0.9)
     local fol  = clamp(tr_fol, 0.0, 100.0, 0.0) * 0.01
@@ -1073,11 +1128,244 @@ if B and B.bus and B.bus.stamp_render then
     }, obj)
 end
 
+@基準点カメラ逆算
+--information:Aul2Box 基準点カメラ逆算 (既知の3D点と画面上のマーカーからカメラ姿勢を推定)
+--label:Aul2Box\カメラ
+--require:2003500
+--select@pnp_input:観測方法=0,マーカーレイヤ=0,画面座標=1,フレーム別座標=2
+--text@pnp_points:対応点一覧,
+--track@pnp_focal:焦点距離px,0,50000,0,0.1
+--track@pnp_tol:許容誤差px,0.1,100,4,0.1
+--check@pnp_topleft:左上原点,0
+--hide@pnp_topleft:pnp_input==0
+
+-- Calibrated pose from user-supplied 3D landmarks. Independent per frame so
+-- seeking or rendering out of order does not change the solution.
+local cam = obj.getoption("camera_param")
+if type(cam) ~= "table" or type(pnp_points) ~= "string" then return end
+local abs, sqrt, max, floor = math.abs, math.sqrt, math.max, math.floor
+local f = tonumber(pnp_focal) or 0
+if f == 0 then f = tonumber(cam.d) or 0 end
+if not (f >= 1 and f <= 1e6) then return end
+local tol = max(.1, tonumber(pnp_tol) or 4)
+local mode = tonumber(pnp_input) or 0
+local top = mode ~= 0 and (pnp_topleft == 1 or pnp_topleft == true)
+local ox,oy = top and (obj.screen_w or 0)*.5 or 0, top and (obj.screen_h or 0)*.5 or 0
+local pts, center = {}, {0,0,0}
+local function valid(x)
+    return type(x)=="number" and abs(x)<=1e7
+end
+local function marker(layer,k)
+    if layer<1 or layer>10000 or layer==obj.layer or layer~=floor(layer) then return end
+    local ok,v=pcall(obj.getvalue, "layer"..floor(layer).."."..k)
+    if ok and valid(v) then return v end
+end
+for line in pnp_points:gmatch("[^;\r\n]+") do
+    local r={}
+    for token in line:gmatch("[^,%s]+") do
+        local v=tonumber(token)
+        if not valid(v) or #r==6 then r={} break end
+        r[#r+1]=v
+    end
+    local x,y,z,u,v
+    if mode==0 and #r==4 then
+        x,y,z,u,v=r[2],r[3],r[4],marker(r[1],"x"),marker(r[1],"y")
+    elseif mode==1 and #r==5 then
+        x,y,z,u,v=r[1],r[2],r[3],r[4],r[5]
+    elseif mode==2 and #r==6 and r[1]==obj.frame then
+        x,y,z,u,v=r[2],r[3],r[4],r[5],r[6]
+    end
+    if u and v then
+        pts[#pts+1]={x,y,z,(u-ox)/f,(v-oy)/f}
+        center[1],center[2],center[3]=center[1]+x,center[2]+y,center[3]+z
+        if #pts>=64 then break end
+    end
+end
+local n=#pts
+if n<6 then return end
+for i=1,3 do center[i]=center[i]/n end
+local radius=0
+for _,p in ipairs(pts) do
+    for j=1,3 do
+        p[j]=p[j]-center[j]
+        radius=radius+p[j]*p[j]
+    end
+end
+radius=sqrt(radius/n)
+if radius<1e-7 then return end
+for _,p in ipairs(pts) do
+    for j=1,3 do p[j]=p[j]/radius end
+end
+
+-- Weighted least squares, upper triangle only. Reject singular sets
+-- (including coplanar markers) instead of emitting an unstable camera.
+local function matrix(k)
+    local a={}
+    for i=1,k do
+        local t={}
+        for j=i,k+1 do t[j]=0 end
+        a[i]=t
+    end
+    return a
+end
+local function add(a,row,w)
+    for i=1,#a do
+        if row[i]~=0 then
+            local r,wi=a[i],row[i]*w
+            for j=i,#a+1 do r[j]=r[j]+wi*row[j] end
+        end
+    end
+end
+local function solve(a)
+    local k=#a
+    for i=1,k do
+        local r=a[i]
+        if not (r[i]>1e-11) then return end
+        for j=i+1,k do
+            local b,q=a[j],r[j]/r[i]
+            for l=j,k+1 do b[l]=b[l]-q*r[l] end
+        end
+    end
+    local t={}
+    for i=k,1,-1 do
+        local r=a[i]
+        local x=r[k+1]
+        for j=i+1,k do x=x-r[j]*t[j] end
+        t[i]=x/r[i]
+        if not valid(t[i]) then return end
+    end
+    return t
+end
+local function dot(a,b)
+    return a[1]*b[1]+a[2]*b[2]+a[3]*b[3]
+end
+local function unit(a)
+    local len=sqrt(dot(a,a))
+    if len<1e-10 then return end
+    for i=1,3 do a[i]=a[i]/len end
+    return len
+end
+local function orthogonalize(a,b)
+    if not unit(a) then return end
+    local proj=dot(a,b)
+    for i=1,3 do b[i]=b[i]-proj*a[i] end
+    if not unit(b) then return end
+    return {a[2]*b[3]-a[3]*b[2],a[3]*b[1]-a[1]*b[3],a[1]*b[2]-a[2]*b[1]}
+end
+local function estimate(ids,count)
+    -- Normalized DLT, setting the depth of the point centroid to one.
+    local a=matrix(11)
+    for i=1,count do
+        local p=pts[ids[i]]
+        local x,y,z,u,v=p[1],p[2],p[3],p[4],p[5]
+        add(a,{x,y,z,1,0,0,0,0,-u*x,-u*y,-u*z,u},1)
+        add(a,{0,0,0,0,x,y,z,1,-v*x,-v*y,-v*z,v},1)
+    end
+    local s=solve(a)
+    if not s then return end
+    local x,y,z={s[1],s[2],s[3]},{s[5],s[6],s[7]},{s[9],s[10],s[11]}
+    local len=(sqrt(dot(x,x))+sqrt(dot(y,y))+sqrt(dot(z,z)))/3
+    local forward=orthogonalize(x,y)
+    if not forward or dot(forward,z)<1e-8 then return end
+    return {x,y,forward,s[4]/len,s[8]/len,1/len}
+end
+local threshold=(tol/f)^2
+local function score(pose)
+    local hits,sum=0,0
+    for _,p in ipairs(pts) do
+        local d=dot(pose[3],p)+pose[6]
+        if d>1e-7 then
+            local dx=(dot(pose[1],p)+pose[4])/d-p[4]
+            local dy=(dot(pose[2],p)+pose[5])/d-p[5]
+            local e=dx*dx+dy*dy
+            if e<=threshold then hits=hits+1 end
+            sum=sum+e/(e+threshold)
+        else
+            sum=sum+1
+        end
+    end
+    return hits,sum
+end
+local function improve(pose,tight)
+    -- Reprojection Jacobian in the tangent space of the camera rotation.
+    local a=matrix(6)
+    for _,p in ipairs(pts) do
+        local x,y,z=dot(pose[1],p),dot(pose[2],p),dot(pose[3],p)
+        local d=z+pose[6]
+        if d>1e-7 then
+            local u,v=(x+pose[4])/d,(y+pose[5])/d
+            local du,dv=p[4]-u,p[5]-v
+            local e=(du*du+dv*dv)/threshold
+            if not tight or e<=1 then
+                local w=(tight and 1 or 1/(1+e))/(d*d)
+                add(a,{-u*y,z+u*x,-y,1,0,-u,du*d},w)
+                add(a,{-z-v*y,v*x,x,0,1,-v,dv*d},w)
+            end
+        end
+    end
+    local s=solve(a)
+    if not s then return end
+    local x,y={},{}
+    for j=1,3 do
+        x[j]=pose[1][j]+s[2]*pose[3][j]-s[3]*pose[2][j]
+        y[j]=pose[2][j]+s[3]*pose[1][j]-s[1]*pose[3][j]
+    end
+    local z=orthogonalize(x,y)
+    if not z then return end
+    return {x,y,z,pose[4]+s[4],pose[5]+s[5],pose[6]+s[6]}
+end
+
+-- Deterministic consensus. Try all points first, then leave-one-out for
+-- small rigs and reproducible subsets when there are several mismatches.
+local ids,seed={},73
+for i=1,n do ids[i]=i end
+local best,hits,loss=nil,0,math.huge
+for iter=0,(n==6 and 0 or 48) do
+    local count=n
+    if iter>0 and n<=12 and iter<=n then
+        for j=1,n do ids[j]=j end
+        ids[iter],ids[n]=ids[n],ids[iter]
+        count=n-1
+    elseif iter>0 then
+        count=6
+        for j=1,count do
+            seed=seed*16807%2147483647
+            local k=j+seed%(n-j+1)
+            ids[k],ids[j]=ids[j],ids[k]
+        end
+    end
+    local pose=estimate(ids,count)
+    if pose then
+        local good,cost=score(pose)
+        if good>hits or (good==hits and cost<loss) then best,hits,loss=pose,good,cost end
+        if good==n or (iter>0 and good>=n-1) then break end
+    end
+end
+if not best then return end
+for i=1,12 do
+    local next_pose=improve(best,i>6 and hits>=6)
+    if not next_pose then break end
+    local good,cost=score(next_pose)
+    if good<hits or (good==hits and cost>loss and i<=6) then break end
+    best,hits,loss=next_pose,good,cost
+end
+if hits<6 or hits*2<=n then return end
+local c={}
+for i=1,3 do
+    c[i]=center[i]-radius*(best[1][i]*best[4]+best[2][i]*best[5]+best[3][i]*best[6])
+    if not valid(c[i]) then return end
+end
+cam.x,cam.y,cam.z=c[1],c[2],c[3]
+cam.tx,cam.ty,cam.tz=c[1]+f*best[3][1],c[2]+f*best[3][2],c[3]+f*best[3][3]
+cam.ux,cam.uy,cam.uz=-best[2][1],-best[2][2],-best[2][3]
+cam.rz,cam.d=0,f
+obj.setoption("camera_param",cam)
+
 @自動追従
 --information:Aul2Box 自動追従 (独立遅延・多点巡回ツアー・ロール継承・カメラ状態保存/読込)
 --label:Aul2Box\カメラ
 --require:2003500
---select@act_mode:動作種=0,目標追従=0,状態保存=1,読込補正=2,多点巡回=3
+--select@act_mode:動作種=0,目標追従=0,状態保存=1,読込補正=2,多点巡回=3,位置とロール補正=4
 
 --group@grp_atg:追従設定,true
 --hide@grp_atg:act_mode~=0
@@ -1111,16 +1399,34 @@ end
 
 --group@grp_bus:保存設定,true
 --hide@grp_bus:act_mode==0
---hide@grp_bus:act_mode==3
+--hide@grp_bus:act_mode>2
 --track@cph_slot:保存枠,1,16,1,1
 --hide@cph_slot:act_mode==0
---hide@cph_slot:act_mode==3
+--hide@cph_slot:act_mode>2
+--track@cph_scale:位置倍率%,0,5000,100,0.1
+--hide@cph_scale:act_mode~=2
+--check@cph_mx:X軸反転,0
+--hide@cph_mx:act_mode~=2
+--check@cph_my:Y軸反転,0
+--hide@cph_my:act_mode~=2
+--check@cph_mz:Z軸反転,0
+--hide@cph_mz:act_mode~=2
+--group@grp_cam_shift:相対補正,true
+--hide@grp_cam_shift:act_mode<2
+--hide@grp_cam_shift:act_mode==3
+--select@cam_delta:補正対象=1,カメラ位置=1,注視点=2,両方=3
+--hide@cam_delta:act_mode~=4
+--track@cam_roll:ロール加算,-5000,5000,0,0.1
+--hide@cam_roll:act_mode~=4
 --track@cph_off_x:加算X,-5000,5000,0,1
---hide@cph_off_x:act_mode~=2
+--hide@cph_off_x:act_mode<2
+--hide@cph_off_x:act_mode==3
 --track@cph_off_y:加算Y,-5000,5000,0,1
---hide@cph_off_y:act_mode~=2
+--hide@cph_off_y:act_mode<2
+--hide@cph_off_y:act_mode==3
 --track@cph_off_z:加算Z,-5000,5000,0,1
---hide@cph_off_z:act_mode~=2
+--hide@cph_off_z:act_mode<2
+--hide@cph_off_z:act_mode==3
 --trackgroup@cph_off_x,cph_off_y,cph_off_z:相対加算
 
 --group@grp_tour:多点巡回設定,true
@@ -1320,9 +1626,16 @@ ux, uy, uz = vec3_norm(vec3_cross(fx, fy, fz, rx, ry, rz))
 
 local fps  = clamp(obj.framerate, 1.0, 1000.0, 60.0)
 local fr   = math_floor(clamp(obj.frame, 0, 1e7, 0))
-local mode = math_floor(clamp(act_mode, 0, 3, 0) + 0.5)
+local mode = math_floor(clamp(act_mode, 0, 4, 0) + 0.5)
 
-if mode == 0 then
+if mode == 4 then
+    local apply = math_floor(clamp(cam_delta, 1, 3, 1))
+    local dx, dy, dz = clamp(cph_off_x,-5000,5000,0), clamp(cph_off_y,-5000,5000,0), clamp(cph_off_z,-5000,5000,0)
+    if apply ~= 2 then cam.x, cam.y, cam.z = cx+dx, cy+dy, cz+dz end
+    if apply ~= 1 then cam.tx, cam.ty, cam.tz = tx+dx, ty+dy, tz+dz end
+    cam.rz = rz0 + clamp(cam_roll,-5000,5000,0)
+    obj.setoption("camera_param",cam)
+elseif mode == 0 then
     _G._AUL2_BUS = _G._AUL2_BUS or {}
     _G._AUL2_BUS.cam_targets = _G._AUL2_BUS.cam_targets or {}
     local slot       = math_floor(clamp(atg_slot, 1, 16, 1))
@@ -1395,47 +1708,55 @@ if mode == 0 then
     cam.ux, cam.uy, cam.uz = nux, nuy, nuz
     obj.setoption("camera_param", cam)
 
-elseif mode == 1 then
+elseif mode == 1 or mode == 2 then
+    -- Keep the entire camera, including host extensions and an unnormalized
+    -- up vector. Mutating a child must not change the host's input table.
+    local function copy_camera(value,seen)
+        if type(value)~="table" then return value end
+        seen=seen or {}
+        if seen[value] then return seen[value] end
+        local result={}
+        seen[value]=result
+        for k,v in pairs(value) do result[k]=copy_camera(v,seen) end
+        return result
+    end
     _G._AUL2_BUS = _G._AUL2_BUS or {}
     _G._AUL2_BUS.cam_saved = _G._AUL2_BUS.cam_saved or {}
+    local saved=_G._AUL2_BUS.cam_saved
+    local bus=B and B.bus
     local slot = math_floor(clamp(cph_slot, 1, 16, 1))
-    _G._AUL2_BUS.cam_saved[slot] = {
-        x = cx, y = cy, z = cz,
-        tx = tx, ty = ty, tz = tz,
-        ux = ux, uy = uy, uz = uz,
-        rz = rz0, d = d0,
-        frame = fr
-    }
-
-elseif mode == 2 then
-    _G._AUL2_BUS = _G._AUL2_BUS or {}
-    _G._AUL2_BUS.cam_saved = _G._AUL2_BUS.cam_saved or {}
-    local slot = math_floor(clamp(cph_slot, 1, 16, 1))
+    local key=bus and bus.render_key(obj,slot) or slot
+    if mode==1 then
+        local snapshot={params=copy_camera(cam),inputs={}}
+        saved[key]=bus and bus.stamp_render(snapshot,obj) or snapshot
+        _G.aviutl_camera_param_copy=snapshot.params
+        return
+    end
+    local sv=saved[key]
+    if bus then sv=bus.read_render("cam_saved",obj,slot) end
     local ox   = clamp(cph_off_x, -5000.0, 5000.0, 0.0)
     local oy   = clamp(cph_off_y, -5000.0, 5000.0, 0.0)
     local oz   = clamp(cph_off_z, -5000.0, 5000.0, 0.0)
-
-    local bx, by, bz = cx, cy, cz
-    local btx, bty, btz = tx, ty, tz
-    local bux, buy, buz = ux, uy, uz
-    local brz, bd = rz0, d0
-    local sv = _G._AUL2_BUS.cam_saved[slot]
-    if type(sv) == "table" then
-        bx  = clamp(sv.x, -1e7, 1e7, cx)
-        by  = clamp(sv.y, -1e7, 1e7, cy)
-        bz  = clamp(sv.z, -1e7, 1e7, cz)
-        btx = clamp(sv.tx, -1e7, 1e7, tx)
-        bty = clamp(sv.ty, -1e7, 1e7, ty)
-        btz = clamp(sv.tz, -1e7, 1e7, tz)
-        bux, buy, buz = vec3_norm(sv.ux or ux, sv.uy or uy, sv.uz or uz, ux, uy, uz)
-        brz = clamp(sv.rz, -1e5, 1e5, rz0)
-        bd  = clamp(sv.d, 1.0, 1e6, d0)
+    if sv then
+        -- Consecutive children in V1 see earlier mirror/scale changes. Cache
+        -- the input per child so re-evaluating a layer never compounds them.
+        local id=tostring(obj.id or 0).."_"..tostring(obj.layer or 0).."_"..tostring(obj.effect_id or 0)
+        sv.inputs[id]=sv.inputs[id] or sv.params
+        cam=copy_camera(sv.inputs[id])
     end
-    cam.x, cam.y, cam.z = bx + ox, by + oy, bz + oz
-    cam.tx, cam.ty, cam.tz = btx + ox, bty + oy, btz + oz
-    cam.ux, cam.uy, cam.uz = bux, buy, buz
-    cam.rz = brz
-    cam.d  = bd
+    local scale = clamp(cph_scale,0,5000,100) * .01
+    local function position(v,mirror)
+        return v * ((mirror == 1 or mirror == true) and -scale or scale)
+    end
+    cam.x,cam.y,cam.z=position(cam.x or cx,cph_mx),position(cam.y or cy,cph_my),position(cam.z or cz,cph_mz)
+    if sv then
+        sv.params=copy_camera(cam)
+        _G.aviutl_camera_param_copy=sv.params
+    end
+    if ox~=0 or oy~=0 or oz~=0 then
+        cam.x, cam.y, cam.z = cam.x + ox, cam.y + oy, cam.z + oz
+        cam.tx, cam.ty, cam.tz = (cam.tx or tx) + ox, (cam.ty or ty) + oy, (cam.tz or tz) + oz
+    end
     obj.setoption("camera_param", cam)
 
 else

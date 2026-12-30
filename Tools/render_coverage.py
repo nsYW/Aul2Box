@@ -13,14 +13,12 @@ from verify_all import split_bundle
 ROOT = Path(__file__).resolve().parents[1]
 REPORT = ROOT / "Docs/zh-CN/RENDER_COVERAGE.md"
 BRIDGE, MAYBE, HOST = "已接", "动态或兜底", "直接宿主"
-NAMES = r"""(?:obj|host|o)\.(?:drawpoly|draw|effect)|drawpoly_fn|_ab(?:poly|fx|px|cs|last)|(?:\w+\.)?render\.(?:effect|drawpoly|quads|sprites|spectrum|color_batch|present|submit|pixel|compute|iterate|jump|final_pixel|final_compute|look|feedback|datamosh|flat_particles)|(?:safe_)?require"""
+NAMES = r"""(?:obj|host|o)\.(?:drawpoly|draw|effect)|drawpoly_fn|_heavyfx|_ab(?:poly|fx|px|cs|last|field)|(?:\w+\.)?render\.(?:effect|drawpoly|quads|sprites|spectrum|color_batch|present|submit|pixel|compute|iterate|jump|final_pixel|final_compute|look|feedback|datamosh|flat_particles)|(?:safe_)?require"""
 CALL = re.compile(rf"(?<![\w.:])(?:(?:pcall|xpcall)\s*\(\s*(?P<guarded>{NAMES})\s*(?=[,)])|(?P<plain>{NAMES})\s*\()")
 GEOMETRY = re.compile(r"\b(?:render\.(?:quads|sprites|spectrum|submit)|draw_mesh_pbr|draw_split_tiles|prepare_\w+)\s*[(,]")
 OWN_FILTERS = {"GfxCore HDR Radiance GI", "GfxCore HDR Cinematic Post"}
-SUPPORTED = {"領域拡張", "クリッピング", "単色化", "色調補正", "ぼかし", "斜めクリッピング",
-             "境界ぼかし", "モザイク", "色ずれ", "方向ブラー", "ミラー", "マスク", "極座標変換", "放射ブラー",
-             "レンズブラー", "グラデーション", "凸エッジ", "ラスター", "波紋", "発光", "ノイズ"}
-BIND = re.compile(r"\b(obj|o)\s*=\s*[^\n]*\b\w+\.bind\(\1\)")
+HEAVY = {"ぼかし", "方向ブラー", "境界ぼかし", "放射ブラー", "レンズブラー", "発光"}
+BIND = re.compile(r"\b(obj|o)\s*=\s*[^\n;]*\b\w+\.bind\((?:o|obj|host)\)")
 LITERAL = re.compile(r"""(["'])(.*?)\1\s*(?=[,)])""")
 
 
@@ -45,10 +43,18 @@ def scan(body, start=1):
     masked = mask_lua_non_code(body)
     # Do not attribute a batch alternative from a different library function
     # to every draw in the shared Lua file.
+    # Track names separately. A helper accepting 'o' does not shadow the
+    # enclosing section's bound 'obj' captured by subsequent closures.
     boundaries = [0, *(m.start() for m in re.finditer(r"(?m)^[ \t]*(?:function B\.|(?:local )?function [\w.]+\((?:obj|o)\b)", masked)), len(masked)]
+    bindings = {}
     for left, right in zip(boundaries, boundaries[1:]):
         region = masked[left:right]
-        bindings = {m[1]: left + m.end() for m in BIND.finditer(region)}
+        if region.lstrip().startswith("function B."):
+            bindings.clear()
+        elif shadow := re.match(r"\s*(?:local )?function [\w.]+\((obj|o)\b", region):
+            bindings.pop(shadow[1], None)
+        for binding in BIND.finditer(region):
+            bindings.setdefault(binding[1], left + binding.end())
         alternative = bool(GEOMETRY.search(re.sub(r"\bfunction\s+[\w.:]+", "", region)))
         for m in CALL.finditer(masked, left, right):
             if re.search(r"\bfunction\s*$", masked[max(0, m.start()-40):m.start()]):
@@ -65,8 +71,11 @@ def scan(body, start=1):
                     yield line, "Lua", BRIDGE, name
                 continue
             if name in ("obj.effect", "host.effect", "o.effect"):
+                if name == "host.effect" and re.match(r"name\s*,\s*(?:_unpack\s*\(args\)|\.\.\.)", args):
+                    yield line, "共享效果回退", MAYBE, name
+                    continue
                 if args.startswith("...") or args.startswith("name,..."):
-                    # Inline alias fallback definition and shared render.effect.
+                    # Ignore inline alias definitions. Count their call sites.
                     continue
                 if args.startswith(")"):
                     yield line, "继续效果链", MAYBE, name
@@ -76,45 +85,25 @@ def scan(body, start=1):
                     literal = LITERAL.match(body, len(masked) - len(args))
                     if literal and literal[2] in OWN_FILTERS:
                         yield line, "自有滤镜", BRIDGE, literal[2]
-                    elif bound and literal and literal[2] in SUPPORTED:
-                        # Randomized raster needs host state. Only a large
-                        # source with a wide amplitude may use the hybrid path.
-                        # Match keys in this call only, even when it spans lines.
-                        noisy = literal[2] == "ノイズ"
-                        status = HOST if noisy else BRIDGE
-                        if noisy or literal[2] == "ラスター":
-                            depth = 1
-                            for delim in re.finditer(r"[()]", masked[pos:]):
-                                depth += 1 if delim[0] == "(" else -1
-                                if depth == 0:
-                                    call = body[pos:pos + delim.start()]
-                                    if noisy:
-                                        # Only the two Type3 column calls are eligible.
-                                        keys = re.findall(r"""["']([^"']+)["']\s*,""", call)
-                                        if (sorted(keys) == sorted(["ノイズ", "type", "周期X", "周期Y", "しきい値", "速度Y"])
-                                                and all(re.search(rf"""["']{k}["']\s*,\s*{v}(?:\.0+)?\s*(?:,|$)""", call)
-                                                        for k, v in (("type", 2), ("周期X", 50), ("周期Y", 0)))):
-                                            status = MAYBE
-                                    elif "ランダム振幅" in call:
-                                        width = re.search(r"""["']横幅["']\s*,\s*([0-9.]+)\s*(?:,|$)""", call)
-                                        status = MAYBE
-                                        if width and re.fullmatch(r"\d+(?:\.\d*)?", width[1]):
-                                            if not 768 <= float(width[1]) <= 1000:
-                                                status = HOST
-                                    break
-                        yield line, "效果", status, literal[2]
                     else:
                         yield line, "效果", HOST if literal else MAYBE, literal[2] if literal else "动态名称"
-            elif name == "_abfx" or name.endswith("render.effect"):
+            elif name in ("_abfx", "_abfield", "_heavyfx") or name.endswith("render.effect"):
+                if name == "render.effect" and args.startswith("host,name,..."):
+                    # Shared procedural helper forwarding its unchanged arguments.
+                    # Keep it auditable, separately from script call sites.
+                    yield line, "共享效果回退", MAYBE, name
+                    continue
                 arg = re.match(r"\s*\w+\s*,\s*", masked[pos:])
                 lit = LITERAL.match(body, pos + arg.end()) if arg else None
-                yield line, "效果", BRIDGE if lit else MAYBE, lit[2] if lit else "动态名称"
+                status = (BRIDGE if name == "_abfield" else
+                          MAYBE if not lit or lit[2] in HEAVY else HOST)
+                yield line, "效果", status, lit[2] if lit else "动态名称"
             elif name == "_abpoly" or name.endswith("render.drawpoly"):
                 yield line, "多边形", BRIDGE, name
             elif name in ("o.drawpoly", "host.drawpoly", "host.draw") and args.startswith("..."):
                 continue
             elif name.endswith((".draw", ".drawpoly")) or name == "drawpoly_fn":
-                status = BRIDGE if bound else MAYBE if alternative else HOST
+                status = MAYBE if alternative or (bound and "poly" in name) else HOST
                 yield line, "多边形" if "poly" in name else "绘制", status, name
             elif name.endswith((".color_batch", ".flat_particles")):
                 yield line, "Lua 批绘辅助", MAYBE, name
@@ -160,9 +149,12 @@ def report(rows):
                   "以下包含共享库，计数单位是源码调用位置。已接表示调用套件入口，参数、资源和插件状态仍会影响实际执行。"
                   "直接宿主表示调用位置本身仍使用宿主接口，不表示整段效果完全由宿主处理。", "",
                   "| 分类 | 已接 | 动态或兜底 | 直接宿主 |", "| --- | ---: | ---: | ---: |"])
-    for group in ("效果", "绘制", "多边形", "批量绘制", "提交", "着色与处理", "继续效果链", "桥接传输", "自有滤镜", "Lua 批绘辅助"):
+    for group in ("效果", "共享效果回退", "绘制", "多边形", "批量绘制", "提交", "着色与处理", "继续效果链", "桥接传输", "自有滤镜", "Lua 批绘辅助"):
         lines.append("| " + " | ".join([group] + [str(counts[group, tag]) for tag in labels]) + " |")
-    lines.extend(["", "已接表示代码进入绑定或显式桥接函数。实际绘制仍须满足目标、几何、混合和回执检查。绑定后的内置效果按支持名称计入，具体参数可能回退。空参数 obj.effect() 单列。随机光栅的动态振幅和满足列噪声参数的 Type3 调用列为候选。自动使用宿主标尺和 GPU 还要求面积、扫描长度、振幅和波长都满足条件。"
+    lines.extend(["", "单次 draw 和普通内置效果直接调用 Script2。绑定只为多面批绘、着色器和采样状态提供入口。"
+                  "显式调用的模糊和辉光列为条件路径，模糊范围至少 16 才会尝试原生处理，偏心放射模糊至少为 40。"
+                  "单个面直接交给宿主，显式指定相机排序时可走深度联动。空参数 obj.effect() 单列。"
+                  "显式使用 _abfield 的噪波和随机光栅采用可复现的 GPU 算法。"
                   "同一入口的回退函数定义不重复计数。绘制包含 obj、o、host 和 drawpoly_fn，_abpoly 和 render.drawpoly 计入已接。"
                   "同节有批绘、几何或提交候选的宿主绘制保守列入动态或兜底，共享库再按顶层 B 函数分段。"
                   "静态检查不能判定分支互斥、动态拼接的函数名或间接跨函数调用，不能据此推算实际帧覆盖率。"

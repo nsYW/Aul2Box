@@ -2,11 +2,11 @@
 
 ## 통합 API 빠른 시작
 
-`B.common`에서 자주 쓰는 함수 24개를, `B.api`에서 48개 그룹의 작업을 선택할 수 있습니다. 12개 그룹은 `B`에서 바로 호출할 수 있습니다. 기존 Lua 함수와 네이티브 등록 항목 316개도 그대로 사용할 수 있습니다.
+`B.common`에서 자주 쓰는 함수 24개를, `B.api`에서 48개 그룹의 작업을 선택할 수 있습니다. 12개 그룹은 `B`에서 바로 호출할 수 있습니다. 기존 Lua 함수와 네이티브 등록 항목 318개도 그대로 사용할 수 있습니다.
 
-`local B = require("aul2box")` 다음에 `local obj = B.bind(obj)`를 쓰면 현재 스크립트에서 지원하는 `draw`, `drawpoly`, `effect`, `pixelshader`, `computeshader` 호출을 플러그인에 전달합니다. `B.unbind(obj)`는 원본 객체를 반환합니다. 다른 스크립트와 호스트 VM은 그대로 유지됩니다. 지원하지 않는 인수는 원래 함수로 처리하고 일부 기록 후에는 오류를 내서 중복 그리기를 막습니다.
+한 번 그릴 때는 `obj.draw(...)`, 가벼운 효과에는 `obj.effect(...)`를 사용합니다. 일괄 처리에는 `local B = require("aul2box")` 다음에 `local obj = B.bind(obj)`를 씁니다. 두 호스트 함수는 그대로 유지되며 여러 면의 `drawpoly`와 샘플링 설정을 처리합니다. `B.unbind(obj)`로 원래 개체를 가져옵니다. 일부만 기록된 경우 중복 그리기를 막기 위해 오류가 발생합니다.
 
-바인딩 후에도 `obj.draw(...)`와 `obj.drawpoly(...)`를 그대로 호출할 수 있습니다. 카메라와 클리핑이 꺼져 있으면 그룹 변환과 뒷면 제거를 적용해 단일 개체를 프레임 버퍼에 직접 그릴 수 있습니다. 바인딩한 개체에서 샘플러(`clip`, `clamp`, `loop`, `mirror`, `dot`)를 설정합니다. 개체의 합성이 일반 모드가 아닐 때는 합성 설정의 세 번째 인수에 `"force"`를 지정하여 덮어씁니다. `obj.setoption("blend", ...)`는 프레임 버퍼에서 13가지 모드를 지원하며 임시 버퍼에서는 5가지를 더 지원합니다. 효과 체인 중간에서도 명시적으로 그릴 수 있으며 성공을 확인한 뒤에만 `draw_state`를 설정합니다. 후속 효과를 먼저 실행하려면 `obj.effect()`를 호출합니다. 분할 조각의 움직임은 `B.motion("batch", ...)`로 일괄 계산합니다. Lua의 `math` 함수는 기존 런타임에서 실행됩니다.
+여섯 개의 `vm_*` 함수는 C++20으로 구현되었으며 실행 시 AVX2 또는 SSE2를 선택합니다. 호스트가 Lua를 실행하고 라이브러리를 불러올 때 JIT 설정은 유지됩니다. 이징 일괄 계산에는 `B.motion("batch", ...)`를 사용합니다. `B.render.effect(obj, name, ...)`는 발광과 넓은 흐림에 사용합니다. 흐림 범위가 16 이상이면 네이티브 처리를 시도합니다. 중심을 옮긴 방사형 흐림은 범위가 40 이상이고 이미지 크기 조건을 만족해야 합니다.
 
 카메라가 켜지면 Mesh3D가 단일 개체의 `obj.draw`와 텍스처 또는 정점 색을 쓰는 `obj.drawpoly`를 처리합니다. 빌보드 모드 1은 수평 회전, 2는 수평과 수직 회전, 3은 모든 카메라 회전을 상쇄합니다. 이미지 한 장, 삼각형 또는 사각형 한 개에 화면 합성 모드 13개를 지원합니다. 여러 도형의 특수 합성은 정면을 향한 평면, 겹치지 않는 타일, 깊이가 서로 다른 독립 묶음을 지원합니다. 깊이가 다른 묶음은 삼각형 128개 또는 사각형 64개까지 처리합니다. 투영 범위가 겹치지 않는 삼각형은 한 번에 그리고 나머지는 GPU가 픽셀마다 정렬합니다. 카메라를 회전해도 같은 평면에 놓인 일반 미디어는 레이어 번호가 클수록 앞에 그립니다. 같은 레이어에서는 나중에 그린 이미지가 앞에 옵니다. 깊이가 다르면 더 가까운 이미지가 앞에 옵니다. 중첩 그룹에서 분할된 이미지의 순서를 확정할 수 없으면 호스트가 처리합니다. 같은 평면에서 겹치는 부분의 색상은 호스트와 다를 수 있습니다.
 
@@ -64,7 +64,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.color` / `B.color` | `from_hex`, `to_hex`, `mix`, `delta`, `kelvin`, `lab`, `lch`, `srgb_to_linear`, `linear_to_srgb`, `rgb_to_oklab`, `oklab_to_rgb`, `rgb_to_oklch`, `oklch_to_rgb`, `rgb_to_jzazbz`, `jzazbz_to_rgb`, `ciede2000`, `transfer` |
 | `B.api.noise` / `B.noise` | `texture`, `simplex2`, `simplex3`, `curl2`, `curl3`, `fbm`, `ridged2`, `ridged3`, `worley`, `blue_noise_2d`, `curl_noise_2d`, `curl_noise_3d`, `curl_noise_3d_batch`, `gabor_noise`, `perlin_worley`, `phasor_noise`, `simplex2s_2d`, `simplex2s_2d_batch`, `simplex2s_3d`, `simplex2s_3d_batch`, `simplex2s_4d`, `turb_jordan`, `turb_swiss`, `worley_smin` |
 | `B.api.motion` / `B.motion` | `ease`, `preset`, `bezier`, `time`, `remaining`, `publish`, `slot`, `delay`, `cubic_bezier`, `bezier_lut`, `batch` |
-| `B.api.particle` / `B.particle` | `register`, `plexus`, `links`, `flight`, `boids_batch`, `integrate`, `create`, `emit`, `field`, `clear_fields`, `collider`, `step`, `boids`, `sph`, `ribbons`, `sort`, `stats`, `hash`, `render`, `prepare`, `prepare_clouds`, `prepare_fire_smoke` |
+| `B.api.particle` / `B.particle` | `register`, `plexus`, `animation`, `links`, `flight`, `boids_batch`, `integrate`, `create`, `emit`, `field`, `clear_fields`, `collider`, `step`, `boids`, `sph`, `ribbons`, `sort`, `stats`, `hash`, `render`, `prepare`, `prepare_clouds`, `prepare_fire_smoke` |
 | `B.api.physics` / `B.physics` | `create`, `body`, `plane`, `joint`, `step`, `bodies`, `raycast`, `destroy` |
 | `B.api.scene` / `B.scene` | `create`, `light`, `mesh`, `primitive`, `camera`, `render`, `camera_view`, `draw`, `host_view` |
 | `B.api.material` / `B.material` | `set`, `bake`, `ibl`, `brdf` |
@@ -98,7 +98,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.fluid` | `create`, `inject`, `obstacle`, `step`, `export`, `stats`, `helmholtz`, `vortex`, `frame`, `prepare`, `gpu`, `reaction` |
 | `B.api.mpm` | `create`, `image`, `rect`, `clear`, `info`, `render`, `step`, `prepare` |
 | `B.api.xpbd` | `create`, `cloth`, `rigid`, `soft`, `fracture`, `vertices`, `body`, `hash`, `step` |
-| `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `prepare_spectrum`, `prepare_chain`, `prepare_quads`, `prepare_shader`, `prepare_builtin`, `clear_vram` |
+| `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `prepare_spectrum`, `prepare_chain`, `prepare_quads`, `prepare_shader`, `prepare_builtin`, `lens_preset`, `clear_vram` |
 | `B.api.smart` | `inspect`, `prepare_anime4k`, `prepare_denoise`, `prepare_depth_relight`, `prepare_frame_interp`, `prepare_inpaint`, `prepare_matting` |
 | `B.api.fast` | `prepare_anime4k`, `prepare_cas`, `prepare_glow`, `prepare_outline`, `prepare_noise_grain`, `prepare_oklab_key` |
 | `B.api.metrics` | `histogram`, `stats`, `read`, `prepare`, `purge`, `time`, `alert`, `record` |
@@ -119,7 +119,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 > 1. **`Script/aul2box.lua`**(`local B = require("aul2box")`): **25개 섹션 · 271개 최상위 심볼**(`B.opt` / `B.pga` / `B.mpm` / `B.bus` / `B.caps` / `B.harmony` / `B.utf8` / `B.time` / `B.poly` 및 신규 2D 수학 · 베지에 · SDF · 분광 혼색 · 레이아웃 · 네이티브 연동 `B.vec2` / `B.mat2d` / `B.mat3` / `B.aabb2`·`B.obb2`·`B.rect` / `B.bezier2` / `B.hobby_curve` / `B.sdf` / `B.mixbox` / `B.oklch_gamut_clip` / `B.blend2d` / `B.layout2d` / `B.geom2d_extra` / `B.phys2d`)
 > 2. **`Script/aul2box_core.mod2`**(`obj.module("aul2box_core")`): C++20 / AVX2 네이티브 익스포트 전체 **220**개 함수
 > 3. **`Script/@Aul2Box_Shader.anm2`**: `--hidemenu` 전체 **12섹션 / 73개 HLSL 5.0 셰이더**(신규 `@SDF_IQ2D` 6개 포함) 및 `cbuffer constant0` float별 레이아웃
-> 4. **9종 네이티브 `.aux2` 플러그인**: `obj.module(...)` 전체 **96**개 Lua 브리지 · `::Dispatch` 제로 카피 호출 · **`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0** 및 **`d3d11_state_guard.hpp`**
+> 4. **9종 네이티브 `.aux2` 플러그인**: `obj.module(...)` 전체 **97**개 Lua 브리지 · `::Dispatch` 제로 카피 호출 · **`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0** 및 **`d3d11_state_guard.hpp`**
 
 ---
 
@@ -140,7 +140,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
   - [1.12 2D 수학 · 베지에 · IQ SDF · 분광 혼색 · 자동 레이아웃 · 확장 2D 기하 및 네이티브 연동](#112-2d-수학--베지에--iq-sdf--분광-혼색--자동-레이아웃--확장-2d-기하-및-네이티브-연동)
 - [Section 2 — `obj.module("aul2box_core")` 전체 220개 C++20/AVX2 네이티브 함수](#section-2--objmoduleaul2box_core-전체-220개-c20avx2-네이티브-함수)
 - [Section 3 — `@Aul2Box_Shader.anm2` 전체 73개 HLSL 5.0 셰이더 명세](#section-3--aul2box_shaderanm2-전체-73개-hlsl-50-셰이더-명세)
-- [Section 4 — 9종 `.aux2` Lua 브리지(96개 익스포트), `aul2box_bus.hpp` v2.0 및 `D3D11StateGuard`](#section-4--9종-aux2-lua-브리지96개-익스포트-aul2box_bushpp-v20-및-d3d11stateguard)
+- [Section 4 — 9종 `.aux2` Lua 브리지(97개 익스포트), `aul2box_bus.hpp` v2.0 및 `D3D11StateGuard`](#section-4--9종-aux2-lua-브리지97개-익스포트-aul2box_bushpp-v20-및-d3d11stateguard)
 
 ---
 
@@ -785,7 +785,7 @@ obj.pixelshader("entry@Section@Aul2Box_Shader", dst, resources, constants, blend
 
 ---
 
-## Section 4 — 9종 `.aux2` Lua 브리지(96개 익스포트), `aul2box_bus.hpp` v2.0 및 `D3D11StateGuard`
+## Section 4 — 9종 `.aux2` Lua 브리지(97개 익스포트), `aul2box_bus.hpp` v2.0 및 `D3D11StateGuard`
 
 ### 4.1 2단계 제로 카피 디스패치 패턴(`::Dispatch`)
 
@@ -801,17 +801,21 @@ if mod then
 end
 ```
 
-### 4.2 9종 `.aux2` 플러그인 Lua 익스포트 전체 목록(총 96개)
+### 4.2 9종 `.aux2` 플러그인 Lua 익스포트 전체 목록(총 97개)
 
 GPU 모듈 8개에 `dispatch_status(token)`이 추가되었습니다. `obj.effect` 직후 조회합니다. 0은 알 수 없음, 1은 제출됨, 2는 실행 안 됨, 3은 일부 쓰기 가능성이 있으므로 재적용하지 마세요. GfxCore_GPU의 `fluid_frame(id, width, height, paired, multigrid=false)`는 마지막 계산 프레임을 반환하며 초기값은 −1입니다.
 
+`B.particle("animation", path)`는 `GfxCore_GPU.particle_animation(path)`를 호출합니다. 크기가 32 KiB 이하인 로컬 일반 파일(`.anm`, `.anm2`, `.txt`)의 절대 경로를 지정하세요. 반환값에는 수치 변환식, 섹션 구분 기호와 매개변수 기본값이 포함됩니다. 입력이 거부되면 빈 문자열을 반환합니다. 입자 스크립트는 사용자 코드를 실행하지 않고 수식을 해석합니다.
+
+`B.api.gpu("lens_preset", path)` / `GfxCore_GPU.lens_preset(path)` 로컬 OFP v3 또는 AULENS 1 파일을 읽습니다. 첫 값은 성공 여부(1 또는 0)이며 표시되는 요소마다 숫자 32개가 이어집니다.
+
 1. **`obj.module("PerfOpt")`(17개 · `PerfOpt::Dispatch`)**: `qpc_us`, `record_metric`, `record_alert`, `get_metrics`, `prepare_fast_blur`, `prepare_fast_glow`, `prepare_fast_outline`, `prepare_anime4k`, `prepare_cas`, `prepare_oklab_key`, `prepare_noise_grain`, `prepare_stats`, `get_last_stats`, `get_last_histogram`, `purge_caches`, `get_capabilities`.
 2. **`obj.module("CompKit")`(14개 · `CompKit::Dispatch`, 테이블/위치 인자 겸용)**: `prepare_rsmb`(McGuire 타일 최대 속도 RSMB), `prepare_retime_mosh`(양방향 광류 보간/Datamosh), `prepare_svgf`, `prepare_ibk_key`, `prepare_bezier_roto`(다중 스플라인 베지에 Roto), `prepare_planar_track`(4점 평면 호모그래피 추적), `prepare_optical_flares`, `prepare_z_defocus`(Depth-Peel Z-Defocus), `prepare_stabilizer`, `prepare_smartvector_uv`, `prepare_laplacian_blend`, `clear_cache`, `get_capabilities`.
-3. **`obj.module("GfxCore_GPU")`(17개 · `GfxCore::Dispatch`)**: `prepare_radiance_cascades`, `prepare_fluid_step`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_jfa_sdf`, `prepare_lut3d`, `prepare_agx_spectral`, `set_lut3d(slot, size, float_array)`, `clear_vram_cache`, `get_capabilities`.
+3. **`obj.module("GfxCore_GPU")`(19개 · `GfxCore::Dispatch`)**: `prepare_radiance_cascades`, `prepare_fluid_step`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_jfa_sdf`, `prepare_lut3d`, `prepare_agx_spectral`, `set_lut3d(slot, size, float_array)`, `clear_vram_cache`, `get_capabilities`.
 
 `prepare_builtin(kind, a, b, ...) → token`
 
-스크립트에서는 `B.render.effect(obj, name, ...)`를 사용합니다. 모드 0은 투명 여백을 대칭으로 추가하고 모드 1은 대칭으로 자릅니다. a와 b는 가로와 세로 한쪽 여백의 정수 픽셀 수입니다. 모드 2는 RGB24와 휘도 유지 여부(0 또는 1), 모드 3은 밝기(0–200)와 0, 모드 4는 같은 값의 휘도와 채도(0–200)를 받습니다.
+다음은 저수준 API의 모드 번호입니다. 모드 0은 투명 여백을 대칭으로 추가하고 모드 1은 대칭으로 자릅니다. a와 b는 가로와 세로 한쪽 여백의 정수 픽셀 수입니다. 모드 2는 RGB24와 휘도 유지 여부(0 또는 1), 모드 3은 밝기(0–200)와 0, 모드 4는 같은 값의 휘도와 채도(0–200)를 받습니다.
 
 5/6은 확장 또는 크기 고정 흐림, 7/8은 중심 Y 또는 각도에 따른 사선 자르기, 9는 경계 흐림, 10은 모자이크, 11–16은 색상 이동, 17은 방향 흐림, 18은 상하 반사, 19는 중앙 원형 마스크, 20은 극좌표 변환, 21은 중앙 방사형 흐림입니다. 원형 마스크는 호스트에서 그린 원을 사용합니다. `prepare_quads`의 13은 변환한 이미지 한 장을 임시 버퍼에 그립니다. 20개 값의 기존 행에는 픽셀 UV를, 5개 값의 정점에는 정규화 UV를 사용합니다.
 
@@ -832,6 +836,10 @@ gfx.prepare_builtin(26, wavelength, height, speed, centerX, centerY, obj.time)
 `B.render.sprites(obj, vertices, alpha)`는 같은 텍스처를 쓰는 사각형 1–4096개와 전체 또는 개별 불투명도를 순서대로 처리합니다. 일반 혼합의 `tempbuffer`에서 컬링과 빌보드를 끄고 사용합니다. 모드 9의 정점 형식은 `x,y,z,u,v,alpha`입니다. `get_capabilities()`의 `sprite_draws`와 `sprite_fallbacks`로 GPU 제출과 호스트 그리기를 구분합니다.
 
 일반 오프스크린 다각형은 `B.render.drawpoly(obj, vertices, arity, alpha)`로 한 번에 최대 16384개 정점을 처리합니다. 모드 10과 11은 색상이 있는 사각형과 삼각형을 각각 처리하며 정점은 `x,y,z,r,g,b,a` 순서의 비선곱 RGB 값입니다. 모드 12는 모드 9와 같은 형식의 텍스처 삼각형입니다. SDK 그리기를 시험하려면 `prepare_quads`의 다섯 번째 인수를 1로 설정합니다.
+
+프레임 버퍼에 같은 도형을 반복해서 그릴 때는 `B.render.instances(obj, face, xyz, alpha)`를 사용합니다. `face`에 `{x,y,z,u,v}` 또는 `{x,y,z,r,g,b,a}` 형식의 로컬 정점 3개 또는 4개를 넣고 이동량을 `{x1,y1,z1,x2,y2,z2,...}` 순으로 나열합니다. 한 번에 삼각형 21,845개 또는 사각형 4,096개까지 처리합니다. 불투명도 기본값은 1입니다. `false`를 반환하면 일반 그리기를 사용하세요.
+
+`B.render.drawpoly(obj, vertices, arity, alpha, order)`는 같은 평면의 도형을 기본적으로 제출 순서대로 그립니다. `"camera"`를 지정하면 Z 값이 같고 특수 혼합을 사용하는 여러 면의 첫 배치를 SDK 카메라 대기열로 보냅니다. 기본 샘플링을 사용하고 컬링과 빌보드를 꺼야 합니다. 겹친 면의 순서는 시점에 따라 바뀔 수 있습니다.
 
 `prepare_shader(name, target, sources, constants, sampler, x, y, z) → token`
 

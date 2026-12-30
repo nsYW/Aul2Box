@@ -79,7 +79,10 @@ bool capture(OUTPUT_INFO* o) {
         return false;
     File pixels(open_file(o->savefile,L"wb"),&std::fclose);
     if (!pixels) return false;
-    const size_t size=size_t(o->w)*o->h*3;
+    const bool half=scene_test && GetEnvironmentVariableW(L"AUL2_QA_HF64",nullptr,0)!=0;
+    const DWORD format=half ? MAKEFOURCC('H','F','6','4') : BI_RGB;
+    const size_t size=size_t(o->w)*o->h*(half ? 8 : 3);
+    log("hf64",half);
     auto initial=scene_test?stats():GfxCoreRenderStatsV1{};
     LARGE_INTEGER freq{},elapsed{};
     QueryPerformanceFrequency(&freq);
@@ -87,7 +90,7 @@ bool capture(OUTPUT_INFO* o) {
         if(o->func_is_abort()) return false;
         LARGE_INTEGER t0{},t1{};
         if (scene_test) QueryPerformanceCounter(&t0);
-        const void* p=o->func_get_video(i,BI_RGB);
+        const void* p=o->func_get_video(i,format);
         if (scene_test) {
             QueryPerformanceCounter(&t1);
             elapsed.QuadPart+=t1.QuadPart-t0.QuadPart;

@@ -31,6 +31,9 @@ local function run_matrix()
         if routes[k].clear_cache then native_call(k,"clear_cache") end
     end
     native_call("gfx","fluid_frame",1,640,360,false,false)
+    local transform=native_call("gfx","particle_animation",path("粒子アニメ이션.txt"))
+    assert(transform:find("obj.oy =",1,true))
+    if edge then assert(native_call("gfx","particle_animation",path("oversize.txt"))=="") end
     native_call("gfx","clear_vram_cache")
     local function dispatch(name,...)
         local id=native_call("gfx",name,...)

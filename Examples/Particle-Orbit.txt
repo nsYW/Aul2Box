@@ -1,0 +1,8 @@
+-- For Particle Body > Combine here > Animation file.
+-- Seeded radius and phase stay with each particle, including after a seek.
+local radius = rand(15, 55, 1) * (1 - u)
+local theta = rand(0, 2 * math.pi, 2) + 4 * math.pi * time
+obj.ox = obj.ox + radius * math.cos(theta)
+obj.oy = obj.oy + radius * math.sin(theta)
+obj.rz = obj.rz + 90 * time
+obj.zoom = obj.zoom * (1 + 0.2 * math.sin(theta))

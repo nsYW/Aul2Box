@@ -78,7 +78,8 @@ bool draw_script_polys(FILTER_PROC_VIDEO* v,const GpuCommand& cmd) {
         if (bool(cmd.colors)==bool(cmd.quads)) return false;
         using Draw=bool(*)(FILTER_PROC_VIDEO*,int64_t,unsigned,unsigned,const void*,unsigned,unsigned) noexcept;
         auto draw=aul2box_bus::resolve_symbol<Draw>(aul2box_bus::kModMesh3D,"Mesh3D_DrawScriptCameraV1");
-        unsigned flags=(cmd.force_blend ? 1u : 0u)|(cmd.continuation ? 2u : 0u)|(cmd.sprite_billboard<<5);
+        unsigned flags=(cmd.force_blend ? 1u : 0u)|(cmd.continuation ? 2u : 0u)|(cmd.sprite_billboard<<5)|
+                       (cmd.camera_order ? 128u : 0u);
         const void* data=nullptr;
         unsigned count=0;
         if (!cmd.image || cmd.sprite_cull || cmd.sprite_sampler>1) {

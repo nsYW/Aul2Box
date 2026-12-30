@@ -1,5 +1,5 @@
 #include "aul2box_common.hpp"
-#include "fixed_lua_vm.hpp"
+#include "numeric_batches.hpp"
 
 namespace sgfx {
 
@@ -285,10 +285,10 @@ void mod_info(SCRIPT_MODULE_PARAM* p) {
         static_cast<double>(g_total_ram_bytes.load(std::memory_order_acquire)),
         static_cast<double>(g_ram_budget_bytes.load(std::memory_order_acquire)),
         static_cast<double>(g_handles.live_count()),
-        static_cast<double>(fixed_vm::states.load(std::memory_order_relaxed)),
-        static_cast<double>(fixed_vm::batches.load(std::memory_order_relaxed)),
-        static_cast<double>(fixed_vm::samples.load(std::memory_order_relaxed)),
-        static_cast<double>(fixed_vm::fallbacks.load(std::memory_order_relaxed))
+        0.0, // vm_states is reserved for older callers
+        static_cast<double>(numeric::batches.load(std::memory_order_relaxed)),
+        static_cast<double>(numeric::samples.load(std::memory_order_relaxed)),
+        static_cast<double>(numeric::fallbacks.load(std::memory_order_relaxed))
     };
     static_assert(std::size(keys) == std::size(vals));
     p->push_result_table_double(keys, vals, static_cast<int>(std::size(keys)));
@@ -646,7 +646,7 @@ bool InitializePlugin(DWORD version) {
 
         uint32_t workers = std::clamp<uint32_t>(sgfx::g_cpu.hw_threads, 1u, 16u);
         sgfx::g_pool.start(workers);
-        sgfx::fixed_vm::start();
+        sgfx::numeric::reset();
 
         sgfx::log_info(sgfx::g_cpu.avx2 && sgfx::g_cpu.fma3
             ? L"[aul2box_core] Initialized (Runtime SIMD: AVX2+FMA3 active, SSE2 fallback ready)"
@@ -659,7 +659,6 @@ bool InitializePlugin(DWORD version) {
 
 void UninitializePlugin() {
     try {
-        sgfx::fixed_vm::stop();
         sgfx::g_pool.stop();
         sgfx::g_handles.purge();
         sgfx::shutdown_typo_subsystem();

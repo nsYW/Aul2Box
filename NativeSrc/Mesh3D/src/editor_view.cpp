@@ -182,7 +182,7 @@ static bool recover_view(const XMFLOAT4 (&points)[6], FXMMATRIX local_to_world,
         const auto base=camera::look_at(pos,pos+XMVectorSet(0,sign,0,0));
         XMStoreFloat4x4(&result.matrix,camera::roll(base,req.editor_roll_deg));
         XMStoreFloat3(&result.eye,pos);
-        result.focal_px=1024.f;
+        result.focal_px=req.focal_px>0.f ? req.focal_px : 1024.f;
         return true;
     }
     XMMATRIX columns;

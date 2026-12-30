@@ -24,7 +24,7 @@ uint readProjected(float2 center, out Layer item) {
         if (!coverage) return 0;
     }
     float z;
-    item.rgba=projected_sample(planeImage,planeClamp,float2(pixel)+0.5,center,
+    item.rgba=projected_sample(planeImage,planeClamp,float2(pixel)+0.5+float2(planeU2.w,planeV2.w),center,
         planeU.xyz,planeV.xyz,planeZ.xyz,planeU2.xyz,planeV2.xyz,planeZ2.xyz,
         rectDims.xy,rectPose.w,rectPose.z==0,z);
     if (item.rgba.a<=0) return 0;

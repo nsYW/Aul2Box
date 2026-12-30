@@ -3,6 +3,7 @@
 #include "scene_types.hpp"
 #include "media_depth.hpp"
 #include <d3d11_1.h>
+#include <memory>
 #include "editor_orbit.hpp"
 #include "scene_trace.hpp"
 #include "vmd_loader.hpp"
@@ -14,7 +15,15 @@ namespace mesh3d {
 
 class GpuRenderer {
 public:
-    ID3D11ShaderResourceView* acquire_depth(ID3D11Device*, const Aul2RenderStamp*, Aul2DepthInfo*) const;
+    ID3D11ShaderResourceView* acquire_depth(ID3D11Device*, const Aul2RenderStamp*, Aul2DepthInfo*, uintptr_t camera=0) const;
+    struct DepthCameraView {
+        float eye[3]{};
+        float forward[3]{};
+        float up[3]{};
+        float focal_px = 0.f;
+        bool  editing  = false;
+    };
+    bool query_depth_camera(const Aul2RenderStamp& wanted, DepthCameraView& out) const noexcept;
 
     GpuRenderer() = default;
     ~GpuRenderer() = default; // shutdown() MUST be called explicitly in UninitializePlugin()!
@@ -77,6 +86,8 @@ public:
 
 private:
     Aul2RenderStamp m_depth_stamp{};
+    uintptr_t m_depth_camera=0;
+    DepthCameraView m_depth_view{};
     Aul2SceneLighting m_scene_light{};
     struct ScenePass {
         Aul2RenderStamp stamp{};
@@ -97,7 +108,9 @@ private:
         bool ordered_media=false;
         bool standalone_media=false;
         bool direct_planes=false;
+        bool standalone_batch=false;
         bool signed_media=false;
+        bool lit=false; // This camera pass owns or inherits a valid environment.
         uint64_t plane_limit=0;
         D3D11_RECT saved_region{};
         bool follows_plane(const RenderRequest& req) const {
@@ -195,6 +208,7 @@ private:
     static std::wstring canonical_key_w(const std::wstring& path);
 
     bool ensure_device_locked(ID3D11Device* dev);
+    bool ensure_model_pipeline_locked();
     void release_device_resources_locked();
     void release_rt_resources_locked();
     void release_ibl_resources_locked();
@@ -329,7 +343,7 @@ private:
     uint64_t                                          m_ibl_bytes      = 0;
 
     bool m_empty_plane_aovs=false;
-    bool m_plane_primed=false;
+    bool m_plane_primed=false, m_pair_primed=false;
     // Render targets & resolved AOV / XeGTAO buffers
     uint32_t m_rt_width     = 0;
     uint32_t m_rt_height    = 0;
@@ -340,13 +354,22 @@ private:
         bool reserved_planes=false;
         bool only_fused=false;
         uint32_t used=0, plane_samples=0;
+        uint32_t pending_clip_blend=0;
+        int pending_clip_layer=-1;
         uint64_t plane_max_nodes=0;
         MediaOrder order;
         float plane_nearest=0;
         D3D11_RECT plane_union{};
-        Microsoft::WRL::ComPtr<ID3D11PixelShader> gather, composite, planes;
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> gather, composite, planes, plane_pair, script_resolve;
         Microsoft::WRL::ComPtr<ID3D11ComputeShader> rewind;
-        Microsoft::WRL::ComPtr<ID3D11Buffer> heads, nodes, constants, count, rectangle;
+        Microsoft::WRL::ComPtr<ID3D11Buffer> heads, nodes, constants, count, rectangle, layer_ranges;
+        struct PlaneSlot {
+            unsigned char params[272]{};
+            Microsoft::WRL::ComPtr<ID3D11Buffer> buffer;
+            bool ready=false;
+        };
+        static constexpr UINT slot_count=64;
+        std::unique_ptr<PlaneSlot[]> slots;
         Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> uav[2];
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv[2];
         uint32_t capacity=0, pixels=0;

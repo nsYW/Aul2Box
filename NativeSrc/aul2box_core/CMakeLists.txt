@@ -7,34 +7,10 @@ add_library(aul2box_core SHARED
     src/exports.def
 )
 
-# Embed reviewed numerical sections, never a script path or source supplied by
-# the project. The host fallback and private states compile the same formulas.
-set(vm_library "${CMAKE_CURRENT_SOURCE_DIR}/../../Script/aul2box.lua")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${vm_library}")
-file(READ "${vm_library}" vm_library_source)
-foreach(part IN ITEMS spring bezier curves preset phase)
-    set(begin_marker "-- vm-begin ${part}")
-    set(end_marker "-- vm-end ${part}")
-    string(FIND "${vm_library_source}" "${begin_marker}" begin_at)
-    string(FIND "${vm_library_source}" "${end_marker}" end_at)
-    string(FIND "${vm_library_source}" "${begin_marker}" last_begin REVERSE)
-    string(FIND "${vm_library_source}" "${end_marker}" last_end REVERSE)
-    if(begin_at LESS 0 OR end_at LESS_EQUAL begin_at OR
-       NOT begin_at EQUAL last_begin OR NOT end_at EQUAL last_end)
-        message(FATAL_ERROR "Expected exactly one marked VM section for ${part}")
-    endif()
-    math(EXPR size "${end_at} - ${begin_at}")
-    string(SUBSTRING "${vm_library_source}" ${begin_at} ${size} vm_${part})
-    if(vm_${part} MATCHES [=[\)AUL2VM"]=])
-        message(FATAL_ERROR "Reserved C++ delimiter in VM section ${part}")
-    endif()
-endforeach()
-configure_file(src/motion_vm.hpp.in motion_vm.hpp @ONLY)
-target_include_directories(aul2box_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-set_property(SOURCE src/main.cpp APPEND PROPERTY OBJECT_DEPENDS
-    "${CMAKE_CURRENT_BINARY_DIR}/motion_vm.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/fixed_lua_vm.hpp")
-unset(vm_library_source)
+# Both translation units consume the same kernel definitions. Track these
+# explicitly even when localized /showIncludes output is unavailable to Ninja.
+set_property(SOURCE src/numeric.cpp src/numeric_avx2.cpp APPEND PROPERTY OBJECT_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/numeric_impl.inl;${CMAKE_CURRENT_SOURCE_DIR}/src/numeric_batches.hpp")
 
 # Strictly isolate AVX2+FMA3 code generation to runtime-dispatched *_avx2.cpp TUs
 if(AUL2_CORE_AVX2)

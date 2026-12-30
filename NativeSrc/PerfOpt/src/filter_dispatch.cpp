@@ -256,7 +256,19 @@ FILTER_ITEM_SELECT::ITEM g_noise_mode_opts[] = {
     { L"OpenSimplex2S fBm Overlay", 1 },
     { L"OpenSimplex2S fBm Replace", 2 },
     { L"Worley Cellular",           3 },
+    { L"Fractal Noise",             4 },
     { nullptr,                      0 }
+};
+
+FILTER_ITEM_SELECT::ITEM g_fractal_kinds[] = {
+    { L"Simplex", 0 }, { L"Perlin", 1 }, { L"Smooth Value", 2 },
+    { L"Ridged", 3 }, { L"Turbulence", 4 }, { L"Cell Distance", 5 },
+    { L"Cell Edges", 6 }, { L"Domain Warp", 7 }, { L"Curl Flow", 8 },
+    { nullptr, 0 }
+};
+FILTER_ITEM_SELECT::ITEM g_fractal_outputs[] = {
+    { L"Generate Texture", 0 }, { L"Overlay Noise", 1 },
+    { L"Luma Mask", 2 }, { L"Threshold Mask", 3 }, { nullptr, 0 }
 };
 
 FILTER_ITEM_SELECT g_noise_mode     = { L"Mode",     0,    g_noise_mode_opts   };
@@ -266,10 +278,43 @@ FILTER_ITEM_TRACK  g_noise_octaves  = { L"Octaves",  4.0,  1.0,  6.0,    1.0   }
 FILTER_ITEM_TRACK  g_noise_speed    = { L"Speed",    1.0,  0.0,  10.0,   0.05  };
 FILTER_ITEM_TRACK  g_noise_chroma   = { L"Chroma",   0.25, 0.0,  1.0,    0.01  };
 FILTER_ITEM_TRACK  g_noise_seed     = { L"Seed",     0.0,  0.0,  10000.0,1.0   };
+FILTER_ITEM_GROUP  g_fractal_group  = { L"Fractal Settings", true };
+FILTER_ITEM_SELECT g_noise_kind     = { L"Noise Type", 0, g_fractal_kinds };
+FILTER_ITEM_SELECT g_noise_output   = { L"Noise Output", 0, g_fractal_outputs };
+FILTER_ITEM_TRACK  g_noise_mix      = { L"Mix", 1.0, 0.0, 1.0, 0.01 };
+FILTER_ITEM_TRACK  g_noise_rough    = { L"Roughness", 0.5, 0.0, 1.0, 0.01 };
+FILTER_ITEM_TRACK  g_noise_evolve   = { L"Evolution (deg)", 0.0, -36000.0, 36000.0, 0.1 };
+FILTER_ITEM_TRACK  g_noise_loop     = { L"Loop Frames", 0.0, 0.0, 100000.0, 1.0 };
+FILTER_ITEM_TRACK  g_noise_stretch  = { L"Stretch X", 1.0, 0.125, 8.0, 0.005 };
+FILTER_ITEM_TRACK  g_noise_x        = { L"Offset X (px)", 0.0, -16384.0, 16384.0, 0.1 };
+FILTER_ITEM_TRACK  g_noise_y        = { L"Offset Y (px)", 0.0, -16384.0, 16384.0, 0.1 };
+FILTER_ITEM_TRACK  g_noise_contrast = { L"Contrast", 1.0, 0.0, 8.0, 0.01 };
+FILTER_ITEM_TRACK  g_noise_thresh   = { L"Mask Threshold", 0.5, 0.0, 1.0, 0.001 };
+FILTER_ITEM_TRACK  g_noise_softness = { L"Mask Feather", 0.0, 0.0, 1.0, 0.001 };
+FILTER_ITEM_CHECK  g_noise_invert   = { L"Invert Noise", false };
+FILTER_ITEM_GROUP  g_fractal_end    = { L"", true };
+
+using HideOp = FILTER_ITEM_HIDE_RULE::OPERATOR;
+FILTER_ITEM_HIDE_RULE g_noise_hide[] = {
+    { L"Fractal Settings", L"Mode", HideOp::NOT_EQUAL, 4 },
+    { L"Strength", L"Mode", HideOp::EQUAL, 4 },
+    { L"Scale", L"Mode", HideOp::EQUAL, 0 },
+    { L"Octaves", L"Mode", HideOp::EQUAL, 0 },
+    { L"Octaves", L"Mode", HideOp::EQUAL, 3 },
+    { L"Speed", L"Mode", HideOp::EQUAL, 0 },
+    { L"Chroma", L"Mode", HideOp::GREATER, 2 },
+    { L"Mask Threshold", L"Noise Output", HideOp::NOT_EQUAL, 3 },
+    { L"Mask Feather", L"Noise Output", HideOp::NOT_EQUAL, 3 }
+};
 
 void* g_noise_items[] = {
     &g_noise_mode, &g_noise_strength, &g_noise_scale, &g_noise_octaves,
-    &g_noise_speed, &g_noise_chroma, &g_noise_seed, nullptr
+    &g_noise_speed, &g_noise_chroma, &g_noise_seed,
+    &g_fractal_group, &g_noise_kind, &g_noise_output, &g_noise_mix, &g_noise_rough,
+    &g_noise_evolve, &g_noise_loop, &g_noise_stretch, &g_noise_x, &g_noise_y,
+    &g_noise_contrast, &g_noise_thresh, &g_noise_softness, &g_noise_invert, &g_fractal_end,
+    &g_noise_hide[0], &g_noise_hide[1], &g_noise_hide[2], &g_noise_hide[3], &g_noise_hide[4],
+    &g_noise_hide[5], &g_noise_hide[6], &g_noise_hide[7], &g_noise_hide[8], nullptr
 };
 
 bool proc_video_noise_grain(FILTER_PROC_VIDEO* video) {
@@ -280,13 +325,29 @@ bool proc_video_noise_grain(FILTER_PROC_VIDEO* video) {
 
     OptGpuCommand cmd{};
     cmd.op             = OptOp::NoiseGrain;
-    cmd.noise.mode     = clamp_i(g_noise_mode.value, 0, 3);
+    cmd.noise.mode     = clamp_i(g_noise_mode.value, 0, 4);
     cmd.noise.strength = safe_finite_f(g_noise_strength.value, 0.08f);
     cmd.noise.scale    = safe_finite_f(g_noise_scale.value, 32.0f);
     cmd.noise.octaves  = clamp_i(static_cast<int>(std::llround(safe_finite(g_noise_octaves.value, 4.0))), 1, 6);
     cmd.noise.speed    = safe_finite_f(g_noise_speed.value, 1.0f);
     cmd.noise.chroma   = safe_finite_f(g_noise_chroma.value, 0.25f);
     cmd.noise.seed     = static_cast<int>(std::llround(safe_finite(g_noise_seed.value, 0.0)));
+    if (cmd.noise.mode == 4) {
+        auto& n = cmd.noise;
+        n.kind        = g_noise_kind.value;
+        n.output      = g_noise_output.value;
+        n.strength    = safe_finite_f(g_noise_mix.value, 1.0f);
+        n.roughness   = safe_finite_f(g_noise_rough.value, n.roughness);
+        n.evolution   = safe_finite_f(g_noise_evolve.value, n.evolution);
+        n.loop_frames = static_cast<int>(std::llround(safe_finite(g_noise_loop.value, 0.0)));
+        n.stretch     = safe_finite_f(g_noise_stretch.value, n.stretch);
+        n.offset_x    = safe_finite_f(g_noise_x.value, n.offset_x);
+        n.offset_y    = safe_finite_f(g_noise_y.value, n.offset_y);
+        n.contrast    = safe_finite_f(g_noise_contrast.value, n.contrast);
+        n.threshold   = safe_finite_f(g_noise_thresh.value, n.threshold);
+        n.softness    = safe_finite_f(g_noise_softness.value, n.softness);
+        n.invert      = g_noise_invert.value;
+    }
 
     g_gpu_engine->execute_command(tex, video->object ? video->object->frame : 0, cmd);
     return true;

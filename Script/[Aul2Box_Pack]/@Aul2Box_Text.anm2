@@ -833,7 +833,7 @@ return B.text_anim(obj, {
 --information:Aul2Box 文字アニメーション（登場・配置・ビート・グリッチ）
 --label:Aul2Box\文字演出
 --require:2003500
---select@ta_cat:カテゴリ=0,定番登場=0,拡張演出=1,自由配置・円形=2,追加効果のみ=3
+--select@ta_cat:カテゴリ=0,定番登場=0,拡張演出=1,自由配置・円形=2,追加効果のみ=3,収束ズーム=4,位置関数を公開=5,収束ズーム（不透明度を置換）=6
 --group@grp_c0_main:定番設定,true
 --hide@grp_c0_main:ta_cat~=0
 --select@preset:定番種別=0,弾み登場=0,滑幕登場=1,落下弾み=2,飛散収束=3,螺旋登場=4,タイプ風=5,変換出現=6,文字化解=7,文字入替=8,波揺れ=9,円弧配置=10,乱数配置=11,切抜枠=12,蛍光線=13,歌詞掃引=14,縦ロール=15,自動背景=16,3D反転=17,バネ連鎖=18,ズーム暈=19,回転停止=20,字間収束=21,吊紐揺れ=22,3D空間波=23,横ロール=24,自在補間=25,打鍵演出=26
@@ -1055,11 +1055,11 @@ return B.text_anim(obj, {
 --hide@grp_tx_com:ta_cat~=1
 --select@tx_mode:拡張種別=0,分裂登場=0,陰陽玉=1,乱数文字=2,ぽよよん=3,起き上がり=4,数珠つなぎ=5,移動軌跡=6,指定順=7,行登場=8,片軸ぼかし=9
 --hide@tx_mode:ta_cat~=1
---track@tx_dur:所要秒,-5,5,0.55,0.01
+--track@tx_dur:所要秒,-5,5,0.55,0.001
 --hide@tx_dur:ta_cat~=1
 --hide@tx_dur:tx_mode==5
 --hide@tx_dur:tx_mode==6
---track@tx_step:間隔秒,0,5,0.08,0.01
+--track@tx_step:間隔秒,0,5,0.08,0.001
 --hide@tx_step:ta_cat~=1
 --hide@tx_step:tx_mode==5
 --hide@tx_step:tx_mode==6
@@ -1105,30 +1105,43 @@ return B.text_anim(obj, {
 --track@tx_rn_f:切替間隔,1,30,3,1
 --hide@tx_rn_f:ta_cat~=1
 --hide@tx_rn_f:tx_mode~=2
---track@tx_rn_dy:出現Y,-600,600,32,1
+--track@tx_rn_dy:出現Y,-1000,1000,32,1
 --hide@tx_rn_dy:ta_cat~=1
 --hide@tx_rn_dy:tx_mode~=2
---track@tx_rn_sc:乱数拡大,10,300,100,1
+--track@tx_rn_sc:乱数拡大,0,800,100,1
 --hide@tx_rn_sc:ta_cat~=1
 --hide@tx_rn_sc:tx_mode~=2
 --check@tx_rn_fade:透過連動,1
 --hide@tx_rn_fade:ta_cat~=1
 --hide@tx_rn_fade:tx_mode~=2
---check@tx_real_glyph:実文字置換,0
+--select@tx_real_glyph:実文字置換=0,元の文字を使用=0,候補から置換=1,旧版A・原文を表示=2,旧版B・別の文字を表示=3
 --hide@tx_real_glyph:ta_cat~=1
 --hide@tx_real_glyph:tx_mode~=2
---string@tx_rn_chars:置換候補,ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789アイウエオカキクケコ
+--check@tx_classic:旧式の文字切替,0
+--hide@tx_classic:ta_cat~=1
+--hide@tx_classic:tx_mode~=2
+--hide@tx_classic:tx_real_glyph>1
+--hide@tx_rn_f:tx_real_glyph>1
+--hide@tx_rn_sc:tx_real_glyph==3
+--hide@tx_rn_dy:tx_real_glyph==3
+--hide@tx_rn_fade:tx_real_glyph==3
+--track@tx_spacing:原文の文字間隔,-500,500,34,1
+--hide@tx_spacing:ta_cat~=1
+--hide@tx_spacing:tx_mode~=2
+--hide@tx_spacing:tx_classic==0
+--hide@tx_spacing:tx_real_glyph~=0
+--string@tx_rn_chars:置換候補,
 --hide@tx_rn_chars:ta_cat~=1
 --hide@tx_rn_chars:tx_mode~=2
---hide@tx_rn_chars:tx_real_glyph==0
+--hide@tx_rn_chars:tx_real_glyph~=1
 --font@tx_rn_font:置換フォント,Meiryo
 --hide@tx_rn_font:ta_cat~=1
 --hide@tx_rn_font:tx_mode~=2
---hide@tx_rn_font:tx_real_glyph==0
+--hide@tx_rn_font:tx_real_glyph~=1
 --color@tx_rn_col:置換色,0xffffff
 --hide@tx_rn_col:ta_cat~=1
 --hide@tx_rn_col:tx_mode~=2
---hide@tx_rn_col:tx_real_glyph==0
+--hide@tx_rn_col:tx_real_glyph~=1
 --group@grp_tx3:ぽよ設定,true
 --hide@grp_tx3:ta_cat~=1
 --hide@grp_tx3:tx_mode~=3
@@ -1222,16 +1235,16 @@ return B.text_anim(obj, {
 --group@grp_tx8:行演出設定,true
 --hide@grp_tx8:ta_cat~=1
 --hide@grp_tx8:tx_mode~=8
---select@tx_ln_sub:行動作=0,順次登場=0,乱数配置=1,横スクロ=2
+--select@tx_ln_sub:行動作=0,順次登場=0,乱数配置=1,横スクロ=2,行の3D散開=3
 --hide@tx_ln_sub:ta_cat~=1
 --hide@tx_ln_sub:tx_mode~=8
---track@tx_ln_cnt:行数,1,128,3,1
+--track@tx_ln_cnt:行数,1,256,3,1
 --hide@tx_ln_cnt:ta_cat~=1
 --hide@tx_ln_cnt:tx_mode~=8
 --track@tx_ln_amp:移動幅,0,1500,90,1
 --hide@tx_ln_amp:ta_cat~=1
 --hide@tx_ln_amp:tx_mode~=8
---track@tx_ln_spd:行速度,0.1,10,1.0,0.01
+--track@tx_ln_spd:行速度,0,10,1.0,0.01
 --hide@tx_ln_spd:ta_cat~=1
 --hide@tx_ln_spd:tx_mode~=8
 --hide@tx_ln_spd:tx_ln_sub==0
@@ -1242,6 +1255,10 @@ return B.text_anim(obj, {
 --track@tx_ln_z:Z範囲,0,1200,60,1
 --hide@tx_ln_z:ta_cat~=1
 --hide@tx_ln_z:tx_mode~=8
+--value@tx_ln_axes:行の散開設定,{100,100,0,1,0}
+--hide@tx_ln_axes:ta_cat~=1
+--hide@tx_ln_axes:tx_mode~=8
+--hide@tx_ln_axes:tx_ln_sub~=3
 --group@grp_tx9:片軸設定,true
 --hide@grp_tx9:ta_cat~=1
 --hide@grp_tx9:tx_mode~=9
@@ -1273,11 +1290,22 @@ return B.text_anim(obj, {
 --hide@fl_del:ta_cat~=2
 --select@fl_ord:配置順=0,昇順=0,降順=1,中央発=2,乱数順=3,両端発=4,乱間隔=5
 --hide@fl_ord:ta_cat~=2
---track@fl_seed:配置種,1,9999,505,1
+--track@fl_seed:配置種,-2000,9999,505,1
 --hide@fl_seed:ta_cat~=2
 --group@grp_fl0:個別座標,true
 --hide@grp_fl0:ta_cat~=2
 --hide@grp_fl0:fl_mode~=0
+--select@fl_layout:アンカー動作=0,位置のみ=0,回転と順序=1,位置と拡大率=2,位置と拡大率を一体化=3
+--hide@fl_layout:ta_cat~=2
+--hide@fl_layout:fl_mode~=0
+--value@fl_order:文字番号 (0始まり),{}
+--hide@fl_order:ta_cat~=2
+--hide@fl_order:fl_mode~=0
+--hide@fl_order:fl_layout~=1
+--value@fl_scale_pair:倍率・右端の拡大率,{100,200}
+--hide@fl_scale_pair:ta_cat~=2
+--hide@fl_scale_pair:fl_mode~=0
+--hide@fl_scale_pair:fl_layout==0
 --track@fl_kx:字間X,-400,400,100,0.1
 --hide@fl_kx:ta_cat~=2
 --hide@fl_kx:fl_mode~=0
@@ -1288,7 +1316,7 @@ return B.text_anim(obj, {
 --value@fl_pts:アンカー,{0,0,70,0,140,0,210,0,280,0,350,0,420,0,490,0}
 --hide@fl_pts:ta_cat~=2
 --hide@fl_pts:fl_mode~=0
---track@fl_i0:開始番号,0,500,0,1
+--track@fl_i0:開始番号,-500,500,0,1
 --hide@fl_i0:ta_cat~=2
 --hide@fl_i0:fl_mode~=0
 --track@fl_cnt:対象個数,1,500,32,1
@@ -1350,6 +1378,18 @@ return B.text_anim(obj, {
 --select@fl_piv:基準点種=0,乱数四隅=0,巡回四隅=1,左上=2,右上=3,左下=4,右下=5
 --hide@fl_piv:ta_cat~=2
 --hide@fl_piv:fl_mode~=2
+--check@fl_classic:旧基準点補正,0
+--hide@fl_classic:ta_cat~=2
+--hide@fl_classic:fl_mode~=2
+--value@fl_pivot_pair:基準点強度・文字倍率,{100,100}
+--hide@fl_pivot_pair:ta_cat~=2
+--hide@fl_pivot_pair:fl_mode~=2
+--hide@fl_pivot_pair:fl_classic==0
+--track@fl_corner:四隅の開始番号,1,4,1,1
+--hide@fl_corner:ta_cat~=2
+--hide@fl_corner:fl_mode~=2
+--hide@fl_corner:fl_classic==0
+--hide@fl_corner:fl_piv~=1
 --group@grp_fl3:遅延配信,true
 --hide@grp_fl3:ta_cat~=2
 --hide@grp_fl3:fl_mode~=3
@@ -1393,7 +1433,32 @@ return B.text_anim(obj, {
 --check@fl_tan:円弧追従,1
 --hide@fl_tan:ta_cat~=2
 --hide@fl_tan:fl_mode~=5
+--group@grp_pos2:pos2 登場関数,true
+--hide@grp_pos2:ta_cat~=5
+--value@pos2_timing:時間・間隔・指数,{0.3,0.3,2}
+--hide@pos2_timing:ta_cat~=5
 
+--group@grp_nzoom:収束ズーム,true
+--hide@grp_nzoom:ta_cat<4
+--hide@grp_nzoom:ta_cat==5
+--track@nz_ms:収束時間(ms),1,10000,1000,1
+--hide@nz_ms:ta_cat<4
+--hide@nz_ms:ta_cat==5
+--track@nz_mag:登場倍率(%),5,5000,450,1
+--hide@nz_mag:ta_cat<4
+--hide@nz_mag:ta_cat==5
+--track@nz_jitter:倍率のばらつき,0,500,30,1
+--hide@nz_jitter:ta_cat<4
+--hide@nz_jitter:ta_cat==5
+--track@nz_shift:横ずれ量(%),0,1000,450,1
+--hide@nz_shift:ta_cat<4
+--hide@nz_shift:ta_cat==5
+--track@nz_center:収束中心X,-5000,5000,70,1
+--hide@nz_center:ta_cat<4
+--hide@nz_center:ta_cat==5
+--track@nz_seed:ズームシード,0,99999,0,1
+--hide@nz_seed:ta_cat<4
+--hide@nz_seed:ta_cat==5
 --group@grp_overlays:ビートとグリッチ,true
 --check@beat_on:文字ビートを追加,0
 --check@glitch_on:文字グリッチを追加,0
@@ -1481,25 +1546,269 @@ return B.text_anim(obj, {
 --hide@tx_cu_pw:ease_mode~=0
 --hide@p21_pow:ease_mode~=0
 
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local B = package and package.loaded and package.loaded.aul2box
-if type(B) ~= "table" then
-    local ok, mod = pcall(require, "aul2box")
-    if not ok and package and package.path then
-        local old = package.path
-        local paths = old .. ";" .. old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
-        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
-        package.path = paths
-        ok, mod = pcall(require, "aul2box")
-        package.path = old
+if ease_mode==4 then ease_mode,ease_id=1,ease_pick end
+-- Keep section locals below LuaJIT's limit after the host binds tracks.
+local motion = ease_mode ~= 0 and function(u)
+    return require("aul2box").motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+if ta_cat==1 and tx_mode==2 and (tx_real_glyph==2 or tx_real_glyph==3) then
+    return (function()
+        -- In the V1 pair B animates the text already on the second object.
+        -- Keep default single-object modes isolated from legacy globals.
+        local source=tx_real_glyph==2
+        local p=_G._AUL2_ta_glyph_params
+        local n,index=math.max(1,obj.num or 1),obj.index or 0
+        if source then
+            local words={}
+            for j=1,26 do words[j]=string.char(96+j) end
+            p={ta=tx_dur,tb=tx_step,s=tx_rn_sc,y=tx_rn_dy,word=words,num=n,
+                fade=(tx_rn_fade==true or tx_rn_fade==1) and 1 or 0}
+            for k,v in pairs(p) do _G[k]=v end
+            p.scene,p.frame=obj.scene_id,obj.frame
+            _G._AUL2_ta_glyph_params=p
+        elseif not p or p.scene~=obj.scene_id or p.frame~=obj.frame then return end
+        local rank=tx_ord==2 and obj.rand(0,100*(n-1),-(index+1),0)/100 or index
+        local t=0
+        if p.ta<0 then t=(p.ta-n*p.tb-obj.time+obj.totaltime+rank*p.tb)/p.ta
+        elseif p.ta>0 then t=(p.ta-obj.time+rank*p.tb)/p.ta end
+        if t>0 then
+            if t>1 then obj.alpha=0; t=1 end
+            t=t*t
+            if source then obj.alpha=0
+            else
+                obj.alpha=obj.alpha*(1-t*p.fade)
+                obj.zoom=obj.zoom+t*(p.s-100)/100
+                obj.oy=obj.oy+p.y*t
+            end
+        elseif not source then obj.alpha=0 end
+        _G.i=t
+    end)()
+end
+if ta_cat==1 and tx_mode==8 and tx_ln_sub==3 then
+    return (function()
+        local B=require("aul2box")
+        local n=math.max(1,math.floor(tx_ln_cnt))
+        local w,h=obj.w*.5,obj.h*.5/n
+        if w<=0 or h<=0 then return end
+        local W,H=obj.screen_w*.5+w,obj.screen_h*.5+h
+        local p=type(tx_ln_axes)=="table" and tx_ln_axes or {}
+        local function param(i,lo,hi,d)
+            local v=tonumber(p[i])
+            return v and v>=lo and v<=hi and v or d
+        end
+        local wx,wy=param(1,-1000,1000,100)*.01,param(2,-1000,1000,100)*.01
+        local spin,turn,scatter=param(3,-1000,1000,0)*.01,param(4,0,1,1),param(5,0,100,0)
+        local t=motion and B.motion_time(obj,ease_mode,ease_id,ease_slot,ease_x1,ease_y1,ease_x2,ease_y2) or obj.time
+        local function center(half,i,j)
+            return obj.rand(-half,half,i,j)*tx_ln_amp*.01+obj.rand(-100,100,i,j+3)*t*tx_ln_spd
+        end
+        local vertices={}
+        for i=0,n-1 do
+            local k=i+tx_seed-1
+            local x=center(W,k,0)*wx
+            local y=center(H,k,1)*wy+h*(2*i+1-n)
+            local z=center(W,k,2)*tx_ln_z*.01
+            local zoom=1+obj.rand(100-scatter,100,k,6)*.01
+            local a=math.rad(obj.rand(0,360,k,9)+obj.rand(-100,100,k,12)*t*spin)*turn
+            local c,s=math.cos(a)*zoom,math.sin(a)*zoom
+            local j=i*4
+            vertices[j+1]={x-c*w+s*h,y-s*w-c*h,z,0,i/n}
+            vertices[j+2]={x+c*w+s*h,y+s*w-c*h,z,1,i/n}
+            vertices[j+3]={x+c*w-s*h,y+s*w+c*h,z,1,(i+1)/n}
+            vertices[j+4]={x-c*w-s*h,y-s*w+c*h,z,0,(i+1)/n}
+        end
+        B.render.drawpoly(obj,vertices,4,1)
+    end)()
+end
+if ta_cat == 5 then
+    -- @TA: pos(0, 40, -12) offsets the first character. References are
+    -- captured once per character, so repeated calls do not accumulate.
+    local function publish(o)
+        local index = o.index or 0
+        if index == 0 or type(_G.pp) ~= "table" then _G.pp = {} end
+        local p = {o.ox or 0, o.oy or 0, o.oz or 0, o.zoom or 1, o.alpha or 1,
+                   o.aspect or 0, o.rx or 0, o.ry or 0, o.rz or 0}
+        _G.pp[index + 1] = p
+        local function apply(target, i, x, y, z, scale, opacity, aspect, rx, ry, rz)
+            if i ~= index or (target.index or 0) ~= i then return false end
+            target.ox, target.oy, target.oz = p[1]+(x or 0), p[2]+(y or 0), p[3]+(z or 0)
+            target.zoom, target.alpha = p[4]*(scale or 1), p[5]*(opacity or 1)
+            target.aspect = p[6]+(aspect or 0)
+            target.rx, target.ry, target.rz = p[7]+(rx or 0), p[8]+(ry or 0), p[9]+(rz or 0)
+            return true
+        end
+        _G.pos = function(...) return apply(obj, ...) end
+        -- pos2 uses additive zoom and opacity deltas, unlike pos.
+        local duration,step,power=tonumber(pos2_timing[1]) or .3,tonumber(pos2_timing[2]) or .3,math.max(.01,tonumber(pos2_timing[3]) or 2)
+        local function enter(target,i,order,x,y,z,scale,opacity,aspect,rx,ry,rz)
+            if i~=index or (target.index or 0)~=i or duration==0 then return false end
+            local t=target.time-(order or 0)*step
+            if duration<0 then t=t-target.totaltime+target.num*step end
+            local u=1-t/duration
+            if u<=0 then return false end
+            if u>1 then opacity,u=0,1 end
+            u=motion and motion(u) or u^power
+            target.ox,target.oy,target.oz=p[1]+(x or 0)*u,p[2]+(y or 0)*u,p[3]+(z or 0)*u
+            target.zoom=p[4]+((scale or 1)-1)*u
+            target.alpha=p[5]+((opacity or 1)-1)*u
+            target.aspect=p[6]+(aspect or 0)*u
+            target.rx,target.ry,target.rz=p[7]+(rx or 0)*u,p[8]+(ry or 0)*u,p[9]+(rz or 0)*u
+            return true
+        end
+        _G.pos2=function(...) return enter(obj,...) end
+        local B=require("aul2box")
+        B.ta_position,B.ta_entrance=apply,enter
     end
-    B = ok and type(mod)=="table" and mod or nil
+    publish(obj)
+    return
 end
-local motion = ease_mode ~= 0 and B and B.motion_ease and function(u)
-    return B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+if ta_cat==2 and fl_mode==0 and fl_layout>0 then
+    return (function()
+        local i,n=obj.index or 0,math.max(1,obj.num or 1)
+        local ordered=fl_layout==1 and type(fl_order)=="table" and #fl_order>0
+        local count=math.min(ordered and 500 or 16,fl_cnt,ordered and #fl_order or n)
+        local slot=i-fl_i0
+        if ordered then
+            slot=-1
+            for j=1,count do
+                if ((tonumber(fl_order[j]) or j-1)+fl_i0)%n==i then slot=j-1; break end
+            end
+        end
+        if i==0 and obj.setanchor then obj.setanchor("fl_pts",fl_layout>=2 and count*2 or count,"line") end
+        local function publish()
+            if fl_layout~=1 then return end
+            local B=require("aul2box")
+            local points=B.ta_positions
+            if i==0 or not points or points.frame~=obj.frame or points.layer~=obj.layer or points.scene~=obj.scene_id then
+                points={frame=obj.frame,layer=obj.layer,scene=obj.scene_id,v={}}
+                B.ta_positions=points
+            end
+            local x,y,z=obj.x+obj.ox,obj.y+obj.oy,obj.z+obj.oz
+            points[i*3+1],points[i*3+2],points[i*3+3]=x,y,z
+            points.v[i+1]={x,y,z}
+            _G.POS,_G.i_index=points,i+1
+        end
+        if slot<0 or slot>=count then return publish() end
+        local rank=slot
+        if fl_ord==1 then rank=count-1-slot
+        elseif fl_ord==2 then rank=math.abs(count-1-2*slot)
+        elseif fl_ord==4 then rank=count-math.abs(count-1-2*slot)
+        elseif fl_ord==3 then
+            rank=require("aul2box").legacy_rank(count,fl_seed,slot)
+        elseif fl_ord==5 then rank=obj.rand(0,10000,fl_seed,slot)*.0001*(count-1) end
+        local d=fl_del*.01
+        local t=math.max(0,math.min(1,fl_prog*.01*(1+d*count)-d*rank))
+        t=motion and motion(t) or t*t*(3-2*t)
+        local k=slot*2+1
+        local x,y,z=tonumber(fl_pts[k]) or obj.ox,tonumber(fl_pts[k+1]) or obj.oy,obj.oz
+        local scale=(tonumber(fl_scale_pair[1]) or 100)*.01
+        local sizing
+        if fl_layout>=2 then
+            local a,b=tonumber(fl_pts[k+count*2]),tonumber(fl_pts[k+count*2+1])
+            local w=math.max(1,obj.screen_w*.5)
+            local zoom=scale
+            if a and b and math.abs(a)<=w and math.abs(b)<=obj.screen_h/3 then
+                zoom=scale*(a+w)/w*.005*(tonumber(fl_scale_pair[2]) or 200)
+            end
+            sizing=obj.zoom+(zoom-obj.zoom)*t
+        else
+            local function turn(a,b,deg)
+                local r=math.rad(deg)
+                return a*math.cos(r)-b*math.sin(r),b*math.cos(r)+a*math.sin(r)
+            end
+            x,y=turn(x,y,obj.rz)
+            z,x=turn(z,x,obj.ry)
+            y,z=turn(y,z,obj.rx)
+            obj.oz=obj.oz+(z*scale-obj.oz)*t
+        end
+        local zoom=fl_zcomp==1 and ((obj.getvalue("zoom") or 100)*.01) or 1
+        x=obj.ox+(x*scale*fl_kx*.01*zoom-obj.ox)*t
+        y=obj.oy+(y*scale*fl_ky*.01*zoom-obj.oy)*t
+        if fl_layout==3 and scale>0 then
+            -- TA操作SP uses the character width as padding on both axes.
+            local w,h=0,0
+            for j=1,count*2,2 do
+                w=math.max(w,math.ceil(math.abs(tonumber(fl_pts[j]) or 0)+obj.w+1))
+                h=math.max(h,math.ceil(math.abs(tonumber(fl_pts[j+1]) or 0)+obj.w+1))
+            end
+            w,h=w*2*scale,h*2*scale
+            local target=obj.getoption("drawtarget") or "framebuffer"
+            if target~="tempbuffer" and w>=1 and h>=1 and w<=8192 and h<=8192 then
+                local B=require("aul2box")
+                local obj=B.bind and B.bind(obj) or obj
+                obj.setoption("drawtarget","tempbuffer",w,h)
+                local ok,err=pcall(function() obj.draw(x,y,0,sizing); obj.load("tempbuffer") end)
+                obj.setoption("drawtarget",target)
+                if not ok then error(err) end
+                return
+            end
+        end
+        obj.ox,obj.oy=x,y
+        if sizing then obj.zoom=sizing end
+        publish()
+    end)()
 end
-local animation = ta_cat ~= 3 and {
+if ta_cat==2 and fl_mode==2 and fl_classic==1 then
+    return (function()
+        local i=obj.index or 0
+        -- Legacy AA=obj.index visits the opposite corner before crossing
+        -- to the other diagonal. The named fixed choices retain their IDs.
+        local corner=fl_piv-2
+        if fl_piv<2 then
+            local n=fl_piv==1 and math.floor(((fl_corner or 1)+i)%4)+1
+                or math.floor(obj.rand(100,499,(i+1)*fl_seed,i)/100)
+            corner=({0,3,1,2})[n]
+        end
+        local w,h=obj.getpixel()
+        local weight=(tonumber(fl_pivot_pair[1]) or 100)*.005
+        local x,y=w*weight*(corner%2==0 and -1 or 1),h*weight*(corner<2 and -1 or 1)
+        local u=fl_prog*.01
+        u=motion and motion(u) or u
+        local dx,dy=(x-obj.cx)*u,(y-obj.cy)*u
+        local zoom=(obj.getvalue("zoom") or 100)*.01
+        obj.cx,obj.cy=obj.cx+dx,obj.cy+dy
+        obj.ox,obj.oy=obj.ox+dx*zoom,obj.oy+dy*zoom
+        obj.zoom=obj.zoom*(1+((tonumber(fl_pivot_pair[2]) or 100)*.01-1)*u)
+    end)()
+end
+if ta_cat == 4 or ta_cat == 6 then
+    (function()
+        if ta_cat==6 then obj.alpha=1 end
+        -- The original uses index - 1 both for timing and as a random
+        -- stream id. A single glyph has no inter-letter stagger.
+        local count = math.max(1,obj.num or 1)
+        local i = count==1 and 0 or (obj.index or 0)-1
+        local n = math.max(1,count-1)
+        local duration = math.max(1,nz_ms)*.001
+        local u = obj.time
+        if motion then u = motion(math.min(1,math.max(0,u/duration)))*duration end
+        local start = (n-i)/n*duration/4
+        local rise = start+duration/4
+        local settle = i/n*duration/4+duration/2
+        local finish = i/n*duration/2+duration/2
+        local function jitter(span, seq)
+            return span > 0 and obj.rand(-span, span, i, nz_seed + seq) * .01 or 0
+        end
+        local a, b = jitter(nz_jitter, 0), jitter(nz_jitter * .5, 1000)
+        local value = 1
+        if u < start then
+            obj.alpha = 0
+        elseif u < rise then
+            local t = (u-start)/(rise-start)
+            obj.alpha, value = obj.alpha*math.min(1,2*t), t+a
+        elseif u < settle then
+            local t=(u-rise)/(settle-rise)
+            value=(1-t)*(1+a)+t*(1+b)
+        elseif u < finish then
+            local t=(u-settle)/(finish-settle)
+            value=(1-t)*(1+b)+t
+        end
+        local offset=1-value
+        obj.zoom = obj.zoom * (1 + (nz_mag*.01-1)*offset)
+        obj.ox = obj.ox + nz_shift*.01*(obj.ox-nz_center)*offset
+    end)()
+end
+local animation = ta_cat ~= 3 and ta_cat ~= 4 and ta_cat ~= 6 and {
     ease = motion,
     ta_cat = ta_cat, preset = preset, use_time_prog = use_time_prog, progress = progress,
     char_delay = char_delay, char_order = char_order, auto_dur = auto_dur, m0_start = m0_start,
@@ -1519,7 +1828,7 @@ local animation = ta_cat ~= 3 and {
     tx_mode = tx_mode, tx_dur = tx_dur, tx_step = tx_step, tx_ord = tx_ord,
     tx_sync = tx_sync, tx_seed = tx_seed, tx_sp_dist = tx_sp_dist, tx_sp_blur = tx_sp_blur,
     tx_sp_h = tx_sp_h, tx_yy_rot = tx_yy_rot, tx_yy_pow = tx_yy_pow, tx_yy_self = tx_yy_self,
-    tx_rn_f = tx_rn_f, tx_rn_dy = tx_rn_dy, tx_rn_sc = tx_rn_sc, tx_rn_fade = tx_rn_fade,
+    tx_classic = tx_classic, tx_spacing = tx_spacing, tx_rn_f = tx_rn_f, tx_rn_dy = tx_rn_dy, tx_rn_sc = tx_rn_sc, tx_rn_fade = tx_rn_fade,
     tx_real_glyph = tx_real_glyph, tx_rn_chars = tx_rn_chars, tx_rn_font = tx_rn_font, tx_rn_col = tx_rn_col,
     tx_py_frc = tx_py_frc, tx_py_amp = tx_py_amp, tx_py_pol = tx_py_pol, tx_su_frc = tx_su_frc,
     tx_su_ang = tx_su_ang, tx_bd_dir = tx_bd_dir, tx_bd_ang = tx_bd_ang, tx_bd_sp = tx_bd_sp,
@@ -1539,49 +1848,68 @@ local animation = ta_cat ~= 3 and {
     fl_vc = fl_vc, fl_gsc = fl_gsc, fl_isc = fl_isc, fl_irz = fl_irz,
     fl_rad = fl_rad, fl_span = fl_span, fl_ang0 = fl_ang0, fl_tan = fl_tan,
 }
+if animation and ta_cat==1 and tx_mode==2 and (not tx_rn_chars or tx_rn_chars=="") then
+    animation.tx_rn_chars=tx_classic==1 and "abcdefghijklmnopqrstuvwxyz"
+        or "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789アイウエオカキクケコ"
+end
 if beat_on == 1 then
-    B.text_beat(obj, {
+    require("aul2box").text_beat(obj, {
         m5_band = m5_band, bpm_source = bpm_source, bpm_layer = bpm_layer, m5_amp = m5_amp, m5_thresh = m5_thresh, m5_scale_r = m5_scale_r,
         m5_flash_col = m5_flash_col, m5_flash_str = m5_flash_str, dyn_f = beat_dyn_f, dyn_z = beat_dyn_z,
         dyn_r = beat_dyn_r, shader = "ps_text_beat_flash@文字ビート@Aul2Box_Text",
     })
 end
 if glitch_on == 1 then
-    local drawn = B.text_glitch(obj, {
+    if require("aul2box").text_glitch(obj, {
         ease = motion,
         gl_mode = gl_mode, charset = charset, use_time_prog = gl_use_time_prog, progress = gl_progress,
         auto_dur = gl_auto_dur, char_delay = gl_char_delay, char_order = gl_char_order, cycles = cycles,
         wave_w = wave_w, rgb_split = rgb_split, jitter = jitter, line_col = line_col,
         ta_seed = gl_ta_seed, shader = "ps_text_glitch_shuffle@文字グリッチ@Aul2Box_Text", animation = animation,
-    })
-    if drawn then return end
+    }) then return end
 end
-if animation then return B.text_anim(obj, animation) end
+if animation then return require("aul2box").text_anim(obj, animation) end
 
 @文字グリッチ
 --information:Aul2Box 文字グリッチ・暗号復号・文字化け・変換風
 --label:Aul2Box\文字演出
 --require:2003500
 --group@grp_mod:文字グリッチ,true
---select@gl_mode:演出種別=0,暗号復号=0,文字化け=1,変換風=2
+--select@gl_mode:演出種別=0,暗号復号=0,文字化け=1,変換風=2,Shift JIS変換=3
+--string@gl_code_text:変換文字列,
+--hide@gl_code_text:gl_mode~=3
+--check@gl_hex:16進入力,0
+--hide@gl_hex:gl_mode~=3
 --select@charset:文字群=0,英数記号=0,カタカナ=1,漢字行列=2,二進数=3,記号群=4
+--hide@charset:gl_mode==3
 --check@use_time_prog:時間進行,0
+--hide@use_time_prog:gl_mode==3
 --track@progress:進行度,0,100,55,0.1
+--hide@progress:gl_mode==3
 --hide@progress:use_time_prog~=0
 --track@auto_dur:完了時間,0.1,10,0.85,0.01
+--hide@auto_dur:gl_mode==3
 --hide@auto_dur:use_time_prog==0
 --track@char_delay:文字遅延,0,2,0.04,0.001
+--hide@char_delay:gl_mode==3
 --hide@char_delay:use_time_prog==0
 --select@char_order:再生順=0,昇順=0,降順=1,中央発=2,乱数順=3
+--hide@char_order:gl_mode==3
 --group@grp_dist:文字の乱れ,true
 --track@cycles:入替回数,1,40,12,1
+--hide@cycles:gl_mode==3
 --track@wave_w:収束幅,5,100,32,1
+--hide@wave_w:gl_mode==3
 --hide@wave_w:use_time_prog~=0
 --track@rgb_split:色収差,0,30,4.5,0.1
+--hide@rgb_split:gl_mode==3
 --track@jitter:揺れ幅,0,60,8,0.1
+--hide@jitter:gl_mode==3
 --color@line_col:下線色,0x38bdf8
+--hide@line_col:gl_mode==3
 --hide@line_col:gl_mode~=2
 --track@ta_seed:乱数種,1,9999,100,1
+--hide@ta_seed:gl_mode==3
 
 --[[pixelshader@ps_text_glitch_shuffle:
 Texture2D src : register(t0);
@@ -1685,6 +2013,103 @@ if type(B) ~= "table" then
     end
     B = ok and type(mod)=="table" and mod or nil
 end
+if gl_mode==3 then
+    -- Windows-31J double-byte rows, trail 40..FC, fixed three UTF-8 bytes per cell.
+    local rows={
+        [129]="　、。，．・：；？！゛゜´ ｀¨ ＾￣＿ヽヾゝゞ〃仝々〆〇ー―‐／＼～∥｜…‥‘’“”（）〔〕［］｛｝〈〉《》「」『』【】＋－± × �÷ ＝≠＜＞≦≧∞∴♂♀° ′″℃￥＄￠￡％＃＆＊＠§ ☆★○●◎◇◆□■△▲▽▼※〒→←↑↓〓�����������∈∋⊆⊇⊂⊃∪∩��������∧∨￢⇒⇔∀∃�����������∠⊥⌒∂∇≡≒≪≫√∽∝∵∫∬�������Å‰♯♭♪†‡¶ ����◯",
+        [130]="���������������０１２３４５６７８９�������ＡＢＣＤＥＦＧＨＩＪＫＬＭＮＯＰＱＲＳＴＵＶＷＸＹＺ�������ａｂｃｄｅｆｇｈｉｊｋｌｍｎｏｐｑｒｓｔｕｖｗｘｙｚ����ぁあぃいぅうぇえぉおかがきぎくぐけげこごさざしじすずせぜそぞただちぢっつづてでとどなにぬねのはばぱひびぴふぶぷへべぺほぼぽまみむめもゃやゅゆょよらりるれろゎわゐゑをん�����������",
+        [131]="ァアィイゥウェエォオカガキギクグケゲコゴサザシジスズセゼソゾタダチヂッツヅテデトドナニヌネノハバパヒビピフブプヘベペホボポマミ�ムメモャヤュユョヨラリルレロヮワヰヱヲンヴヵヶ��������Α Β Γ Δ Ε Ζ Η Θ Ι Κ Λ Μ Ν Ξ Ο Π Ρ Σ Τ Υ Φ Χ Ψ Ω ��������α β γ δ ε ζ η θ ι κ λ μ ν ξ ο π ρ σ τ υ φ χ ψ ω ��������������������������������������",
+        [132]="А Б В Г Д Е Ё Ж З И Й К Л М Н О П Р С Т У Ф Х Ц Ч Ш Щ Ъ Ы Ь Э Ю Я ���������������а б в г д е ё ж з и й к л м н �о п р с т у ф х ц ч ш щ ъ ы ь э ю я �������������─│┌┐┘└├┬┤┴┼━┃┏┓┛┗┣┳┫┻╋┠┯┨┷┿┝┰┥┸╂��������������������������������������������������������������",
+        [135]="①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ�㍉㌔㌢㍍㌘㌧㌃㌶㍑㍗㌍㌦㌣㌫㍊㌻㎜㎝㎞㎎㎏㏄㎡��������㍻�〝〟№㏍℡㊤㊥㊦㊧㊨㈱㈲㈹㍾㍽㍼≒≡∫∮∑√⊥∠∟⊿∵∩∪������������������������������������������������������������������������������������������������",
+        [136]="�����������������������������������������������������������������������������������������������亜唖娃阿哀愛挨姶逢葵茜穐悪握渥旭葦芦鯵梓圧斡扱宛姐虻飴絢綾鮎或粟袷安庵按暗案闇鞍杏以伊位依偉囲夷委威尉惟意慰易椅為畏異移維緯胃萎衣謂違遺医井亥域育郁磯一壱溢逸稲茨芋鰯允印咽員因姻引飲淫胤蔭",
+        [137]="院陰隠韻吋右宇烏羽迂雨卯鵜窺丑碓臼渦嘘唄欝蔚鰻姥厩浦瓜閏噂云運雲荏餌叡営嬰影映曳栄永泳洩瑛盈穎頴英衛詠鋭液疫益駅悦謁越閲榎厭円�園堰奄宴延怨掩援沿演炎焔煙燕猿縁艶苑薗遠鉛鴛塩於汚甥凹央奥往応押旺横欧殴王翁襖鴬鴎黄岡沖荻億屋憶臆桶牡乙俺卸恩温穏音下化仮何伽価佳加可嘉夏嫁家寡科暇果架歌河火珂禍禾稼箇花苛茄荷華菓蝦課嘩貨迦過霞蚊俄峨我牙画臥芽蛾賀雅餓駕介会解回塊壊廻快怪悔恢懐戒拐改",
+        [138]="魁晦械海灰界皆絵芥蟹開階貝凱劾外咳害崖慨概涯碍蓋街該鎧骸浬馨蛙垣柿蛎鈎劃嚇各廓拡撹格核殻獲確穫覚角赫較郭閣隔革学岳楽額顎掛笠樫�橿梶鰍潟割喝恰括活渇滑葛褐轄且鰹叶椛樺鞄株兜竃蒲釜鎌噛鴨栢茅萱粥刈苅瓦乾侃冠寒刊勘勧巻喚堪姦完官寛干幹患感慣憾換敢柑桓棺款歓汗漢澗潅環甘監看竿管簡緩缶翰肝艦莞観諌貫還鑑間閑関陥韓館舘丸含岸巌玩癌眼岩翫贋雁頑顔願企伎危喜器基奇嬉寄岐希幾忌揮机旗既期棋棄",
+        [139]="機帰毅気汽畿祈季稀紀徽規記貴起軌輝飢騎鬼亀偽儀妓宜戯技擬欺犠疑祇義蟻誼議掬菊鞠吉吃喫桔橘詰砧杵黍却客脚虐逆丘久仇休及吸宮弓急救�朽求汲泣灸球究窮笈級糾給旧牛去居巨拒拠挙渠虚許距鋸漁禦魚亨享京供侠僑兇競共凶協匡卿叫喬境峡強彊怯恐恭挟教橋況狂狭矯胸脅興蕎郷鏡響饗驚仰凝尭暁業局曲極玉桐粁僅勤均巾錦斤欣欽琴禁禽筋緊芹菌衿襟謹近金吟銀九倶句区狗玖矩苦躯駆駈駒具愚虞喰空偶寓遇隅串櫛釧屑屈",
+        [140]="掘窟沓靴轡窪熊隈粂栗繰桑鍬勲君薫訓群軍郡卦袈祁係傾刑兄啓圭珪型契形径恵慶慧憩掲携敬景桂渓畦稽系経継繋罫茎荊蛍計詣警軽頚鶏芸迎鯨�劇戟撃激隙桁傑欠決潔穴結血訣月件倹倦健兼券剣喧圏堅嫌建憲懸拳捲検権牽犬献研硯絹県肩見謙賢軒遣鍵険顕験鹸元原厳幻弦減源玄現絃舷言諺限乎個古呼固姑孤己庫弧戸故枯湖狐糊袴股胡菰虎誇跨鈷雇顧鼓五互伍午呉吾娯後御悟梧檎瑚碁語誤護醐乞鯉交佼侯候倖光公功効勾厚口向",
+        [141]="后喉坑垢好孔孝宏工巧巷幸広庚康弘恒慌抗拘控攻昂晃更杭校梗構江洪浩港溝甲皇硬稿糠紅紘絞綱耕考肯肱腔膏航荒行衡講貢購郊酵鉱砿鋼閤降�項香高鴻剛劫号合壕拷濠豪轟麹克刻告国穀酷鵠黒獄漉腰甑忽惚骨狛込此頃今困坤墾婚恨懇昏昆根梱混痕紺艮魂些佐叉唆嵯左差査沙瑳砂詐鎖裟坐座挫債催再最哉塞妻宰彩才採栽歳済災采犀砕砦祭斎細菜裁載際剤在材罪財冴坂阪堺榊肴咲崎埼碕鷺作削咋搾昨朔柵窄策索錯桜鮭笹匙冊刷",
+        [142]="察拶撮擦札殺薩雑皐鯖捌錆鮫皿晒三傘参山惨撒散桟燦珊産算纂蚕讃賛酸餐斬暫残仕仔伺使刺司史嗣四士始姉姿子屍市師志思指支孜斯施旨枝止�死氏獅祉私糸紙紫肢脂至視詞詩試誌諮資賜雌飼歯事似侍児字寺慈持時次滋治爾璽痔磁示而耳自蒔辞汐鹿式識鴫竺軸宍雫七叱執失嫉室悉湿漆疾質実蔀篠偲柴芝屡蕊縞舎写射捨赦斜煮社紗者謝車遮蛇邪借勺尺杓灼爵酌釈錫若寂弱惹主取守手朱殊狩珠種腫趣酒首儒受呪寿授樹綬需囚収周",
+        [143]="宗就州修愁拾洲秀秋終繍習臭舟蒐衆襲讐蹴輯週酋酬集醜什住充十従戎柔汁渋獣縦重銃叔夙宿淑祝縮粛塾熟出術述俊峻春瞬竣舜駿准循旬楯殉淳�準潤盾純巡遵醇順処初所暑曙渚庶緒署書薯藷諸助叙女序徐恕鋤除傷償勝匠升召哨商唱嘗奨妾娼宵将小少尚庄床廠彰承抄招掌捷昇昌昭晶松梢樟樵沼消渉湘焼焦照症省硝礁祥称章笑粧紹肖菖蒋蕉衝裳訟証詔詳象賞醤鉦鍾鐘障鞘上丈丞乗冗剰城場壌嬢常情擾条杖浄状畳穣蒸譲醸錠嘱埴飾",
+        [144]="拭植殖燭織職色触食蝕辱尻伸信侵唇娠寝審心慎振新晋森榛浸深申疹真神秦紳臣芯薪親診身辛進針震人仁刃塵壬尋甚尽腎訊迅陣靭笥諏須酢図厨�逗吹垂帥推水炊睡粋翠衰遂酔錐錘随瑞髄崇嵩数枢趨雛据杉椙菅頗雀裾澄摺寸世瀬畝是凄制勢姓征性成政整星晴棲栖正清牲生盛精聖声製西誠誓請逝醒青静斉税脆隻席惜戚斥昔析石積籍績脊責赤跡蹟碩切拙接摂折設窃節説雪絶舌蝉仙先千占宣専尖川戦扇撰栓栴泉浅洗染潜煎煽旋穿箭線",
+        [145]="繊羨腺舛船薦詮賎践選遷銭銑閃鮮前善漸然全禅繕膳糎噌塑岨措曾曽楚狙疏疎礎祖租粗素組蘇訴阻遡鼠僧創双叢倉喪壮奏爽宋層匝惣想捜掃挿掻�操早曹巣槍槽漕燥争痩相窓糟総綜聡草荘葬蒼藻装走送遭鎗霜騒像増憎臓蔵贈造促側則即息捉束測足速俗属賊族続卒袖其揃存孫尊損村遜他多太汰詑唾堕妥惰打柁舵楕陀駄騨体堆対耐岱帯待怠態戴替泰滞胎腿苔袋貸退逮隊黛鯛代台大第醍題鷹滝瀧卓啄宅托択拓沢濯琢託鐸濁諾茸凧蛸只",
+        [146]="叩但達辰奪脱巽竪辿棚谷狸鱈樽誰丹単嘆坦担探旦歎淡湛炭短端箪綻耽胆蛋誕鍛団壇弾断暖檀段男談値知地弛恥智池痴稚置致蜘遅馳築畜竹筑蓄�逐秩窒茶嫡着中仲宙忠抽昼柱注虫衷註酎鋳駐樗瀦猪苧著貯丁兆凋喋寵帖帳庁弔張彫徴懲挑暢朝潮牒町眺聴脹腸蝶調諜超跳銚長頂鳥勅捗直朕沈珍賃鎮陳津墜椎槌追鎚痛通塚栂掴槻佃漬柘辻蔦綴鍔椿潰坪壷嬬紬爪吊釣鶴亭低停偵剃貞呈堤定帝底庭廷弟悌抵挺提梯汀碇禎程締艇訂諦蹄逓",
+        [147]="邸鄭釘鼎泥摘擢敵滴的笛適鏑溺哲徹撤轍迭鉄典填天展店添纏甜貼転顛点伝殿澱田電兎吐堵塗妬屠徒斗杜渡登菟賭途都鍍砥砺努度土奴怒倒党冬�凍刀唐塔塘套宕島嶋悼投搭東桃梼棟盗淘湯涛灯燈当痘祷等答筒糖統到董蕩藤討謄豆踏逃透鐙陶頭騰闘働動同堂導憧撞洞瞳童胴萄道銅峠鴇匿得徳涜特督禿篤毒独読栃橡凸突椴届鳶苫寅酉瀞噸屯惇敦沌豚遁頓呑曇鈍奈那内乍凪薙謎灘捺鍋楢馴縄畷南楠軟難汝二尼弐迩匂賑肉虹廿日乳入",
+        [148]="如尿韮任妊忍認濡禰祢寧葱猫熱年念捻撚燃粘乃廼之埜嚢悩濃納能脳膿農覗蚤巴把播覇杷波派琶破婆罵芭馬俳廃拝排敗杯盃牌背肺輩配倍培媒梅�楳煤狽買売賠陪這蝿秤矧萩伯剥博拍柏泊白箔粕舶薄迫曝漠爆縛莫駁麦函箱硲箸肇筈櫨幡肌畑畠八鉢溌発醗髪伐罰抜筏閥鳩噺塙蛤隼伴判半反叛帆搬斑板氾汎版犯班畔繁般藩販範釆煩頒飯挽晩番盤磐蕃蛮匪卑否妃庇彼悲扉批披斐比泌疲皮碑秘緋罷肥被誹費避非飛樋簸備尾微枇毘琵眉美",
+        [149]="鼻柊稗匹疋髭彦膝菱肘弼必畢筆逼桧姫媛紐百謬俵彪標氷漂瓢票表評豹廟描病秒苗錨鋲蒜蛭鰭品彬斌浜瀕貧賓頻敏瓶不付埠夫婦富冨布府怖扶敷�斧普浮父符腐膚芙譜負賦赴阜附侮撫武舞葡蕪部封楓風葺蕗伏副復幅服福腹複覆淵弗払沸仏物鮒分吻噴墳憤扮焚奮粉糞紛雰文聞丙併兵塀幣平弊柄並蔽閉陛米頁僻壁癖碧別瞥蔑箆偏変片篇編辺返遍便勉娩弁鞭保舗鋪圃捕歩甫補輔穂募墓慕戊暮母簿菩倣俸包呆報奉宝峰峯崩庖抱捧放方朋",
+        [150]="法泡烹砲縫胞芳萌蓬蜂褒訪豊邦鋒飽鳳鵬乏亡傍剖坊妨帽忘忙房暴望某棒冒紡肪膨謀貌貿鉾防吠頬北僕卜墨撲朴牧睦穆釦勃没殆堀幌奔本翻凡盆�摩磨魔麻埋妹昧枚毎哩槙幕膜枕鮪柾鱒桝亦俣又抹末沫迄侭繭麿万慢満漫蔓味未魅巳箕岬密蜜湊蓑稔脈妙粍民眠務夢無牟矛霧鵡椋婿娘冥名命明盟迷銘鳴姪牝滅免棉綿緬面麺摸模茂妄孟毛猛盲網耗蒙儲木黙目杢勿餅尤戻籾貰問悶紋門匁也冶夜爺耶野弥矢厄役約薬訳躍靖柳薮鑓愉愈油癒",
+        [151]="諭輸唯佑優勇友宥幽悠憂揖有柚湧涌猶猷由祐裕誘遊邑郵雄融夕予余与誉輿預傭幼妖容庸揚揺擁曜楊様洋溶熔用窯羊耀葉蓉要謡踊遥陽養慾抑欲�沃浴翌翼淀羅螺裸来莱頼雷洛絡落酪乱卵嵐欄濫藍蘭覧利吏履李梨理璃痢裏裡里離陸律率立葎掠略劉流溜琉留硫粒隆竜龍侶慮旅虜了亮僚両凌寮料梁涼猟療瞭稜糧良諒遼量陵領力緑倫厘林淋燐琳臨輪隣鱗麟瑠塁涙累類令伶例冷励嶺怜玲礼苓鈴隷零霊麗齢暦歴列劣烈裂廉恋憐漣煉簾練聯",
+        [152]="蓮連錬呂魯櫓炉賂路露労婁廊弄朗楼榔浪漏牢狼篭老聾蝋郎六麓禄肋録論倭和話歪賄脇惑枠鷲亙亘鰐詫藁蕨椀湾碗腕��������������������������������������������弌丐丕个丱丶丼丿乂乖乘亂亅豫亊舒弍于亞亟亠亢亰亳亶从仍仄仆仂仗仞仭仟价伉佚估佛佝佗佇佶侈侏侘佻佩佰侑佯來侖儘俔俟俎俘俛俑俚俐俤俥倚倨倔倪倥倅伜俶倡倩倬俾俯們倆偃假會偕偐偈做偖偬偸傀傚傅傴傲",
+        [153]="僉僊傳僂僖僞僥僭僣僮價僵儉儁儂儖儕儔儚儡儺儷儼儻儿兀兒兌兔兢竸兩兪兮冀冂囘册冉冏冑冓冕冖冤冦冢冩冪冫决冱冲冰况冽凅凉凛几處凩凭�凰凵凾刄刋刔刎刧刪刮刳刹剏剄剋剌剞剔剪剴剩剳剿剽劍劔劒剱劈劑辨辧劬劭劼劵勁勍勗勞勣勦飭勠勳勵勸勹匆匈甸匍匐匏匕匚匣匯匱匳匸區卆卅丗卉卍凖卞卩卮夘卻卷厂厖厠厦厥厮厰厶參簒雙叟曼燮叮叨叭叺吁吽呀听吭吼吮吶吩吝呎咏呵咎呟呱呷呰咒呻咀呶咄咐咆哇咢咸咥咬哄哈咨",
+        [154]="咫哂咤咾咼哘哥哦唏唔哽哮哭哺哢唹啀啣啌售啜啅啖啗唸唳啝喙喀咯喊喟啻啾喘喞單啼喃喩喇喨嗚嗅嗟嗄嗜嗤嗔嘔嗷嘖嗾嗽嘛嗹噎噐營嘴嘶嘲嘸�噫噤嘯噬噪嚆嚀嚊嚠嚔嚏嚥嚮嚶嚴囂嚼囁囃囀囈囎囑囓囗囮囹圀囿圄圉圈國圍圓團圖嗇圜圦圷圸坎圻址坏坩埀垈坡坿垉垓垠垳垤垪垰埃埆埔埒埓堊埖埣堋堙堝塲堡塢塋塰毀塒堽塹墅墹墟墫墺壞墻墸墮壅壓壑壗壙壘壥壜壤壟壯壺壹壻壼壽夂夊夐夛梦夥夬夭夲夸夾竒奕奐奎奚奘奢奠奧奬奩",
+        [155]="奸妁妝佞侫妣妲姆姨姜妍姙姚娥娟娑娜娉娚婀婬婉娵娶婢婪媚媼媾嫋嫂媽嫣嫗嫦嫩嫖嫺嫻嬌嬋嬖嬲嫐嬪嬶嬾孃孅孀孑孕孚孛孥孩孰孳孵學斈孺宀�它宦宸寃寇寉寔寐寤實寢寞寥寫寰寶寳尅將專對尓尠尢尨尸尹屁屆屎屓屐屏孱屬屮乢屶屹岌岑岔妛岫岻岶岼岷峅岾峇峙峩峽峺峭嶌峪崋崕崗嵜崟崛崑崔崢崚崙崘嵌嵒嵎嵋嵬嵳嵶嶇嶄嶂嶢嶝嶬嶮嶽嶐嶷嶼巉巍巓巒巖巛巫已巵帋帚帙帑帛帶帷幄幃幀幎幗幔幟幢幤幇幵并幺麼广庠廁廂廈廐廏",
+        [156]="廖廣廝廚廛廢廡廨廩廬廱廳廰廴廸廾弃弉彝彜弋弑弖弩弭弸彁彈彌彎弯彑彖彗彙彡彭彳彷徃徂彿徊很徑徇從徙徘徠徨徭徼忖忻忤忸忱忝悳忿怡恠�怙怐怩怎怱怛怕怫怦怏怺恚恁恪恷恟恊恆恍恣恃恤恂恬恫恙悁悍惧悃悚悄悛悖悗悒悧悋惡悸惠惓悴忰悽惆悵惘慍愕愆惶惷愀惴惺愃愡惻惱愍愎慇愾愨愧慊愿愼愬愴愽慂慄慳慷慘慙慚慫慴慯慥慱慟慝慓慵憙憖憇憬憔憚憊憑憫憮懌懊應懷懈懃懆憺懋罹懍懦懣懶懺懴懿懽懼懾戀戈戉戍戌戔戛",
+        [157]="戞戡截戮戰戲戳扁扎扞扣扛扠扨扼抂抉找抒抓抖拔抃抔拗拑抻拏拿拆擔拈拜拌拊拂拇抛拉挌拮拱挧挂挈拯拵捐挾捍搜捏掖掎掀掫捶掣掏掉掟掵捫�捩掾揩揀揆揣揉插揶揄搖搴搆搓搦搶攝搗搨搏摧摯摶摎攪撕撓撥撩撈撼據擒擅擇撻擘擂擱擧舉擠擡抬擣擯攬擶擴擲擺攀擽攘攜攅攤攣攫攴攵攷收攸畋效敖敕敍敘敞敝敲數斂斃變斛斟斫斷旃旆旁旄旌旒旛旙无旡旱杲昊昃旻杳昵昶昴昜晏晄晉晁晞晝晤晧晨晟晢晰暃暈暎暉暄暘暝曁暹曉暾暼",
+        [158]="曄暸曖曚曠昿曦曩曰曵曷朏朖朞朦朧霸朮朿朶杁朸朷杆杞杠杙杣杤枉杰枩杼杪枌枋枦枡枅枷柯枴柬枳柩枸柤柞柝柢柮枹柎柆柧檜栞框栩桀桍栲桎�梳栫桙档桷桿梟梏梭梔條梛梃檮梹桴梵梠梺椏梍桾椁棊椈棘椢椦棡椌棍棔棧棕椶椒椄棗棣椥棹棠棯椨椪椚椣椡棆楹楷楜楸楫楔楾楮椹楴椽楙椰楡楞楝榁楪榲榮槐榿槁槓榾槎寨槊槝榻槃榧樮榑榠榜榕榴槞槨樂樛槿權槹槲槧樅榱樞槭樔槫樊樒櫁樣樓橄樌橲樶橸橇橢橙橦橈樸樢檐檍檠檄檢檣",
+        [159]="檗蘗檻櫃櫂檸檳檬櫞櫑櫟檪櫚櫪櫻欅蘖櫺欒欖鬱欟欸欷盜欹飮歇歃歉歐歙歔歛歟歡歸歹歿殀殄殃殍殘殕殞殤殪殫殯殲殱殳殷殼毆毋毓毟毬毫毳毯�麾氈氓气氛氤氣汞汕汢汪沂沍沚沁沛汾汨汳沒沐泄泱泓沽泗泅泝沮沱沾沺泛泯泙泪洟衍洶洫洽洸洙洵洳洒洌浣涓浤浚浹浙涎涕濤涅淹渕渊涵淇淦涸淆淬淞淌淨淒淅淺淙淤淕淪淮渭湮渮渙湲湟渾渣湫渫湶湍渟湃渺湎渤滿渝游溂溪溘滉溷滓溽溯滄溲滔滕溏溥滂溟潁漑灌滬滸滾漿滲漱滯漲滌",
+        [224]="漾漓滷澆潺潸澁澀潯潛濳潭澂潼潘澎澑濂潦澳澣澡澤澹濆澪濟濕濬濔濘濱濮濛瀉瀋濺瀑瀁瀏濾瀛瀚潴瀝瀘瀟瀰瀾瀲灑灣炙炒炯烱炬炸炳炮烟烋烝�烙焉烽焜焙煥煕熈煦煢煌煖煬熏燻熄熕熨熬燗熹熾燒燉燔燎燠燬燧燵燼燹燿爍爐爛爨爭爬爰爲爻爼爿牀牆牋牘牴牾犂犁犇犒犖犢犧犹犲狃狆狄狎狒狢狠狡狹狷倏猗猊猜猖猝猴猯猩猥猾獎獏默獗獪獨獰獸獵獻獺珈玳珎玻珀珥珮珞璢琅瑯琥珸琲琺瑕琿瑟瑙瑁瑜瑩瑰瑣瑪瑶瑾璋璞璧瓊瓏瓔珱",
+        [225]="瓠瓣瓧瓩瓮瓲瓰瓱瓸瓷甄甃甅甌甎甍甕甓甞甦甬甼畄畍畊畉畛畆畚畩畤畧畫畭畸當疆疇畴疊疉疂疔疚疝疥疣痂疳痃疵疽疸疼疱痍痊痒痙痣痞痾痿�痼瘁痰痺痲痳瘋瘍瘉瘟瘧瘠瘡瘢瘤瘴瘰瘻癇癈癆癜癘癡癢癨癩癪癧癬癰癲癶癸發皀皃皈皋皎皖皓皙皚皰皴皸皹皺盂盍盖盒盞盡盥盧盪蘯盻眈眇眄眩眤眞眥眦眛眷眸睇睚睨睫睛睥睿睾睹瞎瞋瞑瞠瞞瞰瞶瞹瞿瞼瞽瞻矇矍矗矚矜矣矮矼砌砒礦砠礪硅碎硴碆硼碚碌碣碵碪碯磑磆磋磔碾碼磅磊磬",
+        [226]="磧磚磽磴礇礒礑礙礬礫祀祠祗祟祚祕祓祺祿禊禝禧齋禪禮禳禹禺秉秕秧秬秡秣稈稍稘稙稠稟禀稱稻稾稷穃穗穉穡穢穩龝穰穹穽窈窗窕窘窖窩竈窰�窶竅竄窿邃竇竊竍竏竕竓站竚竝竡竢竦竭竰笂笏笊笆笳笘笙笞笵笨笶筐筺笄筍笋筌筅筵筥筴筧筰筱筬筮箝箘箟箍箜箚箋箒箏筝箙篋篁篌篏箴篆篝篩簑簔篦篥籠簀簇簓篳篷簗簍篶簣簧簪簟簷簫簽籌籃籔籏籀籐籘籟籤籖籥籬籵粃粐粤粭粢粫粡粨粳粲粱粮粹粽糀糅糂糘糒糜糢鬻糯糲糴糶糺紆",
+        [227]="紂紜紕紊絅絋紮紲紿紵絆絳絖絎絲絨絮絏絣經綉絛綏絽綛綺綮綣綵緇綽綫總綢綯緜綸綟綰緘緝緤緞緻緲緡縅縊縣縡縒縱縟縉縋縢繆繦縻縵縹繃縷�縲縺繧繝繖繞繙繚繹繪繩繼繻纃緕繽辮繿纈纉續纒纐纓纔纖纎纛纜缸缺罅罌罍罎罐网罕罔罘罟罠罨罩罧罸羂羆羃羈羇羌羔羞羝羚羣羯羲羹羮羶羸譱翅翆翊翕翔翡翦翩翳翹飜耆耄耋耒耘耙耜耡耨耿耻聊聆聒聘聚聟聢聨聳聲聰聶聹聽聿肄肆肅肛肓肚肭冐肬胛胥胙胝胄胚胖脉胯胱脛脩脣脯腋",
+        [228]="隋腆脾腓腑胼腱腮腥腦腴膃膈膊膀膂膠膕膤膣腟膓膩膰膵膾膸膽臀臂膺臉臍臑臙臘臈臚臟臠臧臺臻臾舁舂舅與舊舍舐舖舩舫舸舳艀艙艘艝艚艟艤�艢艨艪艫舮艱艷艸艾芍芒芫芟芻芬苡苣苟苒苴苳苺莓范苻苹苞茆苜茉苙茵茴茖茲茱荀茹荐荅茯茫茗茘莅莚莪莟莢莖茣莎莇莊荼莵荳荵莠莉莨菴萓菫菎菽萃菘萋菁菷萇菠菲萍萢萠莽萸蔆菻葭萪萼蕚蒄葷葫蒭葮蒂葩葆萬葯葹萵蓊葢蒹蒿蒟蓙蓍蒻蓚蓐蓁蓆蓖蒡蔡蓿蓴蔗蔘蔬蔟蔕蔔蓼蕀蕣蕘蕈",
+        [229]="蕁蘂蕋蕕薀薤薈薑薊薨蕭薔薛藪薇薜蕷蕾薐藉薺藏薹藐藕藝藥藜藹蘊蘓蘋藾藺蘆蘢蘚蘰蘿虍乕虔號虧虱蚓蚣蚩蚪蚋蚌蚶蚯蛄蛆蚰蛉蠣蚫蛔蛞蛩蛬�蛟蛛蛯蜒蜆蜈蜀蜃蛻蜑蜉蜍蛹蜊蜴蜿蜷蜻蜥蜩蜚蝠蝟蝸蝌蝎蝴蝗蝨蝮蝙蝓蝣蝪蠅螢螟螂螯蟋螽蟀蟐雖螫蟄螳蟇蟆螻蟯蟲蟠蠏蠍蟾蟶蟷蠎蟒蠑蠖蠕蠢蠡蠱蠶蠹蠧蠻衄衂衒衙衞衢衫袁衾袞衵衽袵衲袂袗袒袮袙袢袍袤袰袿袱裃裄裔裘裙裝裹褂裼裴裨裲褄褌褊褓襃褞褥褪褫襁襄褻褶褸襌褝襠襞",
+        [230]="襦襤襭襪襯襴襷襾覃覈覊覓覘覡覩覦覬覯覲覺覽覿觀觚觜觝觧觴觸訃訖訐訌訛訝訥訶詁詛詒詆詈詼詭詬詢誅誂誄誨誡誑誥誦誚誣諄諍諂諚諫諳諧�諤諱謔諠諢諷諞諛謌謇謚諡謖謐謗謠謳鞫謦謫謾謨譁譌譏譎證譖譛譚譫譟譬譯譴譽讀讌讎讒讓讖讙讚谺豁谿豈豌豎豐豕豢豬豸豺貂貉貅貊貍貎貔豼貘戝貭貪貽貲貳貮貶賈賁賤賣賚賽賺賻贄贅贊贇贏贍贐齎贓賍贔贖赧赭赱赳趁趙跂趾趺跏跚跖跌跛跋跪跫跟跣跼踈踉跿踝踞踐踟蹂踵踰踴蹊",
+        [231]="蹇蹉蹌蹐蹈蹙蹤蹠踪蹣蹕蹶蹲蹼躁躇躅躄躋躊躓躑躔躙躪躡躬躰軆躱躾軅軈軋軛軣軼軻軫軾輊輅輕輒輙輓輜輟輛輌輦輳輻輹轅轂輾轌轉轆轎轗轜�轢轣轤辜辟辣辭辯辷迚迥迢迪迯邇迴逅迹迺逑逕逡逍逞逖逋逧逶逵逹迸遏遐遑遒逎遉逾遖遘遞遨遯遶隨遲邂遽邁邀邊邉邏邨邯邱邵郢郤扈郛鄂鄒鄙鄲鄰酊酖酘酣酥酩酳酲醋醉醂醢醫醯醪醵醴醺釀釁釉釋釐釖釟釡釛釼釵釶鈞釿鈔鈬鈕鈑鉞鉗鉅鉉鉤鉈銕鈿鉋鉐銜銖銓銛鉚鋏銹銷鋩錏鋺鍄錮",
+        [232]="錙錢錚錣錺錵錻鍜鍠鍼鍮鍖鎰鎬鎭鎔鎹鏖鏗鏨鏥鏘鏃鏝鏐鏈鏤鐚鐔鐓鐃鐇鐐鐶鐫鐵鐡鐺鑁鑒鑄鑛鑠鑢鑞鑪鈩鑰鑵鑷鑽鑚鑼鑾钁鑿閂閇閊閔閖閘閙�閠閨閧閭閼閻閹閾闊濶闃闍闌闕闔闖關闡闥闢阡阨阮阯陂陌陏陋陷陜陞陝陟陦陲陬隍隘隕隗險隧隱隲隰隴隶隸隹雎雋雉雍襍雜霍雕雹霄霆霈霓霎霑霏霖霙霤霪霰霹霽霾靄靆靈靂靉靜靠靤靦靨勒靫靱靹鞅靼鞁靺鞆鞋鞏鞐鞜鞨鞦鞣鞳鞴韃韆韈韋韜韭齏韲竟韶韵頏頌頸頤頡頷頽顆顏顋顫顯顰",
+        [233]="顱顴顳颪颯颱颶飄飃飆飩飫餃餉餒餔餘餡餝餞餤餠餬餮餽餾饂饉饅饐饋饑饒饌饕馗馘馥馭馮馼駟駛駝駘駑駭駮駱駲駻駸騁騏騅駢騙騫騷驅驂驀驃�騾驕驍驛驗驟驢驥驤驩驫驪骭骰骼髀髏髑髓體髞髟髢髣髦髯髫髮髴髱髷髻鬆鬘鬚鬟鬢鬣鬥鬧鬨鬩鬪鬮鬯鬲魄魃魏魍魎魑魘魴鮓鮃鮑鮖鮗鮟鮠鮨鮴鯀鯊鮹鯆鯏鯑鯒鯣鯢鯤鯔鯡鰺鯲鯱鯰鰕鰔鰉鰓鰌鰆鰈鰒鰊鰄鰮鰛鰥鰤鰡鰰鱇鰲鱆鰾鱚鱠鱧鱶鱸鳧鳬鳰鴉鴈鳫鴃鴆鴪鴦鶯鴣鴟鵄鴕鴒鵁鴿鴾鵆鵈",
+        [234]="鵝鵞鵤鵑鵐鵙鵲鶉鶇鶫鵯鵺鶚鶤鶩鶲鷄鷁鶻鶸鶺鷆鷏鷂鷙鷓鷸鷦鷭鷯鷽鸚鸛鸞鹵鹹鹽麁麈麋麌麒麕麑麝麥麩麸麪麭靡黌黎黏黐黔黜點黝黠黥黨黯�黴黶黷黹黻黼黽鼇鼈皷鼕鼡鼬鼾齊齒齔齣齟齠齡齦齧齬齪齷齲齶龕龜龠堯槇遙瑤凜熙����������������������������������������������������������������������������������������",
+        [237]="纊褜鍈銈蓜俉炻昱棈鋹曻彅丨仡仼伀伃伹佖侒侊侚侔俍偀倢俿倞偆偰偂傔僴僘兊兤冝冾凬刕劜劦勀勛匀匇匤卲厓厲叝﨎咜咊咩哿喆坙坥垬埈埇﨏�塚增墲夋奓奛奝奣妤妺孖寀甯寘寬尞岦岺峵崧嵓﨑嵂嵭嶸嶹巐弡弴彧德忞恝悅悊惞惕愠惲愑愷愰憘戓抦揵摠撝擎敎昀昕昻昉昮昞昤晥晗晙晴晳暙暠暲暿曺朎朗杦枻桒柀栁桄棏﨓楨﨔榘槢樰橫橆橳橾櫢櫤毖氿汜沆汯泚洄涇浯涖涬淏淸淲淼渹湜渧渼溿澈澵濵瀅瀇瀨炅炫焏焄煜煆煇凞燁燾犱",
+        [238]="犾猤猪獷玽珉珖珣珒琇珵琦琪琩琮瑢璉璟甁畯皂皜皞皛皦益睆劯砡硎硤硺礰礼神祥禔福禛竑竧靖竫箞精絈絜綷綠緖繒罇羡羽茁荢荿菇菶葈蒴蕓蕙�蕫﨟薰蘒﨡蠇裵訒訷詹誧誾諟諸諶譓譿賰賴贒赶﨣軏﨤逸遧郞都鄕鄧釚釗釞釭釮釤釥鈆鈐鈊鈺鉀鈼鉎鉙鉑鈹鉧銧鉷鉸鋧鋗鋙鋐﨧鋕鋠鋓錥錡鋻﨨錞鋿錝錂鍰鍗鎤鏆鏞鏸鐱鑅鑈閒隆﨩隝隯霳霻靃靍靏靑靕顗顥飯飼餧館馞驎髙髜魵魲鮏鮱鮻鰀鵰鵫鶴鸙黑��ⅰⅱⅲⅳⅴⅵⅶⅷⅸⅹ￢￤＇＂",
+        [240]="�",
+        [241]="�",
+        [242]="�",
+        [243]="�",
+        [244]="�",
+        [245]="�",
+        [246]="�",
+        [247]="�",
+        [248]="�",
+        [249]="�",
+        [250]="ⅰⅱⅲⅳⅴⅵⅶⅷⅸⅹⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ￢￤＇＂㈱№℡∵纊褜鍈銈蓜俉炻昱棈鋹曻彅丨仡仼伀伃伹佖侒侊侚侔俍偀倢俿倞偆偰偂傔僴僘兊�兤冝冾凬刕劜劦勀勛匀匇匤卲厓厲叝﨎咜咊咩哿喆坙坥垬埈埇﨏塚增墲夋奓奛奝奣妤妺孖寀甯寘寬尞岦岺峵崧嵓﨑嵂嵭嶸嶹巐弡弴彧德忞恝悅悊惞惕愠惲愑愷愰憘戓抦揵摠撝擎敎昀昕昻昉昮昞昤晥晗晙晴晳暙暠暲暿曺朎朗杦枻桒柀栁桄棏﨓楨﨔榘槢樰橫橆橳橾櫢櫤毖氿汜沆汯泚洄涇浯",
+        [251]="涖涬淏淸淲淼渹湜渧渼溿澈澵濵瀅瀇瀨炅炫焏焄煜煆煇凞燁燾犱犾猤猪獷玽珉珖珣珒琇珵琦琪琩琮瑢璉璟甁畯皂皜皞皛皦益睆劯砡硎硤硺礰礼神�祥禔福禛竑竧靖竫箞精絈絜綷綠緖繒罇羡羽茁荢荿菇菶葈蒴蕓蕙蕫﨟薰蘒﨡蠇裵訒訷詹誧誾諟諸諶譓譿賰賴贒赶﨣軏﨤逸遧郞都鄕鄧釚釗釞釭釮釤釥鈆鈐鈊鈺鉀鈼鉎鉙鉑鈹鉧銧鉷鉸鋧鋗鋙鋐﨧鋕鋠鋓錥錡鋻﨨錞鋿錝錂鍰鍗鎤鏆鏞鏸鐱鑅鑈閒隆﨩隝隯霳霻靃靍靏靑靕顗顥飯飼餧館馞驎髙",
+        [252]="髜魵魲鮏鮱鮻鰀鵰鵫鶴鸙黑���������������������������������������������������������������������������������������������������������������������������������������������������������������������������������",
+    }
+    local kana="｡｢｣､･ｦｧｨｩｪｫｬｭｮｯｰｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝﾞﾟ"
+    local function convert(input)
+        local out,i={},1
+        while i<=#input do
+            local a,b=input:byte(i,i+1)
+            local c="�"
+            if a<128 then c=string.char(a)
+            elseif a==128 then c="\194\128"
+            elseif a==160 then c="\239\163\176"
+            elseif a>=253 then c=string.char(239,163,177+a-253)
+            elseif a>=161 and a<=223 then
+                local k=(a-161)*3
+                c=kana:sub(k+1,k+3)
+            elseif rows[a] and b and b>=64 and b<=252 and b~=127 then
+                local k=(b-64)*3
+                c=rows[a]:sub(k+1,k+3):gsub(" $","")
+                i=i+1
+            end
+            i=i+1
+            out[#out+1]=c
+        end
+        return table.concat(out)
+    end
+    -- The legacy expression <?=Mojibake([[...]])?> expects the raw decoded
+    -- string. Apply display-only escaping when loading the text object.
+    if _G.Mojibake==nil then _G.Mojibake=convert end
+    local src=gl_code_text or ""
+    if gl_hex==1 then
+        src=src:gsub("%s","")
+        if src:find("[^%x]") or #src%2~=0 then return end
+        src=src:gsub("%x%x",function(pair)return string.char(tonumber(pair,16)) end)
+    end
+    if #src>0 then
+        local plain=convert(src):gsub("[%z\1-\8\11\12\14-\31\127]","�"):gsub("<","＜")
+        obj.load("text",plain)
+    end
+    return
+end
 return B.text_glitch(obj, {
     gl_mode = gl_mode, charset = charset, use_time_prog = use_time_prog, progress = progress,
     auto_dur = auto_dur, char_delay = char_delay, char_order = char_order, cycles = cycles,
@@ -1766,11 +2191,14 @@ return result
 --information:Aul2Box 文字組版 (カラオケ掃引/エンドロール/自動背景枠/波・円・螺旋/字間整列)
 --label:Aul2Box\文字演出
 --require:2003500
---select@ly_mode:組版種別=0,歌詞掃引=0,縦ロール=1,背景枠=2,蛍光線=3,波配置=4,円形配置=5,3D螺旋=6,扇形配置=7,字間整列=8
+--select@ly_mode:組版種別=0,歌詞掃引=0,縦ロール=1,背景枠=2,蛍光線=3,波配置=4,円形配置=5,3D螺旋=6,扇形配置=7,字間整列=8,個別の入退場=9,格子から多重円へ=10
 --check@use_time_prog:時間進行,0
+--hide@use_time_prog:ly_mode>8
 --track@progress:進行度,0,100,65,0.1
+--hide@progress:ly_mode>8
 --hide@progress:use_time_prog~=0
 --track@auto_dur:完了時間,0.1,10,1.2,0.05
+--hide@auto_dur:ly_mode>8
 --hide@auto_dur:use_time_prog==0
 --hide@auto_dur:ly_mode==1
 --hide@auto_dur:ly_mode==4
@@ -1778,12 +2206,14 @@ return result
 --hide@auto_dur:ly_mode==6
 --hide@auto_dur:ly_mode==7
 --track@char_delay:文字遅延,0,2,0.04,0.005
+--hide@char_delay:ly_mode>8
 --hide@char_delay:ly_mode==1
 --hide@char_delay:ly_mode==4
 --hide@char_delay:ly_mode==5
 --hide@char_delay:ly_mode==6
 --hide@char_delay:ly_mode==7
 --track@radius:半径振幅,0,1500,220,1
+--hide@radius:ly_mode>8
 --hide@radius:ly_mode==0
 --hide@radius:ly_mode==2
 --hide@radius:ly_mode==3
@@ -1792,6 +2222,7 @@ return result
 --hide@freq:ly_mode<4
 --hide@freq:ly_mode>7
 --track@speed:動作速度,-10,10,1.5,0.05
+--hide@speed:ly_mode>8
 --hide@speed:ly_mode==0
 --hide@speed:ly_mode==2
 --hide@speed:ly_mode==3
@@ -1831,19 +2262,23 @@ return result
 --hide@rl_dir:ly_mode~=1
 --check@rl_end_ctr:最後は中央,0
 --hide@rl_end_ctr:ly_mode~=1
+--check@ul_old:旧説明下線,0
+--hide@ul_old:ly_mode~=3
+--value@ul_pad:追加余白 (上・下・左・右),{0,0,0,0}
+--hide@ul_pad:ly_mode~=3
 --check@ul_vert:縦書き,0
 --hide@ul_vert:ly_mode~=3
---track@ul_x:線位置X%,-50,150,0,0.5
+--track@ul_x:線位置X%,-100,200,0,0.5
 --hide@ul_x:ly_mode~=3
---track@ul_y:線位置Y%,-50,150,74,0.5
+--track@ul_y:線位置Y%,-100,200,74,0.5
 --hide@ul_y:ly_mode~=3
---track@ul_len:線長さ%,5,200,100,0.5
+--track@ul_len:線長さ%,0,200,100,0.5
 --hide@ul_len:ly_mode~=3
---track@ul_thick:線太さ%,2,100,32,0.5
+--track@ul_thick:線太さ%,0,100,32,0.5
 --hide@ul_thick:ly_mode~=3
 --track@ul_tin:表示開始秒,0,30,0,0.05
 --hide@ul_tin:ly_mode~=3
---track@ul_tgrow:伸び時間,0.05,10,0.6,0.05
+--track@ul_tgrow:伸び時間,0,10,0.6,0.05
 --hide@ul_tgrow:ly_mode~=3
 --track@ul_tout:消去開始秒,0,60,0,0.05
 --hide@ul_tout:ly_mode~=3
@@ -1854,6 +2289,60 @@ return result
 --hide@rev_dir:ly_mode>3
 --track@ta_seed:乱数種,1,9999,100,1
 --hide@ta_seed:ly_mode~=8
+--group@grp_tt:一文字ずつの進行,true
+--hide@grp_tt:ly_mode<9
+--track@tt_delay:遅延率 (%),0,100,10,0.01
+--hide@tt_delay:ly_mode<9
+--select@tt_order:開始順=0,昇順=0,降順=1,中央発=2,両端発=3,乱数順=4
+--hide@tt_order:ly_mode<9
+--track@tt_seed:開始シード,0,99999,0,1
+--hide@tt_seed:ly_mode<9
+--track@tt_ease:開始曲線 (93),-16,41,0,1
+--hide@tt_ease:ly_mode<9
+--group@grp_tt_io:入退場を別々に設定,true
+--hide@grp_tt_io:ly_mode~=9
+--track@tt_prog:入退場 (-100～100),-100,100,-50,0.01
+--hide@tt_prog:ly_mode~=9
+--check@tt_auto:絶対値÷10秒で自動再生,0
+--hide@tt_auto:ly_mode~=9
+--track@tt_rand:散らばり,-2000,2000,0,0.1
+--hide@tt_rand:ly_mode~=9
+--value@tt_from:登場の移動 XYZ,{0,-100,0}
+--hide@tt_from:ly_mode~=9
+--value@tt_to:退場の移動 XYZ,{0,100,0}
+--hide@tt_to:ly_mode~=9
+--value@tt_spin:登場の回転 XYZ,{0,0,0}
+--hide@tt_spin:ly_mode~=9
+--value@tt_endspin:退場の回転 XYZ,{0,0,0}
+--hide@tt_endspin:ly_mode~=9
+--value@tt_scale:拡大率の増減 (入・退),{0,0}
+--hide@tt_scale:ly_mode~=9
+--check@tt_fade:入退場でフェード,0
+--hide@tt_fade:ly_mode~=9
+--track@tt_blur:ぼかし (負で速度連動),-200,200,0,0.1
+--hide@tt_blur:ly_mode~=9
+--select@tt_last:終了順=0,昇順=0,降順=1,中央発=2,両端発=3,乱数順=4
+--hide@tt_last:ly_mode~=9
+--track@tt_outseed:終了シード,0,99999,0,1
+--hide@tt_outseed:ly_mode~=9
+--track@tt_outease:終了曲線 (93),-16,41,0,1
+--hide@tt_outease:ly_mode~=9
+--group@grp_tt_layout:格子から多重円へ,true
+--hide@grp_tt_layout:ly_mode~=10
+--track@tt_layout:格子100・正面200・水平300,0,300,150,0.01
+--hide@tt_layout:ly_mode~=10
+--track@tt_spacing:格子と円の間隔,0,3000,100,0.1
+--hide@tt_spacing:ly_mode~=10
+--track@tt_radius:最内周の半径,0,3000,100,0.1
+--hide@tt_radius:ly_mode~=10
+--track@tt_cols:折返し文字数 (0で自動),0,10000,0,1
+--hide@tt_cols:ly_mode~=10
+--track@tt_rings:周回数,0,1000,1,0.01
+--hide@tt_rings:ly_mode~=10
+--check@tt_turn:円の接線を向く,0
+--hide@tt_turn:ly_mode~=10
+--check@tt_rotate:配置全体を回転,0
+--hide@tt_rotate:ly_mode~=10
 --group@grp_easing:動きの緩急,false
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
@@ -1870,6 +2359,18 @@ return result
 --hide@ease_x2:ease_mode~=3
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
+
+--[[pixelshader@ps_ta_velocity_mix:
+Texture2D baseTex : register(t0);
+Texture2D shiftTex : register(t1);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) { float strength; float3 unused; };
+float4 ps_ta_velocity_mix(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 original = baseTex.SampleLevel(smp,uv,0.0f);
+    float4 shifted = shiftTex.SampleLevel(smp,uv,0.0f);
+    return lerp(original,shifted,saturate(strength));
+}
+]]
 
 --[[pixelshader@ps_text_layout_fx:
 Texture2D src : register(t0);
@@ -2027,7 +2528,7 @@ float4 ps_highlighter_bar(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
 
     float lenV = clamp(barLen, 0.05f, 2.0f);
     float thkH = clamp(barThick, 0.02f, 1.0f) * 0.5f;
-    float fw = 0.02f;
+    float fw = pad0>.5f ? .5f*fwidth(isVert>.5f ? uv.x : uv.y) : 0.02f;
     float stripMain = 0.0f;
     float stripCross = 0.0f;
     if (isVert > 0.5f) {
@@ -2045,7 +2546,7 @@ float4 ps_highlighter_bar(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
     }
     if (p <= 0.001f) stripMain = 0.0f;
     float bgA = saturate(stripCross * stripMain * saturate(barAlpha));
-    float3 fgHi = lerp(sRgb, lerp(sRgb * (0.45f + 0.75f * cA), cA, 0.42f), bgA * 0.78f);
+    float3 fgHi = pad0>.5f ? sRgb : lerp(sRgb, lerp(sRgb * (0.45f + 0.75f * cA), cA, 0.42f), bgA * 0.78f);
     float outA = saturate(sa + bgA * (1.0f - sa));
     float3 outPre = fgHi * sa + cA * bgA * (1.0f - sa);
     outPre = float3(san_hl(outPre.x, 0.0f, 65000.0f), san_hl(outPre.y, 0.0f, 65000.0f), san_hl(outPre.z, 0.0f, 65000.0f));
@@ -2074,6 +2575,21 @@ if type(G) ~= "table" then
     G = ok and type(mod)=="table" and mod or nil
 end
 if not G then error("Aul2Box_Text: aul2box.lua が見つかりません") end
+
+if ly_mode == 9 or ly_mode == 10 then
+    local motion = ease_mode ~= 0 and function(u)
+        return G.motion_ease(obj,u,ease_mode,ease_id,ease_slot,ease_x1,ease_y1,ease_x2,ease_y2)
+    end
+    return G.ta_track(obj, {
+        layout = ly_mode == 10, ease = motion, order = tt_order, seed = tt_seed, curve = tt_ease,
+        delay = tt_delay, prog = tt_prog, auto = tt_auto, scatter = tt_rand,
+        from = tt_from, to = tt_to, spin = tt_spin, endspin = tt_endspin, scale = tt_scale,
+        fade = tt_fade, blur = tt_blur, velocity_mix = "ps_ta_velocity_mix",
+        last = tt_last, outseed = tt_outseed, outcurve = tt_outease,
+        position = tt_layout, spacing = tt_spacing, radius = tt_radius, cols = tt_cols,
+        rings = tt_rings, turn = tt_turn, rotate = tt_rotate
+    })
+end
 
 local math_atan2 = math.atan2
 local math_cos   = math.cos
@@ -2190,23 +2706,29 @@ elseif mode == 2 then
     end
 elseif mode == 3 then
     if has_ps then
-        local ep = math_floor(math_max(2, math_min(60, epad * 0.6)))
-        obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
+        local ep = ul_old==1 and math_floor(pad) or math_floor(math_max(2, math_min(60, epad * 0.6)))
+        local function extra(i)
+            return ep+math_floor(safe_clamp(type(ul_pad)=="table" and tonumber(ul_pad[i]) or 0,0,4000,0))
+        end
+        local top,bottom,left,right=extra(1),extra(2),extra(3),extra(4)
+        if top+bottom+left+right>0 then
+            obj.effect("領域拡張","左",left,"上",top,"右",right,"下",bottom)
+        end
         ow, oh = obj.w or ow, obj.h or oh
         local is_uv = (safe_clamp(ul_vert, 0, 1, 0) >= 0.5)
-        local ux = safe_clamp(ul_x, -50.0, 150.0, 0.0) * 0.01
-        local uy = safe_clamp(ul_y, -50.0, 150.0, 74.0) * 0.01
-        local ulen = safe_clamp(ul_len, 5.0, 200.0, 100.0) * 0.01
-        local uthk = safe_clamp(ul_thick, 2.0, 100.0, 32.0) * 0.01
+        local ux = safe_clamp(ul_x, -100.0, 200.0, 0.0) * 0.01
+        local uy = safe_clamp(ul_y, -100.0, 200.0, 74.0) * 0.01
+        local ulen = safe_clamp(ul_len, 0.0, 200.0, 100.0) * 0.01
+        local uthk = safe_clamp(ul_thick, 0.0, 100.0, 32.0) * 0.01
         local utin = safe_clamp(ul_tin, 0.0, 30.0, 0.0)
-        local utgr = safe_clamp(ul_tgrow, 0.05, 10.0, 0.6)
+        local utgr = safe_clamp(ul_tgrow, 0.0, 10.0, 0.6)
         local utou = safe_clamp(ul_tout, 0.0, 60.0, 0.0)
         local wu = (num > 1) and u_local or u_global
-        if use_time_prog ~= 0 or utin > 0.001 or utou > 0.001 then
+        if ul_old==1 or use_time_prog ~= 0 or utin > 0.001 or utou > 0.001 then
             local t_loc = t - utin - idx * cdel
-            local grow_u = G.saturate(t_loc / utgr)
-            if utou > 0.001 and t > utou then
-                local out_u = G.saturate((t - utou) / utgr)
+            local grow_u = utgr>0 and G.saturate(t_loc / utgr) or (t_loc>=0 and 1 or 0)
+            if utou > 0.001 and t >= utou then
+                local out_u = (utgr>0 and ul_old~=1) and G.saturate((t - utou) / utgr) or 1
                 grow_u = grow_u * (1.0 - out_u)
             end
             wu = rev and (1.0 - grow_u) or grow_u
@@ -2215,7 +2737,7 @@ elseif mode == 3 then
         _ablast(obj,"ps_highlighter_bar", "object", "object", {
             wu, is_uv and 1.0 or 0.0, ux, uy,
             ulen, uthk, bg_a, c1r,
-            c1g, c1b, 0.0, 0.0
+            c1g, c1b, ul_old, 0.0
         }, "copy", "clamp")
     end
 elseif mode >= 4 and mode <= 7 then
@@ -2315,6 +2837,45 @@ end
 --hide@tf_geom:tas_cat==3
 --hide@tf_geom:tas_cat==1
 --hide@tf_geom:tf_mode~=1
+--track@tf_layer_a:始点の参照層,-1,1000,0,1
+--hide@tf_layer_a:tas_cat==3
+--hide@tf_layer_a:tas_cat==1
+--hide@tf_layer_a:tf_mode~=1
+--hide@tf_layer_a:tf_geom==0
+--hide@tf_layer_a:tf_geom==3
+--track@tf_layer_b:終点の参照層,-1,1000,0,1
+--hide@tf_layer_b:tas_cat==3
+--hide@tf_layer_b:tas_cat==1
+--hide@tf_layer_b:tf_mode~=1
+--hide@tf_layer_b:tf_geom==0
+--hide@tf_layer_b:tf_geom==3
+--select@tf_line:線の作用=0,標準減衰=0,二乗減衰=1,外へ押す=2,内へ引く=3,散乱後に押す=4,散乱後に引く=5,円形XY=6,円形XZ=7
+--hide@tf_line:tas_cat==3
+--hide@tf_line:tas_cat==1
+--hide@tf_line:tf_mode~=1
+--hide@tf_line:tf_geom==0
+--hide@tf_line:tf_geom==3
+--track@tf_off:距離の補正,-4000,4000,0,1
+--hide@tf_off:tas_cat==3
+--hide@tf_off:tas_cat==1
+--hide@tf_off:tf_mode~=1
+--hide@tf_off:tf_geom==0
+--hide@tf_off:tf_geom==3
+--hide@tf_off:tf_line==0
+--check@tf_view:線と端点をプレビュー,0
+--hide@tf_view:tas_cat==3
+--hide@tf_view:tas_cat==1
+--hide@tf_view:tf_mode~=1
+--hide@tf_view:tf_geom==0
+--hide@tf_view:tf_geom==3
+--hide@tf_view:tf_line==0
+--check@tf_inv:作用域を反転,0
+--hide@tf_inv:tas_cat==3
+--hide@tf_inv:tas_cat==1
+--hide@tf_inv:tf_mode~=1
+--hide@tf_inv:tf_geom==0
+--hide@tf_inv:tf_geom==3
+--hide@tf_inv:tf_line==0
 --group@grp_tf_m2:ノイズ設定,true
 --hide@grp_tf_m2:tas_cat==3
 --hide@grp_tf_m2:tas_cat==1
@@ -2439,7 +3000,7 @@ end
 --track@tc_str:適用強度,0,100,100,0.5
 --hide@tc_str:tas_cat==3
 --hide@tc_str:tas_cat==0
---select@tc_bld:合成方式=0,通常=0,加算=1,乗算=2,スクリーン=3,重畳=4,輝度保持=5
+--select@tc_bld:合成方式=0,通常=0,加算=1,乗算=2,スクリーン=3,重畳=4,輝度保持=5,減算=6,比較明=7,比較暗=8,輝度=9,色差=10,陰影=11,明暗=12,差分=13
 --hide@tc_bld:tas_cat==3
 --hide@tc_bld:tas_cat==0
 --check@tc_rev:逆順反転,0
@@ -2462,6 +3023,25 @@ end
 --hide@tc_cyc:tas_cat==3
 --hide@tc_cyc:tas_cat==0
 --hide@tc_cyc:tc_mode>1
+--check@tc_legacy:旧パレット補間,0
+--hide@tc_legacy:tas_cat==3
+--hide@tc_legacy:tas_cat==0
+--hide@tc_legacy:tc_mode~=1
+--track@tc_repeat:連続文字数,-100,100,1,1
+--hide@tc_repeat:tas_cat==3
+--hide@tc_repeat:tas_cat==0
+--hide@tc_repeat:tc_mode~=1
+--hide@tc_repeat:tc_legacy==0
+--check@tc_layer:層ごとに着色,0
+--hide@tc_layer:tas_cat==3
+--hide@tc_layer:tas_cat==0
+--hide@tc_layer:tc_mode~=1
+--hide@tc_layer:tc_legacy==0
+--track@tc_distance:距離の参照層,0,1000,0,1
+--hide@tc_distance:tas_cat==3
+--hide@tc_distance:tas_cat==0
+--hide@tc_distance:tc_mode~=1
+--hide@tc_distance:tc_legacy==0
 --check@tc_loop:循環有効,1
 --hide@tc_loop:tas_cat==3
 --hide@tc_loop:tas_cat==0
@@ -2475,7 +3055,11 @@ end
 --hide@grp_tc_idx:tas_cat==3
 --hide@grp_tc_idx:tas_cat==0
 --hide@grp_tc_idx:tc_mode~=2
---track@tc_idx0:開始番号,0,500,0,1
+--value@tc_indices:指定番号 (1始まり),{}
+--hide@tc_indices:tas_cat==3
+--hide@tc_indices:tas_cat==0
+--hide@tc_indices:tc_mode~=2
+--track@tc_idx0:開始番号,-500,500,0,1
 --hide@tc_idx0:tas_cat==3
 --hide@tc_idx0:tas_cat==0
 --hide@tc_idx0:tc_mode~=2
@@ -2483,6 +3067,10 @@ end
 --hide@tc_cnt:tas_cat==3
 --hide@tc_cnt:tas_cat==0
 --hide@tc_cnt:tc_mode~=2
+--check@tc_info:合成モードをプレビュー,0
+--hide@tc_info:tas_cat==3
+--hide@tc_info:tas_cat==0
+--hide@tc_info:tc_mode~=2
 --track@tc_dim:非対象減,0,100,0,1
 --hide@tc_dim:tas_cat==3
 --hide@tc_dim:tas_cat==0
@@ -2491,7 +3079,7 @@ end
 --hide@grp_tc_bg:tas_cat==3
 --hide@grp_tc_bg:tas_cat==0
 --hide@grp_tc_bg:tc_mode~=3
---track@tc_rad:背景平均,0,48,6,1
+--track@tc_rad:背景平均,-30,50,6,1
 --hide@tc_rad:tas_cat==3
 --hide@tc_rad:tas_cat==0
 --hide@tc_rad:tc_mode~=3
@@ -2697,6 +3285,17 @@ float4 ps_ta_color_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
         float3 lo = 2.0f * rgb * tc;
         float3 hi = 1.0f - 2.0f * (1.0f - saturate(rgb)) * (1.0f - saturate(tc));
         blended = lerp(lo, hi, step(0.5f, rgb));
+    } else if (blendMode >= 5.5f) {
+        // Same opaque overlap equations as Mesh3D's host_layer_blend.
+        float delta = dot(tc - rgb, float3(0.299f, 0.587f, 0.114f));
+        if (blendMode < 6.5f) blended = rgb - tc;
+        else if (blendMode < 7.5f) blended = max(tc, rgb);
+        else if (blendMode < 8.5f) blended = min(tc, rgb);
+        else if (blendMode < 9.5f) blended = rgb + delta;
+        else if (blendMode < 10.5f) blended = tc - delta;
+        else if (blendMode < 11.5f) blended = max(tc + rgb - 1.0f, 0.0f);
+        else if (blendMode < 12.5f) blended = saturate(rgb + 2.0f * tc - 1.0f);
+        else blended = abs(rgb - tc);
     } else {
         float lum = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
         float tlum = max(dot(tc, float3(0.2126f, 0.7152f, 0.0722f)), 0.05f);
@@ -2752,6 +3351,17 @@ float3 apply_char_color_tcb(float3 rgb, float3 tc, float st, float blendMode, fl
         float3 lo = 2.0f * rgb * tc;
         float3 hi = 1.0f - 2.0f * (1.0f - saturate(rgb)) * (1.0f - saturate(tc));
         blended = lerp(lo, hi, step(0.5f, rgb));
+    } else if (blendMode >= 5.5f) {
+        // Same opaque overlap equations as Mesh3D's host_layer_blend.
+        float delta = dot(tc - rgb, float3(0.299f, 0.587f, 0.114f));
+        if (blendMode < 6.5f) blended = rgb - tc;
+        else if (blendMode < 7.5f) blended = max(tc, rgb);
+        else if (blendMode < 8.5f) blended = min(tc, rgb);
+        else if (blendMode < 9.5f) blended = rgb + delta;
+        else if (blendMode < 10.5f) blended = tc - delta;
+        else if (blendMode < 11.5f) blended = max(tc + rgb - 1.0f, 0.0f);
+        else if (blendMode < 12.5f) blended = saturate(rgb + 2.0f * tc - 1.0f);
+        else blended = abs(rgb - tc);
     } else {
         float lum = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
         float tlum = max(dot(tc, float3(0.2126f, 0.7152f, 0.0722f)), 0.05f);
@@ -2852,9 +3462,6 @@ if type(G) ~= "table" then
     end
     G = ok and type(mod)=="table" and mod or nil
 end
-local ok_ffi, ffi = pcall(require, "ffi")
-if not ok_ffi or type(ffi) ~= "table" then ffi = nil end
-
 local math_abs   = math.abs
 local math_cos   = math.cos
 local math_floor = math.floor
@@ -2907,7 +3514,28 @@ local function ang_diff(a, b)
     return math_abs(d)
 end
 
+local function layer_point(id,eye)
+    if id==-1 and type(obj.getoption)=="function" then
+        local ok,cam=pcall(obj.getoption,"camera_param")
+        if ok and type(cam)=="table" then
+            if eye then return cam.tx,cam.ty,cam.tz end
+            return cam.x,cam.y,cam.z
+        end
+    elseif id>0 and type(obj.getvalue)=="function" then
+        local base="layer"..math.floor(id).."."
+        local function value(axis)
+            local ok,v=pcall(obj.getvalue,base..axis)
+            if ok and type(v)=="number" and math.abs(v)<1e7 then return v end
+        end
+        local x,y,z=value("x"),value("y"),value("z")
+        if x and y then return x,y,z or 0 end
+    end
+end
+
+local draw_field
 local function eval_spatial_field()
+    -- Keep the field evaluator below LuaJIT's upvalue limit.
+    local math_floor,math_min,math_max,math_sqrt=math.floor,math.min,math.max,math.sqrt
     local mode = math_floor(safe_clamp(tf_mode, 0, 4, 0))
     local rad = safe_clamp(tf_rad, 10.0, 4000.0, 260.0)
     local fade_w = safe_clamp(tf_fade, 1.0, 3000.0, 120.0)
@@ -2967,6 +3595,23 @@ local function eval_spatial_field()
     local by = (type(tf_pts) == "table" and safe_clamp(tonumber(tf_pts[5]), -4000, 4000, 0.0)) or 0.0
     local bz = (type(tf_pts) == "table" and safe_clamp(tonumber(tf_pts[6]), -4000, 4000, 0.0)) or 0.0
 
+    if mode==1 and (geom_id==1 or geom_id==2) then
+        local function endpoint(id,eye,x,y,z)
+            local ex,ey,ez=layer_point(id,eye)
+            if ex and ey and ez then return ex-obj.x,ey-obj.y,ez-obj.z end
+            if tf_line>0 then
+                local scale=(tonumber(obj.getvalue("zoom")) or 100)*.01
+                local a,b,c=math.rad(obj.rx),math.rad(obj.ry),math.rad(obj.rz)
+                x,y=x*math.cos(c)-y*math.sin(c),x*math.sin(c)+y*math.cos(c)
+                x,z=x*math.cos(b)+z*math.sin(b),z*math.cos(b)-x*math.sin(b)
+                y,z=y*math.cos(a)-z*math.sin(a),z*math.cos(a)+y*math.sin(a)
+                return x*scale,y*scale,z*scale
+            end
+            return x,y,z
+        end
+        ax,ay,az=endpoint(tf_layer_a,false,ax,ay,az)
+        bx,by,bz=endpoint(tf_layer_b,true,bx,by,bz)
+    end
     local px, py, pz = obj.ox, obj.oy, obj.oz
     local w_eff = 0.0
     local side_sgn = 1.0
@@ -2992,6 +3637,83 @@ local function eval_spatial_field()
             local vx, vy, vz = px - ax, py - ay, pz - az
             dist = math_sqrt(vx * vx + vy * vy + vz * vz)
         elseif geom_id == 1 or geom_id == 2 then
+            if tf_line>0 then
+                -- V1 Effector(Line) measures distance from the pivot. For a
+                -- degenerate segment use the first endpoint as a point field.
+                local zoom=(tonumber(obj.getvalue("zoom")) or 100)*.01
+                local hx,hy,hz=(obj.cx or 0)*zoom,(obj.cy or 0)*zoom,(obj.cz or 0)*zoom
+                local x,y,z=px-hx,py-hy,pz-hz
+                local vx,vy,vz=bx-ax,by-ay,bz-az
+                local d=vx*vx+vy*vy+vz*vz
+                local function nearest()
+                    local u=d>1e-10 and ((x-ax)*vx+(y-ay)*vy+(z-az)*vz)/d or 0
+                    if geom_id==2 then u=sat01(u) end
+                    local rx,ry,rz=x-ax-vx*u,y-ay-vy*u,z-az-vz*u
+                    return math_sqrt(rx*rx+ry*ry+rz*rz),rx,ry,rz
+                end
+                local function push(inward)
+                    local len,rx,ry,rz=nearest()
+                    if len<=1e-8 or inward~=(len>rad) then return end
+                    local f=(rad/len-1)*str_v
+                    x,y,z=x+rx*f,y+ry*f,z+rz*f
+                end
+                local q=sat01((nearest()-tf_off)/rad)^2
+                if tf_inv==1 then q=1-q end
+                if _G.EffectorValue==nil then _G.EffectorValue={} end
+                if type(_G.EffectorValue)=="table" then _G.EffectorValue.Line=q end
+                local f=1-q
+                if tf_line==2 or tf_line==3 then push(tf_line==3) end
+                local function jitter(k)
+                    return rand_v>0 and obj.rand(-1000,1000,sd+k,idx+k*1000)*.001*rand_v*f or 0
+                end
+                x,y,z=x+jitter(1),y+jitter(2),z+jitter(3)
+                if tf_line==4 or tf_line==5 then push(tf_line==5) end
+                x,y,z=x+hx,y+hy,z+hz
+                if tf_line>=6 then
+                    local a=TWO_PI*idx/num
+                    x=x*q+math.cos(a)*rad*f*str_v
+                    y=y*q
+                    if tf_line==6 then y=y+math.sin(a)*rad*f*str_v
+                    else z=z*q+math.sin(a)*rad*f*str_v end
+                end
+                obj.ox,obj.oy,obj.oz=x+dx_v*f,y+dy_v*f,z+dz_v*f
+                obj.zoom=math_max(0,obj.zoom+zm_v*f)
+                obj.alpha=obj.alpha*sat01(1+al_v*f)
+                obj.rx,obj.ry,obj.rz=obj.rx+rx_v*f,obj.ry+ry_v*f,obj.rz+rz_v*f
+                if (tf_view==1 or tf_view==true) and idx==num-1 and obj.getinfo and obj.getinfo("saving")==false then
+                    -- Draw after the material effect so the guide isn't tinted or blurred.
+                    draw_field=function()
+                        obj.draw()
+                        local rx,ry,rz,z0=obj.rx,obj.ry,obj.rz,obj.zoom
+                        local bill=obj.getoption("billboard") or 0
+                        local cam=obj.getoption("camera_param") or {}
+                        obj.rx,obj.ry,obj.rz,obj.zoom,obj.alpha=0,0,0,1,1
+                        obj.setoption("billboard",0)
+                        local a,b,c=ax-obj.ox+hx,ay-obj.oy+hy,az-obj.oz+hz
+                        local dx,dy,dz=(cam.x or 0)-a,(cam.y or 0)-b,(cam.z or -1000)-c
+                        local u,v,w=vy*dz-vz*dy,vz*dx-vx*dz,vx*dy-vy*dx
+                        local norm,len=math_sqrt(u*u+v*v+w*w),math_sqrt(d)
+                        if norm>1e-8 and len>=1 and len<3000 then
+                            local opacity=sat01((3000-len)/1000)
+                            local m=(1+tf_off)*opacity*.5/norm
+                            u,v,w=u*m,v*m,w*m
+                            local function corner(t,s)
+                                return {a+t*vx+s*u,b+t*vy+s*v,c+t*vz+s*w,c1r,c1g,c1b,.8*opacity}
+                            end
+                            obj.drawpoly({corner(0,-1),corner(1,-1),corner(1,1),corner(0,1)},4,1)
+                        end
+                        obj.load("figure","円",tf_c1,60,2)
+                        obj.setoption("billboard",3)
+                        obj.zoom=.5
+                        obj.draw(ax,ay,az,1,1,-rx,-ry,-rz)
+                        obj.draw(bx,by,bz,1,1,-rx,-ry,-rz)
+                        obj.setoption("billboard",bill)
+                        obj.rx,obj.ry,obj.rz,obj.zoom,obj.alpha=rx,ry,rz,z0,0
+                    end
+                end
+                local tint=sat01(cstr*(str_v<0 and -str_v*q or str_v*f))
+                return false,bl_v*f,tint,c1r,c1g,c1b,0,0,0,ow,oh,has_ps
+            end
             local abx, aby, abz = bx - ax, by - ay, bz - az
             local ab2 = abx * abx + aby * aby + abz * abz
             local proj = (ab2 > 1e-5) and (((px - ax) * abx + (py - ay) * aby + (pz - az) * abz) / ab2) or 0.0
@@ -3097,19 +3819,74 @@ local function eval_spatial_field()
     return false, use_blur, use_tint, tr, tg, tb, 0.0, 0.0, 0.0, ow, oh, has_ps
 end
 
+-- The V1 window starts at the projected character origin. Read only the
+-- filtered centre pixel. The live framebuffer may change between characters.
+local function character_background()
+    if not (obj.copybuffer and obj.getpixel and G and G.render and G.render.effect) then return end
+    local filter=obj.getinfo and obj.getinfo("filter")
+    if filter==true or filter==1 then return end
+    local sw,sh=obj.screen_w or 0,obj.screen_h or 0
+    if sw<1 or sh<1 then return end
+    local amount=math_floor(safe_clamp(tc_rad,-30,50,6))
+    local size=math_min(math_abs(amount)+1,sw,sh)
+    local zoom=type(obj.getvalue)=="function" and (tonumber(obj.getvalue("zoom")) or 100)/100 or 1
+    local function offset(o,c) return (o or 0)-(c or 0)*zoom end
+    local x,y,z=offset(obj.ox,obj.cx),offset(obj.oy,obj.cy),offset(obj.oz,obj.cz)
+    local function start(pos,extent)
+        return math_min(extent-size,math_max(1,math_floor(pos+extent*.5)))
+    end
+    local left,top=start(x+(obj.x or 0),sw),start(y+(obj.y or 0),sh)
+    local function sample()
+        if obj.copybuffer("object","framebuffer")==false then return end
+        local effect=G.render.effect
+        if effect(obj,"クリッピング","左",left,"上",top,"右",sw-size-left,"下",sh-size-top)==false then return end
+        if obj.w~=size or obj.h~=size then return end
+        if amount>0 then
+            if effect(obj,"ぼかし","範囲",amount,"サイズ固定",1)==false then return end
+        elseif amount<0 then
+            if effect(obj,"モザイク","サイズ",-amount)==false then return end
+        end
+        local mid=math_floor((size-1)/2)
+        return obj.getpixel(mid,mid,"col")
+    end
+    local saved="cache:aul2_ta_bg_glyph"
+    local ok,done=pcall(obj.copybuffer,saved,"object")
+    if not ok or done==false then return end
+    local w,h,cx,cy,cz=obj.w,obj.h,obj.cx,obj.cy,obj.cz
+    local ox,oy,oz,rx,ry,rz=obj.ox,obj.oy,obj.oz,obj.rx,obj.ry,obj.rz
+    local alpha,scale=obj.alpha,obj.zoom
+    local read,col=pcall(sample)
+    if obj.copybuffer("object",saved)==false or obj.w~=w or obj.h~=h then
+        error("Aul2Box: cannot restore character source")
+    end
+    obj.cx,obj.cy,obj.cz=cx,cy,cz
+    obj.rx,obj.ry,obj.rz,obj.alpha,obj.zoom=rx,ry,rz,alpha,scale
+    if not read or type(col)~="number" or not (col>=0 and col<=0xffffff) then
+        obj.ox,obj.oy,obj.oz=ox,oy,oz
+        return
+    end
+    obj.ox,obj.oy,obj.oz=x,y,z
+    return hex_rgb01(col)
+end
+
 local function eval_char_color()
     local mode = math_floor(safe_clamp(tc_mode, 0, 3, 0))
     local map_m = math_floor(safe_clamp(tc_map, 0, 4, 0))
     local off_v = safe_clamp(tc_off, -1000.0, 1000.0, 0.0) * 0.01
     local cyc_v = math_max(0.01, safe_clamp(tc_cyc, 1.0, 2000.0, 100.0) * 0.01)
     local str_v = sat01(safe_clamp(tc_str, 0.0, 100.0, 100.0) * 0.01)
-    local bld_m = math_floor(safe_clamp(tc_bld, 0, 5, 0))
-    local loop_on = (safe_clamp(tc_loop, 0, 1, 1) >= 0.5)
-    local rev_on = (safe_clamp(tc_rev, 0, 1, 0) >= 0.5)
-    local idx0 = math_floor(safe_clamp(tc_idx0, 0, 500, 0))
+    local bld_m = math_floor(safe_clamp(tc_bld, 0, 13, 0))
+    local loop_on = tc_loop~=false and safe_clamp(tc_loop, 0, 1, 1)>=0.5
+    local rev_on = tc_rev==true or safe_clamp(tc_rev, 0, 1, 0)>=0.5
+    local legacy_palette = mode==1 and (tc_legacy==1 or tc_legacy==true)
+    local idx0 = math_floor(safe_clamp(tc_idx0, -500, 500, 0))
     local cnt_v = math_max(1, math_floor(safe_clamp(tc_cnt, 1, 500, 3)))
     local dim_v = sat01(safe_clamp(tc_dim, 0.0, 100.0, 0.0) * 0.01)
-    local bg_rad = math_floor(safe_clamp(tc_rad, 0, 48, 6))
+    if mode==3 then
+        local r,g,b=character_background()
+        if not r then return 0,0,0,0,bld_m,0 end
+        return r,g,b,str_v,bld_m,0
+    end
 
     local idx = math_max(0, math_floor(safe_clamp(obj.index, 0, 100000, 0)))
     local raw_num = safe_clamp(obj.num, 0, 100000, 1)
@@ -3118,7 +3895,7 @@ local function eval_char_color()
     -- Parse colorlist stops (or Gradient Bus ID _G._AUL2_BUS.gradients[id])
     local stops = {}
     local gbus_id = math_floor(safe_clamp(tc_grad_bus, 0, 200, 0))
-    if gbus_id > 0 and _G._AUL2_BUS then
+    if mode<=1 and gbus_id > 0 and _G._AUL2_BUS then
         local gslot = (_G._AUL2_BUS.gradients and _G._AUL2_BUS.gradients[gbus_id])
                    or (_G._AUL2_BUS.colors and _G._AUL2_BUS.colors[gbus_id])
         if type(gslot) == "table" and gslot.matches and not gslot:matches(obj) then gslot = nil end
@@ -3165,7 +3942,7 @@ local function eval_char_color()
             { r = 0.220, g = 0.741, b = 0.973, pos = 0.66 },
             { r = 0.659, g = 0.333, b = 0.969, pos = 1.0 },
         }
-    elseif #stops > 1 then
+    elseif #stops > 1 and not legacy_palette then
         table.sort(stops, function(a, b) return a.pos < b.pos end)
     end
 
@@ -3214,6 +3991,28 @@ local function eval_char_color()
             local frac = (dpos > 1e-5) and sat01((u - s0.pos) / dpos) or 0.0
             tr, tg, tb = mix_oklab(s0.r, s0.g, s0.b, s1.r, s1.g, s1.b, frac)
         end
+    elseif legacy_palette then
+        local repeat_n=math_floor(safe_clamp(tc_repeat,-100,100,1))
+        if repeat_n==0 then repeat_n=num end
+        local i=(tc_layer==1 or tc_layer==true) and obj.layer or idx+1
+        local group=repeat_n<0 and math.ceil(obj.rand(1,num*100,repeat_n,idx+1)/100) or math.ceil(i/repeat_n)
+        local shift=safe_clamp(tc_off,-1000,1000,0)
+        local lx,ly,lz=layer_point(tc_distance)
+        if lx and ly and lz then
+            shift=shift+math_sqrt((lx-obj.ox)^2+(ly-obj.oy)^2+(lz-obj.oz)^2)/2
+        end
+        -- Split the phase before adding the character number. V1 floors
+        -- byte channels, so a rounded float phase can be off by one level.
+        local phase=shift/100*#stops/cyc_v
+        local whole=math_floor(phase)
+        local frac=phase-whole
+        local k=(rev_on and -group or group)+whole
+        local a,b=stops[k%#stops+1],stops[(k+1)%#stops+1]
+        local function channel(u,v)
+            local lo,hi=math_floor(u*255+.5),math_floor(v*255+.5)
+            return math_floor(lo+(hi-lo)*frac)/255
+        end
+        tr,tg,tb=channel(a.r,b.r),channel(a.g,b.g),channel(a.b,b.b)
     elseif mode == 1 then
         -- Palette cycle
         local step_i = math_floor(idx / math_max(1, math_floor(cyc_v))) + math_floor(off_v * 10.0)
@@ -3222,65 +4021,26 @@ local function eval_char_color()
         tr, tg, tb = stops[pi].r, stops[pi].g, stops[pi].b
     elseif mode == 2 then
         -- Index target highlight
-        local hit = (idx >= idx0 and idx < idx0 + cnt_v)
+        local target=idx+1-idx0
+        local hit=target>=1 and target<=cnt_v
+        if type(tc_indices)=="table" and #tc_indices>0 then
+            hit=false
+            for j=1,#tc_indices do
+                if tonumber(tc_indices[j])==target then hit=true; break end
+            end
+        elseif type(tc_indices)=="number" then
+            hit=target>=1 and target<=tc_indices
+        elseif type(tc_indices)=="string" and tc_indices:find("%S") then
+            local first,last=tc_indices:match("^%s*([+-]?%d+)%s*,%s*([+-]?%d+)%s*$")
+            if first then hit=target>=tonumber(first) and target<=tonumber(last)
+            else hit=target>=1 and target<=(tonumber(tc_indices) or 0) end
+        end
         if rev_on then hit = not hit end
         if hit then
             tr, tg, tb = stops[1].r, stops[1].g, stops[1].b
         else
             eff_str = 0.0
             eff_dim = dim_v
-        end
-    else
-        -- Live framebuffer background color assimilation
-        local sw = math_max(1, math_floor(safe_clamp(obj.screen_w, 1, 8192, 1280)))
-        local sh = math_max(1, math_floor(safe_clamp(obj.screen_h, 1, 8192, 720)))
-        local wx = safe_clamp(obj.x, -8192, 8192, 0.0) + safe_clamp(obj.ox, -8192, 8192, 0.0)
-        local wy = safe_clamp(obj.y, -8192, 8192, 0.0) + safe_clamp(obj.oy, -8192, 8192, 0.0)
-        local sx = math_floor(wx + sw * 0.5)
-        local sy = math_floor(wy + sh * 0.5)
-        local bg_cache = "cache:aul2_ta_bg_snap"
-        local cur_f = math_floor(safe_clamp(obj.frame, 0, 1e7, 0))
-        local bg_sig = tostring(obj.scene_id or 0) .. ":" .. tostring(cur_f) .. ":" .. tostring(obj.layer or 0)
-        _G._AUL2_BUS = _G._AUL2_BUS or {}
-        if _G._AUL2_BUS._ta_bg_sig ~= bg_sig then
-            pcall(obj.copybuffer, bg_cache, "framebuffer")
-            _G._AUL2_BUS._ta_bg_sig = bg_sig
-        end
-        local sampled = false
-        if ffi and type(obj.getpixeldata) == "function" then
-            local ok_p, data, pw, ph = pcall(obj.getpixeldata, bg_cache, "rgba")
-            if ok_p and data and type(pw) == "number" and type(ph) == "number" and pw > 0 and ph > 0 then
-                local ok_c, ptr = pcall(ffi.cast, "const uint8_t*", data)
-                if ok_c and ptr ~= nil then
-                    _G._AUL2_PIX_PIN = data
-                    local rad_s = math_min(bg_rad, 32)
-                    local stp = math_floor(rad_s / 3)
-                    if stp < 1 then stp = 1 end
-                    local ar, ag, ab, ac = 0.0, 0.0, 0.0, 0.0
-                    for dy_i = -rad_s, rad_s, stp do
-                        local py_i = math_max(0, math_min(ph - 1, sy + dy_i))
-                        for dx_i = -rad_s, rad_s, stp do
-                            local px_i = math_max(0, math_min(pw - 1, sx + dx_i))
-                            local o = (py_i * pw + px_i) * 4
-                            ar = ar + ptr[o] / 255.0
-                            ag = ag + ptr[o + 1] / 255.0
-                            ab = ab + ptr[o + 2] / 255.0
-                            ac = ac + 1.0
-                        end
-                    end
-                    ptr = nil
-                    _G._AUL2_PIX_PIN = nil
-                    if ac > 0.5 then
-                        tr, tg, tb = ar / ac, ag / ac, ab / ac
-                        sampled = true
-                    end
-                end
-            end
-        end
-        if not sampled then
-            local u_fb = sat01(sx / math_max(sw, 1))
-            local v_fb = sat01(sy / math_max(sh, 1))
-            tr, tg, tb = mix_oklab(stops[1].r, stops[1].g, stops[1].b, stops[#stops].r, stops[#stops].g, stops[#stops].b, 0.5 * (u_fb + v_fb))
         end
     end
 
@@ -3365,13 +4125,51 @@ if cat==3 then
             obj.w,obj.h,0,0,tint,0,0,0,r,g,b,0
         },"copy","clip")
     end
-    if radius>=.5 then obj.effect(tf_kernel==1 and "レンズブラー" or "ぼかし","範囲",radius) end
+    if radius>=.5 then
+        -- G may have resolved later through the script's own module path.
+        local _abfx = G.render and G.render.effect or function(o,...) return o.effect(...) end
+        if tf_kernel==1 then
+            _abfx(obj,"レンズブラー","範囲",radius)
+        else
+            _abfx(obj,"ぼかし","範囲",radius)
+        end
+    end
 elseif cat == 0 then
     run_cat_0()
 elseif cat == 1 then
     run_cat_1()
 else
     run_cat_2()
+end
+if draw_field then draw_field() end
+if (cat==1 or cat==2) and tc_mode==2 and (tc_info==1 or tc_info==true) and
+    obj.index==obj.num-1 and obj.getinfo("saving")==false and obj.getoption("drawtarget")~="tempbuffer" then
+    local target,blend=obj.getoption("drawtarget") or "framebuffer",obj.getoption("blend") or "none"
+    local x,y=obj.ox,obj.oy
+    local w,h=math_max(obj.w,300+x*2),math_max(150,obj.h)
+    if w>8192 or h>8192 then return end
+    local r,g,b,_,mode=eval_char_color()
+    local col=math_floor(r*255+.5)*65536+math_floor(g*255+.5)*256+math_floor(b*255+.5)
+    -- Map the V2 menu order to the V1 names printed on the canvas.
+    local labels={"通常","加算","乗算","スクリーン","ｵｰﾊﾞｰﾚｲ","輝度を保持","減算","比較(明)","比較(暗)","輝度","色差","陰影","明暗","差分"}
+    local saved="cache:aul2_ta_info"
+    if obj.copybuffer(saved,"object")==false then return end
+    local ok,err=pcall(function()
+        obj.setoption("drawtarget","tempbuffer",w,h)
+        obj.setoption("blend","none")
+        obj.draw(x,y,0,1,obj.alpha)
+        obj.setfont("メイリオ",32,4,0xffffff,0x888888)
+        obj.load("text","合成モード\n"..labels[mode+1])
+        obj.draw(0,0,0,.8,1)
+        obj.load("figure","四角形",0x121212,32)
+        obj.draw(-90,-18)
+        obj.load("figure","四角形",col,30)
+        obj.draw(-90,-18)
+        obj.copybuffer("object","tempbuffer")
+    end)
+    obj.setoption("blend",blend)
+    obj.setoption("drawtarget",target)
+    if not ok then obj.copybuffer("object",saved); error(err) end
 end
 
 @切抜枠文字
