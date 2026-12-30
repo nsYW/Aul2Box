@@ -288,7 +288,7 @@ Mesh3D Hardware D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engin
 Mesh3D PBR Model=Mesh3D PBR 3Dモデル
 Mesh3D Scene Light=Mesh3D シーン光源
 Mesh3D Scene Material=Mesh3D シーン材質
-Mesh3D Scene=Mesh3D シーン合成
+Mesh3D Scene=Mesh3D シーン
 
 [Mesh3D Scene Light]
 Mesh3D Scene Light=Mesh3D シーン光源
@@ -329,13 +329,50 @@ Normal Map=法線マップ
 ORM Map=遮蔽・粗さ・金属度マップ
 
 [Mesh3D Scene]
-Mesh3D Scene=Mesh3D シーン合成
+Mesh3D Scene=Mesh3D シーン
 Scene Environment=環境光強度
 Scene Shadows=物体間の影
 Dynamic Reflections=動的反射
 Diffuse GI=間接拡散光
 Trace Distance (px)=追跡距離（px）
 Rays Per Pixel=画素ごとのサンプル数
+Resolve Scene Pass=シーン合成を実行
+Enable Scene Light=シーン光源を有効化
+Scene Light=シーン光源
+Light Type=光源の種類
+Directional=平行光
+Point=点光源
+Spot=スポットライト
+Rectangle=矩形面光源
+Light Color=光源色
+Light Power=光源の強さ
+Light X=光源 X
+Light Y=光源 Y
+Light Z=光源 Z
+Aim X=目標 X
+Aim Y=目標 Y
+Aim Z=目標 Z
+Light Range=照射範囲
+Half Cone=照射半角
+Cone Feather=境界のぼかし角
+Emitter Width=発光面の幅
+Emitter Height=発光面の高さ
+Light Shadows=影を落とす
+Enable Material Override=材質上書きを有効化
+Scene Material=材質上書き
+Target Layer=対象レイヤー（0 は全て）
+Material Index=材質番号（0 は全て）
+Surface Color=基本色
+Surface Metal=金属度
+Surface Roughness=粗さ
+Surface Coat=クリアコート
+Emission Color=発光色
+Emission Power=発光強度
+Transmission=透過率
+Glass IOR=ガラス屈折率
+Base Color Map=基本色マップ
+Normal Map=法線マップ
+ORM Map=遮蔽・粗さ・金属度マップ
 
 [Tips.Mesh3D Scene Light]
 effect.name=同じカメラ配下のモデルの前後に配置できます。プレビュー上で光源と目標点をドラッグでき、シーン合成を追加すると光線追跡の影とGIが有効になります。
@@ -344,7 +381,7 @@ effect.name=同じカメラ配下のモデルの前後に配置できます。�
 effect.name=タイムラインのレイヤー番号と材質番号を指定します。どちらも1から始まり、0は全てです。
 
 [Tips.Mesh3D Scene]
-effect.name=同じカメラ内のモデル・材質・光源を連続して並べ、最後に配置します。間接光は拡散反射1回です。
+effect.name=統合 Mesh3D シーンノード。光源・材質上書き・光線追跡合成（物体間の影・反射・GI）を1つにまとめました。複数灯を重ねる場合は前の層の「シーン合成を実行」を外してください。
 
 [GfxCore Layer Output]
 GfxCore Layer Output=GfxCore レイヤー描画出力

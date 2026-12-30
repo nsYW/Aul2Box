@@ -74,6 +74,8 @@ public:
     };
     void add_material(ID3D11Texture2D*,uintptr_t,int,std::shared_ptr<SceneMaterial>);
     void add_lights(ID3D11Texture2D*,uintptr_t,int,const SceneLight*,unsigned,const PublishedSceneLight* meta=nullptr);
+    bool apply_scene_node(ID3D11Texture2D*,uintptr_t,int,const SceneLight*,unsigned,const PublishedSceneLight*,
+                          std::shared_ptr<SceneMaterial>,const SceneOptions*);
     bool query_scene_light(const Aul2RenderStamp& wanted, int layer_1based, PublishedSceneLight& out) const noexcept;
     bool finish_scene(ID3D11Texture2D*,uintptr_t,int,SceneOptions);
     void load_editor_views(const wchar_t* path);
@@ -144,6 +146,7 @@ private:
         uintptr_t target = 0;
         std::vector<SceneLight> lights;
         std::vector<PublishedSceneLight> meta;
+        std::vector<std::shared_ptr<SceneMaterial>> materials;
         bool matches(const Aul2RenderStamp& now, ID3D11Texture2D* fb, uintptr_t cam) const noexcept {
             return stamp.valid && now.valid && camera == cam &&
                    target == reinterpret_cast<uintptr_t>(fb) &&
@@ -153,6 +156,7 @@ private:
     SceneBatch m_pending;
     SceneTrace m_trace;
     bool accepts_control(ID3D11Texture2D*,uintptr_t,int) const;
+    bool finish_scene_locked(ID3D11Texture2D*,uintptr_t,int,SceneOptions);
     bool render_locked(ID3D11Texture2D*,const RenderRequest&,HostMesh*,const SceneBatch*,bool,
                        const Aul2ParticleScene* particles=nullptr);
     struct ProjectionProbe;

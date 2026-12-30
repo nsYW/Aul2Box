@@ -2438,18 +2438,23 @@ ComPtr<ID3D11ShaderResourceView> GpuRenderer::material_map_locked(const std::wst
 }
 
 void GpuRenderer::add_material(ID3D11Texture2D* fb,uintptr_t camera,int layer,std::shared_ptr<SceneMaterial> mat) {
-    std::lock_guard<std::mutex> lock(m_gpu_mtx);
-    if (!accepts_control(fb,camera,layer)) return;
-    for (int i=0;i<3;++i) mat->textures[i]=material_map_locked(mat->paths[i]);
-    m_pending.materials.emplace_back(std::move(mat));
-    m_pending.layer=layer;
+    apply_scene_node(fb, camera, layer, nullptr, 0, nullptr, std::move(mat), nullptr);
 }
 
 void GpuRenderer::add_lights(ID3D11Texture2D* fb,uintptr_t camera,int layer,const SceneLight* data,unsigned n,
                              const PublishedSceneLight* meta) {
+    apply_scene_node(fb, camera, layer, data, n, meta, nullptr, nullptr);
+}
+
+bool GpuRenderer::apply_scene_node(ID3D11Texture2D* fb, uintptr_t camera, int layer,
+                                   const SceneLight* lights, unsigned light_count, const PublishedSceneLight* meta,
+                                   std::shared_ptr<SceneMaterial> mat, const SceneOptions* resolve_opts) {
     std::lock_guard<std::mutex> lock(m_gpu_mtx);
     const auto& now = aul2box_bus::current_render;
-    if (now.valid && fb && camera) {
+    if (mat && m_device) {
+        for (int i = 0; i < 3; ++i) mat->textures[i] = material_map_locked(mat->paths[i]);
+    }
+    if (now.valid && fb && camera && ((lights && light_count > 0) || mat)) {
         if (!m_camera_lights.matches(now, fb, camera)) {
             m_camera_lights = {};
             m_camera_lights.stamp = now;
@@ -2457,26 +2462,42 @@ void GpuRenderer::add_lights(ID3D11Texture2D* fb,uintptr_t camera,int layer,cons
             m_camera_lights.camera = camera;
             m_camera_lights.target = reinterpret_cast<uintptr_t>(fb);
         }
-        if (m_camera_lights.lights.size() + n <= kMaxLights) {
-            m_camera_lights.lights.insert(m_camera_lights.lights.end(), data, data + n);
-        }
-        if (meta) {
-            bool updated = false;
-            for (auto& existing : m_camera_lights.meta) {
-                if (existing.layer == meta->layer) {
-                    existing = *meta;
-                    updated = true;
-                    break;
-                }
+        if (lights && light_count > 0) {
+            if (m_camera_lights.lights.size() + light_count <= kMaxLights) {
+                m_camera_lights.lights.insert(m_camera_lights.lights.end(), lights, lights + light_count);
             }
-            if (!updated) m_camera_lights.meta.push_back(*meta);
+            if (meta) {
+                bool updated = false;
+                for (auto& existing : m_camera_lights.meta) {
+                    if (existing.layer == meta->layer) {
+                        existing = *meta;
+                        updated = true;
+                        break;
+                    }
+                }
+                if (!updated) m_camera_lights.meta.push_back(*meta);
+            }
+        }
+        if (mat) {
+            m_camera_lights.materials.push_back(mat);
         }
     }
-    if (!accepts_control(fb,camera,layer)) return;
-    if (m_pending.lights.size()+n<=kMaxLights)
-        m_pending.lights.insert(m_pending.lights.end(),data,data+n);
-    else log_warn(L"Mesh3D scene light sample budget exceeded");
-    m_pending.layer=layer;
+    if (!accepts_control(fb, camera, layer)) return false;
+    if (lights && light_count > 0) {
+        if (m_pending.lights.size() + light_count <= kMaxLights) {
+            m_pending.lights.insert(m_pending.lights.end(), lights, lights + light_count);
+        } else {
+            log_warn(L"Mesh3D scene light sample budget exceeded");
+        }
+    }
+    if (mat) {
+        m_pending.materials.emplace_back(std::move(mat));
+    }
+    if (!resolve_opts) {
+        m_pending.layer = layer;
+        return true;
+    }
+    return finish_scene_locked(fb, camera, layer, *resolve_opts);
 }
 
 bool GpuRenderer::query_scene_light(const Aul2RenderStamp& wanted, int layer_1based, PublishedSceneLight& out) const noexcept {
@@ -2500,6 +2521,11 @@ bool GpuRenderer::query_scene_light(const Aul2RenderStamp& wanted, int layer_1ba
 bool GpuRenderer::finish_scene(ID3D11Texture2D* fb,uintptr_t camera,int layer,SceneOptions options) {
     std::lock_guard<std::mutex> lock(m_gpu_mtx);
     if (!accepts_control(fb,camera,layer)) return false;
+    return finish_scene_locked(fb, camera, layer, options);
+}
+
+bool GpuRenderer::finish_scene_locked(ID3D11Texture2D* fb,uintptr_t camera,int layer,SceneOptions options) {
+    (void)camera;
     if (m_scene_pass.particles && m_lists.plane_samples) {
         ComPtr<ID3D11DeviceContext> ctx;
         m_device->GetImmediateContext(&ctx);
@@ -3497,8 +3523,9 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
     if (!batch) {
         if (!continue_color) {
             m_pending={};
-            if (has_camera_lights) {
+            if (scene && m_camera_lights.matches(stamp, target_tex, req.scene_camera)) {
                 m_pending.lights = m_camera_lights.lights;
+                m_pending.materials = m_camera_lights.materials;
             }
         }
         if (scene && stamp.valid && m_pending.complete) m_pending.layer=pass.high;

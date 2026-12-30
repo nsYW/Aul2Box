@@ -3295,8 +3295,16 @@ local function mesh_light(layer)
         end
     end
     if layer<=0 then return end
-    local function field(k) return obj.getvalue(layer,"Mesh3D Scene Light",k) end
-    local raw_kind=field("Light Type")
+    local eff="Mesh3D Scene Light"
+    local raw_kind=obj.getvalue(layer,eff,"Light Type")
+    if raw_kind==nil then
+        local on=obj.getvalue(layer,"Mesh3D Scene","Enable Scene Light")
+        if on==true or on==1 or on=="1" or on=="true" then
+            eff="Mesh3D Scene"
+            raw_kind=obj.getvalue(layer,eff,"Light Type")
+        end
+    end
+    local function field(k) return obj.getvalue(layer,eff,k) end
     local kind_map={
         Directional=1,Point=0,Spot=2,Rectangle=4,
         [1]=1,[2]=0,[3]=2,[4]=4,

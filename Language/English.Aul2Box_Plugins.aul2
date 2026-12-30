@@ -337,6 +337,43 @@ Dynamic Reflections=Dynamic Reflections
 Diffuse GI=Diffuse GI
 Trace Distance (px)=Trace Distance (px)
 Rays Per Pixel=Rays Per Pixel
+Resolve Scene Pass=Resolve Scene Pass
+Enable Scene Light=Enable Scene Light
+Scene Light=Scene Light
+Light Type=Light Type
+Directional=Directional
+Point=Point
+Spot=Spot
+Rectangle=Rectangle
+Light Color=Light Color
+Light Power=Light Power
+Light X=Light X
+Light Y=Light Y
+Light Z=Light Z
+Aim X=Aim X
+Aim Y=Aim Y
+Aim Z=Aim Z
+Light Range=Light Range
+Half Cone=Half Cone
+Cone Feather=Cone Feather
+Emitter Width=Emitter Width
+Emitter Height=Emitter Height
+Light Shadows=Light Shadows
+Enable Material Override=Enable Material Override
+Scene Material=Scene Material
+Target Layer=Target Layer
+Material Index=Material Index
+Surface Color=Surface Color
+Surface Metal=Surface Metal
+Surface Roughness=Surface Roughness
+Surface Coat=Surface Coat
+Emission Color=Emission Color
+Emission Power=Emission Power
+Transmission=Transmission
+Glass IOR=Glass IOR
+Base Color Map=Base Color Map
+Normal Map=Normal Map
+ORM Map=ORM Map
 
 [Tips.Mesh3D Scene Light]
 effect.name=Place before or after models under the same camera. Drag the light and aim handles in the preview; add Mesh3D Scene for raytraced shadows and GI.
@@ -345,7 +382,7 @@ effect.name=Place before or after models under the same camera. Drag the light a
 effect.name=Use the timeline layer and material numbers, starting at 1. Zero selects all.
 
 [Tips.Mesh3D Scene]
-effect.name=Place last in a contiguous camera group of models, materials and lights. Indirect light uses one diffuse bounce.
+effect.name=Unified Mesh3D Scene node combining interactive 3D lighting, material override, and raytraced shadows, reflections, and GI. To stack multiple lights, disable Resolve Scene Pass on earlier layers.
 
 [GfxCore Layer Output]
 GfxCore Layer Output=GfxCore Layer Output

@@ -1,4 +1,5 @@
 --label:GfxCore
+--hidemenu
 --require:2003500
 --information:Mesh3D Hardware DirectX 11 4xMSAA Linear FP16 PBR + HDRI IBL + PCSS + Shadow Catcher + XeGTAO + 512-Bone/VMD Bridge
 --group:Model & Canvas,true

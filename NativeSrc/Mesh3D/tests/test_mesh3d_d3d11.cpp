@@ -3201,6 +3201,48 @@ int wmain(int argc, wchar_t** argv) {
             std::printf("  [LIGHTS] sun %d point %d spot %d area %d backdrop %g\n",diff(sun,off),diff(point,sun),diff(spot,point),diff(area,point),sun[0].a);
             CHECK(dispatched && diff(sun,off)>1000 && diff(point,sun)>1000 && diff(spot,point)>100 &&
                 diff(area,point)>100 && sun[0].a==.5f,"Scene lights drive the PBR batch without touching its background");
+            // Unified Mesh3D Scene coupling: legacy nodes hidden from menu, single Mesh3D Scene couples light+material+resolve,
+            // and stacked Mesh3D Scene nodes combine multiple lights cleanly before the final resolve pass.
+            CHECK((light->flag & FILTER_PLUGIN_TABLE::FLAG_HIDEMENU)!=0 &&
+                  (surface->flag & FILTER_PLUGIN_TABLE::FLAG_HIDEMENU)!=0 &&
+                  (composition->flag & FILTER_PLUGIN_TABLE::FLAG_HIDEMENU)==0,
+                  "Legacy scene light/material nodes are hidden while unified Mesh3D Scene stays visible");
+            auto find_check_item=[](FILTER_PLUGIN_TABLE* f, LPCWSTR name) -> FILTER_ITEM_CHECK* {
+                if (!f || !f->items) return nullptr;
+                for (void** p=f->items; *p; ++p) {
+                    auto* b=static_cast<FILTER_ITEM_CHECK*>(*p);
+                    if (b->type && std::wcscmp(b->type,L"check")==0 && b->name && std::wcscmp(b->name,name)==0) return b;
+                }
+                return nullptr;
+            };
+            auto* sc_res=find_check_item(composition,L"Resolve Scene Pass");
+            auto* sc_lgt=find_check_item(composition,L"Enable Scene Light");
+            auto* sc_mat=find_check_item(composition,L"Enable Material Override");
+            CHECK(sc_res && sc_lgt && sc_mat, "Unified Mesh3D Scene exposes resolve, light, and material toggles");
+            if (sc_res && sc_lgt && sc_mat) {
+                clear_scene(); draw(0,0,.14); draw(1,0,.45);
+                sc_res->value=true; sc_lgt->value=true; sc_mat->value=true;
+                find_select_item(composition,L"Light Type")->value=2;
+                find_track_item(composition,L"Light Power")->value=16;
+                find_track_item(composition,L"Target Layer")->value=2;
+                find_track_item(composition,L"Emission Power")->value=2;
+                submit(composition);
+                auto coupled=capture();
+                // Stacked multi-light Mesh3D Scene: layer A adds light only (resolve=false), layer B adds 2nd light + resolve
+                clear_scene(); draw(0,0,.14); draw(1,0,.45);
+                sc_res->value=false; sc_lgt->value=true; sc_mat->value=false;
+                find_select_item(composition,L"Light Type")->value=1;
+                find_track_item(composition,L"Light Power")->value=4;
+                submit(composition);
+                sc_res->value=true; sc_lgt->value=true; sc_mat->value=true;
+                find_select_item(composition,L"Light Type")->value=2;
+                find_track_item(composition,L"Light Power")->value=16;
+                submit(composition);
+                auto stacked=capture();
+                sc_res->value=true; sc_lgt->value=false; sc_mat->value=false;
+                CHECK(diff(coupled,off)>1000 && diff(stacked,coupled)>100,
+                      "Unified Mesh3D Scene couples light+material+resolve in one layer and supports stacked multi-light nodes");
+            }
             clear_scene(); draw(0,0,.14);
             CHECK(diff(smooth,capture())==0,"Scene settings never leak into a later legacy render");
             clear_scene(); draw(0,0,.95);

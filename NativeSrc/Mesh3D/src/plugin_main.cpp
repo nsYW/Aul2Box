@@ -162,6 +162,10 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
                 host->register_filter_plugin(&mesh3d::g_layer_output);
             }
             if (ver>=mesh3d::kVerCameraSync) {
+                if (ver>=mesh3d::kVerHideMenu) {
+                    mesh3d::g_scene_light.flag    |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;
+                    mesh3d::g_scene_material.flag |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;
+                }
                 host->register_filter_plugin(&mesh3d::g_scene_light);
                 host->register_filter_plugin(&mesh3d::g_scene_material);
                 host->register_filter_plugin(&mesh3d::g_scene_output);

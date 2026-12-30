@@ -289,7 +289,7 @@ Mesh3D Hardware D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engin
 Mesh3D PBR Model=Mesh3D PBR 모델
 Mesh3D Scene Light=Mesh3D 장면 조명
 Mesh3D Scene Material=Mesh3D 장면 재질
-Mesh3D Scene=Mesh3D 장면 합성
+Mesh3D Scene=Mesh3D 장면
 
 [Mesh3D Scene Light]
 Mesh3D Scene Light=Mesh3D 장면 조명
@@ -330,13 +330,50 @@ Normal Map=노멀 맵
 ORM Map=차폐·거칠기·금속성 맵
 
 [Mesh3D Scene]
-Mesh3D Scene=Mesh3D 장면 합성
+Mesh3D Scene=Mesh3D 장면
 Scene Environment=환경광 세기
 Scene Shadows=오브젝트 간 그림자
 Dynamic Reflections=동적 반사
 Diffuse GI=간접 확산광
 Trace Distance (px)=추적 거리 (px)
 Rays Per Pixel=픽셀당 샘플 수
+Resolve Scene Pass=장면 레이트레이싱 합성 실행
+Enable Scene Light=장면 광원 활성화
+Scene Light=장면 광원
+Light Type=광원 유형
+Directional=방향광
+Point=점 광원
+Spot=스포트라이트
+Rectangle=사각 면광원
+Light Color=광원 색상
+Light Power=광원 세기
+Light X=광원 X
+Light Y=광원 Y
+Light Z=광원 Z
+Aim X=대상 X
+Aim Y=대상 Y
+Aim Z=대상 Z
+Light Range=조명 범위
+Half Cone=원뿔 반각
+Cone Feather=경계 부드러움
+Emitter Width=광원 너비
+Emitter Height=광원 높이
+Light Shadows=그림자 생성
+Enable Material Override=재질 덮어쓰기 활성화
+Scene Material=재질 덮어쓰기
+Target Layer=대상 레이어 (0은 전체)
+Material Index=재질 번호 (0은 전체)
+Surface Color=기본 색상
+Surface Metal=금속성
+Surface Roughness=거칠기
+Surface Coat=투명 코팅
+Emission Color=발광 색상
+Emission Power=발광 세기
+Transmission=투과율
+Glass IOR=유리 굴절률
+Base Color Map=기본 색상 맵
+Normal Map=노멀 맵
+ORM Map=차폐·거칠기·금속성 맵
 
 [Tips.Mesh3D Scene Light]
 effect.name=같은 카메라 아래 모델 앞뒤 어디에나 배치할 수 있습니다. 미리보기에서 광원과 목표점을 드래그할 수 있으며 장면 합성을 추가하면 레이트레이싱 그림자와 GI가 활성화됩니다.
@@ -345,7 +382,7 @@ effect.name=같은 카메라 아래 모델 앞뒤 어디에나 배치할 수 있
 effect.name=타임라인 레이어와 재질 번호는 1부터 시작합니다. 0은 전체입니다.
 
 [Tips.Mesh3D Scene]
-effect.name=같은 카메라 아래 모델, 재질, 조명을 연속 배치한 뒤 마지막에 놓습니다. 간접광은 확산 반사 1회입니다.
+effect.name=통합 Mesh3D 장면 노드: 미리보기 3D 드래그 광원, 재질 덮어쓰기, 레이트레이싱 그림자·반사·GI를 하나로 묶었습니다. 여러 광원을 겹치려면 앞쪽 레이어의 합성 실행을 끄세요.
 
 [GfxCore Layer Output]
 GfxCore Layer Output=GfxCore 레이어 렌더링 출력
