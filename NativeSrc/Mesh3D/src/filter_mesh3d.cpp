@@ -453,11 +453,29 @@ bool render_scene(FILTER_PROC_VIDEO* video, ID3D11Texture2D* object, RenderReque
     return true;
 }
 
-bool render_to_host(FILTER_PROC_VIDEO* video, ID3D11Texture2D* tex, const RenderRequest& req, bool& drawn, int64_t script_owner = 0) {
+bool has_active_camera_effect(FILTER_PROC_VIDEO* video) noexcept {
+    if (!video || !video->get_camera_control_object) return false;
+    OBJECT_HANDLE cam = video->get_camera_control_object();
+    if (!cam) return false;
+    if (!video->edit || !video->edit->get_effect_list) return true;
+    EFFECT_HANDLE items[32]{};
+    const int n = video->edit->get_effect_list(cam, items, 32);
+    if (n <= 1) return false;
+    const int lim = (n < 32) ? n : 32;
+    for (int i = 1; i < lim; ++i) {
+        if (!items[i]) continue;
+        if (!video->edit->get_effect_enable || video->edit->get_effect_enable(items[i])) return true;
+    }
+    return false;
+}
+
+bool render_to_host(FILTER_PROC_VIDEO* video, ID3D11Texture2D* tex, const RenderRequest& req, bool& drawn,
+                    int64_t script_owner = 0, const bool* prechecked_geometry = nullptr) {
     const bool direct = req.host_mesh && req.sync_au2_camera && req.shading_mode == 0 &&
         g_host_version.load(std::memory_order_relaxed) >= kVerCameraSync && video->draw_poly &&
         video->get_camera_mode && video->get_camera_mode() != CAMERA_MODE::OFF &&
-        !(video->object && video->object->is_filter_object()) && can_submit_geometry(video, script_owner);
+        !(video->object && video->object->is_filter_object()) &&
+        (prechecked_geometry ? *prechecked_geometry : can_submit_geometry(video, script_owner));
     if (direct && render_scene(video,tex,req)) {
         drawn=true;
         if (video->set_default_anchor) video->set_default_anchor(0,0);
@@ -579,10 +597,16 @@ bool proc_video_pbr_model(FILTER_PROC_VIDEO* video) {
     req.exposure_ev     = safe_finite_f(g_m3d_ev.value, 0.0f);
     req.frame_index     = (video->object) ? video->object->frame : 0;
 
-    // Camera effects can override the timeline tracks.
-    // Query that very view through the SDK before entering the D3D lock.
-    if (req.host_mesh && req.sync_au2_camera && g_host_version.load(std::memory_order_relaxed)>=kVerCameraSync &&
-        video->get_camera_mode && video->get_camera_mode()==CAMERA_MODE::ON && video->exec_effect) {
+    // Pre-check geometry submission BEFORE any video->exec_effect call: in AviUtl2 v2.1.24,
+    // exec_effect can overwrite the thread-local EDIT_SECTION string buffer with a stack
+    // address that becomes invalid on return, so calling edit->get_effect_item_value after
+    // exec_effect would crash the host with 0xC0000409 (FAST_FAIL_INVALID_ARG).
+    // Also skip exec_effect completely when the Camera Control has no extra camera effects.
+    const bool can_direct = can_submit_geometry(video, 0);
+    if (can_direct && req.host_mesh && req.sync_au2_camera &&
+        g_host_version.load(std::memory_order_relaxed)>=kVerCameraSync &&
+        video->get_camera_mode && video->get_camera_mode()==CAMERA_MODE::ON &&
+        video->exec_effect && has_active_camera_effect(video)) {
         struct ViewScope {
             RenderRequest* saved=camera_query;
             ~ViewScope() { camera_query=saved; }
@@ -594,7 +618,7 @@ bool proc_video_pbr_model(FILTER_PROC_VIDEO* video) {
 
     aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
     bool drawn = false;
-    bool ok = render_to_host(video, tex, req, drawn);
+    bool ok = render_to_host(video, tex, req, drawn, 0, &can_direct);
 
     if (g_host_version.load(std::memory_order_relaxed) >= kVerUserDataSafe && video->userdata) {
         static_cast<Mesh3DInstanceData*>(video->userdata)->frames_drawn++;

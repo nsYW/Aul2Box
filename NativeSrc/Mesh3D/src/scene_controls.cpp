@@ -97,14 +97,12 @@ FILTER_ITEM_TRACK quality     = { L"Rays Per Pixel", 4, 1, 16, 1 };
 
 FILTER_ITEM_CHECK sc_resolve_on = { L"Resolve Scene Pass", true };
 FILTER_ITEM_CHECK sc_light_on   = { L"Enable Scene Light", false };
+FILTER_ITEM_CHECK sc_mat_on     = { L"Enable Material Override", false };
 FILTER_ITEM_GROUP sc_grp_light  = { L"Scene Light", true };
 LightItems        g_scene_light_items;
-FILTER_ITEM_GROUP sc_grp_light_end = { L"", true };
-
-FILTER_ITEM_CHECK sc_mat_on   = { L"Enable Material Override", false };
-FILTER_ITEM_GROUP sc_grp_mat  = { L"Scene Material", false };
+FILTER_ITEM_GROUP sc_grp_mat    = { L"Scene Material", true };
 MaterialItems     g_scene_mat_items;
-FILTER_ITEM_GROUP sc_grp_mat_end = { L"", true };
+FILTER_ITEM_GROUP sc_grp_end    = { L"", true };
 
 Hide sc_hideEnv   { environment.name, sc_resolve_on.name, Op::EQUAL, 0 };
 Hide sc_hideShd   { shadows.name,     sc_resolve_on.name, Op::EQUAL, 0 };
@@ -156,21 +154,20 @@ Hide sc_hideMOrm     { g_scene_mat_items.orm.name,          sc_mat_on.name, Op::
 
 void* scene_items[] = {
     &environment, &shadows, &reflection, &gi, &ray_dist, &quality,
-    &sc_resolve_on,
-    &sc_light_on, &sc_grp_light,
+    &sc_resolve_on, &sc_light_on, &sc_mat_on,
+    &sc_grp_light,
     &g_scene_light_items.kind, &g_scene_light_items.tint, &g_scene_light_items.power,
     &g_scene_light_items.x, &g_scene_light_items.y, &g_scene_light_items.z,
     &g_scene_light_items.tx, &g_scene_light_items.ty, &g_scene_light_items.tz,
     &g_scene_light_items.reach, &g_scene_light_items.cone, &g_scene_light_items.feather,
     &g_scene_light_items.width, &g_scene_light_items.height, &g_scene_light_items.occlude,
-    &g_scene_light_items.gizmo,
-    &sc_grp_light_end,
-    &sc_mat_on, &sc_grp_mat,
+    &sc_grp_mat,
     &g_scene_mat_items.layer_id, &g_scene_mat_items.part_id, &g_scene_mat_items.base,
     &g_scene_mat_items.metal, &g_scene_mat_items.rough, &g_scene_mat_items.coat,
     &g_scene_mat_items.glow, &g_scene_mat_items.emission, &g_scene_mat_items.transmission, &g_scene_mat_items.ior,
     &g_scene_mat_items.color_map, &g_scene_mat_items.normal_map, &g_scene_mat_items.orm,
-    &sc_grp_mat_end,
+    &sc_grp_end,
+    &g_scene_light_items.gizmo,
     &sc_hideEnv, &sc_hideShd, &sc_hideRefl, &sc_hideGi, &sc_hideDist, &sc_hideQual,
     &sc_hideLightGrp, &sc_hideLKind, &sc_hideLTint, &sc_hideLPow,
     &sc_hideLX, &sc_hideLY, &sc_hideLZ, &sc_hideLTX, &sc_hideLTY, &sc_hideLTZ,
