@@ -3080,7 +3080,7 @@ end
 --select@lf_src:光源の参照=0,手動配置=0,3D光源番号=1,Mesh3D光源レイヤー=2
 --track@lf_slot:光源番号,1,8,1,1
 --hide@lf_slot:lf_src~=1
---track@lf_layer:光源レイヤー,1,10000,2,1
+--track@lf_layer:光源レイヤー,0,10000,2,1
 --hide@lf_layer:lf_src~=2
 --check@lf_sun:平行光も表示,0
 --hide@lf_sun:lf_src==0
@@ -3262,23 +3262,74 @@ local function script_light(slot)
 end
 
 local function mesh_light(layer)
-    if layer==obj.layer then return end
+    if layer~=0 and layer==obj.layer then return end
+    -- Prefer live published scene light from Mesh3D (immune to localization or value format changes).
+    if type(obj.module)=="function" then
+        local ok_m,mesh=pcall(obj.module,"Mesh3D")
+        if ok_m and mesh and type(mesh.get_scene_light)=="function" then
+            local info=obj.getinfo
+            local ok_l,ml=pcall(mesh.get_scene_light,layer,obj.scene_id or 0,
+                obj.originframe or (obj.frame_s or 0)+obj.frame,
+                info and info("rendering_id") or 0,
+                info and info("reference_frame")==true and 1 or 0)
+            if ok_l and type(ml)=="table" and type(ml.kind)=="number" and ml.layer~=obj.layer then
+                local km=({[1]=1,[2]=0,[3]=2,[4]=4})[math.floor(ml.kind+.5)]
+                if km~=nil then
+                    local x,y,z=ml.x or 0,ml.y or 0,ml.z or 0
+                    local dx,dy,dz=0,1,0
+                    if km~=0 then
+                        dx,dy,dz=norm((ml.tx or 0)-x,(ml.ty or 0)-y,(ml.tz or 0)-z)
+                        if not dx then return end
+                    end
+                    local a={kind=km,x=x,y=y,z=z,dx=dx,dy=dy,dz=dz,
+                        r=ml.r or 1,g=ml.g or 1,b=ml.b or 1,power=ml.power or 1}
+                    if km==2 then
+                        a.outer=ml.outer or 35
+                        a.inner=math.max(0,a.outer-(ml.feather or 10))
+                    elseif km==4 then
+                        a.area=ml.area or 0
+                    end
+                    return a
+                end
+            end
+        end
+    end
+    if layer<=0 then return end
     local function field(k) return obj.getvalue(layer,"Mesh3D Scene Light",k) end
-    local kind=({Directional=1,Point=0,Spot=2,Rectangle=4})[field("Light Type")]
-    if not kind then return end
-    local x,y,z=field("Light X"),field("Light Y"),field("Light Z")
+    local raw_kind=field("Light Type")
+    local kind_map={
+        Directional=1,Point=0,Spot=2,Rectangle=4,
+        [1]=1,[2]=0,[3]=2,[4]=4,
+        ["1"]=1,["2"]=0,["3"]=2,["4"]=4,
+        ["平行光"]=1,["点光源"]=0,["聚光灯"]=2,["矩形面光源"]=4,
+        ["平行光源"]=1,["スポットライト"]=2,["矩形ライト"]=4,
+        ["방향광"]=1,["점광원"]=0,["스포트라이트"]=2,["사각 면광원"]=4,
+    }
+    local kind=raw_kind~=nil and kind_map[raw_kind] or nil
+    if kind==nil then return end
+    local x,y,z=tonumber(field("Light X")),tonumber(field("Light Y")),tonumber(field("Light Z"))
+    if not (x and y and z) then return end
     local dx,dy,dz=0,1,0
     if kind~=0 then
-        dx,dy,dz=norm(field("Aim X")-x,field("Aim Y")-y,field("Aim Z")-z)
+        local ax,ay,az=tonumber(field("Aim X")) or 0,tonumber(field("Aim Y")) or 0,tonumber(field("Aim Z")) or 0
+        dx,dy,dz=norm(ax-x,ay-y,az-z)
         if not dx then return end
     end
-    local r,g,b=rgb(tonumber(field("Light Color"),16) or 0xffffff)
-    local a={kind=kind,x=x,y=y,z=z,dx=dx,dy=dy,dz=dz,r=r,g=g,b=b,power=field("Light Power")}
+    local raw_col=field("Light Color")
+    local col_num=0xffffff
+    if type(raw_col)=="number" then
+        col_num=math.floor(raw_col)
+    elseif type(raw_col)=="string" then
+        local hex=raw_col:gsub("^#",""):gsub("^0[xX]","")
+        col_num=tonumber(hex,16) or 0xffffff
+    end
+    local r,g,b=rgb(col_num)
+    local a={kind=kind,x=x,y=y,z=z,dx=dx,dy=dy,dz=dz,r=r,g=g,b=b,power=tonumber(field("Light Power")) or 1}
     if kind==2 then
-        a.outer=field("Half Cone")
-        a.inner=math.max(0,a.outer-field("Cone Feather"))
+        a.outer=tonumber(field("Half Cone")) or 35
+        a.inner=math.max(0,a.outer-(tonumber(field("Cone Feather")) or 10))
     elseif kind==4 then
-        a.area=field("Emitter Width")*field("Emitter Height")
+        a.area=(tonumber(field("Emitter Width")) or 256)*(tonumber(field("Emitter Height")) or 128)
     end
     return a
 end

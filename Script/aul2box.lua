@@ -16649,6 +16649,7 @@ do
     function B.split_geometry(w,h,kind,nx,ny,seed,options)
         local opt = options or {}
         local diagonal = kind==3 and opt.diagonal or 0
+        local pack = (kind==3 or (kind>=7 and kind<=12)) and (opt.pack or 0) or 0
         local scale = kind>=7 and (opt.size or 100)*.01 or 1
         local radial = kind==10 or kind==11
         local sides = radial and math.floor((opt.sides or 5)+.5) or 5
@@ -16658,9 +16659,23 @@ do
         nx,ny = math.min(nx,w),math.min(ny,h)
         if kind == 1 then ny = 1 elseif kind == 2 then nx = 1 end
         local pattern,tilt,gap,brick=opt.pattern or 0, math.rad(opt.tilt or 0),opt.gap or 0,(opt.brick or 50)*.01
-        local key = table.concat({w,h,kind,nx,ny,seed,diagonal,scale,sides,angle,inner,corner,pattern,tilt,gap,brick},":")
+        local key = table.concat({w,h,kind,nx,ny,seed,diagonal,pack,scale,sides,angle,inner,corner,pattern,tilt,gap,brick},":")
         if key == last_key then return last_pieces end
         local pieces = {}
+        local function clip_to_canvas(poly)
+            local cell = B.clip_polygon_halfplane(poly,0,0,w,0)
+            cell = B.clip_polygon_halfplane(cell,w,0,w,h)
+            cell = B.clip_polygon_halfplane(cell,w,h,0,h)
+            cell = B.clip_polygon_halfplane(cell,0,h,0,0)
+            local clean = {}
+            for i,p in ipairs(cell) do
+                local q = cell[i%#cell+1]
+                if (p[1]-q[1])^2+(p[2]-q[2])^2>1e-8 then
+                    clean[#clean+1] = {clamp(p[1],0,w),clamp(p[2],0,h)}
+                end
+            end
+            return clean
+        end
         local function piece(points)
             local x0,y0,x1,y1 = w,h,0,0
             local xy = {}
@@ -16681,23 +16696,78 @@ do
             if #verts>0 then
                 local dx,dy = 0,0
                 if kind==3 then
-                    -- Both triangles occupy the same crop. Their motion pivots must differ.
-                    dx = (verts[1][1]+verts[2][1]+verts[3][1])/3
-                    dy = (verts[1][2]+verts[2][2]+verts[3][2])/3
+                    -- Triangles share crops or get clipped at canvas edges; compute exact area-weighted centroid.
+                    local area2, sx, sy = 0, 0, 0
+                    for i=1,#verts,3 do
+                        local a,b,c = verts[i],verts[i+1],verts[i+2]
+                        local ta = math.abs((b[1]-a[1])*(c[2]-a[2])-(c[1]-a[1])*(b[2]-a[2]))
+                        area2 = area2 + ta
+                        sx = sx + ta*(a[1]+b[1]+c[1])/3
+                        sy = sy + ta*(a[2]+b[2]+c[2])/3
+                    end
+                    if area2 > 1e-8 then
+                        dx, dy = sx/area2, sy/area2
+                    else
+                        dx = (verts[1][1]+verts[2][1]+verts[3][1])/3
+                        dy = (verts[1][2]+verts[2][2]+verts[3][2])/3
+                    end
                 end
                 pieces[#pieces+1] = {x=cx-w*.5,y=cy-h*.5,dx=dx,dy=dy,w=x1-x0,h=y1-y0,verts=verts}
             end
         end
-        -- Radial outlines are star-shaped, so one triangle fan is enough.
-        local function cutout(x0,y0,x1,y1)
-            local cx,cy = (x0+x1)*.5,(y0+y1)*.5
-            local rx,ry = (x1-x0)*.5*scale,(y1-y0)*.5*scale
+        local function outline_points(cx,cy,rx,ry)
             local r = math.min(rx,ry)
+            local pts = {}
+            if kind==12 then
+                local cr = r*corner
+                local steps = math.max(2,math.min(64,math.ceil(math.pi*.25*math.sqrt(2*cr))))
+                for k=0,3 do
+                    local x = (k==0 or k==3) and rx-cr or cr-rx
+                    local y = k<2 and ry-cr or cr-ry
+                    for j=0,steps do
+                        local t = (k+j/steps)*math.pi*.5
+                        pts[#pts+1] = {cx+x+cr*math.cos(t),cy+y+cr*math.sin(t)}
+                    end
+                end
+            else
+                if kind~=8 and kind~=9 then rx,ry=r,r end
+                local n = sides
+                if kind==7 or kind==8 then
+                    -- Bound the chord error to about a quarter pixel at normal sizes.
+                    n = 4*math.max(4,math.min(64,math.ceil(math.pi*.25*math.sqrt(2*math.max(rx,ry)))))
+                elseif kind==9 then n=4
+                elseif kind==10 then n=2*sides end
+                for j=0,n-1 do
+                    local t = j*2*math.pi/n+angle
+                    local q = kind==10 and j%2==1 and inner or 1
+                    pts[#pts+1] = {cx+rx*q*math.sin(t),cy-ry*q*math.cos(t)}
+                end
+            end
+            return pts
+        end
+        -- Radial outlines are star-shaped, so one triangle fan is enough when unclipped.
+        local function cutout_center(cx,cy,cell_w,cell_h,clip_edges)
+            local rx,ry = cell_w*.5*scale,cell_h*.5*scale
+            local r = math.min(rx,ry)
+            local ex,ey = (kind==8 or kind==9 or kind==12) and rx or r, (kind==8 or kind==9 or kind==12) and ry or r
+            if clip_edges and (cx-ex<0 or cx+ex>w or cy-ey<0 or cy+ey>h) then
+                local clean = clip_to_canvas(outline_points(cx,cy,rx,ry))
+                if #clean>=3 then piece(clean) end
+                return
+            end
+            local bx0,by0 = math.floor(cx-cell_w*.5),math.floor(cy-cell_h*.5)
+            local bx1,by1 = math.ceil(cx+cell_w*.5),math.ceil(cy+cell_h*.5)
+            if clip_edges then
+                bx0,by0 = math.max(0,math.floor(cx-ex)),math.max(0,math.floor(cy-ey))
+                bx1,by1 = math.min(w,math.ceil(cx+ex)),math.min(h,math.ceil(cy+ey))
+            end
+            local pw,ph = math.max(1,bx1-bx0),math.max(1,by1-by0)
+            local pcx,pcy = (bx0+bx1)*.5,(by0+by1)*.5
             local verts = {}
-            local center = {0,0,0,cx/w,cy/h}
+            local center = {cx-pcx,cy-pcy,0,cx/w,cy/h}
             local first,last
             local function point(x,y)
-                local v = {x,y,0,(cx+x)/w,(cy+y)/h}
+                local v = {cx+x-pcx,cy+y-pcy,0,(cx+x)/w,(cy+y)/h}
                 if last then
                     local n = #verts
                     verts[n+1],verts[n+2],verts[n+3] = center,last,v
@@ -16733,7 +16803,10 @@ do
             end
             local n = #verts
             verts[n+1],verts[n+2],verts[n+3] = center,last,first
-            pieces[#pieces+1] = {x=cx-w*.5,y=cy-h*.5,dx=0,dy=0,w=x1-x0,h=y1-y0,verts=verts}
+            pieces[#pieces+1] = {x=pcx-w*.5,y=pcy-h*.5,dx=cx-pcx,dy=cy-pcy,w=pw,h=ph,verts=verts}
+        end
+        local function cutout(x0,y0,x1,y1)
+            cutout_center((x0+x1)*.5,(y0+y1)*.5,x1-x0,y1-y0,scale>1.0)
         end
         local function rand(i,j)
             local v = math.sin(i*127.1+j*311.7+seed*74.7)*43758.5453123
@@ -16741,6 +16814,47 @@ do
         end
         if kind==13 then
             tessellate(w,h,nx,ny,pattern,tilt,gap,brick,piece)
+        elseif kind==3 and pack==1 then
+            -- Halftone-style equilateral interlocking triangular tessellation (true 60-degree pitch, zero gaps).
+            local side = w / nx
+            local row_h = side * 0.8660254037844386
+            local rows = math.max(1, math.ceil(h / row_h))
+            local y_off = (h - rows * row_h) * 0.5
+            for j = 0, rows - 1 do
+                local y0 = y_off + j * row_h
+                local y1 = y0 + row_h
+                local shift = (j % 2 == 1) and (-0.5 * side) or 0.0
+                for i = -1, nx do
+                    local x = i * side + shift
+                    local up = clip_to_canvas({{x + 0.5 * side, y0}, {x + side, y1}, {x, y1}})
+                    if #up >= 3 then piece(up) end
+                    local dn = clip_to_canvas({{x + 0.5 * side, y0}, {x + 1.5 * side, y0}, {x + side, y1}})
+                    if #dn >= 3 then piece(dn) end
+                end
+            end
+        elseif kind>=7 and kind<=12 and pack==1 then
+            -- Halftone-style hexagonal close-packing (staggered 60-degree lattice, uniform tangent spacing).
+            local cell_w = w / nx
+            local cell_h = (kind == 8) and (h / ny) or cell_w
+            local row_step = cell_h * 0.8660254037844386
+            local ex = cell_w * 0.5 * scale
+            local ey = cell_h * 0.5 * scale
+            local half_rows = math.ceil((h * 0.5 + ey) / row_step)
+            local x_origin = (nx % 2 == 0) and 0.5 or 0.0
+            for j = -half_rows, half_rows do
+                local cy = h * 0.5 + j * row_step
+                if cy + ey > 0.5 and cy - ey < h - 0.5 then
+                    local row_shift = (j % 2 ~= 0) and 0.5 or 0.0
+                    local i_min = math.floor((-w * 0.5 - ex) / cell_w - x_origin - row_shift)
+                    local i_max = math.ceil((w * 0.5 + ex) / cell_w - x_origin - row_shift)
+                    for i = i_min, i_max do
+                        local cx = w * 0.5 + (i + x_origin + row_shift) * cell_w
+                        if cx + ex > 0.5 and cx - ex < w - 0.5 then
+                            cutout_center(cx, cy, cell_w, cell_h, true)
+                        end
+                    end
+                end
+            end
         elseif kind==5 or kind==6 then
             local sites = {}
             for j=0,ny-1 do

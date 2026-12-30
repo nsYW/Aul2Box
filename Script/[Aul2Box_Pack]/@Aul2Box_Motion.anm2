@@ -5817,13 +5817,20 @@ end
 --filter
 --require:2003500
 --select@pc_shape:分割形状=0,格子=0,縦帯=1,横帯=2,三角形=3,ジグソー=4,不規則破片=5,六角格子=6,円形=7,楕円=8,菱形=9,星形=10,正多角形=11,角丸矩形=12,タイル分割=13
+--select@pc_pack:配置方式=0,均等格子=0,半調密敷=1
+--hide@pc_pack:pc_shape<3
+--hide@pc_pack:pc_shape==4
+--hide@pc_pack:pc_shape==5
+--hide@pc_pack:pc_shape==6
+--hide@pc_pack:pc_shape==13
 --track@pc_x:横分割数,1,20,6,1
 --hide@pc_x:pc_shape==2
 --track@pc_y:縦分割数,1,20,4,1
 --hide@pc_y:pc_shape==1
 --select@pc_diag:対角線の向き=0,交互=0,右下がり=1,右上がり=2
 --hide@pc_diag:pc_shape~=3
---track@pc_size:切抜サイズ%,1,100,100,0.1
+--hide@pc_diag:pc_pack==1
+--track@pc_size:切抜サイズ%,1,150,100,0.1
 --hide@pc_size:pc_shape<7
 --hide@pc_size:pc_shape==13
 --track@pc_sides:頂点数,3,24,5,1
@@ -5962,7 +5969,8 @@ local split_opts = {
     aa       = quality,
     isolate  = isolate and 1 or 0,
     diagonal = clamp_safe(math_floor(finite(pc_diag, 0)), 0, 2),
-    size     = clamp_safe(finite(pc_size, 100), 1, 100),
+    pack     = clamp_safe(math_floor(finite(pc_pack, 0)), 0, 1),
+    size     = clamp_safe(finite(pc_size, 100), 1, 150),
     sides    = clamp_safe(math_floor(finite(pc_sides, 5)), 3, 24),
     angle    = clamp_safe(finite(pc_angle, 0), -360, 360),
     inner    = clamp_safe(finite(pc_inner, 45), 5, 95),
@@ -6043,14 +6051,76 @@ if d_mode ~= 0 and d_amount ~= 0 then
 
         local cur_time = finite(o.time, 0.0)
         local band1, band2, band3 = 0.0, 0.0, 0.0
+        local beat_pos, beat_bpm, beat_live, beat_grid_bpm, beat_grid_off, beat_scene_t = nil, nil, 0.0, 0.0, 0.0, cur_time
         if d_mode == 6 then
             band1 = finite(B.frame_audio_level(o, 2, 0), 0.0)
             band2 = finite(B.frame_audio_level(o, 3, 0), 0.0)
             band3 = finite(B.frame_audio_level(o, 4, 0), 0.0)
         elseif d_mode == 7 then
-            band1 = finite(B.frame_audio_level(o, 5, 0), 0.0)
-            if band1 == 0.0 and not B.media_tempo(o, 0) then
-                band1 = finite(B.frame_audio_level(o, 5, 1), 0.0)
+            local raw_beat = finite(B.frame_audio_level(o, 5, 0), 0.0)
+            local mp, mb
+            if raw_type(B.media_tempo) == "function" then
+                mp, mb = B.media_tempo(o, 0)
+            end
+            if raw_type(mp) == "number" and raw_type(mb) == "number" and mb > 0 then
+                beat_pos, beat_bpm = mp, mb
+                local frac = mp % 1.0
+                band1 = math_max(raw_beat, (1.0 - frac) ^ 1.8)
+            elseif raw_beat > 0.0 then
+                band1 = raw_beat
+            else
+                -- Unmetered clip or non-beat frame: combine live transients/bass with smooth project BPM envelope.
+                local kick  = finite(B.frame_audio_level(o, 6, 0), 0.0)
+                local onset = finite(B.frame_audio_level(o, 9, 0), 0.0)
+                local bass  = finite(B.frame_audio_level(o, 2, 0), 0.0)
+                local rms   = finite(B.frame_audio_level(o, 1, 0), 0.0)
+                beat_live = math_max(kick, onset, clamp_safe(bass * 1.35, 0.0, 1.0), clamp_safe(rms * 1.15, 0.0, 1.0))
+                if beat_live == 0.0 and raw_type(o.getaudio) == "function" then
+                    local ok_sp, n_sp, _, sp_tbl = pcall(o.getaudio, nil, "audiobuffer", "spectrum", 16)
+                    if ok_sp and raw_type(n_sp) == "number" and n_sp >= 1 and raw_type(sp_tbl) == "table" then
+                        local lim = math_min(4, math_floor(n_sp))
+                        local acc = 0.0
+                        for bi = 1, lim do
+                            local v = tonumber(sp_tbl[bi]) or 0.0
+                            if v > 0.0 then acc = acc + v end
+                        end
+                        if acc > 0.0 then
+                            beat_live = clamp_safe((acc / lim) / 12000.0, 0.0, 1.0)
+                        end
+                    end
+                end
+                local fps = math_max(1.0, finite(o.framerate, 60.0))
+                beat_scene_t = (finite(o.frame_s, 0.0) + finite(o.frame, 0.0)) / fps
+                if raw_type(o.getinfo) == "function" then
+                    local ok_b, bpm, _, off = pcall(o.getinfo, "bpm")
+                    if ok_b and raw_type(bpm) == "number" and bpm > 0.0 then
+                        beat_grid_bpm = bpm
+                        beat_grid_off = finite(off, 0.0)
+                    else
+                        local ok_bl, bl = pcall(o.getinfo, "bpm_list")
+                        if ok_bl and raw_type(bl) == "table" and #bl > 0 then
+                            local chosen = bl[1]
+                            for bi = 1, #bl do
+                                local ent = bl[bi]
+                                if raw_type(ent) == "table" and finite(ent.start, 0.0) <= beat_scene_t then
+                                    chosen = ent
+                                end
+                            end
+                            if raw_type(chosen) == "table" and finite(chosen.tempo, 0.0) > 0.0 then
+                                beat_grid_bpm = finite(chosen.tempo, 0.0)
+                                beat_grid_off = finite(chosen.offset, 0.0)
+                            end
+                        end
+                    end
+                end
+                local grid_env = 0.0
+                if beat_grid_bpm > 0.0 then
+                    local gfrac = ((beat_scene_t - beat_grid_off) * beat_grid_bpm / 60.0) % 1.0
+                    grid_env = (1.0 - gfrac) ^ 1.8
+                else
+                    grid_env = finite(B.frame_audio_level(o, 5, 1), 0.0)
+                end
+                band1 = math_max(beat_live, grid_env)
             end
         end
 
@@ -6216,7 +6286,16 @@ if d_mode ~= 0 and d_amount ~= 0 then
                     m = (k <= 0) and band1 or ((k == 1) and band2 or band3)
                     vx, vy, vz = m, m, m
                 elseif d_mode == 7 then
-                    m = band1
+                    local dt = t - cur_time
+                    if dt ~= 0.0 and beat_pos ~= nil and beat_bpm ~= nil then
+                        local frac = (beat_pos + dt * beat_bpm / 60.0) % 1.0
+                        m = (1.0 - frac) ^ 1.8
+                    elseif dt ~= 0.0 and beat_grid_bpm > 0.0 then
+                        local gfrac = ((beat_scene_t + dt - beat_grid_off) * beat_grid_bpm / 60.0) % 1.0
+                        m = math_max(beat_live, (1.0 - gfrac) ^ 1.8)
+                    else
+                        m = band1
+                    end
                     vx, vy, vz = m, m, m
                 else
                     local r = sample_r[i]

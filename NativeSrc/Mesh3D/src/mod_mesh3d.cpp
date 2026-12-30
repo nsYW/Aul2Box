@@ -331,6 +331,44 @@ void mod_get_depth_camera(SCRIPT_MODULE_PARAM* p) {
     S3D_MOD_CATCH(p)
 }
 
+void mod_get_scene_light(SCRIPT_MODULE_PARAM* p) {
+    S3D_MOD_TRY
+    if (!g_gpu_renderer || !p || !p->get_param_num || p->get_param_num() < 5 ||
+        !p->get_param_double || !p->push_result_table_double) return;
+    const double layer_d = p->get_param_double(0);
+    const double s_id    = p->get_param_double(1);
+    const double o_fr    = p->get_param_double(2);
+    const double r_id    = p->get_param_double(3);
+    const double ref     = p->get_param_double(4);
+    if (!std::isfinite(layer_d) || !std::isfinite(s_id) || !std::isfinite(o_fr) ||
+        !std::isfinite(r_id) || !std::isfinite(ref)) return;
+    Aul2RenderStamp wanted{};
+    wanted.scene_id     = static_cast<int32_t>(s_id);
+    wanted.origin_frame = static_cast<int32_t>(o_fr);
+    wanted.rendering_id = static_cast<int64_t>(r_id);
+    wanted.reference    = (ref != 0.0) ? 1u : 0u;
+    wanted.valid        = 1u;
+    GpuRenderer::PublishedSceneLight meta{};
+    if (!g_gpu_renderer->query_scene_light(wanted, static_cast<int>(std::llround(layer_d)), meta)) return;
+    static LPCSTR kKeys[] = {
+        "kind", "x", "y", "z", "tx", "ty", "tz", "r", "g", "b",
+        "power", "outer", "feather", "area", "layer"
+    };
+    double vals[] = {
+        static_cast<double>(meta.kind),
+        static_cast<double>(meta.pos[0]), static_cast<double>(meta.pos[1]), static_cast<double>(meta.pos[2]),
+        static_cast<double>(meta.aim[0]), static_cast<double>(meta.aim[1]), static_cast<double>(meta.aim[2]),
+        static_cast<double>(meta.rgb[0]), static_cast<double>(meta.rgb[1]), static_cast<double>(meta.rgb[2]),
+        static_cast<double>(meta.power),
+        static_cast<double>(meta.outer),
+        static_cast<double>(meta.feather),
+        static_cast<double>(meta.area),
+        static_cast<double>(meta.layer + 1)
+    };
+    p->push_result_table_double(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));
+    S3D_MOD_CATCH(p)
+}
+
 void mod_prepare_render(SCRIPT_MODULE_PARAM* p) { prepare_request(p,false); }
 void mod_prepare_geometry(SCRIPT_MODULE_PARAM* p) { prepare_request(p,true); }
 
@@ -441,6 +479,7 @@ SCRIPT_MODULE_FUNCTION g_s3d_mod_functions[] = {
     { L"prepare_geometry", &mod_prepare_geometry },
     { L"capture_view",    &mod_capture_view },
     { L"get_depth_camera", &mod_get_depth_camera },
+    { L"get_scene_light",  &mod_get_scene_light },
     { L"preload_mesh",     &mod_preload_mesh },
     { L"get_mesh_info",    &mod_get_mesh_info },
     { L"clear_cache",      &mod_clear_cache },

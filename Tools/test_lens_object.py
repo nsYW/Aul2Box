@@ -11,7 +11,7 @@ def program():
         value = info.split('=')[1].split(',')[0] if kind == 'select' else info.split(',')[3 if kind == 'track' else 1]
         yield name+'='+value
     yield r"""
-local function run(n,mode,layer,signal,camera,edit_cam,light_pos)
+local function run(n,mode,layer,signal,camera,edit_cam,light_pos,mesh_light_meta,mesh_src_layer)
     local passes={}
     local G={lens_preset=function(path)
         assert(path=="stack.ofp")
@@ -22,6 +22,11 @@ local function run(n,mode,layer,signal,camera,edit_cam,light_pos)
     local M={get_depth_camera=function(sid,of,rid,ref)
         assert(sid==0 and of==3 and rid==77 and ref==0)
         return edit_cam
+    end,
+    get_scene_light=function(lay,sid,of,rid,ref)
+        if not mesh_light_meta then return nil end
+        if lay==0 or lay==mesh_light_meta.layer then return mesh_light_meta end
+        return nil
     end}
     require=function() return {gpu_native=function() return G end,frame_audio_level=function(o,band)
         assert(band==({1,2,5})[signal])
@@ -43,7 +48,14 @@ local function run(n,mode,layer,signal,camera,edit_cam,light_pos)
             if type(camera)=="number" then return camera end
             return camera and 1 or 0
         end,
-        getvalue=function(key) return ({['layer1.zoom']=50,['layer1.rz']=90,['layer1.x']=-160,['layer1.y']=-100})[key] end,
+        getvalue=function(a,b,c)
+            if b=="Mesh3D Scene Light" and a==3 then
+                return ({["Light Type"]="聚光灯",["Light X"]=120,["Light Y"]=-60,["Light Z"]=0,
+                    ["Aim X"]=0,["Aim Y"]=0,["Aim Z"]=-1000,["Light Color"]="#ffd8a0",
+                    ["Light Power"]=5,["Half Cone"]=65,["Cone Feather"]=10})[c]
+            end
+            return ({['layer1.zoom']=50,['layer1.rz']=90,['layer1.x']=-160,['layer1.y']=-100})[a]
+        end,
         load=function(type,no,fx)
             assert(type=="layer" and fx==true)
             obj.w,obj.h=100,50
@@ -56,8 +68,9 @@ local function run(n,mode,layer,signal,camera,edit_cam,light_pos)
             passes[#passes+1]={name=name,dst=dst,src=src,p=args}
         end}
     lf_file="stack.ofp"
-    lf_src=light_pos and 1 or 0
+    lf_src=mesh_src_layer and 2 or (light_pos and 1 or 0)
     lf_slot=1
+    lf_layer=mesh_src_layer or 2
     lf_mask=layer or 1
     lf_occ=mode
     lf_react=signal or 0
@@ -102,7 +115,12 @@ assert(math.abs(edit_obj.ox)<1e-6 and math.abs(edit_obj.oy)<1e-6 and math.abs(ed
 for i=1,3 do assert(run(1,0,nil,i)[1].p[7]==lf_gain*1.5) end
 local light=run(1,3,nil,4)
 assert(#light==5 and light[4].src=='framebuffer' and light[4].p[5]==5 and light[4].p[8]==-1)
-return "Lens batches, masks, camera depth, edit-view camera sync, missing inputs, audio, beat and background luma passed"
+-- Mesh3D Scene Light live query (including auto layer=0) and localized obj.getvalue fallback
+local ml_live=run(1,0,nil,nil,true,nil,nil,{kind=2,x=120,y=-60,z=0,tx=0,ty=0,tz=0,r=1,g=.9,b=.8,power=3,outer=35,feather=10,area=0,layer=3},0)
+assert(#ml_live==1 and math.abs(ml_live[1].p[3]-120)<1e-4 and math.abs(ml_live[1].p[4]-(-60))<1e-4, "Auto layer=0 must resolve live Mesh3D Scene Light")
+local ml_loc=run(1,0,nil,nil,true,nil,nil,nil,3)
+assert(#ml_loc==1 and math.abs(ml_loc[1].p[3]-120)<1e-4 and math.abs(ml_loc[1].p[4]-(-60))<1e-4, "Localized Chinese Light Type & #hex Light Color must resolve Mesh3D Scene Light")
+return "Lens batches, masks, camera depth, edit-view camera sync, Mesh3D scene light discovery, missing inputs, audio, beat and background luma passed"
 """
 
 if __name__ == '__main__':

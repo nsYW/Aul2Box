@@ -338,7 +338,7 @@ Trace Distance (px)=追跡距離（px）
 Rays Per Pixel=画素ごとのサンプル数
 
 [Tips.Mesh3D Scene Light]
-effect.name=モデルの後、シーン合成の前に配置します。座標はピクセル単位です。矩形面光源は光源枠を4つ使います。
+effect.name=同じカメラ配下のモデルの前後に配置できます。プレビュー上で光源と目標点をドラッグでき、シーン合成を追加すると光線追跡の影とGIが有効になります。
 
 [Tips.Mesh3D Scene Material]
 effect.name=タイムラインのレイヤー番号と材質番号を指定します。どちらも1から始まり、0は全てです。

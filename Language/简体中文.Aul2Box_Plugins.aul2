@@ -339,7 +339,7 @@ Trace Distance (px)=追踪距离（像素）
 Rays Per Pixel=每像素采样数
 
 [Tips.Mesh3D Scene Light]
-effect.name=放在模型之后、场景合成之前。位置以像素为单位，矩形面光源占四个光源采样位。
+effect.name=可放在同一摄像机下模型的前方或后方，选中后可在预览中直接拖拽光源与目标点；额外添加「Mesh3D 场景合成」可开启跨物件光线追踪阴影与间接光。
 
 [Tips.Mesh3D Scene Material]
 effect.name=按时间线图层号和材质序号指定作用对象。两项均从 1 开始，0 表示全部。

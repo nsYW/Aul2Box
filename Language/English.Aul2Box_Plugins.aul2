@@ -339,7 +339,7 @@ Trace Distance (px)=Trace Distance (px)
 Rays Per Pixel=Rays Per Pixel
 
 [Tips.Mesh3D Scene Light]
-effect.name=Place after models and before Scene. Coordinates use pixels. A rectangle uses four light slots.
+effect.name=Place before or after models under the same camera. Drag the light and aim handles in the preview; add Mesh3D Scene for raytraced shadows and GI.
 
 [Tips.Mesh3D Scene Material]
 effect.name=Use the timeline layer and material numbers, starting at 1. Zero selects all.

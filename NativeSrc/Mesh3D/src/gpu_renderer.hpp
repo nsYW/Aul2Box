@@ -60,8 +60,21 @@ public:
                     const Aul2ParticleView* view, unsigned blend=0, const LayerMask* mask=nullptr,
                     bool host_output=false, bool supplies_clip=false,
                     const RenderRequest* projection=nullptr);
+    struct PublishedSceneLight {
+        int   layer   = -1; // 0-based host layer index
+        int   kind    = 1;  // 1=Directional, 2=Point, 3=Spot, 4=Rectangle
+        float pos[3]{};     // AviUtl2 pixels
+        float aim[3]{};     // AviUtl2 pixels
+        float rgb[3]{};     // sRGB 0..1
+        float power   = 5.f;
+        float reach   = 3072.f;
+        float outer   = 35.f;
+        float feather = 10.f;
+        float area    = 0.f;
+    };
     void add_material(ID3D11Texture2D*,uintptr_t,int,std::shared_ptr<SceneMaterial>);
-    void add_lights(ID3D11Texture2D*,uintptr_t,int,const SceneLight*,unsigned);
+    void add_lights(ID3D11Texture2D*,uintptr_t,int,const SceneLight*,unsigned,const PublishedSceneLight* meta=nullptr);
+    bool query_scene_light(const Aul2RenderStamp& wanted, int layer_1based, PublishedSceneLight& out) const noexcept;
     bool finish_scene(ID3D11Texture2D*,uintptr_t,int,SceneOptions);
     void load_editor_views(const wchar_t* path);
     bool editor_view(FILTER_PROC_VIDEO*,ID3D11Texture2D*,RenderRequest&);
@@ -125,6 +138,18 @@ private:
     } m_scene_pass;
     std::unordered_map<int,EditorOrbit> m_orbits;
     uint64_t m_project=0;
+    struct CameraLightBank {
+        Aul2RenderStamp stamp{};
+        uintptr_t camera = 0;
+        uintptr_t target = 0;
+        std::vector<SceneLight> lights;
+        std::vector<PublishedSceneLight> meta;
+        bool matches(const Aul2RenderStamp& now, ID3D11Texture2D* fb, uintptr_t cam) const noexcept {
+            return stamp.valid && now.valid && camera == cam &&
+                   target == reinterpret_cast<uintptr_t>(fb) &&
+                   aul2box_bus::same_render(now, &stamp);
+        }
+    } m_camera_lights;
     SceneBatch m_pending;
     SceneTrace m_trace;
     bool accepts_control(ID3D11Texture2D*,uintptr_t,int) const;

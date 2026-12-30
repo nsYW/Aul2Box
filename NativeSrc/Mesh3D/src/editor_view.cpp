@@ -65,6 +65,7 @@ void GpuRenderer::load_editor_views(const wchar_t* path) {
     std::lock_guard<std::mutex> lock(m_gpu_mtx);
     m_orbits.swap(views);
     m_scene_pass={};
+    m_camera_lights={};
     ++m_project;
 }
 

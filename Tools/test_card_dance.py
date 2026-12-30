@@ -45,7 +45,9 @@ o.clearbuffer=function(target)
     return true
 end
 o.drawpoly=function(v,n,a)
-    assert(#v%3==0 and n==3 and a<=1)
+    assert((n==3 and #v%3==0) or (n==4 and #v%4==0))
+    assert(a<=1)
+    if n==4 then return end
     draws=draws+1
     cull_during_draw[#cull_during_draw+1]=cur_cull
     local sx,sy,sz=0,0,0
@@ -348,7 +350,79 @@ assert(load_calls==1 and card_copies==2 and getpixel_calls==0, "Bulk getpixeldat
 assert(math.abs(parts[1].rx - 90) < 1e-4 and math.abs(parts[1].ry - 0) < 1e-4, "Left cards read red channel from bulk buffer")
 assert(math.abs(parts[4].rx - 0) < 1e-4 and math.abs(parts[4].ry - 90) < 1e-4, "Right cards read green channel from bulk buffer")
 
-return "Card Dance passed 7 drivers, 3D camera/Z depth ordering, Z->Y->X perspective, filter isolation/restore, and single-pass bulk sampling"
+-- 6. Beat pulse (cd_mode=7): fractional BPM grid phase (e.g. t=7.40s @ 120 BPM) + per-card delay ripple + live audio fallback
+o.w,o.h=320,180
+pc_shape,pc_pack,pc_x,pc_y,pc_dist=0,0,4,1,100
+cd_rx,cd_ry,cd_rz,cd_z,cd_zoom,cd_fade=90,0,0,100,0,0
+cd_delay,cd_ramp,cd_ease=0,0,42
+local orig_fal=B.frame_audio_level
+local orig_mt=B.media_tempo
+local orig_gi=o.getinfo
+B.media_tempo=function() return nil end
+B.frame_audio_level=function(host,band,src) return 0 end
+o.frame_s,o.frame,o.framerate,o.time=0,444,60,7.40
+o.getinfo=function(k)
+    if k=="bpm" then return 120,4,0 end
+    return orig_gi(k)
+end
+cd_mode=7
+draw()
+assert(parts[1].rx > 1.0 and parts[1].z > 1.0, "Beat pulse at fractional 120 BPM phase (t=7.40s) must remain active, not snap to 0")
+-- With cd_delay > 0, beat pulse ripples across pieces instead of staying identical
+cd_delay=0.25
+draw()
+assert(math.abs(parts[1].rx - parts[4].rx) > 1.0, "Beat pulse with cd_delay must ripple across cards")
+-- Live audio spectrum fallback when BPM grid is absent (bpm=0) and AudioKit beat is 0
+cd_delay=0
+o.getinfo=function(k)
+    if k=="bpm" then return 0,4,0 end
+    return orig_gi(k)
+end
+local orig_ga=o.getaudio
+o.getaudio=function(_,src,kind,n)
+    if src=="audiobuffer" and kind=="spectrum" then return 4,48000,{9000,9000,6000,6000} end
+    return 0
+end
+draw()
+assert(parts[1].rx > 40.0, "Beat pulse must fall back to live audio spectrum when no BPM grid or MIR tempo exists")
+o.getaudio=orig_ga
+o.getinfo=orig_gi
+B.frame_audio_level=orig_fal
+B.media_tempo=orig_mt
+
+-- 7. Halftone close-packing (pc_pack=1) for Triangles (pc_shape=3) and Circles (pc_shape=7)
+o.w,o.h=320,180
+cd_mode=0
+pc_shape,pc_pack,pc_x,pc_y,pc_dist=3,1,6,4,100
+local tri_pieces=B.split_geometry(320,180,3,6,4,1,{pack=1})
+assert(#tri_pieces >= 30, "Equilateral triangle close-packing must tile the full 16:9 canvas")
+local tri_area=0
+for _,p in ipairs(tri_pieces) do
+    for k=1,#p.verts,3 do
+        local a,b,c=p.verts[k],p.verts[k+1],p.verts[k+2]
+        tri_area=tri_area+0.5*math.abs((b[1]-a[1])*(c[2]-a[2])-(c[1]-a[1])*(b[2]-a[2]))
+    end
+end
+assert(math.abs(tri_area - 320*180) < 4.0, "Equilateral triangle halftone packing must cover 100% of canvas with zero gaps: got "..tostring(tri_area))
+
+local circ_grid=B.split_geometry(320,180,7,6,4,1,{pack=0,size=100})
+local circ_pack=B.split_geometry(320,180,7,6,4,1,{pack=1,size=100})
+assert(#circ_pack > #circ_grid, "Hexagonal close-packed circles must pack more tightly than sparse rectangular grid")
+-- Verify staggered odd rows and strictly in-bounds UVs [0,1] even for clipped border circles
+local seen_y={}
+for _,p in ipairs(circ_pack) do
+    for _,v in ipairs(p.verts) do
+        assert(v[4]>=-1e-5 and v[4]<=1+1e-5 and v[5]>=-1e-5 and v[5]<=1+1e-5, "Clipped halftone circle UVs must stay within [0,1]")
+    end
+    seen_y[math.floor((p.y+p.dy)+0.5)]=true
+end
+local circ_overlap=B.split_geometry(320,180,7,6,4,1,{pack=1,size=116})
+assert(#circ_overlap >= #circ_pack, "116% cutout size in halftone close-pack must build cleanly")
+pc_shape,pc_pack,pc_size=7,1,116
+draw()
+assert(#parts == #circ_overlap, "Multi-object draw must render all halftone close-packed circles")
+
+return "Card Dance passed 7 drivers, beat pulse fallback/ripple, halftone triangle/circle close-packing, 3D depth ordering, filter isolation, and bulk sampling"
 """])
 vm = v.LuaJITVM(v.find_luajit_dll(None))
 try:

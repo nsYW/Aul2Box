@@ -339,7 +339,7 @@ Trace Distance (px)=추적 거리 (px)
 Rays Per Pixel=픽셀당 샘플 수
 
 [Tips.Mesh3D Scene Light]
-effect.name=모델 뒤, 장면 합성 앞에 배치합니다. 좌표는 픽셀 단위이며 사각 면광원은 슬롯 4개를 사용합니다.
+effect.name=같은 카메라 아래 모델 앞뒤 어디에나 배치할 수 있습니다. 미리보기에서 광원과 목표점을 드래그할 수 있으며 장면 합성을 추가하면 레이트레이싱 그림자와 GI가 활성화됩니다.
 
 [Tips.Mesh3D Scene Material]
 effect.name=타임라인 레이어와 재질 번호는 1부터 시작합니다. 0은 전체입니다.

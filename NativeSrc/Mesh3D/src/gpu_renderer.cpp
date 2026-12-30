@@ -565,6 +565,7 @@ void GpuRenderer::release_rt_resources_locked() {
     m_maps.clear(); m_map_bytes=0;
     m_trace={};
     m_pending={};
+    m_camera_lights={};
     m_edges={};
     ++m_edge_serial;
     m_msaa_ds.Reset();
@@ -2444,13 +2445,56 @@ void GpuRenderer::add_material(ID3D11Texture2D* fb,uintptr_t camera,int layer,st
     m_pending.layer=layer;
 }
 
-void GpuRenderer::add_lights(ID3D11Texture2D* fb,uintptr_t camera,int layer,const SceneLight* data,unsigned n) {
+void GpuRenderer::add_lights(ID3D11Texture2D* fb,uintptr_t camera,int layer,const SceneLight* data,unsigned n,
+                             const PublishedSceneLight* meta) {
     std::lock_guard<std::mutex> lock(m_gpu_mtx);
+    const auto& now = aul2box_bus::current_render;
+    if (now.valid && fb && camera) {
+        if (!m_camera_lights.matches(now, fb, camera)) {
+            m_camera_lights = {};
+            m_camera_lights.stamp = now;
+            m_camera_lights.stamp.object_id = m_camera_lights.stamp.effect_id = 0;
+            m_camera_lights.camera = camera;
+            m_camera_lights.target = reinterpret_cast<uintptr_t>(fb);
+        }
+        if (m_camera_lights.lights.size() + n <= kMaxLights) {
+            m_camera_lights.lights.insert(m_camera_lights.lights.end(), data, data + n);
+        }
+        if (meta) {
+            bool updated = false;
+            for (auto& existing : m_camera_lights.meta) {
+                if (existing.layer == meta->layer) {
+                    existing = *meta;
+                    updated = true;
+                    break;
+                }
+            }
+            if (!updated) m_camera_lights.meta.push_back(*meta);
+        }
+    }
     if (!accepts_control(fb,camera,layer)) return;
     if (m_pending.lights.size()+n<=kMaxLights)
         m_pending.lights.insert(m_pending.lights.end(),data,data+n);
     else log_warn(L"Mesh3D scene light sample budget exceeded");
     m_pending.layer=layer;
+}
+
+bool GpuRenderer::query_scene_light(const Aul2RenderStamp& wanted, int layer_1based, PublishedSceneLight& out) const noexcept {
+    std::lock_guard<std::mutex> lock(m_gpu_mtx);
+    if (!wanted.valid || !m_camera_lights.stamp.valid || m_camera_lights.meta.empty()) return false;
+    if (!aul2box_bus::same_render(wanted, &m_camera_lights.stamp)) return false;
+    if (layer_1based > 0) {
+        const int target_layer = layer_1based - 1;
+        for (const auto& entry : m_camera_lights.meta) {
+            if (entry.layer == target_layer) {
+                out = entry;
+                return true;
+            }
+        }
+        return false;
+    }
+    out = m_camera_lights.meta.front();
+    return true;
 }
 
 bool GpuRenderer::finish_scene(ID3D11Texture2D* fb,uintptr_t camera,int layer,SceneOptions options) {
@@ -2965,14 +3009,24 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
         return false;
     }
     m_empty_plane_aovs=false;
+    const bool has_camera_lights = scene && !batch && m_camera_lights.matches(stamp, target_tex, req.scene_camera) &&
+                                   !m_camera_lights.lights.empty();
     // 8. Shadow Frustum
+    XMVECTOR shadow_dir = key_dir;
+    if (has_camera_lights && m_camera_lights.lights[0].pos_or_dir_type[3] < 1.5f) {
+        const auto& ld = m_camera_lights.lights[0].pos_or_dir_type;
+        XMVECTOR dvec = XMVectorSet(ld[0], ld[1], ld[2], 0.0f);
+        if (XMVectorGetX(XMVector3LengthSq(dvec)) > 1e-6f) {
+            shadow_dir = XMVector3Normalize(dvec);
+        }
+    }
     XMVECTOR shadow_focus = XMVectorSet(req.tx, req.ty, req.tz, 1.0f);
     if (req.has_group_matrix) {
         shadow_focus = XMVector3TransformCoord(shadow_focus, group_m);
     }
     float shadow_extent = (std::max)(3.8f * sc, 2.5f);
-    XMVECTOR light_eye  = shadow_focus + key_dir * (shadow_extent * 3.0f);
-    XMVECTOR light_up   = (std::abs(XMVectorGetY(key_dir)) > 0.98f)
+    XMVECTOR light_eye  = shadow_focus + shadow_dir * (shadow_extent * 3.0f);
+    XMVECTOR light_up   = (std::abs(XMVectorGetY(shadow_dir)) > 0.98f)
         ? XMVectorSet(0.0f, 0.0f, 1.0f, 0.0f)
         : XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
     XMMATRIX light_view = XMMatrixLookAtRH(light_eye, shadow_focus, light_up);
@@ -3072,6 +3126,15 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
     if (batch && !batch->lights.empty()) {
         num_lights=static_cast<uint32_t>(batch->lights.size());
         std::copy(batch->lights.begin(),batch->lights.end(),cbf.lights);
+    } else if (has_camera_lights) {
+        num_lights = static_cast<uint32_t>((std::min)(m_camera_lights.lights.size(), size_t(kMaxLights)));
+        for (uint32_t i = 0; i < num_lights; ++i) {
+            cbf.lights[i] = m_camera_lights.lights[i];
+            // Without Mesh3D Scene raytracing, only directional light #0 matches the orthographic shadow map.
+            if (i > 0 || cbf.lights[i].pos_or_dir_type[3] >= 1.5f) {
+                cbf.lights[i].spot_outer_flags[1] = 0.0f;
+            }
+        }
     }
     cbf.light_count[0] = num_lights;
     cbf.light_count[1] = use_skinning ? 1u : 0u;
@@ -3432,7 +3495,12 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
     // Retain only the contiguous run. A compositing layer or a new camera
     // ends it, so replay cannot erase a 2D layer between two model groups.
     if (!batch) {
-        if (!continue_color) m_pending={};
+        if (!continue_color) {
+            m_pending={};
+            if (has_camera_lights) {
+                m_pending.lights = m_camera_lights.lights;
+            }
+        }
         if (scene && stamp.valid && m_pending.complete) m_pending.layer=pass.high;
         if (scene && stamp.valid && m_pending.complete && !particles) {
             if (m_pending.models.size()>=128 || !model->geometry) {
