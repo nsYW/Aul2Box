@@ -111,8 +111,16 @@ struct alignas(16) CBFlowRetimeMosh {
     float    basis_x,basis_y, mix, amplitude;
     float    phase, cycles, zoom, seed;
     uint32_t slot, used, capacity, hold;
+    uint32_t codec_tear;
+    float    scatter_density;
+    float    block_vary;
+    float    dir_bias;
+    float    dir_cos;
+    float    dir_sin;
+    float    motion_mix;
+    float    match_block;
 };
-static_assert(sizeof(CBFlowRetimeMosh) == 112 && (sizeof(CBFlowRetimeMosh) % 16) == 0);
+static_assert(sizeof(CBFlowRetimeMosh) == 144 && (sizeof(CBFlowRetimeMosh) % 16) == 0);
 
 struct alignas(16) CBPlanarWarp {
     uint32_t width;
@@ -1286,9 +1294,13 @@ bool CompGpuEngine::run_retime_mosh_locked(
 
     bool has_prev = false, same_frame = false;
     if (p.mode != 0 && p.frame_plus_one > 0) frame = p.frame_plus_one - 1;
-    const int profile = p.mode == 1 ? clamp_i(p.motion_profile,0,75) : 0;
+    const int profile = p.mode == 1 ? clamp_i(p.motion_profile,0,79) : 0;
+    const int codec_tear = p.mode == 1 ? clamp_i(p.codec_tear, 0, 2) : 0;
+    const float motion_mix = p.mode == 1 ? clamp_f(p.motion_mix, 0.0f, 1.0f) : 0.0f;
+    const bool need_pframe = (p.mode == 2) || (p.mode == 1 && codec_tear == 2);
     const bool flow = (p.mode == 1 && (profile == 0 || profile == 5 ||
-        (profile >= 7 && profile <= 9) || profile >= 16)) || p.mode == 2;
+        (profile >= 7 && profile <= 9) || (profile >= 16 && profile <= 76) ||
+        motion_mix > 0.001f)) || need_pframe;
     // Swap derives only the motion pyramid from the donor. Colour and feedback
     // always belong to the receiving object, even for mismatched dimensions.
     ScopedTex donor;
@@ -1419,11 +1431,20 @@ bool CompGpuEngine::run_retime_mosh_locked(
     cb.hold = static_cast<uint32_t>(clamp_i(p.hold,1,120));
     cb.refresh_rate  = clamp_f(p.refresh_rate, 0.0f, 1.0f);
     cb.block_size    = clamp_f(p.block_size, 1.0f, 64.0f);
-    if (mode == 1) cb.block_size = static_cast<float>(clamp_i(p.tile,1,512));
+    if (mode == 1) cb.block_size = static_cast<float>(clamp_i(p.tile,4,512));
     cb.motion_thresh = clamp_f(p.motion_thresh, 0.0f, 16.0f);
     cb.pad1          = static_cast<float>(frame & 0xffffff);
     cb.has_prev      = valid && !p.reset_mosh && cb.refresh_rate < 1.0f && p.advect_scale > 0 ? 1u : 0u;
     cb.profile       = profile;
+    cb.codec_tear      = static_cast<uint32_t>(codec_tear);
+    cb.scatter_density = clamp_f(p.scatter_density, 0.02f, 1.0f);
+    cb.block_vary      = clamp_f(p.block_vary, 0.0f, 1.0f);
+    cb.dir_bias        = clamp_f(p.dir_bias, -1.0f, 1.0f);
+    const float dir_rad = clamp_f(p.dir_angle, -360.0f, 360.0f) * 0.01745329252f;
+    cb.dir_cos         = std::cos(dir_rad);
+    cb.dir_sin         = std::sin(dir_rad);
+    cb.motion_mix      = motion_mix;
+    cb.match_block     = clamp_f(p.block_size, 8.0f, 64.0f);
     // Inverse map from current pixel centers to the previous feedback surface.
     // The center is in pixels around image center. Positive angles turn clockwise.
     const float gain = cb.advect_scale;
@@ -1460,13 +1481,15 @@ bool CompGpuEngine::run_retime_mosh_locked(
         }
     } else {
         ScopedTex vectors;
-        if (mode == 2) {
+        if (need_pframe) {
             const bool has_flow = compute_optical_flow_locked(ctx, guard, *inst, true, w, h, frame);
-            const uint32_t block = static_cast<uint32_t>(std::round((std::max)(8.f, cb.block_size)));
+            const float saved_block = cb.block_size;
+            const uint32_t block = static_cast<uint32_t>(std::round(clamp_f(mode == 2 ? cb.block_size : cb.match_block, 8.f, 64.f)));
             const uint32_t bw = (w + block - 1) / block, bh = (h + block - 1) / block;
             vectors = acquire_tex_locked(bw, bh, DXGI_FORMAT_R16G16B16A16_FLOAT, inst_key);
             if (!vectors) return false;
             cb.block_size = static_cast<float>(block);
+            cb.match_block = static_cast<float>(block);
             cb.has_bidir = has_flow ? 1u : 0u;
             cb.mode = 3;
             ID3D11ShaderResourceView* pairs[] = {
@@ -1478,7 +1501,8 @@ bool CompGpuEngine::run_retime_mosh_locked(
             ID3D11UnorderedAccessView* result[] = {vectors->gpu.uav.Get()};
             if (!dispatch_cs_locked(ctx, guard, m_cs_flow_retime_mosh.Get(), &cb, sizeof(cb),
                                     pairs, 4, result, 1, bw, bh, true)) return false;
-            cb.mode = 2;
+            cb.block_size = mode == 2 ? static_cast<float>(block) : saved_block;
+            cb.mode = static_cast<uint32_t>(mode);
         } else if (flow && !compute_optical_flow_locked(ctx, guard, *inst, true, w, h, frame)) {
             return false;
         }

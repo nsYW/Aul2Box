@@ -36,13 +36,19 @@ struct RetimeMoshParams {
     float block_size    = 1.0f;
     float motion_thresh = 0.25f;
     bool  reset_mosh    = false;
-    int   motion_profile = 0; // 0..75, see flow_retime_mosh.hlsl
+    int   motion_profile = 0; // 0..79, see flow_retime_mosh.hlsl
     int   frame_plus_one = 0; // outer script clock, zero uses FILTER_PROC_VIDEO
     float pan_x = 0, pan_y = 0, angle = 0, zoom = 0;
     float center_x = 0, center_y = 0;
     float mix = 1, ramp = 0, speed = 1, amplitude = 12, cycles = 2, phase = 0;
     int seed = 1, tile = 32, hold = 3, donor_layer = 0;
     int duration = 0;
+    int   codec_tear      = 0;     // 0=smooth, 1=macroblock tear, 2=real P-frame + algorithm overlay
+    float scatter_density = 0.55f; // 0.05..1.0 block coverage density
+    float block_vary      = 0.50f; // 0.0..1.0 multi-scale quadtree block variation
+    float dir_angle       = 0.0f;  // -180..180 deg scatter/drift angle
+    float dir_bias        = 0.0f;  // -1..1 (-1=radial burst, 0=isotropic, +1=directional)
+    float motion_mix      = 0.0f;  // 0..1 motion-gated scatter weight
     // Set only in the synchronous filter callback, never by the queued script.
     ID3D11Texture2D* donor = nullptr;
 };

@@ -122,6 +122,12 @@ void mod_prepare_retime_mosh(SCRIPT_MODULE_PARAM* p) {
         cmd.retime.hold = tbl_i_any(p, "mosh_hold", 3);
         cmd.retime.donor_layer = tbl_i_any(p, "donor_layer", 0);
         cmd.retime.duration = tbl_i_any(p, "mosh_duration", 0);
+        cmd.retime.codec_tear      = tbl_i_any(p, "codec_tear", 0);
+        cmd.retime.scatter_density = tbl_f_default(p, "scatter_density", 0.55f);
+        cmd.retime.block_vary      = tbl_f_default(p, "block_vary", 0.50f);
+        cmd.retime.dir_angle       = tbl_f_any(p, "dir_angle", 0.0f);
+        cmd.retime.dir_bias        = tbl_f_any(p, "dir_bias", 0.0f);
+        cmd.retime.motion_mix      = tbl_f_any(p, "motion_mix", 0.0f);
         int inst = tbl_i_any(p, "instance_id", 0);
         if (inst > 0) cmd.instance_override = static_cast<uint64_t>(inst);
     } else {

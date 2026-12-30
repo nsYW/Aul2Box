@@ -2907,7 +2907,7 @@ end
 --label:Aul2Box\スタイル
 --filter
 --require:2003500
---select@dg_mode:方式=0,PCG崩壊=0,走査変調=1,JPEG風=2,DCT崩壊=3,CrushJPG=4,Datamosh=5,Datamosh Block Tear=6
+--select@dg_mode:方式=0,PCG崩壊=0,走査変調=1,JPEG風=2,DCT崩壊=3,CrushJPG=4,Datamosh=5
 --track@dig_intensity:強度,0,100,55,0.1
 --hide@dig_intensity:dg_mode==1
 --hide@dig_intensity:dg_mode==2
@@ -2962,166 +2962,114 @@ end
 --hide@cr_hold:cr_time==0
 --group@grp_mosh:光流残像,true
 --hide@grp_mosh:dg_mode<5
---select@mosh_group:Mosh family=0,Flow and transforms=0,Vector offset and lens=1,Random blocks=2,Spatial weighting=3,Average and accumulate=4,Mirror vectors=5,Directional sweep=6,Sine waves=7,Taper and quadrature=8,Swap motion=9
+--select@mosh_group:Mosh family=0,Random blocks=0,Real motion=1,Geometry=2,Waves and mirror=3,Swap motion=4
 --hide@mosh_group:dg_mode~=5
---select@mosh_path:Motion field=0,Follow flow=0,Translate history=1,Rotate history=2,Scale history=3,Pan + spin + zoom=4,Reverse flow=5,Hold history=6
---hide@mosh_path:dg_mode~=5
---hide@mosh_path:mosh_group~=0
---select@mosh_offset:Offset type=0,Add XY to flow=0,Vertical motion=1,Horizontal motion=2,Pulsing zoom=3,Shear history=4
---hide@mosh_offset:dg_mode~=5
---hide@mosh_offset:mosh_group~=1
---select@mosh_scatter:Block pattern=0,Scattered tiles=0,Horizontal runs=1,Column drops=2,Burst clusters=3
+--select@mosh_codec:Codec texture=1,Smooth advection=0,Macroblock tear=1,P-frame + overlay=2
+--hide@mosh_codec:dg_mode~=5
+--select@mosh_scatter:Block pattern=0,Scattered tiles=0,Horizontal runs=1,Column drops=2,Burst clusters=3,Motion scatter=4,Drifting tiles=5,Block shuffle=6,Wavefront tear=7
 --hide@mosh_scatter:dg_mode~=5
---hide@mosh_scatter:mosh_group~=2
---select@mosh_space:Spatial mask=0,X gradient=0,X gradient only=1,Y gradient=2,Y gradient only=3,Inverse X gradient=4,Inverse X only=5,Inverse Y gradient=6,Inverse Y only=7,XY gradients=8,Inverse XY gradients=9,X and inverse Y=10,Y and inverse X=11
---hide@mosh_space:dg_mode~=5
---hide@mosh_space:mosh_group~=3
---select@mosh_average:Vector filter=0,Mean of X and Y=0,Mean of past 3=1,Mean of past 5=2,Mean of past 10=3,Mean of past 15=4,Mean with 1 adjacent=5,Mean with 2 adjacent=6,Mean with 3 adjacent=7,Mean with 4 adjacent=8,Add past 3=9,Add past 5=10,Add past 10=11
---hide@mosh_average:dg_mode~=5
---hide@mosh_average:mosh_group~=4
---select@mosh_mirror:Mirror source=0,Reflect entire field=0,Copy left half=1,Copy right half=2,Copy upper half=3,Copy lower half=4
---hide@mosh_mirror:dg_mode~=5
---hide@mosh_mirror:mosh_group~=5
---select@mosh_sweep:Sweep direction=0,Sweep right=0,Sweep left=1,Sweep down=2,Sweep up=3
---hide@mosh_sweep:dg_mode~=5
---hide@mosh_sweep:mosh_group~=6
---select@mosh_sine:Sine shape=0,Middle X=0,Middle X without Y=1,Middle Y=2,Middle Y without X=3,Outer X=4,Outer X without Y=5,Outer Y=6,Outer Y without X=7,Outer half-wave X=8,Outer half-wave X without Y=9,Outer half-wave Y=10,Outer half-wave Y without X=11,Oscillating X=12,Oscillating X without Y=13,Oscillating Y=14,Oscillating Y without X=15,Oscillating XY=16
---hide@mosh_sine:dg_mode~=5
---hide@mosh_sine:mosh_group~=7
---select@mosh_wave:Wave shape=0,Right taper 1=0,Left taper 1=1,Both taper 1=2,Right taper 2=3,Left taper 2=4,Both taper 2=5,Both taper 3=6,Cos X and sin Y=7,Sin X and cos Y=8
---hide@mosh_wave:dg_mode~=5
---hide@mosh_wave:mosh_group~=8
---track@mosh_pan_x:Pan X (px/frame),-1024,1024,12,0.01
---hide@mosh_pan_x:dg_mode~=5
---hide@mosh_pan_x:mosh_group~=0
---hide@mosh_pan_x:mosh_path==0
---hide@mosh_pan_x:mosh_path==2
---hide@mosh_pan_x:mosh_path==3
---hide@mosh_pan_x:mosh_path==5
---hide@mosh_pan_x:mosh_path==6
---track@mosh_pan_y:Pan Y (px/frame),-1024,1024,0,0.01
---hide@mosh_pan_y:dg_mode~=5
---hide@mosh_pan_y:mosh_group~=0
---hide@mosh_pan_y:mosh_path==0
---hide@mosh_pan_y:mosh_path==2
---hide@mosh_pan_y:mosh_path==3
---hide@mosh_pan_y:mosh_path==5
---hide@mosh_pan_y:mosh_path==6
---track@mosh_angle:Spin (deg/frame),-180,180,2,0.01
---hide@mosh_angle:dg_mode~=5
---hide@mosh_angle:mosh_group~=0
---hide@mosh_angle:mosh_path==0
---hide@mosh_angle:mosh_path==1
---hide@mosh_angle:mosh_path==3
---hide@mosh_angle:mosh_path==5
---hide@mosh_angle:mosh_path==6
---track@mosh_zoom:Zoom (%/frame),-80,200,3,0.01
---hide@mosh_zoom:dg_mode~=5
---hide@mosh_zoom:mosh_group~=0
---hide@mosh_zoom:mosh_path==0
---hide@mosh_zoom:mosh_path==1
---hide@mosh_zoom:mosh_path==2
---hide@mosh_zoom:mosh_path==5
---hide@mosh_zoom:mosh_path==6
---track@mosh_center_x:Pivot X (px),-8192,8192,0,0.01
---hide@mosh_center_x:dg_mode~=5
---hide@mosh_center_x:mosh_group~=0
---hide@mosh_center_x:mosh_path==0
---hide@mosh_center_x:mosh_path==1
---hide@mosh_center_x:mosh_path==5
---hide@mosh_center_x:mosh_path==6
---track@mosh_center_y:Pivot Y (px),-8192,8192,0,0.01
---hide@mosh_center_y:dg_mode~=5
---hide@mosh_center_y:mosh_group~=0
---hide@mosh_center_y:mosh_path==0
---hide@mosh_center_y:mosh_path==1
---hide@mosh_center_y:mosh_path==5
---hide@mosh_center_y:mosh_path==6
---track@mosh_flow_gate:Flow threshold,0,8,0.25,0.01
---hide@mosh_flow_gate:dg_mode~=5
---hide@mosh_flow_gate:mosh_group~=0
---hide@mosh_flow_gate:mosh_path==1
---hide@mosh_flow_gate:mosh_path==2
---hide@mosh_flow_gate:mosh_path==3
---hide@mosh_flow_gate:mosh_path==4
---hide@mosh_flow_gate:mosh_path==6
---track@mosh_push_x:Extra X (px),-1024,1024,12,0.01
---hide@mosh_push_x:dg_mode~=5
---hide@mosh_push_x:mosh_group~=1
---hide@mosh_push_x:mosh_offset==1
---hide@mosh_push_x:mosh_offset==3
---track@mosh_push_y:Extra Y (px),-1024,1024,8,0.01
---hide@mosh_push_y:dg_mode~=5
---hide@mosh_push_y:mosh_group~=1
---hide@mosh_push_y:mosh_offset==2
---hide@mosh_push_y:mosh_offset==3
---track@mosh_pulse:Zoom amplitude (%),-80,200,3,0.01
---hide@mosh_pulse:dg_mode~=5
---hide@mosh_pulse:mosh_group~=1
---hide@mosh_pulse:mosh_offset~=3
---track@mosh_pulse_speed:Pulse rate (Hz),-30,30,1,0.01
---hide@mosh_pulse_speed:dg_mode~=5
---hide@mosh_pulse_speed:mosh_group~=1
---hide@mosh_pulse_speed:mosh_offset~=3
---track@mosh_pulse_phase:Pulse phase (deg),-360,360,0,0.1
---hide@mosh_pulse_phase:dg_mode~=5
---hide@mosh_pulse_phase:mosh_group~=1
---hide@mosh_pulse_phase:mosh_offset~=3
---track@mosh_offset_gate:Offset threshold,0,8,0.25,0.01
---hide@mosh_offset_gate:dg_mode~=5
---hide@mosh_offset_gate:mosh_group~=1
---hide@mosh_offset_gate:mosh_offset>2
---track@mosh_tile:Tile size (px),1,512,32,1
+--hide@mosh_scatter:mosh_group~=0
+--select@mosh_path:Motion field=0,P-frame block match=0,Follow flow=1,Reverse flow=2,Hold history=3,Mean of past 5=4,Mean of past 10=5
+--hide@mosh_path:dg_mode~=5
+--hide@mosh_path:mosh_group~=1
+--select@mosh_geom:Geometry mode=0,Translate history=0,Rotate history=1,Scale history=2,Pan + spin + zoom=3,Pulsing zoom=4,Shear history=5
+--hide@mosh_geom:dg_mode~=5
+--hide@mosh_geom:mosh_group~=2
+--select@mosh_fx:Wave / mirror=0,Reflect entire field=0,Copy left half=1,Sweep right=2,Sweep down=3,Sine X=4,Sine Y=5,Oscillating XY=6
+--hide@mosh_fx:dg_mode~=5
+--hide@mosh_fx:mosh_group~=3
+--track@mosh_tile:Tile size (px),4,512,32,1
 --hide@mosh_tile:dg_mode~=5
---hide@mosh_tile:mosh_group~=2
+--hide@mosh_tile:mosh_group~=0
+--track@mosh_distance:Scatter distance (px),-512,512,36,0.1
+--hide@mosh_distance:dg_mode~=5
+--hide@mosh_distance:mosh_group~=0
+--track@mosh_density:Scatter density (%),2,100,55,0.5
+--hide@mosh_density:dg_mode~=5
+--hide@mosh_density:mosh_group~=0
+--track@mosh_vary:Block size variation (%),0,100,50,1
+--hide@mosh_vary:dg_mode~=5
+--hide@mosh_vary:mosh_group~=0
+--track@mosh_dir:Scatter direction (deg),-180,180,0,0.5
+--hide@mosh_dir:dg_mode~=5
+--hide@mosh_dir:mosh_group~=0
+--track@mosh_bias:Direction bias (%),-100,100,0,1
+--hide@mosh_bias:dg_mode~=5
+--hide@mosh_bias:mosh_group~=0
+--track@mosh_motion_mix:Motion trigger (%),0,100,25,1
+--hide@mosh_motion_mix:dg_mode~=5
+--hide@mosh_motion_mix:mosh_group~=0
 --track@mosh_hold:Pattern hold (frames),1,120,3,1
 --hide@mosh_hold:dg_mode~=5
---hide@mosh_hold:mosh_group~=2
+--hide@mosh_hold:mosh_group~=0
 --track@mosh_seed:Block seed,0,999999,1,1
 --hide@mosh_seed:dg_mode~=5
---hide@mosh_seed:mosh_group~=2
---track@mosh_distance:Scatter distance (px),-512,512,24,0.1
---hide@mosh_distance:dg_mode~=5
---hide@mosh_distance:mosh_group~=2
---track@mosh_spacing:Neighbor spacing (px),1,512,16,1
---hide@mosh_spacing:dg_mode~=5
---hide@mosh_spacing:mosh_group~=4
---hide@mosh_spacing:mosh_average<5
---hide@mosh_spacing:mosh_average>8
---track@mosh_amplitude:Wave displacement (px),-512,512,12,0.1
+--hide@mosh_seed:mosh_group~=0
+--track@mosh_pan_x:Pan X (px/frame),-1024,1024,12,0.01
+--hide@mosh_pan_x:dg_mode~=5
+--hide@mosh_pan_x:mosh_group~=2
+--hide@mosh_pan_x:mosh_geom==1
+--hide@mosh_pan_x:mosh_geom==2
+--hide@mosh_pan_x:mosh_geom==4
+--track@mosh_pan_y:Pan Y (px/frame),-1024,1024,0,0.01
+--hide@mosh_pan_y:dg_mode~=5
+--hide@mosh_pan_y:mosh_group~=2
+--hide@mosh_pan_y:mosh_geom==1
+--hide@mosh_pan_y:mosh_geom==2
+--hide@mosh_pan_y:mosh_geom==4
+--track@mosh_angle:Spin (deg/frame),-180,180,2,0.01
+--hide@mosh_angle:dg_mode~=5
+--hide@mosh_angle:mosh_group~=2
+--hide@mosh_angle:mosh_geom==0
+--hide@mosh_angle:mosh_geom==2
+--hide@mosh_angle:mosh_geom==4
+--hide@mosh_angle:mosh_geom==5
+--track@mosh_zoom:Zoom (%/frame),-80,200,3,0.01
+--hide@mosh_zoom:dg_mode~=5
+--hide@mosh_zoom:mosh_group~=2
+--hide@mosh_zoom:mosh_geom==0
+--hide@mosh_zoom:mosh_geom==1
+--hide@mosh_zoom:mosh_geom==5
+--track@mosh_center_x:Pivot X (px),-8192,8192,0,0.01
+--hide@mosh_center_x:dg_mode~=5
+--hide@mosh_center_x:mosh_group~=2
+--hide@mosh_center_x:mosh_geom==0
+--track@mosh_center_y:Pivot Y (px),-8192,8192,0,0.01
+--hide@mosh_center_y:dg_mode~=5
+--hide@mosh_center_y:mosh_group~=2
+--hide@mosh_center_y:mosh_geom==0
+--track@mosh_amplitude:Wave displacement (px),-512,512,16,0.1
 --hide@mosh_amplitude:dg_mode~=5
---hide@mosh_amplitude:mosh_group<6
---hide@mosh_amplitude:mosh_group>8
+--hide@mosh_amplitude:mosh_group~=3
+--hide@mosh_amplitude:mosh_fx<2
 --track@mosh_cycles:Wave count,0.01,64,2,0.01
 --hide@mosh_cycles:dg_mode~=5
---hide@mosh_cycles:mosh_group<7
---hide@mosh_cycles:mosh_group>8
+--hide@mosh_cycles:mosh_group~=3
+--hide@mosh_cycles:mosh_fx<4
 --track@mosh_speed:Wave rate (Hz),-30,30,1,0.01
 --hide@mosh_speed:dg_mode~=5
---hide@mosh_speed:mosh_group<6
---hide@mosh_speed:mosh_group>8
+--hide@mosh_speed:mosh_group==1
+--hide@mosh_speed:mosh_group==4
 --track@mosh_phase:Wave phase (deg),-360,360,0,0.1
 --hide@mosh_phase:dg_mode~=5
---hide@mosh_phase:mosh_group<6
---hide@mosh_phase:mosh_group>8
+--hide@mosh_phase:mosh_group==1
+--hide@mosh_phase:mosh_group==4
 --track@mosh_layer:Motion layer (0 background),0,10000,0,1
 --hide@mosh_layer:dg_mode~=5
---hide@mosh_layer:mosh_group~=9
---track@mosh_gate_all:Vector threshold,0,8,0.25,0.01
---hide@mosh_gate_all:dg_mode~=5
---hide@mosh_gate_all:mosh_group<3
---track@mosh_ramp:Acceleration (%),-100,100,0,0.1
---hide@mosh_ramp:dg_mode~=5
---track@mosh_mix:Mosh blend (%),0,100,100,0.1
---hide@mosh_mix:dg_mode~=5
+--hide@mosh_layer:mosh_group~=4
 --track@mosh_gain:移流倍率,0,6,1.2,0.02
 --hide@mosh_gain:dg_mode<5
 --track@mosh_refresh:原画復元%,0,100,4,0.5
 --hide@mosh_refresh:dg_mode<5
 --track@mosh_size:ブロック幅,8,64,16,1
---hide@mosh_size:dg_mode~=6
+--hide@mosh_size:dg_mode<5
+--hide@mosh_size:mosh_codec<2
 --track@mosh_gate:動き閾値,0,8,0.25,0.05
---hide@mosh_gate:dg_mode~=6
+--hide@mosh_gate:dg_mode<5
+--track@mosh_ramp:Acceleration (%),-100,100,0,0.1
+--hide@mosh_ramp:dg_mode~=5
+--track@mosh_mix:Mosh blend (%),0,100,100,0.1
+--hide@mosh_mix:dg_mode~=5
 --check@mosh_reset:履歴リセット,0
 --hide@mosh_reset:dg_mode<5
 --group@grp_mosh_audio:音声リアクション,false
@@ -3754,24 +3702,43 @@ if dm >= 5 then
     local id = tonumber(obj.effect_id)
     if not id or id<=0 then id=tonumber(obj.id) or tonumber(obj.layer) or 0 end
     local key = ((id%2147483647)*65537 + (tonumber(obj.index) or 0)*17 + 12)%2147483647
-    local family = mosh_group or 0
-    local profile = ({mosh_path or 0, 7+(mosh_offset or 0), 12+(mosh_scatter or 0),
-        16+(mosh_space or 0), 28+(mosh_average or 0), 40+(mosh_mirror or 0),
-        45+(mosh_sweep or 0), 49+(mosh_sine or 0), 66+(mosh_wave or 0), 75})[family+1] or 0
-    local threshold = family==0 and mosh_flow_gate or family==1 and mosh_offset_gate or mosh_gate_all
+    local family = safe_int(mosh_group, 0, 4, 0)
+    local scatter_map = {[0]=12, [1]=13, [2]=14, [3]=15, [4]=76, [5]=77, [6]=78, [7]=79}
+    local motion_map  = {[0]=6,  [1]=0,  [2]=5,  [3]=6,  [4]=30, [5]=31}
+    local geom_map    = {[0]=1,  [1]=2,  [2]=3,  [3]=4,  [4]=10, [5]=11}
+    local fx_map      = {[0]=40, [1]=41, [2]=45, [3]=47, [4]=49, [5]=51, [6]=65}
+    local profile = 12
+    local codec = safe_int(mosh_codec, 0, 2, 1)
+    if family == 0 then
+        profile = scatter_map[safe_int(mosh_scatter, 0, 7, 0)] or 12
+    elseif family == 1 then
+        local pm = safe_int(mosh_path, 0, 5, 0)
+        profile = motion_map[pm] or 0
+        if pm == 0 then codec = 2 end
+    elseif family == 2 then
+        profile = geom_map[safe_int(mosh_geom, 0, 5, 0)] or 1
+    elseif family == 3 then
+        profile = fx_map[safe_int(mosh_fx, 0, 6, 0)] or 40
+    elseif family == 4 then
+        profile = 75
+    end
     local req = {
         mode=dm-4, instance_id=key+1, advect_scale=safe_num(mosh_gain,0,6,1.2),
         refresh_rate=safe_num(mosh_refresh,0,100,4)*.01, block_size=safe_int(mosh_size,8,64,16),
-        motion_profile=profile,
-        pan_x=family==1 and mosh_push_x or mosh_pan_x, pan_y=family==1 and mosh_push_y or mosh_pan_y,
-        angle=mosh_angle, zoom=family==1 and mosh_pulse or mosh_zoom,
-        center_x=family==0 and mosh_center_x or 0, center_y=family==0 and mosh_center_y or 0,
-        mosh_speed=family==1 and mosh_pulse_speed or mosh_speed,
-        mosh_phase=family==1 and mosh_pulse_phase or mosh_phase, mosh_cycles=mosh_cycles,
-        mosh_amplitude=family==2 and mosh_distance or mosh_amplitude,
-        mosh_seed=mosh_seed, mosh_hold=mosh_hold, mosh_tile=family==4 and mosh_spacing or mosh_tile,
+        motion_profile=profile, codec_tear=codec,
+        scatter_density=safe_num(mosh_density,2,100,55)*.01,
+        block_vary=safe_num(mosh_vary,0,100,50)*.01,
+        dir_angle=safe_num(mosh_dir,-180,180,0),
+        dir_bias=safe_num(mosh_bias,-100,100,0)*.01,
+        motion_mix=safe_num(mosh_motion_mix,0,100,25)*.01,
+        pan_x=mosh_pan_x, pan_y=mosh_pan_y,
+        angle=mosh_angle, zoom=mosh_zoom,
+        center_x=family==2 and mosh_center_x or 0, center_y=family==2 and mosh_center_y or 0,
+        mosh_speed=mosh_speed, mosh_phase=mosh_phase, mosh_cycles=mosh_cycles,
+        mosh_amplitude=family==0 and mosh_distance or mosh_amplitude,
+        mosh_seed=mosh_seed, mosh_hold=mosh_hold, mosh_tile=mosh_tile,
         mosh_ramp=(mosh_ramp or 0)*.01, mosh_mix=(mosh_mix or 100)*.01, donor_layer=mosh_layer or 0,
-        motion_thresh=safe_num(dm==5 and threshold or mosh_gate,0,8,.25), reset_mosh=mosh_reset==1 or mosh_reset==true
+        motion_thresh=safe_num(mosh_gate,0,8,.25), reset_mosh=mosh_reset==1 or mosh_reset==true
     }
     if mosh_signal and mosh_signal > 0 and B and B.frame_audio_level then
         local level = B.frame_audio_level(obj, mosh_signal)
@@ -7293,7 +7260,7 @@ end
 --select@family_mode:効果の種類=0,デジタル崩壊=0,VHSテープ=1,ピクセル整列=2
 --group@grp_page0:デジタル崩壊,true
 --hide@grp_page0:family_mode~=0
---select@dg_mode:方式=0,PCG崩壊=0,走査変調=1,JPEG風=2,DCT崩壊=3,CrushJPG=4,Datamosh=5,Datamosh Block Tear=6
+--select@dg_mode:方式=0,PCG崩壊=0,走査変調=1,JPEG風=2,DCT崩壊=3,CrushJPG=4,Datamosh=5
 --hide@dg_mode:family_mode~=0
 --track@dig_intensity:強度,0,100,55,0.1
 --hide@dig_intensity:family_mode~=0
@@ -7369,194 +7336,127 @@ end
 --group@grp_mosh:光流残像,true
 --hide@grp_mosh:family_mode~=0
 --hide@grp_mosh:dg_mode<5
---select@mosh_group:Mosh family=0,Flow and transforms=0,Vector offset and lens=1,Random blocks=2,Spatial weighting=3,Average and accumulate=4,Mirror vectors=5,Directional sweep=6,Sine waves=7,Taper and quadrature=8,Swap motion=9
+--select@mosh_group:Mosh family=0,Random blocks=0,Real motion=1,Geometry=2,Waves and mirror=3,Swap motion=4
 --hide@mosh_group:family_mode~=0
 --hide@mosh_group:dg_mode~=5
---select@mosh_path:Motion field=0,Follow flow=0,Translate history=1,Rotate history=2,Scale history=3,Pan + spin + zoom=4,Reverse flow=5,Hold history=6
---hide@mosh_path:family_mode~=0
---hide@mosh_path:dg_mode~=5
---hide@mosh_path:mosh_group~=0
---select@mosh_offset:Offset type=0,Add XY to flow=0,Vertical motion=1,Horizontal motion=2,Pulsing zoom=3,Shear history=4
---hide@mosh_offset:family_mode~=0
---hide@mosh_offset:dg_mode~=5
---hide@mosh_offset:mosh_group~=1
---select@mosh_scatter:Block pattern=0,Scattered tiles=0,Horizontal runs=1,Column drops=2,Burst clusters=3
+--select@mosh_codec:Codec texture=1,Smooth advection=0,Macroblock tear=1,P-frame + overlay=2
+--hide@mosh_codec:family_mode~=0
+--hide@mosh_codec:dg_mode~=5
+--select@mosh_scatter:Block pattern=0,Scattered tiles=0,Horizontal runs=1,Column drops=2,Burst clusters=3,Motion scatter=4,Drifting tiles=5,Block shuffle=6,Wavefront tear=7
 --hide@mosh_scatter:family_mode~=0
 --hide@mosh_scatter:dg_mode~=5
---hide@mosh_scatter:mosh_group~=2
---select@mosh_space:Spatial mask=0,X gradient=0,X gradient only=1,Y gradient=2,Y gradient only=3,Inverse X gradient=4,Inverse X only=5,Inverse Y gradient=6,Inverse Y only=7,XY gradients=8,Inverse XY gradients=9,X and inverse Y=10,Y and inverse X=11
---hide@mosh_space:family_mode~=0
---hide@mosh_space:dg_mode~=5
---hide@mosh_space:mosh_group~=3
---select@mosh_average:Vector filter=0,Mean of X and Y=0,Mean of past 3=1,Mean of past 5=2,Mean of past 10=3,Mean of past 15=4,Mean with 1 adjacent=5,Mean with 2 adjacent=6,Mean with 3 adjacent=7,Mean with 4 adjacent=8,Add past 3=9,Add past 5=10,Add past 10=11
---hide@mosh_average:family_mode~=0
---hide@mosh_average:dg_mode~=5
---hide@mosh_average:mosh_group~=4
---select@mosh_mirror:Mirror source=0,Reflect entire field=0,Copy left half=1,Copy right half=2,Copy upper half=3,Copy lower half=4
---hide@mosh_mirror:family_mode~=0
---hide@mosh_mirror:dg_mode~=5
---hide@mosh_mirror:mosh_group~=5
---select@mosh_sweep:Sweep direction=0,Sweep right=0,Sweep left=1,Sweep down=2,Sweep up=3
---hide@mosh_sweep:family_mode~=0
---hide@mosh_sweep:dg_mode~=5
---hide@mosh_sweep:mosh_group~=6
---select@mosh_sine:Sine shape=0,Middle X=0,Middle X without Y=1,Middle Y=2,Middle Y without X=3,Outer X=4,Outer X without Y=5,Outer Y=6,Outer Y without X=7,Outer half-wave X=8,Outer half-wave X without Y=9,Outer half-wave Y=10,Outer half-wave Y without X=11,Oscillating X=12,Oscillating X without Y=13,Oscillating Y=14,Oscillating Y without X=15,Oscillating XY=16
---hide@mosh_sine:family_mode~=0
---hide@mosh_sine:dg_mode~=5
---hide@mosh_sine:mosh_group~=7
---select@mosh_wave:Wave shape=0,Right taper 1=0,Left taper 1=1,Both taper 1=2,Right taper 2=3,Left taper 2=4,Both taper 2=5,Both taper 3=6,Cos X and sin Y=7,Sin X and cos Y=8
---hide@mosh_wave:family_mode~=0
---hide@mosh_wave:dg_mode~=5
---hide@mosh_wave:mosh_group~=8
---track@mosh_pan_x:Pan X (px/frame),-1024,1024,12,0.01
---hide@mosh_pan_x:family_mode~=0
---hide@mosh_pan_x:dg_mode~=5
---hide@mosh_pan_x:mosh_group~=0
---hide@mosh_pan_x:mosh_path==0
---hide@mosh_pan_x:mosh_path==2
---hide@mosh_pan_x:mosh_path==3
---hide@mosh_pan_x:mosh_path==5
---hide@mosh_pan_x:mosh_path==6
---track@mosh_pan_y:Pan Y (px/frame),-1024,1024,0,0.01
---hide@mosh_pan_y:family_mode~=0
---hide@mosh_pan_y:dg_mode~=5
---hide@mosh_pan_y:mosh_group~=0
---hide@mosh_pan_y:mosh_path==0
---hide@mosh_pan_y:mosh_path==2
---hide@mosh_pan_y:mosh_path==3
---hide@mosh_pan_y:mosh_path==5
---hide@mosh_pan_y:mosh_path==6
---track@mosh_angle:Spin (deg/frame),-180,180,2,0.01
---hide@mosh_angle:family_mode~=0
---hide@mosh_angle:dg_mode~=5
---hide@mosh_angle:mosh_group~=0
---hide@mosh_angle:mosh_path==0
---hide@mosh_angle:mosh_path==1
---hide@mosh_angle:mosh_path==3
---hide@mosh_angle:mosh_path==5
---hide@mosh_angle:mosh_path==6
---track@mosh_zoom:Zoom (%/frame),-80,200,3,0.01
---hide@mosh_zoom:family_mode~=0
---hide@mosh_zoom:dg_mode~=5
---hide@mosh_zoom:mosh_group~=0
---hide@mosh_zoom:mosh_path==0
---hide@mosh_zoom:mosh_path==1
---hide@mosh_zoom:mosh_path==2
---hide@mosh_zoom:mosh_path==5
---hide@mosh_zoom:mosh_path==6
---track@mosh_center_x:Pivot X (px),-8192,8192,0,0.01
---hide@mosh_center_x:family_mode~=0
---hide@mosh_center_x:dg_mode~=5
---hide@mosh_center_x:mosh_group~=0
---hide@mosh_center_x:mosh_path==0
---hide@mosh_center_x:mosh_path==1
---hide@mosh_center_x:mosh_path==5
---hide@mosh_center_x:mosh_path==6
---track@mosh_center_y:Pivot Y (px),-8192,8192,0,0.01
---hide@mosh_center_y:family_mode~=0
---hide@mosh_center_y:dg_mode~=5
---hide@mosh_center_y:mosh_group~=0
---hide@mosh_center_y:mosh_path==0
---hide@mosh_center_y:mosh_path==1
---hide@mosh_center_y:mosh_path==5
---hide@mosh_center_y:mosh_path==6
---track@mosh_flow_gate:Flow threshold,0,8,0.25,0.01
---hide@mosh_flow_gate:family_mode~=0
---hide@mosh_flow_gate:dg_mode~=5
---hide@mosh_flow_gate:mosh_group~=0
---hide@mosh_flow_gate:mosh_path==1
---hide@mosh_flow_gate:mosh_path==2
---hide@mosh_flow_gate:mosh_path==3
---hide@mosh_flow_gate:mosh_path==4
---hide@mosh_flow_gate:mosh_path==6
---track@mosh_push_x:Extra X (px),-1024,1024,12,0.01
---hide@mosh_push_x:family_mode~=0
---hide@mosh_push_x:dg_mode~=5
---hide@mosh_push_x:mosh_group~=1
---hide@mosh_push_x:mosh_offset==1
---hide@mosh_push_x:mosh_offset==3
---track@mosh_push_y:Extra Y (px),-1024,1024,8,0.01
---hide@mosh_push_y:family_mode~=0
---hide@mosh_push_y:dg_mode~=5
---hide@mosh_push_y:mosh_group~=1
---hide@mosh_push_y:mosh_offset==2
---hide@mosh_push_y:mosh_offset==3
---track@mosh_pulse:Zoom amplitude (%),-80,200,3,0.01
---hide@mosh_pulse:family_mode~=0
---hide@mosh_pulse:dg_mode~=5
---hide@mosh_pulse:mosh_group~=1
---hide@mosh_pulse:mosh_offset~=3
---track@mosh_pulse_speed:Pulse rate (Hz),-30,30,1,0.01
---hide@mosh_pulse_speed:family_mode~=0
---hide@mosh_pulse_speed:dg_mode~=5
---hide@mosh_pulse_speed:mosh_group~=1
---hide@mosh_pulse_speed:mosh_offset~=3
---track@mosh_pulse_phase:Pulse phase (deg),-360,360,0,0.1
---hide@mosh_pulse_phase:family_mode~=0
---hide@mosh_pulse_phase:dg_mode~=5
---hide@mosh_pulse_phase:mosh_group~=1
---hide@mosh_pulse_phase:mosh_offset~=3
---track@mosh_offset_gate:Offset threshold,0,8,0.25,0.01
---hide@mosh_offset_gate:family_mode~=0
---hide@mosh_offset_gate:dg_mode~=5
---hide@mosh_offset_gate:mosh_group~=1
---hide@mosh_offset_gate:mosh_offset>2
---track@mosh_tile:Tile size (px),1,512,32,1
+--hide@mosh_scatter:mosh_group~=0
+--select@mosh_path:Motion field=0,P-frame block match=0,Follow flow=1,Reverse flow=2,Hold history=3,Mean of past 5=4,Mean of past 10=5
+--hide@mosh_path:family_mode~=0
+--hide@mosh_path:dg_mode~=5
+--hide@mosh_path:mosh_group~=1
+--select@mosh_geom:Geometry mode=0,Translate history=0,Rotate history=1,Scale history=2,Pan + spin + zoom=3,Pulsing zoom=4,Shear history=5
+--hide@mosh_geom:family_mode~=0
+--hide@mosh_geom:dg_mode~=5
+--hide@mosh_geom:mosh_group~=2
+--select@mosh_fx:Wave / mirror=0,Reflect entire field=0,Copy left half=1,Sweep right=2,Sweep down=3,Sine X=4,Sine Y=5,Oscillating XY=6
+--hide@mosh_fx:family_mode~=0
+--hide@mosh_fx:dg_mode~=5
+--hide@mosh_fx:mosh_group~=3
+--track@mosh_tile:Tile size (px),4,512,32,1
 --hide@mosh_tile:family_mode~=0
 --hide@mosh_tile:dg_mode~=5
---hide@mosh_tile:mosh_group~=2
+--hide@mosh_tile:mosh_group~=0
+--track@mosh_distance:Scatter distance (px),-512,512,36,0.1
+--hide@mosh_distance:family_mode~=0
+--hide@mosh_distance:dg_mode~=5
+--hide@mosh_distance:mosh_group~=0
+--track@mosh_density:Scatter density (%),2,100,55,0.5
+--hide@mosh_density:family_mode~=0
+--hide@mosh_density:dg_mode~=5
+--hide@mosh_density:mosh_group~=0
+--track@mosh_vary:Block size variation (%),0,100,50,1
+--hide@mosh_vary:family_mode~=0
+--hide@mosh_vary:dg_mode~=5
+--hide@mosh_vary:mosh_group~=0
+--track@mosh_dir:Scatter direction (deg),-180,180,0,0.5
+--hide@mosh_dir:family_mode~=0
+--hide@mosh_dir:dg_mode~=5
+--hide@mosh_dir:mosh_group~=0
+--track@mosh_bias:Direction bias (%),-100,100,0,1
+--hide@mosh_bias:family_mode~=0
+--hide@mosh_bias:dg_mode~=5
+--hide@mosh_bias:mosh_group~=0
+--track@mosh_motion_mix:Motion trigger (%),0,100,25,1
+--hide@mosh_motion_mix:family_mode~=0
+--hide@mosh_motion_mix:dg_mode~=5
+--hide@mosh_motion_mix:mosh_group~=0
 --track@mosh_hold:Pattern hold (frames),1,120,3,1
 --hide@mosh_hold:family_mode~=0
 --hide@mosh_hold:dg_mode~=5
---hide@mosh_hold:mosh_group~=2
+--hide@mosh_hold:mosh_group~=0
 --track@mosh_seed:Block seed,0,999999,1,1
 --hide@mosh_seed:family_mode~=0
 --hide@mosh_seed:dg_mode~=5
---hide@mosh_seed:mosh_group~=2
---track@mosh_distance:Scatter distance (px),-512,512,24,0.1
---hide@mosh_distance:family_mode~=0
---hide@mosh_distance:dg_mode~=5
---hide@mosh_distance:mosh_group~=2
---track@mosh_spacing:Neighbor spacing (px),1,512,16,1
---hide@mosh_spacing:family_mode~=0
---hide@mosh_spacing:dg_mode~=5
---hide@mosh_spacing:mosh_group~=4
---hide@mosh_spacing:mosh_average<5
---hide@mosh_spacing:mosh_average>8
---track@mosh_amplitude:Wave displacement (px),-512,512,12,0.1
+--hide@mosh_seed:mosh_group~=0
+--track@mosh_pan_x:Pan X (px/frame),-1024,1024,12,0.01
+--hide@mosh_pan_x:family_mode~=0
+--hide@mosh_pan_x:dg_mode~=5
+--hide@mosh_pan_x:mosh_group~=2
+--hide@mosh_pan_x:mosh_geom==1
+--hide@mosh_pan_x:mosh_geom==2
+--hide@mosh_pan_x:mosh_geom==4
+--track@mosh_pan_y:Pan Y (px/frame),-1024,1024,0,0.01
+--hide@mosh_pan_y:family_mode~=0
+--hide@mosh_pan_y:dg_mode~=5
+--hide@mosh_pan_y:mosh_group~=2
+--hide@mosh_pan_y:mosh_geom==1
+--hide@mosh_pan_y:mosh_geom==2
+--hide@mosh_pan_y:mosh_geom==4
+--track@mosh_angle:Spin (deg/frame),-180,180,2,0.01
+--hide@mosh_angle:family_mode~=0
+--hide@mosh_angle:dg_mode~=5
+--hide@mosh_angle:mosh_group~=2
+--hide@mosh_angle:mosh_geom==0
+--hide@mosh_angle:mosh_geom==2
+--hide@mosh_angle:mosh_geom==4
+--hide@mosh_angle:mosh_geom==5
+--track@mosh_zoom:Zoom (%/frame),-80,200,3,0.01
+--hide@mosh_zoom:family_mode~=0
+--hide@mosh_zoom:dg_mode~=5
+--hide@mosh_zoom:mosh_group~=2
+--hide@mosh_zoom:mosh_geom==0
+--hide@mosh_zoom:mosh_geom==1
+--hide@mosh_zoom:mosh_geom==5
+--track@mosh_center_x:Pivot X (px),-8192,8192,0,0.01
+--hide@mosh_center_x:family_mode~=0
+--hide@mosh_center_x:dg_mode~=5
+--hide@mosh_center_x:mosh_group~=2
+--hide@mosh_center_x:mosh_geom==0
+--track@mosh_center_y:Pivot Y (px),-8192,8192,0,0.01
+--hide@mosh_center_y:family_mode~=0
+--hide@mosh_center_y:dg_mode~=5
+--hide@mosh_center_y:mosh_group~=2
+--hide@mosh_center_y:mosh_geom==0
+--track@mosh_amplitude:Wave displacement (px),-512,512,16,0.1
 --hide@mosh_amplitude:family_mode~=0
 --hide@mosh_amplitude:dg_mode~=5
---hide@mosh_amplitude:mosh_group<6
---hide@mosh_amplitude:mosh_group>8
+--hide@mosh_amplitude:mosh_group~=3
+--hide@mosh_amplitude:mosh_fx<2
 --track@mosh_cycles:Wave count,0.01,64,2,0.01
 --hide@mosh_cycles:family_mode~=0
 --hide@mosh_cycles:dg_mode~=5
---hide@mosh_cycles:mosh_group<7
---hide@mosh_cycles:mosh_group>8
+--hide@mosh_cycles:mosh_group~=3
+--hide@mosh_cycles:mosh_fx<4
 --track@mosh_speed:Wave rate (Hz),-30,30,1,0.01
 --hide@mosh_speed:family_mode~=0
 --hide@mosh_speed:dg_mode~=5
---hide@mosh_speed:mosh_group<6
---hide@mosh_speed:mosh_group>8
+--hide@mosh_speed:mosh_group==1
+--hide@mosh_speed:mosh_group==4
 --track@mosh_phase:Wave phase (deg),-360,360,0,0.1
 --hide@mosh_phase:family_mode~=0
 --hide@mosh_phase:dg_mode~=5
---hide@mosh_phase:mosh_group<6
---hide@mosh_phase:mosh_group>8
+--hide@mosh_phase:mosh_group==1
+--hide@mosh_phase:mosh_group==4
 --track@mosh_layer:Motion layer (0 background),0,10000,0,1
 --hide@mosh_layer:family_mode~=0
 --hide@mosh_layer:dg_mode~=5
---hide@mosh_layer:mosh_group~=9
---track@mosh_gate_all:Vector threshold,0,8,0.25,0.01
---hide@mosh_gate_all:family_mode~=0
---hide@mosh_gate_all:dg_mode~=5
---hide@mosh_gate_all:mosh_group<3
---track@mosh_ramp:Acceleration (%),-100,100,0,0.1
---hide@mosh_ramp:family_mode~=0
---hide@mosh_ramp:dg_mode~=5
---track@mosh_mix:Mosh blend (%),0,100,100,0.1
---hide@mosh_mix:family_mode~=0
---hide@mosh_mix:dg_mode~=5
+--hide@mosh_layer:mosh_group~=4
 --track@mosh_gain:移流倍率,0,6,1.2,0.01
 --hide@mosh_gain:family_mode~=0
 --hide@mosh_gain:dg_mode<5
@@ -7565,10 +7465,17 @@ end
 --hide@mosh_refresh:dg_mode<5
 --track@mosh_size:ブロック幅,8,64,16,1
 --hide@mosh_size:family_mode~=0
---hide@mosh_size:dg_mode~=6
+--hide@mosh_size:dg_mode<5
+--hide@mosh_size:mosh_codec<2
 --track@mosh_gate:動き閾値,0,8,0.25,0.01
 --hide@mosh_gate:family_mode~=0
---hide@mosh_gate:dg_mode~=6
+--hide@mosh_gate:dg_mode<5
+--track@mosh_ramp:Acceleration (%),-100,100,0,0.1
+--hide@mosh_ramp:family_mode~=0
+--hide@mosh_ramp:dg_mode~=5
+--track@mosh_mix:Mosh blend (%),0,100,100,0.1
+--hide@mosh_mix:family_mode~=0
+--hide@mosh_mix:dg_mode~=5
 --check@mosh_reset:履歴リセット,0
 --hide@mosh_reset:family_mode~=0
 --hide@mosh_reset:dg_mode<5
@@ -7869,24 +7776,43 @@ if dm >= 5 then
     local id = tonumber(obj.effect_id)
     if not id or id<=0 then id=tonumber(obj.id) or tonumber(obj.layer) or 0 end
     local key = ((id%2147483647)*65537 + (tonumber(obj.index) or 0)*17 + 12)%2147483647
-    local family = mosh_group or 0
-    local profile = ({mosh_path or 0, 7+(mosh_offset or 0), 12+(mosh_scatter or 0),
-        16+(mosh_space or 0), 28+(mosh_average or 0), 40+(mosh_mirror or 0),
-        45+(mosh_sweep or 0), 49+(mosh_sine or 0), 66+(mosh_wave or 0), 75})[family+1] or 0
-    local threshold = family==0 and mosh_flow_gate or family==1 and mosh_offset_gate or mosh_gate_all
+    local family = safe_int(mosh_group, 0, 4, 0)
+    local scatter_map = {[0]=12, [1]=13, [2]=14, [3]=15, [4]=76, [5]=77, [6]=78, [7]=79}
+    local motion_map  = {[0]=6,  [1]=0,  [2]=5,  [3]=6,  [4]=30, [5]=31}
+    local geom_map    = {[0]=1,  [1]=2,  [2]=3,  [3]=4,  [4]=10, [5]=11}
+    local fx_map      = {[0]=40, [1]=41, [2]=45, [3]=47, [4]=49, [5]=51, [6]=65}
+    local profile = 12
+    local codec = safe_int(mosh_codec, 0, 2, 1)
+    if family == 0 then
+        profile = scatter_map[safe_int(mosh_scatter, 0, 7, 0)] or 12
+    elseif family == 1 then
+        local pm = safe_int(mosh_path, 0, 5, 0)
+        profile = motion_map[pm] or 0
+        if pm == 0 then codec = 2 end
+    elseif family == 2 then
+        profile = geom_map[safe_int(mosh_geom, 0, 5, 0)] or 1
+    elseif family == 3 then
+        profile = fx_map[safe_int(mosh_fx, 0, 6, 0)] or 40
+    elseif family == 4 then
+        profile = 75
+    end
     local req = {
         mode=dm-4, instance_id=key+1, advect_scale=safe_num(mosh_gain,0,6,1.2),
         refresh_rate=safe_num(mosh_refresh,0,100,4)*.01, block_size=safe_int(mosh_size,8,64,16),
-        motion_profile=profile,
-        pan_x=family==1 and mosh_push_x or mosh_pan_x, pan_y=family==1 and mosh_push_y or mosh_pan_y,
-        angle=mosh_angle, zoom=family==1 and mosh_pulse or mosh_zoom,
-        center_x=family==0 and mosh_center_x or 0, center_y=family==0 and mosh_center_y or 0,
-        mosh_speed=family==1 and mosh_pulse_speed or mosh_speed,
-        mosh_phase=family==1 and mosh_pulse_phase or mosh_phase, mosh_cycles=mosh_cycles,
-        mosh_amplitude=family==2 and mosh_distance or mosh_amplitude,
-        mosh_seed=mosh_seed, mosh_hold=mosh_hold, mosh_tile=family==4 and mosh_spacing or mosh_tile,
+        motion_profile=profile, codec_tear=codec,
+        scatter_density=safe_num(mosh_density,2,100,55)*.01,
+        block_vary=safe_num(mosh_vary,0,100,50)*.01,
+        dir_angle=safe_num(mosh_dir,-180,180,0),
+        dir_bias=safe_num(mosh_bias,-100,100,0)*.01,
+        motion_mix=safe_num(mosh_motion_mix,0,100,25)*.01,
+        pan_x=mosh_pan_x, pan_y=mosh_pan_y,
+        angle=mosh_angle, zoom=mosh_zoom,
+        center_x=family==2 and mosh_center_x or 0, center_y=family==2 and mosh_center_y or 0,
+        mosh_speed=mosh_speed, mosh_phase=mosh_phase, mosh_cycles=mosh_cycles,
+        mosh_amplitude=family==0 and mosh_distance or mosh_amplitude,
+        mosh_seed=mosh_seed, mosh_hold=mosh_hold, mosh_tile=mosh_tile,
         mosh_ramp=(mosh_ramp or 0)*.01, mosh_mix=(mosh_mix or 100)*.01, donor_layer=mosh_layer or 0,
-        motion_thresh=safe_num(dm==5 and threshold or mosh_gate,0,8,.25), reset_mosh=mosh_reset==1 or mosh_reset==true
+        motion_thresh=safe_num(mosh_gate,0,8,.25), reset_mosh=mosh_reset==1 or mosh_reset==true
     }
     if mosh_signal and mosh_signal > 0 and B and B.frame_audio_level then
         local level = B.frame_audio_level(obj, mosh_signal)

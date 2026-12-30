@@ -1742,6 +1742,70 @@ int wmain(int argc, wchar_t** argv) {
         }
 
         {
+            // Verify Unified Datamosh (mode=1) with Multi-Scale Random Block Scatter + Codec Tear (1) & P-Frame Overlay (2)
+            // plus new Random Block profiles 76 (motion scatter), 77 (drifting), 78 (shuffle), 79 (wavefront).
+            auto f0 = make_shifted_scene(kW, kH, 0.0f, 0.0f, false);
+            auto f1 = make_shifted_scene(kW, kH, 12.0f, -6.0f, false);
+            int total_nf = 0;
+            bool scatter_moved = false;
+            float scatter_redraw_diff = 1.0f;
+            int profiles_to_test[] = { 12, 13, 14, 15, 76, 77, 78, 79 };
+            for (int pi = 0; pi < 8; ++pi) {
+                const int prof = profiles_to_test[pi];
+                const int codec = (prof == 12) ? 1 : (prof == 76 ? 2 : 1);
+                const double inst_id = 7700.0 + static_cast<double>(pi);
+                upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, f0);
+                g_call = MockModCall{};
+                g_call.arg0_is_table = true;
+                g_call.tbl_num["mode"] = 1.0;
+                g_call.tbl_num["instance_id"] = inst_id;
+                g_call.tbl_num["motion_profile"] = static_cast<double>(prof);
+                g_call.tbl_num["codec_tear"] = static_cast<double>(codec);
+                g_call.tbl_num["advect_scale"] = 1.25;
+                g_call.tbl_num["refresh_rate"] = 0.04;
+                g_call.tbl_num["mosh_tile"] = 16.0;
+                g_call.tbl_num["mosh_amplitude"] = 32.0;
+                g_call.tbl_num["scatter_density"] = 0.65;
+                g_call.tbl_num["block_vary"] = 0.60;
+                g_call.tbl_num["dir_angle"] = 35.0;
+                g_call.tbl_num["dir_bias"] = (prof == 12) ? 0.50 : -0.40;
+                g_call.tbl_num["motion_mix"] = (prof == 76) ? 1.0 : 0.25;
+                g_call.tbl_num["mosh_hold"] = 3.0;
+                g_call.tbl_num["mosh_seed"] = 7.0;
+                fn_prep_retime(&mp);
+                CHECK(g_call.res_int > 0 && dispatch_tok(g_call.res_int, 0), "Unified Datamosh scatter seed frame dispatched");
+
+                upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, f1);
+                g_call.res_int = 0;
+                fn_prep_retime(&mp);
+                CHECK(g_call.res_int > 0 && dispatch_tok(g_call.res_int, 1), "Unified Datamosh scatter frame 1 dispatched");
+                auto out1 = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                total_nf += count_non_finite(out1);
+
+                if (prof == 12) {
+                    float diff_src = 0.0f;
+                    for (size_t i = 0; i < out1.size(); ++i) {
+                        diff_src = (std::max)(diff_src, std::abs(out1[i].r - f1[i].r) + std::abs(out1[i].g - f1[i].g));
+                    }
+                    scatter_moved = (diff_src > 0.05f);
+                    upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, f1);
+                    g_call.res_int = 0;
+                    fn_prep_retime(&mp);
+                    CHECK(g_call.res_int > 0 && dispatch_tok(g_call.res_int, 1), "Unified Datamosh scatter same-frame redraw dispatched");
+                    auto out1b = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                    scatter_redraw_diff = 0.0f;
+                    for (size_t i = 0; i < out1.size(); ++i) {
+                        scatter_redraw_diff = (std::max)(scatter_redraw_diff, std::abs(out1[i].r - out1b[i].r));
+                    }
+                }
+            }
+            std::printf("  [INFO] Unified Datamosh 8 Random-Block profiles + Codec Tear/P-Frame Overlay: moved=%d, redraw_diff=%.6f, nf=%d\n",
+                        scatter_moved ? 1 : 0, scatter_redraw_diff, total_nf);
+            CHECK(total_nf == 0 && scatter_moved && scatter_redraw_diff < 1e-5f,
+                  "Unified Datamosh multi-scale block scatter, P-frame overlay & deterministic redraw passed");
+        }
+
+        {
             g_call = MockModCall{};
             fn_clear_mod(&mp);
             CHECK(g_call.res_int > 0, "CompKit.clear_cache() purged VRAM caches and armed ClearState()+Flush()");

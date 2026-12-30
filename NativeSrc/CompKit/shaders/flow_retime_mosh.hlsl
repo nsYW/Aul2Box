@@ -23,6 +23,14 @@ cbuffer CBFlowRetimeMosh : register(b0) {
     float g_mix, g_amplitude;
     float g_phase, g_cycles, g_zoom, g_seed;
     uint g_slot, g_used, g_capacity, g_hold;
+    uint g_codec_tear;
+    float g_scatter_density;
+    float g_block_vary;
+    float g_dir_bias;
+    float g_dir_cos;
+    float g_dir_sin;
+    float g_motion_mix;
+    float g_match_block;
 };
 
 Texture2D<float4>   g_curr_color : register(t0);
@@ -186,20 +194,204 @@ float2 flow_at(float2 uv) {
     return gated(g_flow_1to0.SampleLevel(g_samp_lin,uv,0));
 }
 
-// 12..15: independent tiles, horizontal runs, column drops and intermittent bursts.
-float2 scatter(float2 p) {
-    uint2 tile = uint2(p / g_block_size);
-    uint epoch = uint(g_pad1) / max(g_hold,1u) + 65537u * uint(g_seed);
-    if (g_profile == 13) tile.x /= 8u;
-    if (g_profile == 14) tile.y /= 8u;
-    float2 r = 2*float2(hash_block(tile,epoch),hash_block(tile.yx+71,epoch+5))-1;
-    if (g_profile == 13) r.y = 0;
-    if (g_profile == 14) r.x = 0;
-    if (g_profile == 15) {
-        float burst = hash_block(tile/3u,epoch+11);
-        r = burst < .65 ? 0 : round(r*4)*burst;
+// Adaptive 3-tier quadtree block selection (2x macro / 1x base / 0.5x micro shards).
+void select_quadtree_tile(uint2 pix, uint base_sz, float vary, uint epoch, out uint2 tile, out uint sz) {
+    uint coarse_sz = min(512u, base_sz * 2u);
+    uint fine_sz   = max(4u, base_sz >> 1u);
+    uint2 ct = pix / coarse_sz;
+    float hc = hash_block(ct + uint2(13u, 37u), epoch);
+    if (vary > 0.01 && hc < vary * 0.36) {
+        tile = ct;
+        sz   = coarse_sz;
+    } else {
+        uint2 bt = pix / base_sz;
+        float hb = hash_block(bt + uint2(59u, 83u), epoch);
+        if (vary > 0.01 && hb < vary * 0.44) {
+            tile = pix / fine_sz;
+            sz   = fine_sz;
+        } else {
+            tile = bt;
+            sz   = base_sz;
+        }
     }
-    return g_amplitude*r;
+}
+
+float2 bias_direction(float2 r, float2 p, float2 dir_vec, float bias) {
+    if (bias >= 0.0) {
+        float mag = 0.35 + 0.95 * abs(r.x);
+        float2 perp = float2(-dir_vec.y, dir_vec.x);
+        float2 guided = dir_vec * mag + perp * (r.y * (1.0 - bias) * 0.65);
+        return lerp(r, guided, bias);
+    }
+    float2 rad = p - g_center;
+    float rlen = length(rad);
+    float2 rdir = (rlen > 1e-4) ? (rad / rlen) : dir_vec;
+    float mag = 0.40 + 0.85 * abs(r.x);
+    return lerp(r, rdir * mag, -bias);
+}
+
+// Random Block & Scatter family:
+//   12: Multi-scale quadtree scattered tiles
+//   13: Variable-length horizontal scan runs
+//   14: Variable-width column drops / vertical melt
+//   15: Burst clusters (grouped macro islands)
+//   76: Motion-triggered block scatter (launches along real motion)
+//   77: Crawling / drifting blocks (smooth temporal momentum)
+//   78: Pairwise block shuffle / spatial swap
+//   79: Wavefront cascade tear (directional shockwave front)
+float2 scatter_block(float2 p, float2 inv_dim, out uint2 active_tile, out uint active_sz, out float is_active) {
+    uint  base_sz = max(4u, uint(g_block_size));
+    uint  hold    = max(g_hold, 1u);
+    uint  frame_u = uint(g_pad1);
+    uint  epoch   = frame_u / hold + 65537u * uint(g_seed);
+    uint2 pix     = uint2(max(p, float2(0.0, 0.0)));
+    float vary    = saturate(g_block_vary);
+    float density = saturate(g_scatter_density);
+    float2 dir_vec = float2(g_dir_cos, g_dir_sin);
+
+    active_tile = pix / base_sz;
+    active_sz   = base_sz;
+    is_active   = 0.0;
+    float2 out_v = float2(0.0, 0.0);
+
+    if (g_profile == 13) {
+        // Variable-length horizontal scan runs
+        uint row_sz = base_sz;
+        uint row_id = pix.y / row_sz;
+        float hr = hash_block(uint2(row_id, 19u), epoch);
+        uint run_mult = (vary > 0.01) ? (2u + uint(floor(hr * (1.0 + vary * 14.0)))) : 8u;
+        uint run_w = max(base_sz, base_sz * run_mult);
+        active_tile = uint2(pix.x / run_w, row_id);
+        active_sz   = row_sz;
+        if (hash_block(active_tile + uint2(101u, 7u), epoch) <= density) {
+            float2 r = 2.0 * float2(hash_block(active_tile, epoch), hash_block(active_tile.yx + 71u, epoch + 5u)) - 1.0;
+            float sign_x = (g_dir_bias > 0.05) ? ((dir_vec.x >= 0.0) ? 1.0 : -1.0) : ((r.x >= 0.0) ? 1.0 : -1.0);
+            float vx = lerp(r.x, sign_x * (0.45 + 0.85 * abs(r.x)), saturate(abs(g_dir_bias)));
+            float vy = r.y * vary * 0.12;
+            is_active = 1.0;
+            out_v = g_amplitude * float2(vx, vy);
+            if (g_motion_mix > 0.001) {
+                float2 buv = saturate((float2(active_tile) * float2(float(run_w), float(row_sz)) + 0.5 * float2(float(run_w), float(row_sz))) * inv_dim);
+                float fmag = length(au2_sanitize_vec2(g_flow_1to0.SampleLevel(g_samp_lin, buv, 0.0)));
+                out_v *= lerp(1.0, smoothstep(g_motion_thresh, g_motion_thresh + 1.5, fmag), g_motion_mix);
+            }
+        }
+    } else if (g_profile == 14) {
+        // Variable-width vertical column drops / pixel melt
+        uint col_id = pix.x / base_sz;
+        float hc = hash_block(uint2(col_id, 43u), epoch);
+        uint run_mult = (vary > 0.01) ? (2u + uint(floor(hc * (1.0 + vary * 10.0)))) : 6u;
+        uint seg_h = max(base_sz, base_sz * run_mult);
+        active_tile = uint2(col_id, pix.y / seg_h);
+        active_sz   = base_sz;
+        if (hash_block(active_tile + uint2(131u, 11u), epoch) <= density) {
+            float2 r = 2.0 * float2(hash_block(active_tile, epoch), hash_block(active_tile.yx + 71u, epoch + 5u)) - 1.0;
+            float drop_dir = (abs(g_dir_bias) > 0.05) ? ((dir_vec.y >= 0.0) ? 1.0 : -1.0) : 1.0;
+            float vy = lerp(r.y, drop_dir * (0.40 + 0.90 * abs(r.y)), 0.55 + 0.45 * saturate(abs(g_dir_bias)));
+            float vx = r.x * vary * 0.10;
+            is_active = 1.0;
+            out_v = g_amplitude * float2(vx, vy);
+            if (g_motion_mix > 0.001) {
+                float2 buv = saturate((float2(active_tile) * float2(float(base_sz), float(seg_h)) + 0.5 * float2(float(base_sz), float(seg_h))) * inv_dim);
+                float fmag = length(au2_sanitize_vec2(g_flow_1to0.SampleLevel(g_samp_lin, buv, 0.0)));
+                out_v *= lerp(1.0, smoothstep(g_motion_thresh, g_motion_thresh + 1.5, fmag), g_motion_mix);
+            }
+        }
+    } else {
+        select_quadtree_tile(pix, base_sz, vary, epoch, active_tile, active_sz);
+        float2 block_center = (float2(active_tile) + 0.5) * float(active_sz);
+        float2 block_uv     = saturate(block_center * inv_dim);
+
+        if (g_profile == 15) {
+            // Clustered macro islands that burst together
+            uint2 cluster = pix / max(base_sz * 3u, 16u);
+            float burst = hash_block(cluster + uint2(17u, 29u), epoch + 11u);
+            if (burst <= density) {
+                float2 cr = 2.0 * float2(hash_block(cluster, epoch), hash_block(cluster.yx + 53u, epoch + 3u)) - 1.0;
+                float2 tr = 2.0 * float2(hash_block(active_tile, epoch), hash_block(active_tile.yx + 71u, epoch + 5u)) - 1.0;
+                float2 r = bias_direction(lerp(cr, tr, 0.45), block_center, dir_vec, g_dir_bias);
+                is_active = 1.0;
+                out_v = g_amplitude * (0.65 + 0.85 * (1.0 - burst / max(density, 0.02))) * r;
+                if (g_motion_mix > 0.001) {
+                    float fmag = length(au2_sanitize_vec2(g_flow_1to0.SampleLevel(g_samp_lin, block_uv, 0.0)));
+                    out_v *= lerp(1.0, smoothstep(g_motion_thresh, g_motion_thresh + 1.5, fmag), g_motion_mix);
+                }
+            }
+        } else if (g_profile == 76) {
+            // Motion-triggered multi-scale block scatter: real movement launches tiles
+            float2 fv = au2_sanitize_vec2(g_flow_1to0.SampleLevel(g_samp_lin, block_uv, 0.0));
+            float flen = length(fv);
+            float gate = smoothstep(g_motion_thresh, g_motion_thresh + 1.25, flen);
+            if (gate > 0.001 && hash_block(active_tile + uint2(211u, 17u), epoch) <= density) {
+                float2 fdir = (flen > 1e-4) ? (fv / flen) : dir_vec;
+                float2 r = 2.0 * float2(hash_block(active_tile, epoch), hash_block(active_tile.yx + 71u, epoch + 5u)) - 1.0;
+                float2 spray = bias_direction(r, block_center, fdir, max(0.35, g_dir_bias));
+                is_active = gate;
+                out_v = gate * (fv + g_amplitude * spray);
+            }
+        } else if (g_profile == 77) {
+            // Crawling / drifting blocks with smooth temporal velocity evolution
+            if (hash_block(active_tile + uint2(313u, 41u), 65537u * uint(g_seed)) <= density) {
+                float frac_t = float(frame_u % hold) / float(hold);
+                float s_t = frac_t * frac_t * (3.0 - 2.0 * frac_t);
+                float a0 = TAU_MOSH * hash_block(active_tile, epoch);
+                float a1 = TAU_MOSH * hash_block(active_tile, epoch + 1u);
+                float2 v0 = float2(cos(a0), sin(a0));
+                float2 v1 = float2(cos(a1), sin(a1));
+                float2 r  = bias_direction(lerp(v0, v1, s_t), block_center, dir_vec, g_dir_bias);
+                is_active = 1.0;
+                out_v = g_amplitude * r;
+                if (g_motion_mix > 0.001) {
+                    float fmag = length(au2_sanitize_vec2(g_flow_1to0.SampleLevel(g_samp_lin, block_uv, 0.0)));
+                    out_v *= lerp(1.0, smoothstep(g_motion_thresh, g_motion_thresh + 1.5, fmag), g_motion_mix);
+                }
+            }
+        } else if (g_profile == 78) {
+            // Deterministic pairwise block shuffle / spatial swap
+            uint span = max(1u, uint(round(clamp(abs(g_amplitude) / float(active_sz), 1.0, 12.0))));
+            uint axis_h = (hash_block(uint2(epoch & 255u, active_sz), epoch + 7u) > 0.5) ? 1u : 0u;
+            uint2 pair_id = active_tile;
+            int sign_dir = 1;
+            if (axis_h == 0u) {
+                uint block_pair = active_tile.x / (2u * span);
+                uint local_x = active_tile.x % (2u * span);
+                pair_id = uint2(block_pair, active_tile.y);
+                sign_dir = (local_x < span) ? 1 : -1;
+            } else {
+                uint block_pair = active_tile.y / (2u * span);
+                uint local_y = active_tile.y % (2u * span);
+                pair_id = uint2(active_tile.x, block_pair);
+                sign_dir = (local_y < span) ? 1 : -1;
+            }
+            if (hash_block(pair_id + uint2(173u, 89u), epoch) <= density) {
+                is_active = 1.0;
+                float shift = float(sign_dir) * float(span * active_sz);
+                out_v = (axis_h == 0u) ? float2(shift, 0.0) : float2(0.0, shift);
+            }
+        } else if (g_profile == 79) {
+            // Wavefront cascade tear along dir_vec
+            float proj = dot(block_uv - 0.5, dir_vec);
+            float dist_w = abs(frac(proj - g_phase + 0.5) - 0.5);
+            float band = 1.0 - smoothstep(0.03, 0.22 + 0.18 * density, dist_w);
+            if (band > 0.001 && hash_block(active_tile + uint2(277u, 53u), epoch) <= max(density, 0.25)) {
+                float2 r = 2.0 * float2(hash_block(active_tile, epoch), hash_block(active_tile.yx + 71u, epoch + 5u)) - 1.0;
+                r = bias_direction(r, block_center, dir_vec, max(0.25, g_dir_bias));
+                is_active = band;
+                out_v = g_amplitude * band * r;
+            }
+        } else if (hash_block(active_tile + uint2(313u, 29u), epoch) <= density) {
+            // Default profile 12: Multi-scale quadtree scattered tiles
+            float2 r = 2.0 * float2(hash_block(active_tile, epoch), hash_block(active_tile.yx + 71u, epoch + 5u)) - 1.0;
+            r = bias_direction(r, block_center, dir_vec, g_dir_bias);
+            is_active = 1.0;
+            out_v = g_amplitude * r;
+            if (g_motion_mix > 0.001) {
+                float fmag = length(au2_sanitize_vec2(g_flow_1to0.SampleLevel(g_samp_lin, block_uv, 0.0)));
+                out_v *= lerp(1.0, smoothstep(g_motion_thresh, g_motion_thresh + 1.5, fmag), g_motion_mix);
+            }
+        }
+    }
+    return out_v;
 }
 
 // 16..27: weight vector components by position, optionally suppress the other axis.
@@ -280,7 +472,10 @@ float2 wave_flow(float2 v, float2 uv) {
     return v+float2(g_amplitude*wave,0);
 }
 
-float2 history_position(float2 p, float2 inv_dim) {
+float2 history_position(float2 p, float2 inv_dim, out uint2 active_tile, out uint active_sz, out float is_block_active) {
+    active_sz = max(4u, uint(g_block_size));
+    active_tile = uint2(max(p, float2(0.0, 0.0))) / active_sz;
+    is_block_active = 1.0;
     if (g_profile == 6) return p;
     if (g_profile >= 1 && g_profile <= 4) {
         float2 d=p-g_center-g_pan;
@@ -296,7 +491,9 @@ float2 history_position(float2 p, float2 inv_dim) {
         p.x -= g_pan.x*(p.y-g_center.y)*inv_dim.y*2;
         return p;
     }
-    if (g_profile>=12 && g_profile<=15) return p-g_advect_scale*scatter(p);
+    if ((g_profile>=12 && g_profile<=15) || (g_profile>=76 && g_profile<=79)) {
+        return p - g_advect_scale * scatter_block(p, inv_dim, active_tile, active_sz, is_block_active);
+    }
     float2 uv = p*inv_dim;
     if (g_profile>=40 && g_profile<=44) return p-g_advect_scale*mirror_flow(uv);
     float2 v = gated(g_flow_1to0.Load(int3(int2(p),0)));
@@ -311,6 +508,62 @@ float2 history_position(float2 p, float2 inv_dim) {
     else if (g_profile>=49 && g_profile<=74) v = wave_flow(v,uv);
     // 0 and 75 use the measured flow directly (object or donor).
     return p-v*g_advect_scale;
+}
+
+float2 sample_pframe_mv(uint2 gid_xy, uint size, out float mismatch) {
+    uint2 tile = gid_xy / size;
+    uint2 grid_dim = (uint2(g_width, g_height) + size - 1u) / size;
+    float4 prediction = au2_sanitize_hdr(g_aux.Load(int3(tile, 0)));
+    float2 mv = prediction.xy;
+    mismatch = saturate(prediction.z);
+    float rel = saturate(prediction.w);
+    if (rel < 0.5) {
+        float2 n_sum = float2(0.0, 0.0);
+        float  w_sum = 0.0;
+        [unroll] for (int dy = -1; dy <= 1; ++dy) {
+            [unroll] for (int dx = -1; dx <= 1; ++dx) {
+                if (dx == 0 && dy == 0) continue;
+                int2 nt = clamp(int2(tile) + int2(dx, dy), int2(0, 0), int2(grid_dim) - 1);
+                float4 np = au2_sanitize_hdr(g_aux.Load(int3(nt, 0)));
+                float nr = saturate(np.w);
+                if (nr >= 0.5) {
+                    float w = (dx == 0 || dy == 0) ? 2.0 : 1.0;
+                    n_sum += np.xy * (w * nr);
+                    w_sum += w * nr;
+                }
+            }
+        }
+        mv = (w_sum > 1e-4) ? round(n_sum / w_sum) : float2(0.0, 0.0);
+    }
+    return mv;
+}
+
+float4 sample_codec_block(int2 src, int2 high, uint size, float mv_len, float mismatch) {
+    float4 pred = au2_sanitize_hdr_color(g_prev_color.Load(int3(src, 0)));
+    float res_amt = saturate(mismatch * 0.75 + saturate(mv_len / max(float(size) * 1.5, 8.0)) * 0.45);
+    if (res_amt > 0.02 || mv_len >= 1.0) {
+        uint2 usrc = uint2(src);
+        int2  c2_a = int2(usrc & ~1u);
+        int2  c2_b = min(c2_a + int2(1, 1), high);
+        float3 rgb_c2 = 0.5 * (au2_sanitize_hdr_color(g_prev_color.Load(int3(c2_a, 0))).rgb +
+                               au2_sanitize_hdr_color(g_prev_color.Load(int3(c2_b, 0))).rgb);
+        float3 ycc_p  = mosh_rgb_to_ycbcr(pred.rgb);
+        float3 ycc_c2 = mosh_rgb_to_ycbcr(rgb_c2);
+
+        int2   c8 = clamp(int2((usrc & ~7u) + 3u), int2(0, 0), high);
+        float3 ycc_c8 = mosh_rgb_to_ycbcr(au2_sanitize_hdr_color(g_prev_color.Load(int3(c8, 0))).rgb);
+        float2 cbcr = lerp(ycc_c2.yz, ycc_c8.yz, saturate(res_amt * 0.60));
+
+        if (res_amt > 0.06) {
+            float q_c = lerp(0.008, 0.042, res_amt);
+            float q_y = lerp(0.004, 0.018, res_amt);
+            cbcr = round(cbcr / q_c) * q_c;
+            float y_quant = round(ycc_p.x / q_y) * q_y;
+            ycc_p.x = lerp(ycc_p.x, y_quant, saturate(res_amt * 0.55) * saturate(1.5 - ycc_p.x * 0.25));
+        }
+        pred.rgb = mosh_ycbcr_to_rgb(float3(ycc_p.x, cbcr.x, cbcr.y));
+    }
+    return pred;
 }
 
 [numthreads(16, 16, 1)]
@@ -444,71 +697,13 @@ void cs_flow_retime_mosh(uint3 gid : SV_DispatchThreadID) {
     if (g_mode == 2u) {
         uint  size = max(8u, uint(g_block_size));
         uint2 tile = gid.xy / size;
-        uint2 grid_dim = (uint2(g_width, g_height) + size - 1u) / size;
-        float4 prediction = au2_sanitize_hdr(g_aux.Load(int3(tile, 0)));
-        float2 mv = prediction.xy;
-        float  mismatch = saturate(prediction.z);
-        float  rel = saturate(prediction.w);
+        float mismatch = 0.0;
+        float2 mv = sample_pframe_mv(gid.xy, size, mismatch);
 
-        // Coherent neighbor vector propagation for unmatched/occluded blocks;
-        // on full-frame hard scene cuts (no reliable neighbors), cleanly hold
-        // the prior accumulated canvas so subsequent P-frame motion vectors
-        // bloom/melt it authentically without synthetic tiled noise.
-        if (rel < 0.5) {
-            float2 n_sum = float2(0.0, 0.0);
-            float  w_sum = 0.0;
-            [unroll] for (int dy = -1; dy <= 1; ++dy) {
-                [unroll] for (int dx = -1; dx <= 1; ++dx) {
-                    if (dx == 0 && dy == 0) continue;
-                    int2 nt = clamp(int2(tile) + int2(dx, dy), int2(0, 0), int2(grid_dim) - 1);
-                    float4 np = au2_sanitize_hdr(g_aux.Load(int3(nt, 0)));
-                    float nr = saturate(np.w);
-                    if (nr >= 0.5) {
-                        float w = (dx == 0 || dy == 0) ? 2.0 : 1.0;
-                        n_sum += np.xy * (w * nr);
-                        w_sum += w * nr;
-                    }
-                }
-            }
-            if (w_sum > 1e-4) {
-                mv = round(n_sum / w_sum);
-            } else {
-                mv = float2(0.0, 0.0);
-            }
-        }
-
-        // Integer macroblock-aligned P-frame advection (crisp 8x8/16x16 block seams)
         int2 high = int2(g_width, g_height) - 1;
         int2 mv_px = int2(round(mv * g_advect_scale));
         int2 src = clamp(int2(gid.xy) + mv_px, int2(0, 0), high);
-        float4 pred = au2_sanitize_hdr_color(g_prev_color.Load(int3(src, 0)));
-
-        // Authentic MPEG-4/H.264 4:2:0 chroma block subsampling & YCbCr quantization
-        // bleed on high-residual / moving macroblocks (HDR-safe, zero NaN/Inf).
-        float mv_len = length(float2(mv_px));
-        float res_amt = saturate(mismatch * 0.75 + saturate(mv_len / max(float(size) * 1.5, 8.0)) * 0.45);
-        if (res_amt > 0.02 || mv_len >= 1.0) {
-            uint2 usrc = uint2(src);
-            int2  c2_a = int2(usrc & ~1u);
-            int2  c2_b = min(c2_a + int2(1, 1), high);
-            float3 rgb_c2 = 0.5 * (au2_sanitize_hdr_color(g_prev_color.Load(int3(c2_a, 0))).rgb +
-                                   au2_sanitize_hdr_color(g_prev_color.Load(int3(c2_b, 0))).rgb);
-            float3 ycc_p  = mosh_rgb_to_ycbcr(pred.rgb);
-            float3 ycc_c2 = mosh_rgb_to_ycbcr(rgb_c2);
-
-            int2   c8 = clamp(int2((usrc & ~7u) + 3u), int2(0, 0), high);
-            float3 ycc_c8 = mosh_rgb_to_ycbcr(au2_sanitize_hdr_color(g_prev_color.Load(int3(c8, 0))).rgb);
-            float2 cbcr = lerp(ycc_c2.yz, ycc_c8.yz, saturate(res_amt * 0.60));
-
-            if (res_amt > 0.06) {
-                float q_c = lerp(0.008, 0.042, res_amt);
-                float q_y = lerp(0.004, 0.018, res_amt);
-                cbcr = round(cbcr / q_c) * q_c;
-                float y_quant = round(ycc_p.x / q_y) * q_y;
-                ycc_p.x = lerp(ycc_p.x, y_quant, saturate(res_amt * 0.55) * saturate(1.5 - ycc_p.x * 0.25));
-            }
-            pred.rgb = mosh_ycbcr_to_rgb(float3(ycc_p.x, cbcr.x, cbcr.y));
-        }
+        float4 pred = sample_codec_block(src, high, size, length(float2(mv_px)), mismatch);
 
         float refresh = saturate(g_refresh_rate);
         bool intra = hash_block(tile + 197u, uint(g_pad1)) < refresh;
@@ -516,7 +711,30 @@ void cs_flow_retime_mosh(uint3 gid : SV_DispatchThreadID) {
         return;
     }
 
-    float2 q = history_position(p_c,inv_dim);
+    uint2 active_tile = uint2(0u, 0u);
+    uint  active_sz   = 16u;
+    float is_block_active = 1.0;
+    float2 q = history_position(p_c, inv_dim, active_tile, active_sz, is_block_active);
+
+    if (g_codec_tear >= 1u) {
+        int2 high = int2(g_width, g_height) - 1;
+        float mismatch = 0.0;
+        float2 pframe_shift = float2(0.0, 0.0);
+        if (g_codec_tear == 2u) {
+            uint msz = max(8u, uint(g_match_block));
+            pframe_shift = sample_pframe_mv(gid.xy, msz, mismatch) * g_advect_scale;
+        }
+        float2 delta = (q - p_c) + pframe_shift;
+        int2 delta_px = int2(round(delta));
+        int2 src = clamp(int2(gid.xy) + delta_px, int2(0, 0), high);
+        float4 pred = sample_codec_block(src, high, active_sz, length(float2(delta_px)),
+                                         max(mismatch, is_block_active * 0.45));
+        float refresh = saturate(g_refresh_rate);
+        bool intra = hash_block(active_tile + 197u, uint(g_pad1)) < refresh;
+        emit_mosh(gid.xy, (intra || refresh >= 1.0) ? c_curr : pred, c_curr);
+        return;
+    }
+
     // Reflect the predictor at the border, without clamped color streaks.
     float2 uv=1-abs(frac(q*inv_dim*.5)*2-1);
     float4 prior=au2_sanitize_hdr_color(g_prev_color.SampleLevel(g_samp_lin,uv,0));
