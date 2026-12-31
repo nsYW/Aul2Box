@@ -3,6 +3,8 @@
 #include "../../PublicSDK/aul2_params.hpp"
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
+#include "grade_state.hpp"
+#include "grade_window.hpp"
 #include "hdr_codecs.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 
@@ -165,7 +167,8 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         "has_shared_flow",
         "zero_copy_hdr",
         "has_direct_look",
-        "has_graded_scopes"
+        "has_graded_scopes",
+        "has_grade_panel"
     };
     int vals[] = {
         static_cast<int>(kApiVersion),
@@ -189,6 +192,7 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         bus.has_comp_flow ? 1 : 0,
         1,
         Args::typed(p) ? 1 : 0,
+        1,
         1
     };
     static_assert(sizeof(vals) / sizeof(vals[0]) == sizeof(kKeys) / sizeof(kKeys[0]));
@@ -309,6 +313,127 @@ void mod_list_exr_layers(SCRIPT_MODULE_PARAM* p) {
     SCIO_MOD_CATCH(p)
 }
 
+void mod_get_grade_version(SCRIPT_MODULE_PARAM* p) {
+    SCIO_MOD_TRY
+    if (!p || !p->push_result_double) return;
+    const int slot = clamp_i(arg_i(p, 0, 1), 1, kGradeSlotCount) - 1;
+    const uint64_t ver = g_grade_store ? g_grade_store->get_version(slot) : 0ULL;
+    p->push_result_double(static_cast<double>(ver));
+    SCIO_MOD_CATCH(p)
+}
+
+void mod_get_grade_slot(SCRIPT_MODULE_PARAM* p) {
+    SCIO_MOD_TRY
+    if (!p || !p->push_result_table_double) return;
+    const int slot = clamp_i(arg_i(p, 0, 1), 1, kGradeSlotCount) - 1;
+    const BakedGradeSlot b = g_grade_store ? g_grade_store->get_baked(slot) : BakedGradeSlot{};
+
+    static LPCSTR kKeys[] = {
+        "active",
+        "version",
+        "lift_r",  "lift_g",  "lift_b",  "lift_y",
+        "gamma_r", "gamma_g", "gamma_b", "gamma_y",
+        "gain_r",  "gain_g",  "gain_b",  "gain_y",
+        "contrast", "sat", "temp", "tint"
+    };
+    double vals[] = {
+        b.active ? 1.0 : 0.0,
+        static_cast<double>(b.version),
+        static_cast<double>(b.lift_rgb[0]),  static_cast<double>(b.lift_rgb[1]),  static_cast<double>(b.lift_rgb[2]),  static_cast<double>(b.lift_y),
+        static_cast<double>(b.gamma_rgb[0]), static_cast<double>(b.gamma_rgb[1]), static_cast<double>(b.gamma_rgb[2]), static_cast<double>(b.gamma_y),
+        static_cast<double>(b.gain_rgb[0]),  static_cast<double>(b.gain_rgb[1]),  static_cast<double>(b.gain_rgb[2]),  static_cast<double>(b.gain_y),
+        static_cast<double>(b.contrast), static_cast<double>(b.saturation),
+        static_cast<double>(b.temp),     static_cast<double>(b.tint)
+    };
+    static_assert(sizeof(vals) / sizeof(vals[0]) == sizeof(kKeys) / sizeof(kKeys[0]));
+    p->push_result_table_double(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));
+
+    if (p->push_result_array_double) {
+        double lr[256], lg[256], lb[256];
+        for (int i = 0; i < 256; ++i) {
+            const size_t idx = static_cast<size_t>(i);
+            lr[i] = static_cast<double>(b.lut_r[idx]);
+            lg[i] = static_cast<double>(b.lut_g[idx]);
+            lb[i] = static_cast<double>(b.lut_b[idx]);
+        }
+        p->push_result_array_double(lr, 256);
+        p->push_result_array_double(lg, 256);
+        p->push_result_array_double(lb, 256);
+    }
+    SCIO_MOD_CATCH(p)
+}
+
+void mod_get_grade_lut_rgba(SCRIPT_MODULE_PARAM* p) {
+    SCIO_MOD_TRY
+    if (!p) return;
+    const int slot = clamp_i(arg_i(p, 0, 1), 1, kGradeSlotCount) - 1;
+    // Optional fast path: if arg 1 is a pixel buffer pointer (w>=256, h>=1), write directly in-place
+    if (p->get_param_num && p->get_param_num() >= 2 && p->get_param_data) {
+        void* dst = p->get_param_data(1);
+        if (dst) {
+            const int w = arg_i(p, 2, 256);
+            const int h = arg_i(p, 3, 1);
+            const bool ok = g_grade_store && g_grade_store->fill_lut_rgba8(slot, static_cast<uint8_t*>(dst), w, h);
+            if (p->push_result_boolean) p->push_result_boolean(ok);
+            return;
+        }
+    }
+    // Otherwise return 1024 RGBA byte values [0..255] as an int array
+    if (p->push_result_array_int) {
+        uint8_t rgba[256 * 4]{};
+        if (g_grade_store) {
+            g_grade_store->fill_lut_rgba8(slot, rgba, 256, 1);
+        }
+        int out[256 * 4];
+        for (int i = 0; i < 256 * 4; ++i) out[i] = static_cast<int>(rgba[i]);
+        p->push_result_array_int(out, 256 * 4);
+    }
+    SCIO_MOD_CATCH(p)
+}
+
+void mod_reset_grade_slot(SCRIPT_MODULE_PARAM* p) {
+    SCIO_MOD_TRY
+    const int slot = clamp_i(arg_i(p, 0, 1), 1, kGradeSlotCount) - 1;
+    if (g_grade_store) {
+        g_grade_store->reset_slot(slot);
+        g_grade_store->save_if_dirty();
+    }
+    if (g_grade_window) g_grade_window->request_repaint();
+    if (p && p->push_result_boolean) p->push_result_boolean(true);
+    SCIO_MOD_CATCH(p)
+}
+
+void mod_export_grade_cube(SCRIPT_MODULE_PARAM* p) {
+    SCIO_MOD_TRY
+    const int slot = clamp_i(arg_i(p, 0, 1), 1, kGradeSlotCount) - 1;
+    const std::string path_u8 = arg_s(p, 1);
+    const int sz = clamp_i(arg_i(p, 2, 33), 2, 65);
+    bool ok = false;
+    if (g_grade_store && !path_u8.empty()) {
+        ok = g_grade_store->export_cube_lut(slot, utf8_to_wide(path_u8.c_str()).c_str(), sz);
+    }
+    if (p && p->push_result_boolean) p->push_result_boolean(ok);
+    SCIO_MOD_CATCH(p)
+}
+
+void mod_set_grade_wheels(SCRIPT_MODULE_PARAM* p) {
+    SCIO_MOD_TRY
+    const int slot = clamp_i(arg_i(p, 0, 1), 1, kGradeSlotCount) - 1;
+    if (g_grade_store) {
+        WheelState lift{  arg_f(p, 1, 0.0f), arg_f(p, 2, 0.0f), arg_f(p, 3, 0.0f) };
+        WheelState gamma{ arg_f(p, 4, 0.0f), arg_f(p, 5, 0.0f), arg_f(p, 6, 0.0f) };
+        WheelState gain{  arg_f(p, 7, 0.0f), arg_f(p, 8, 0.0f), arg_f(p, 9, 0.0f) };
+        const float contrast = arg_f(p, 10, 0.0f);
+        const float sat      = arg_f(p, 11, 0.0f);
+        const float temp     = arg_f(p, 12, 0.0f);
+        const float tint     = arg_f(p, 13, 0.0f);
+        g_grade_store->set_wheel_and_sliders(slot, lift, gamma, gain, contrast, sat, temp, tint);
+        if (g_grade_window) g_grade_window->request_repaint();
+    }
+    if (p && p->push_result_boolean) p->push_result_boolean(g_grade_store != nullptr);
+    SCIO_MOD_CATCH(p)
+}
+
 SCRIPT_MODULE_FUNCTION g_scio_mod_functions[] = {
     { L"dispatch_status", &aul2_dispatch::query },
     { L"prepare_aces_grade",   &mod_prepare_aces_grade },
@@ -319,6 +444,12 @@ SCRIPT_MODULE_FUNCTION g_scio_mod_functions[] = {
     { L"get_project_prefs",    &mod_get_project_prefs },
     { L"set_exr_aov_layer",    &mod_set_exr_aov_layer },
     { L"list_exr_layers",      &mod_list_exr_layers },
+    { L"get_grade_version",    &mod_get_grade_version },
+    { L"get_grade_slot",       &mod_get_grade_slot },
+    { L"get_grade_lut_rgba",   &mod_get_grade_lut_rgba },
+    { L"reset_grade_slot",     &mod_reset_grade_slot },
+    { L"export_grade_cube",    &mod_export_grade_cube },
+    { L"set_grade_wheels",     &mod_set_grade_wheels },
     { nullptr,                 nullptr }
 };
 

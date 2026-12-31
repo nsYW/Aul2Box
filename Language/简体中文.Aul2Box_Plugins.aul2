@@ -2553,6 +2553,7 @@ ColorIO Video Scopes=视频示波器
 ColorIO Native HDR Image Reader (EXR ZIP/Tiled/AOV, HDR, PFM)=ColorIO 原生线性 HDR 图像读取器 (EXR ZIP/分块/AOV, HDR, PFM)
 ColorIO Native HDR Image Exporter (EXR ZIP/ZIPS/RLE, HDR, PFM)=ColorIO 原生线性 HDR 图像导出器 (EXR ZIP/ZIPS/RLE, HDR, PFM)
 ColorIO HDR Image (.exr/.hdr/.pfm)=ColorIO 原生 HDR 图像 (.exr/.hdr/.pfm)
+Aul2Box Grading Panel=Aul2Box 调色台
 
 [ColorIO Video Scopes]
 ColorIO Video Scopes=视频示波器
@@ -3366,3 +3367,21 @@ Add Snare Midpoints=按军鼓添加中间点
 Add Hi-Hat Midpoints=按踩镲添加中间点
 ColorIO Video Scopes=视频示波器
 ColorIO Native HDR Image Exporter (EXR/HDR/PFM)=HDR 图像导出 (EXR/HDR/PFM)
+Aul2Box Grading Panel=Aul2Box 调色台
+[Aul2Box Grading Panel]
+Aul2Box Grading Panel=Aul2Box 调色台
+Slot=槽位
+Curves=色调曲线
+Wheels=三色轮
+Both=双视图
+Reset=重置
+Reset Ch=重置通道
+Export .cube=导出 .cube
+Master=主通道
+Lift=阴影 Lift
+Gamma=中间调 Gamma
+Gain=高光 Gain
+Contrast=对比度
+Saturation=饱和度
+Temp=色温
+Tint=色调

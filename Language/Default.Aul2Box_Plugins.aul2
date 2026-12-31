@@ -2552,6 +2552,7 @@ ColorIO Video Scopes=ColorIO ビデオスコープ
 ColorIO Native HDR Image Reader (EXR ZIP/Tiled/AOV, HDR, PFM)=ColorIO ネイティブHDR画像リーダー (EXR ZIP/Tiled/AOV, HDR, PFM)
 ColorIO Native HDR Image Exporter (EXR ZIP/ZIPS/RLE, HDR, PFM)=ColorIO ネイティブHDR画像エクスポーター (EXR ZIP/ZIPS/RLE, HDR, PFM)
 ColorIO HDR Image (.exr/.hdr/.pfm)=ColorIO HDR画像 (.exr/.hdr/.pfm)
+Aul2Box Grading Panel=Aul2Box 調色パネル
 
 [ColorIO Video Scopes]
 ColorIO Video Scopes=ColorIO ビデオスコープ
@@ -3365,3 +3366,21 @@ Add Snare Midpoints=スネアに合わせて中間点を追加
 Add Hi-Hat Midpoints=ハイハットに合わせて中間点を追加
 ColorIO Video Scopes=ColorIO ビデオスコープ
 ColorIO Native HDR Image Exporter (EXR/HDR/PFM)=ColorIO ネイティブHDR画像出力 (EXR/HDR/PFM)
+Aul2Box Grading Panel=Aul2Box 調色パネル
+[Aul2Box Grading Panel]
+Aul2Box Grading Panel=Aul2Box 調色パネル
+Slot=槽
+Curves=カーブ
+Wheels=色輪
+Both=両方
+Reset=初期化
+Reset Ch=CH初期化
+Export .cube=.cube出力
+Master=全体
+Lift=リフト(暗部)
+Gamma=ガンマ(中間)
+Gain=ゲイン(明部)
+Contrast=コントラスト
+Saturation=彩度
+Temp=色温度
+Tint=色被り

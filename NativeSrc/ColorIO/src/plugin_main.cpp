@@ -2,6 +2,8 @@
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
 #include "scope_window.hpp"
+#include "grade_state.hpp"
+#include "grade_window.hpp"
 #include "hdr_codecs.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 
@@ -20,6 +22,8 @@ HMODULE            g_dll_module  = nullptr;
 ColorCommandQueue* g_cmd_queue    = nullptr;
 ColorGpuEngine*    g_gpu_engine   = nullptr;
 ScopeDockWindow*   g_scope_window = nullptr;
+GradeStateStore*   g_grade_store  = nullptr;
+GradeDockWindow*   g_grade_window = nullptr;
 
 extern SCRIPT_MODULE_TABLE g_scio_mod_table;
 extern FILTER_PLUGIN_TABLE g_filter_dispatch;
@@ -148,7 +152,20 @@ void ensure_singletons() {
     if (!g_cmd_queue)    g_cmd_queue    = new ColorCommandQueue();
     if (!g_gpu_engine)   g_gpu_engine   = new ColorGpuEngine();
     if (!g_scope_window) g_scope_window = new ScopeDockWindow();
+    if (!g_grade_store) {
+        g_grade_store = new GradeStateStore();
+        g_grade_store->load_from_disk();
+    }
+    if (!g_grade_window) g_grade_window = new GradeDockWindow();
     if (!g_bus_consumer) g_bus_consumer = new aul2box_bus::ScopedMemoryConsumer();
+}
+
+void on_reload_language(void* ) {
+    try {
+        if (g_grade_window) g_grade_window->request_repaint();
+        if (g_scope_window) g_scope_window->request_repaint();
+    } catch (...) {
+    }
 }
 
 }
@@ -211,6 +228,16 @@ extern "C" void UninitializePlugin() {
             scio::g_bus_consumer->unregister();
             delete scio::g_bus_consumer;
             scio::g_bus_consumer = nullptr;
+        }
+        if (scio::g_grade_window) {
+            scio::g_grade_window->shutdown();
+            delete scio::g_grade_window;
+            scio::g_grade_window = nullptr;
+        }
+        if (scio::g_grade_store) {
+            scio::g_grade_store->save_if_dirty();
+            delete scio::g_grade_store;
+            scio::g_grade_store = nullptr;
         }
         if (scio::g_scope_window) {
             scio::g_scope_window->shutdown();
@@ -294,6 +321,12 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
 
         if (scio::g_scope_window) {
             scio::g_scope_window->create_and_register(host);
+        }
+        if (scio::g_grade_window) {
+            scio::g_grade_window->create_and_register(host);
+        }
+        if (host->register_event_listener) {
+            host->register_event_listener(EVENT_TYPE::RELOAD_LANGUAGE, nullptr, &scio::on_reload_language);
         }
 
         if (scio::g_bus_consumer) {

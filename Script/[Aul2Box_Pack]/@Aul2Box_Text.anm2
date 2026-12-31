@@ -73,48 +73,27 @@
 --hide@out_dur:ta_cat~=0
 --check@out_flip:退場逆向,1
 --hide@out_flip:ta_cat~=0
---track@spin_wait:回転待機,0,10,0,0.01
---hide@spin_wait:ta_cat~=0
---hide@spin_wait:preset~=20
+--value@spin_fly:待機・飛来距離・角,{0,0,0}
+--hide@spin_fly:ta_cat~=0
+--hide@spin_fly:preset~=20
 --track@spin_vel:回転速度,-1440,1440,360,1
 --hide@spin_vel:ta_cat~=0
 --hide@spin_vel:preset~=20
---track@spin_dist:飛来距離,0,2000,0,1
---hide@spin_dist:ta_cat~=0
---hide@spin_dist:preset~=20
---track@spin_ang:飛来角度,-360,360,0,0.1
---hide@spin_ang:ta_cat~=0
---hide@spin_ang:preset~=20
 --check@spin_ang_rnd:飛来角乱数,0
 --hide@spin_ang_rnd:ta_cat~=0
 --hide@spin_ang_rnd:preset~=20
 --check@spin_const:等速停止,0
 --hide@spin_const:ta_cat~=0
 --hide@spin_const:preset~=20
---check@spin_x:X軸回転,0
---hide@spin_x:ta_cat~=0
---hide@spin_x:preset~=20
---check@spin_y:Y軸回転,0
---hide@spin_y:ta_cat~=0
---hide@spin_y:preset~=20
---check@spin_z:Z軸回転,1
---hide@spin_z:ta_cat~=0
---hide@spin_z:preset~=20
+--value@spin_axes:回転軸XYZ,{0,0,1}
+--hide@spin_axes:ta_cat~=0
+--hide@spin_axes:preset~=20
 --group@grp_p11:乱数詳細,true
 --hide@grp_p11:ta_cat~=0
 --hide@grp_p11:preset~=11
---track@p11_vel:3D速度,0,1000,0,1
---hide@p11_vel:ta_cat~=0
---hide@p11_vel:preset~=11
---track@p11_step:更新間隔(秒),0,5,0,0.01
---hide@p11_step:ta_cat~=0
---hide@p11_step:preset~=11
---track@p11_zamp:3D奥行回転,0,100,0,1
---hide@p11_zamp:ta_cat~=0
---hide@p11_zamp:preset~=11
---track@p11_alp:透明乱数%,0,100,0,1
---hide@p11_alp:ta_cat~=0
---hide@p11_alp:preset~=11
+--value@p11_cfg:乱数詳細設定,{0,0,0,0}
+--hide@p11_cfg:ta_cat~=0
+--hide@p11_cfg:preset~=11
 --group@grp_p21:字間詳細,true
 --hide@grp_p21:ta_cat~=0
 --hide@grp_p21:preset~=21
@@ -143,29 +122,15 @@
 --group@grp_cust:自在設定,true
 --hide@grp_cust:ta_cat~=0
 --hide@grp_cust:preset~=25
---track@m0_ox:初期X,-2000,2000,0,1
---hide@m0_ox:ta_cat~=0
---hide@m0_ox:preset~=25
---track@m0_oy:初期Y,-2000,2000,64,1
---hide@m0_oy:ta_cat~=0
---hide@m0_oy:preset~=25
---track@m0_oz:初期Z,-2000,2000,0,1
---hide@m0_oz:ta_cat~=0
---hide@m0_oz:preset~=25
---trackgroup@m0_ox,m0_oy,m0_oz:初期位置
+--value@m0_pos:初期位置XYZ,{0,64,0}
+--hide@m0_pos:ta_cat~=0
+--hide@m0_pos:preset~=25
 --track@m0_scale:初期倍率,0,400,55,0.1
 --hide@m0_scale:ta_cat~=0
 --hide@m0_scale:preset~=25
---track@m0_rx:初期RX,-720,720,0,0.1
---hide@m0_rx:ta_cat~=0
---hide@m0_rx:preset~=25
---track@m0_ry:初期RY,-720,720,0,0.1
---hide@m0_ry:ta_cat~=0
---hide@m0_ry:preset~=25
---track@m0_rz:初期RZ,-720,720,-24,0.1
---hide@m0_rz:ta_cat~=0
---hide@m0_rz:preset~=25
---trackgroup@m0_rx,m0_ry,m0_rz:初期回転
+--value@m0_rot:初期回転XYZ,{0,0,-24}
+--hide@m0_rot:ta_cat~=0
+--hide@m0_rot:preset~=25
 --check@m0_fade:透明連動,1
 --hide@m0_fade:ta_cat~=0
 --hide@m0_fade:preset~=25
@@ -175,32 +140,14 @@
 --check@m0_out_sep:退場個別設定,0
 --hide@m0_out_sep:ta_cat~=0
 --hide@m0_out_sep:preset~=25
---track@m0_oox:退場X,-2000,2000,0,1
---hide@m0_oox:ta_cat~=0
---hide@m0_oox:preset~=25
---hide@m0_oox:m0_out_sep==0
---track@m0_ooy:退場Y,-2000,2000,-64,1
---hide@m0_ooy:ta_cat~=0
---hide@m0_ooy:preset~=25
---hide@m0_ooy:m0_out_sep==0
---track@m0_ooz:退場Z,-2000,2000,0,1
---hide@m0_ooz:ta_cat~=0
---hide@m0_ooz:preset~=25
---hide@m0_ooz:m0_out_sep==0
---trackgroup@m0_oox,m0_ooy,m0_ooz:退場位置
---track@m0_orx:退場RX,-720,720,0,0.1
---hide@m0_orx:ta_cat~=0
---hide@m0_orx:preset~=25
---hide@m0_orx:m0_out_sep==0
---track@m0_ory:退場RY,-720,720,0,0.1
---hide@m0_ory:ta_cat~=0
---hide@m0_ory:preset~=25
---hide@m0_ory:m0_out_sep==0
---track@m0_orz:退場RZ,-720,720,24,0.1
---hide@m0_orz:ta_cat~=0
---hide@m0_orz:preset~=25
---hide@m0_orz:m0_out_sep==0
---trackgroup@m0_orx,m0_ory,m0_orz:退場回転
+--value@m0_opos:退場位置XYZ,{0,-64,0}
+--hide@m0_opos:ta_cat~=0
+--hide@m0_opos:preset~=25
+--hide@m0_opos:m0_out_sep==0
+--value@m0_orot:退場回転XYZ,{0,0,24}
+--hide@m0_orot:ta_cat~=0
+--hide@m0_orot:preset~=25
+--hide@m0_orot:m0_out_sep==0
 --track@m0_oscale:退場倍率,0,400,55,0.1
 --hide@m0_oscale:ta_cat~=0
 --hide@m0_oscale:preset~=25
@@ -830,7 +777,7 @@ return B.text_anim(obj, {
 })
 
 @文字アニメーション
---information:Aul2Box 文字アニメーション（登場・配置・ビート・グリッチ）
+--information:Aul2Box 文字アニメーション（登場・配置・93影響場・ビート・グリッチ）
 --label:Aul2Box\文字演出
 --require:2003500
 --select@ta_cat:カテゴリ=0,定番登場=0,拡張演出=1,自由配置・円形=2,追加効果のみ=3,収束ズーム=4,位置関数を公開=5,収束ズーム（不透明度を置換）=6
@@ -903,48 +850,27 @@ return B.text_anim(obj, {
 --hide@out_dur:ta_cat~=0
 --check@out_flip:退場逆向,1
 --hide@out_flip:ta_cat~=0
---track@spin_wait:回転待機,0,10,0,0.01
---hide@spin_wait:ta_cat~=0
---hide@spin_wait:preset~=20
+--value@spin_fly:待機・飛来距離・角,{0,0,0}
+--hide@spin_fly:ta_cat~=0
+--hide@spin_fly:preset~=20
 --track@spin_vel:回転速度,-1440,1440,360,1
 --hide@spin_vel:ta_cat~=0
 --hide@spin_vel:preset~=20
---track@spin_dist:飛来距離,0,2000,0,1
---hide@spin_dist:ta_cat~=0
---hide@spin_dist:preset~=20
---track@spin_ang:飛来角度,-360,360,0,0.1
---hide@spin_ang:ta_cat~=0
---hide@spin_ang:preset~=20
 --check@spin_ang_rnd:飛来角乱数,0
 --hide@spin_ang_rnd:ta_cat~=0
 --hide@spin_ang_rnd:preset~=20
 --check@spin_const:等速停止,0
 --hide@spin_const:ta_cat~=0
 --hide@spin_const:preset~=20
---check@spin_x:X軸回転,0
---hide@spin_x:ta_cat~=0
---hide@spin_x:preset~=20
---check@spin_y:Y軸回転,0
---hide@spin_y:ta_cat~=0
---hide@spin_y:preset~=20
---check@spin_z:Z軸回転,1
---hide@spin_z:ta_cat~=0
---hide@spin_z:preset~=20
+--value@spin_axes:回転軸XYZ,{0,0,1}
+--hide@spin_axes:ta_cat~=0
+--hide@spin_axes:preset~=20
 --group@grp_p11:乱数詳細,true
 --hide@grp_p11:ta_cat~=0
 --hide@grp_p11:preset~=11
---track@p11_vel:3D速度,0,1000,0,1
---hide@p11_vel:ta_cat~=0
---hide@p11_vel:preset~=11
---track@p11_step:更新間隔(秒),0,5,0,0.01
---hide@p11_step:ta_cat~=0
---hide@p11_step:preset~=11
---track@p11_zamp:3D奥行回転,0,100,0,1
---hide@p11_zamp:ta_cat~=0
---hide@p11_zamp:preset~=11
---track@p11_alp:透明乱数%,0,100,0,1
---hide@p11_alp:ta_cat~=0
---hide@p11_alp:preset~=11
+--value@p11_cfg:乱数詳細設定,{0,0,0,0}
+--hide@p11_cfg:ta_cat~=0
+--hide@p11_cfg:preset~=11
 --group@grp_p21:字間詳細,true
 --hide@grp_p21:ta_cat~=0
 --hide@grp_p21:preset~=21
@@ -973,29 +899,15 @@ return B.text_anim(obj, {
 --group@grp_cust:自在設定,true
 --hide@grp_cust:ta_cat~=0
 --hide@grp_cust:preset~=25
---track@m0_ox:初期X,-2000,2000,0,1
---hide@m0_ox:ta_cat~=0
---hide@m0_ox:preset~=25
---track@m0_oy:初期Y,-2000,2000,64,1
---hide@m0_oy:ta_cat~=0
---hide@m0_oy:preset~=25
---track@m0_oz:初期Z,-2000,2000,0,1
---hide@m0_oz:ta_cat~=0
---hide@m0_oz:preset~=25
---trackgroup@m0_ox,m0_oy,m0_oz:初期位置
+--value@m0_pos:初期位置XYZ,{0,64,0}
+--hide@m0_pos:ta_cat~=0
+--hide@m0_pos:preset~=25
 --track@m0_scale:初期倍率,0,400,55,0.1
 --hide@m0_scale:ta_cat~=0
 --hide@m0_scale:preset~=25
---track@m0_rx:初期RX,-720,720,0,0.1
---hide@m0_rx:ta_cat~=0
---hide@m0_rx:preset~=25
---track@m0_ry:初期RY,-720,720,0,0.1
---hide@m0_ry:ta_cat~=0
---hide@m0_ry:preset~=25
---track@m0_rz:初期RZ,-720,720,-24,0.1
---hide@m0_rz:ta_cat~=0
---hide@m0_rz:preset~=25
---trackgroup@m0_rx,m0_ry,m0_rz:初期回転
+--value@m0_rot:初期回転XYZ,{0,0,-24}
+--hide@m0_rot:ta_cat~=0
+--hide@m0_rot:preset~=25
 --check@m0_fade:透明連動,1
 --hide@m0_fade:ta_cat~=0
 --hide@m0_fade:preset~=25
@@ -1005,32 +917,14 @@ return B.text_anim(obj, {
 --check@m0_out_sep:退場個別設定,0
 --hide@m0_out_sep:ta_cat~=0
 --hide@m0_out_sep:preset~=25
---track@m0_oox:退場X,-2000,2000,0,1
---hide@m0_oox:ta_cat~=0
---hide@m0_oox:preset~=25
---hide@m0_oox:m0_out_sep==0
---track@m0_ooy:退場Y,-2000,2000,-64,1
---hide@m0_ooy:ta_cat~=0
---hide@m0_ooy:preset~=25
---hide@m0_ooy:m0_out_sep==0
---track@m0_ooz:退場Z,-2000,2000,0,1
---hide@m0_ooz:ta_cat~=0
---hide@m0_ooz:preset~=25
---hide@m0_ooz:m0_out_sep==0
---trackgroup@m0_oox,m0_ooy,m0_ooz:退場位置
---track@m0_orx:退場RX,-720,720,0,0.1
---hide@m0_orx:ta_cat~=0
---hide@m0_orx:preset~=25
---hide@m0_orx:m0_out_sep==0
---track@m0_ory:退場RY,-720,720,0,0.1
---hide@m0_ory:ta_cat~=0
---hide@m0_ory:preset~=25
---hide@m0_ory:m0_out_sep==0
---track@m0_orz:退場RZ,-720,720,24,0.1
---hide@m0_orz:ta_cat~=0
---hide@m0_orz:preset~=25
---hide@m0_orz:m0_out_sep==0
---trackgroup@m0_orx,m0_ory,m0_orz:退場回転
+--value@m0_opos:退場位置XYZ,{0,-64,0}
+--hide@m0_opos:ta_cat~=0
+--hide@m0_opos:preset~=25
+--hide@m0_opos:m0_out_sep==0
+--value@m0_orot:退場回転XYZ,{0,0,24}
+--hide@m0_orot:ta_cat~=0
+--hide@m0_orot:preset~=25
+--hide@m0_orot:m0_out_sep==0
 --track@m0_oscale:退場倍率,0,400,55,0.1
 --hide@m0_oscale:ta_cat~=0
 --hide@m0_oscale:preset~=25
@@ -1203,26 +1097,12 @@ return B.text_anim(obj, {
 --string@tx_cu_seq:順序指定,00010203040506070809
 --hide@tx_cu_seq:ta_cat~=1
 --hide@tx_cu_seq:tx_mode~=7
---track@tx_cu_dx:順初X,-2000,2000,0,1
---hide@tx_cu_dx:ta_cat~=1
---hide@tx_cu_dx:tx_mode~=7
---track@tx_cu_dy:順初Y,-2000,2000,80,1
---hide@tx_cu_dy:ta_cat~=1
---hide@tx_cu_dy:tx_mode~=7
---track@tx_cu_dz:順初Z,-2000,2000,0,1
---hide@tx_cu_dz:ta_cat~=1
---hide@tx_cu_dz:tx_mode~=7
---trackgroup@tx_cu_dx,tx_cu_dy,tx_cu_dz:順初位置
---track@tx_cu_rx:順初RX,-720,720,0,1
---hide@tx_cu_rx:ta_cat~=1
---hide@tx_cu_rx:tx_mode~=7
---track@tx_cu_ry:順初RY,-720,720,0,1
---hide@tx_cu_ry:ta_cat~=1
---hide@tx_cu_ry:tx_mode~=7
---track@tx_cu_rz:順初RZ,-720,720,-30,1
---hide@tx_cu_rz:ta_cat~=1
---hide@tx_cu_rz:tx_mode~=7
---trackgroup@tx_cu_rx,tx_cu_ry,tx_cu_rz:順初回転
+--value@tx_cu_pos:順初位置XYZ,{0,80,0}
+--hide@tx_cu_pos:ta_cat~=1
+--hide@tx_cu_pos:tx_mode~=7
+--value@tx_cu_rot:順初回転XYZ,{0,0,-30}
+--hide@tx_cu_rot:ta_cat~=1
+--hide@tx_cu_rot:tx_mode~=7
 --track@tx_cu_sc:順初倍率,0,400,60,1
 --hide@tx_cu_sc:ta_cat~=1
 --hide@tx_cu_sc:tx_mode~=7
@@ -1396,16 +1276,9 @@ return B.text_anim(obj, {
 --track@fl_slot:配信槽,1,8,1,1
 --hide@fl_slot:ta_cat~=2
 --hide@fl_slot:fl_mode~=3
---track@fl_va:数値A,-1000,1000,0,0.1
---hide@fl_va:ta_cat~=2
---hide@fl_va:fl_mode~=3
---track@fl_vb:数値B,-1000,1000,0,0.1
---hide@fl_vb:ta_cat~=2
---hide@fl_vb:fl_mode~=3
---track@fl_vc:数値C,-1000,1000,0,0.1
---hide@fl_vc:ta_cat~=2
---hide@fl_vc:fl_mode~=3
---trackgroup@fl_va,fl_vb,fl_vc:遅延数値
+--value@fl_vals:遅延数値ABC,{0,0,0}
+--hide@fl_vals:ta_cat~=2
+--hide@fl_vals:fl_mode~=3
 --group@grp_fl4:拡縮設定,true
 --hide@grp_fl4:ta_cat~=2
 --hide@grp_fl4:fl_mode~=4
@@ -1483,12 +1356,61 @@ return B.text_anim(obj, {
 --hide@m5_flash_str:beat_on==0
 --group@grp_spring:ビートのバネ,false
 --hide@grp_spring:beat_on==0
---track@beat_dyn_f:ビート周波数,0.2,12,2.4,0.01
---hide@beat_dyn_f:beat_on==0
---track@beat_dyn_z:ビート減衰比,0.05,2.5,0.55,0.01
---hide@beat_dyn_z:beat_on==0
---track@beat_dyn_r:ビート応答係数,-3,3,0.4,0.01
---hide@beat_dyn_r:beat_on==0
+--value@beat_dyn:ビートバネ設定,{2.4,0.55,0.4}
+--hide@beat_dyn:beat_on==0
+
+--group@grp_field93:93影響場・複合ウェイト,false
+--hide@grp_field93:ta_cat>3
+--select@tf_enable:影響場モード=0,オフ（時序のみ）=0,時序×影響場（乗算）=1,時序＋影響場（加算）=2,影響場のみ=3
+--hide@tf_enable:ta_cat>3
+--select@tf_shape:場形状=0,球面波紋=0,点・線・平面=1,3Dカールノイズ=2,円環焦点=3,カメラ焦点=4,音声ビート=5
+--hide@tf_shape:ta_cat>3
+--hide@tf_shape:tf_enable==0
+--track@tf_rad:場半径,10,4000,280,1
+--hide@tf_rad:ta_cat>3
+--hide@tf_rad:tf_enable==0
+--track@tf_fade:減衰幅,1,2000,140,1
+--hide@tf_fade:ta_cat>3
+--hide@tf_fade:tf_enable==0
+--track@tf_str:場強度,-300,300,100,1
+--hide@tf_str:ta_cat>3
+--hide@tf_str:tf_enable==0
+--value@tf_pos:場座標,{0,0,0,220,0,0}
+--hide@tf_pos:ta_cat>3
+--hide@tf_pos:tf_enable==0
+--hide@tf_pos:tf_shape>1
+--select@tf_ease:場緩急=0,元のまま=0,二階バネ=1,OutExpo=2,OutBack=3,InOutCubic=4,ElasticOut=5,BounceOut=6
+--hide@tf_ease:ta_cat>3
+--hide@tf_ease:tf_enable==0
+--track@tf_ox:場変位X,-1500,1500,0,1
+--hide@tf_ox:ta_cat>3
+--hide@tf_ox:tf_enable==0
+--track@tf_oy:場変位Y,-1500,1500,-120,1
+--hide@tf_oy:ta_cat>3
+--hide@tf_oy:tf_enable==0
+--track@tf_oz:場変位Z,-1500,1500,0,1
+--hide@tf_oz:ta_cat>3
+--hide@tf_oz:tf_enable==0
+--trackgroup@tf_ox,tf_oy,tf_oz:場変位XYZ
+--track@tf_rot:場回転Z,-720,720,0,1
+--hide@tf_rot:ta_cat>3
+--hide@tf_rot:tf_enable==0
+--track@tf_scl:場拡縮%,-100,300,0,1
+--hide@tf_scl:ta_cat>3
+--hide@tf_scl:tf_enable==0
+--track@tf_alp:場透明%,-100,100,0,1
+--hide@tf_alp:ta_cat>3
+--hide@tf_alp:tf_enable==0
+--check@tf_col_on:場カラー連動,0
+--hide@tf_col_on:ta_cat>3
+--hide@tf_col_on:tf_enable==0
+--color@tf_col:場ターゲット色,0x38bdf8
+--hide@tf_col:ta_cat>3
+--hide@tf_col:tf_enable==0
+--hide@tf_col:tf_col_on==0
+--check@tf_inv:場反転,0
+--hide@tf_inv:ta_cat>3
+--hide@tf_inv:tf_enable==0
 
 --group@grp_glitch:文字グリッチ,true
 --hide@grp_glitch:glitch_on==0
@@ -1808,23 +1730,43 @@ if ta_cat == 4 or ta_cat == 6 then
         obj.ox = obj.ox + nz_shift*.01*(obj.ox-nz_center)*offset
     end)()
 end
-local animation = ta_cat ~= 3 and ta_cat ~= 4 and ta_cat ~= 6 and {
+local animation = ta_cat ~= 3 and ta_cat ~= 4 and ta_cat ~= 6 and tf_enable ~= 3 and {
     ease = motion,
     ta_cat = ta_cat, preset = preset, use_time_prog = use_time_prog, progress = progress,
     char_delay = char_delay, char_order = char_order, auto_dur = auto_dur, m0_start = m0_start,
     m0_sync = m0_sync, p6_amp = p6_amp, p6_speed = p6_speed, p6_pad = p6_pad,
     p6_col1 = p6_col1, p6_col2 = p6_col2, p6_alpha_bg = p6_alpha_bg, p6_reverse = p6_reverse,
-    out_dur = out_dur, out_flip = out_flip, spin_wait = spin_wait, spin_vel = spin_vel,
-    spin_dist = spin_dist, spin_ang = spin_ang, spin_ang_rnd = spin_ang_rnd, spin_const = spin_const,
-    spin_x = spin_x, spin_y = spin_y, spin_z = spin_z, p11_vel = p11_vel,
-    p11_step = p11_step, p11_zamp = p11_zamp, p11_alp = p11_alp, p21_vert = p21_vert,
-    p21_piv = p21_piv, p21_pow = p21_pow, p21_fade = p21_fade, dyn_f = dyn_f,
-    dyn_z = dyn_z, dyn_r = dyn_r, ta_seed = ta_seed, m0_ox = m0_ox,
-    m0_oy = m0_oy, m0_oz = m0_oz, m0_scale = m0_scale, m0_rx = m0_rx,
-    m0_ry = m0_ry, m0_rz = m0_rz, m0_fade = m0_fade, m0_alt_xy = m0_alt_xy,
-    m0_out_sep = m0_out_sep, m0_oox = m0_oox, m0_ooy = m0_ooy, m0_ooz = m0_ooz,
-    m0_orx = m0_orx, m0_ory = m0_ory, m0_orz = m0_orz, m0_oscale = m0_oscale,
-    m0_ease = m0_ease, m1_cursor = m1_cursor, m1_blink = m1_blink, m1_pop = m1_pop,
+    out_dur = out_dur, out_flip = out_flip,
+    spin_wait = type(spin_fly) == "table" and tonumber(spin_fly[1]) or 0,
+    spin_vel = spin_vel,
+    spin_dist = type(spin_fly) == "table" and tonumber(spin_fly[2]) or 0,
+    spin_ang = type(spin_fly) == "table" and tonumber(spin_fly[3]) or 0,
+    spin_ang_rnd = spin_ang_rnd, spin_const = spin_const,
+    spin_x = type(spin_axes) == "table" and tonumber(spin_axes[1]) or 0,
+    spin_y = type(spin_axes) == "table" and tonumber(spin_axes[2]) or 0,
+    spin_z = type(spin_axes) == "table" and tonumber(spin_axes[3]) or 1,
+    p11_vel = type(p11_cfg) == "table" and tonumber(p11_cfg[1]) or 0,
+    p11_step = type(p11_cfg) == "table" and tonumber(p11_cfg[2]) or 0,
+    p11_zamp = type(p11_cfg) == "table" and tonumber(p11_cfg[3]) or 0,
+    p11_alp = type(p11_cfg) == "table" and tonumber(p11_cfg[4]) or 0,
+    p21_vert = p21_vert, p21_piv = p21_piv, p21_pow = p21_pow, p21_fade = p21_fade,
+    dyn_f = dyn_f, dyn_z = dyn_z, dyn_r = dyn_r, ta_seed = ta_seed,
+    m0_ox = type(m0_pos) == "table" and tonumber(m0_pos[1]) or 0,
+    m0_oy = type(m0_pos) == "table" and tonumber(m0_pos[2]) or 64,
+    m0_oz = type(m0_pos) == "table" and tonumber(m0_pos[3]) or 0,
+    m0_scale = m0_scale,
+    m0_rx = type(m0_rot) == "table" and tonumber(m0_rot[1]) or 0,
+    m0_ry = type(m0_rot) == "table" and tonumber(m0_rot[2]) or 0,
+    m0_rz = type(m0_rot) == "table" and tonumber(m0_rot[3]) or -24,
+    m0_fade = m0_fade, m0_alt_xy = m0_alt_xy, m0_out_sep = m0_out_sep,
+    m0_oox = type(m0_opos) == "table" and tonumber(m0_opos[1]) or 0,
+    m0_ooy = type(m0_opos) == "table" and tonumber(m0_opos[2]) or -64,
+    m0_ooz = type(m0_opos) == "table" and tonumber(m0_opos[3]) or 0,
+    m0_orx = type(m0_orot) == "table" and tonumber(m0_orot[1]) or 0,
+    m0_ory = type(m0_orot) == "table" and tonumber(m0_orot[2]) or 0,
+    m0_orz = type(m0_orot) == "table" and tonumber(m0_orot[3]) or 24,
+    m0_oscale = m0_oscale, m0_ease = m0_ease,
+    m1_cursor = m1_cursor, m1_blink = m1_blink, m1_pop = m1_pop,
     tx_mode = tx_mode, tx_dur = tx_dur, tx_step = tx_step, tx_ord = tx_ord,
     tx_sync = tx_sync, tx_seed = tx_seed, tx_sp_dist = tx_sp_dist, tx_sp_blur = tx_sp_blur,
     tx_sp_h = tx_sp_h, tx_yy_rot = tx_yy_rot, tx_yy_pow = tx_yy_pow, tx_yy_self = tx_yy_self,
@@ -1833,9 +1775,14 @@ local animation = ta_cat ~= 3 and ta_cat ~= 4 and ta_cat ~= 6 and {
     tx_py_frc = tx_py_frc, tx_py_amp = tx_py_amp, tx_py_pol = tx_py_pol, tx_su_frc = tx_su_frc,
     tx_su_ang = tx_su_ang, tx_bd_dir = tx_bd_dir, tx_bd_ang = tx_bd_ang, tx_bd_sp = tx_bd_sp,
     tx_bd_min = tx_bd_min, tx_bd_rot = tx_bd_rot, tx_tr_tm = tx_tr_tm, tx_tr_pos = tx_tr_pos,
-    tx_tr_sp = tx_tr_sp, tx_tr_hid = tx_tr_hid, tx_cu_seq = tx_cu_seq, tx_cu_dx = tx_cu_dx,
-    tx_cu_dy = tx_cu_dy, tx_cu_dz = tx_cu_dz, tx_cu_rx = tx_cu_rx, tx_cu_ry = tx_cu_ry,
-    tx_cu_rz = tx_cu_rz, tx_cu_sc = tx_cu_sc, tx_cu_pw = tx_cu_pw, tx_cu_fade = tx_cu_fade,
+    tx_tr_sp = tx_tr_sp, tx_tr_hid = tx_tr_hid, tx_cu_seq = tx_cu_seq,
+    tx_cu_dx = type(tx_cu_pos) == "table" and tonumber(tx_cu_pos[1]) or 0,
+    tx_cu_dy = type(tx_cu_pos) == "table" and tonumber(tx_cu_pos[2]) or 80,
+    tx_cu_dz = type(tx_cu_pos) == "table" and tonumber(tx_cu_pos[3]) or 0,
+    tx_cu_rx = type(tx_cu_rot) == "table" and tonumber(tx_cu_rot[1]) or 0,
+    tx_cu_ry = type(tx_cu_rot) == "table" and tonumber(tx_cu_rot[2]) or 0,
+    tx_cu_rz = type(tx_cu_rot) == "table" and tonumber(tx_cu_rot[3]) or -30,
+    tx_cu_sc = tx_cu_sc, tx_cu_pw = tx_cu_pw, tx_cu_fade = tx_cu_fade,
     tx_ln_sub = tx_ln_sub, tx_ln_cnt = tx_ln_cnt, tx_ln_amp = tx_ln_amp, tx_ln_spd = tx_ln_spd,
     tx_ln_sdir = tx_ln_sdir, tx_ln_z = tx_ln_z, tx_ax_blur = tx_ax_blur, tx_ax_str = tx_ax_str,
     tx_ax_v = tx_ax_v, tx_ax_fly = tx_ax_fly, tx_ax_ang = tx_ax_ang, tx_ax_fade = tx_ax_fade,
@@ -1844,8 +1791,11 @@ local animation = ta_cat ~= 3 and ta_cat ~= 4 and ta_cat ~= 6 and {
     fl_i0 = fl_i0, fl_cnt = fl_cnt, fl_zcomp = fl_zcomp, fl_add = fl_add,
     fl_dx = fl_dx, fl_dy = fl_dy, fl_dz = fl_dz, fl_dzm = fl_dzm,
     fl_dal = fl_dal, fl_rx = fl_rx, fl_ry = fl_ry, fl_rz = fl_rz,
-    fl_piv = fl_piv, fl_slot = fl_slot, fl_va = fl_va, fl_vb = fl_vb,
-    fl_vc = fl_vc, fl_gsc = fl_gsc, fl_isc = fl_isc, fl_irz = fl_irz,
+    fl_piv = fl_piv, fl_slot = fl_slot,
+    fl_va = type(fl_vals) == "table" and tonumber(fl_vals[1]) or 0,
+    fl_vb = type(fl_vals) == "table" and tonumber(fl_vals[2]) or 0,
+    fl_vc = type(fl_vals) == "table" and tonumber(fl_vals[3]) or 0,
+    fl_gsc = fl_gsc, fl_isc = fl_isc, fl_irz = fl_irz,
     fl_rad = fl_rad, fl_span = fl_span, fl_ang0 = fl_ang0, fl_tan = fl_tan,
 }
 if animation and ta_cat==1 and tx_mode==2 and (not tx_rn_chars or tx_rn_chars=="") then
@@ -1855,8 +1805,11 @@ end
 if beat_on == 1 then
     require("aul2box").text_beat(obj, {
         m5_band = m5_band, bpm_source = bpm_source, bpm_layer = bpm_layer, m5_amp = m5_amp, m5_thresh = m5_thresh, m5_scale_r = m5_scale_r,
-        m5_flash_col = m5_flash_col, m5_flash_str = m5_flash_str, dyn_f = beat_dyn_f, dyn_z = beat_dyn_z,
-        dyn_r = beat_dyn_r, shader = "ps_text_beat_flash@文字ビート@Aul2Box_Text",
+        m5_flash_col = m5_flash_col, m5_flash_str = m5_flash_str,
+        dyn_f = type(beat_dyn) == "table" and tonumber(beat_dyn[1]) or 2.4,
+        dyn_z = type(beat_dyn) == "table" and tonumber(beat_dyn[2]) or 0.55,
+        dyn_r = type(beat_dyn) == "table" and tonumber(beat_dyn[3]) or 0.4,
+        shader = "ps_text_beat_flash@文字ビート@Aul2Box_Text",
     })
 end
 if glitch_on == 1 then
@@ -1866,9 +1819,278 @@ if glitch_on == 1 then
         auto_dur = gl_auto_dur, char_delay = gl_char_delay, char_order = gl_char_order, cycles = cycles,
         wave_w = wave_w, rgb_split = rgb_split, jitter = jitter, line_col = line_col,
         ta_seed = gl_ta_seed, shader = "ps_text_glitch_shuffle@文字グリッチ@Aul2Box_Text", animation = animation,
-    }) then return end
+    }) then animation = nil end
 end
-if animation then return require("aul2box").text_anim(obj, animation) end
+if animation then require("aul2box").text_anim(obj, animation) end
+if tf_enable ~= 0 and ta_cat <= 3 then
+    (function(o, f)
+        local G = require("aul2box")
+        local math_abs = math.abs
+        local math_cos = math.cos
+        local math_exp = math.exp
+        local math_floor = math.floor
+        local math_max = math.max
+        local math_min = math.min
+        local math_pi = math.pi
+        local math_sin = math.sin
+        local math_sqrt = math.sqrt
+        local TWO_PI = 2.0 * math_pi
+        local function clamp(x, lo, hi, def)
+            if type(x) ~= "number" or not (x >= -1e300 and x <= 1e300) then return def end
+            if x < lo then return lo elseif x > hi then return hi end
+            return x
+        end
+        local function sat01(x)
+            if not (x >= 0.0) then return 0.0 end
+            if not (x <= 1.0) then return 1.0 end
+            return x
+        end
+        local function smooth_fall(dist, r, fd)
+            local u = sat01(1.0 - math_max(0.0, dist - math_max(0.0, r - fd)) / math_max(fd, 1.0))
+            return u * u * (3.0 - 2.0 * u)
+        end
+        local function order_rank(ci, n, ord, sd)
+            if n <= 1 then return 0 end
+            if ord == 1 then return (n - 1) - ci
+            elseif ord == 2 then return math_abs(ci - (n - 1) * 0.5) * 2.0
+            elseif ord == 3 then return G.legacy_rank and G.legacy_rank(n, sd, ci) or ci
+            elseif ord == 4 then return (n - 1) - math_abs(ci - (n - 1) * 0.5) * 2.0
+            elseif ord == 5 then return (o.rand and o.rand(0, 10000, sd, ci) or 0) * 0.0001 * (n - 1)
+            end
+            return ci
+        end
+        local function eval_spring(u, fq, zd, rr)
+            if u <= 0.0 then return 0.0 end
+            local w0 = TWO_PI * math_max(fq, 0.2)
+            local z = math_max(zd, 0.05)
+            local zw = z * w0
+            if math_abs(z - 1.0) < 1e-4 then
+                local e = math_exp(-w0 * u)
+                return 1.0 - e * (1.0 + (1.0 - rr) * w0 * u)
+            elseif z < 1.0 then
+                local sq = math_sqrt(1.0 - z * z)
+                local wd = w0 * sq
+                local e = math_exp(-zw * u)
+                return 1.0 - e * (math_cos(wd * u) + (z * (1.0 - rr) / sq) * math_sin(wd * u))
+            else
+                local g = w0 * math_sqrt(z * z - 1.0)
+                local p1, p2 = -zw + g, -zw - g
+                local rz = rr * zw
+                return 1.0 - ((p2 + rz) * math_exp(p1 * u) - (p1 + rz) * math_exp(p2 * u)) / (p2 - p1)
+            end
+        end
+
+        local idx = math_max(0, math_floor(clamp(o.index, 0, 100000, 0)))
+        local num = math_max(1, math_floor(clamp(o.num, 1, 100000, 1)))
+        local t = clamp(o.time, 0.0, 1e6, 0.0)
+        local totalt = math_max(clamp(o.totaltime, 0.01, 1e6, 1.0), 0.01)
+
+        local mode = math_floor(clamp(f.enable, 0, 3, 0))
+        local shape = math_floor(clamp(f.shape, 0, 5, 0))
+        local rad = clamp(f.rad, 10.0, 4000.0, 280.0)
+        local fade = clamp(f.fade, 1.0, 2000.0, 140.0)
+        local str_v = clamp(f.str, -300.0, 300.0, 100.0) * 0.01
+        local ease_id = math_floor(clamp(f.ease_id, 0, 6, 0))
+        local fx_ox = clamp(f.ox, -1500.0, 1500.0, 0.0)
+        local fx_oy = clamp(f.oy, -1500.0, 1500.0, -120.0)
+        local fx_oz = clamp(f.oz, -1500.0, 1500.0, 0.0)
+        local fx_rot = clamp(f.rot, -720.0, 720.0, 0.0)
+        local fx_scl = clamp(f.scl, -100.0, 300.0, 0.0) * 0.01
+        local fx_alp = clamp(f.alp, -100.0, 100.0, 0.0) * 0.01
+        local col_on = (f.col_on == 1 or f.col_on == true)
+        local inv_on = (f.inv == 1 or f.inv == true)
+
+        local gx = clamp(o.ox, -1e6, 1e6, 0.0)
+        local gy = clamp(o.oy, -1e6, 1e6, 0.0)
+        local gz = clamp(o.oz, -1e6, 1e6, 0.0)
+        local ax, ay, az, bx, by, bz = 0.0, 0.0, 0.0, 220.0, 0.0, 0.0
+        if shape <= 1 then
+            local pt = type(f.pos) == "table" and f.pos or {}
+            ax = clamp(tonumber(pt[1]), -4000.0, 4000.0, 0.0)
+            ay = clamp(tonumber(pt[2]), -4000.0, 4000.0, 0.0)
+            az = clamp(tonumber(pt[3]), -4000.0, 4000.0, 0.0)
+            bx = clamp(tonumber(pt[4]), -4000.0, 4000.0, 220.0)
+            by = clamp(tonumber(pt[5]), -4000.0, 4000.0, 0.0)
+            bz = clamp(tonumber(pt[6]), -4000.0, 4000.0, 0.0)
+            local saving = type(o.getinfo) == "function" and (o.getinfo("saving") == true) or false
+            if idx == 0 and not saving and type(o.setanchor) == "function" then
+                if shape == 1 then
+                    pcall(function() o.setanchor("tf_pos", 2, "xyz", "line", "color", 0x38bdf8) end)
+                else
+                    pcall(function() o.setanchor("tf_pos", 1, "xyz", "color", 0x38bdf8) end)
+                end
+            end
+        end
+
+        -- 1. Evaluate 93 Spatial Influence Field weight w_field in [0, 1]
+        local w_field = 0.0
+        local curl_dx, curl_dy, curl_dz = 0.0, 0.0, 0.0
+        if shape == 0 then
+            local vx, vy, vz = gx - ax, gy - ay, gz - az
+            local dist = math_sqrt(vx * vx + vy * vy + vz * vz)
+            local fall = smooth_fall(dist, rad, fade)
+            local rip = 0.5 + 0.5 * math_cos(TWO_PI * 1.5 * (dist / rad) - t * 4.0)
+            w_field = fall * (0.35 + 0.65 * rip)
+        elseif shape == 1 then
+            local abx, aby, abz = bx - ax, by - ay, bz - az
+            local ab2 = abx * abx + aby * aby + abz * abz
+            local dist
+            if ab2 < 1e-4 then
+                local vx, vy, vz = gx - ax, gy - ay, gz - az
+                dist = math_sqrt(vx * vx + vy * vy + vz * vz)
+            else
+                local proj = sat01(((gx - ax) * abx + (gy - ay) * aby + (gz - az) * abz) / ab2)
+                local cx, cy, cz = ax + abx * proj, ay + aby * proj, az + abz * proj
+                dist = math_sqrt((gx - cx) ^ 2 + (gy - cy) ^ 2 + (gz - cz) ^ 2)
+            end
+            w_field = smooth_fall(dist, rad, fade)
+        elseif shape == 2 then
+            local freq = 1.0 / math_max(rad, 10.0)
+            local nx = gx * freq + t * 0.45
+            local ny = gy * freq - t * 0.25
+            local nz = gz * freq + clamp(f.seed, 1, 9999, 100) * 0.013
+            local nv = type(G.fbm3) == "function" and G.fbm3(nx * 0.85, ny * 0.85, nz * 0.85 + t * 0.3, 3) or math_sin(nx * 3.1 + ny * 1.7 + nz)
+            w_field = sat01(0.5 + 0.5 * nv)
+            if type(G.curl3) == "function" then
+                local cx, cy, cz = G.curl3(nx, ny, nz)
+                local cgain = fade * 0.22 * str_v
+                curl_dx, curl_dy, curl_dz = cx * cgain, cy * cgain, cz * cgain
+            end
+        elseif shape == 3 then
+            local ang = (idx / num) * 360.0
+            local focus_ang = (t * 90.0) % 360.0
+            local da = math_abs(((ang - focus_ang + 180.0) % 360.0) - 180.0)
+            local wid = math_max(12.0, math_min(180.0, fade * 0.5))
+            local u = sat01(1.0 - da / wid)
+            w_field = u * u * (3.0 - 2.0 * u)
+        elseif shape == 4 then
+            if type(G.focus_plane) == "function" then
+                local _, dof = G.focus_plane(o, 1, 0.0, rad * 0.5, fade, rad * 0.5, fade)()
+                w_field = dof * dof * (3.0 - 2.0 * dof)
+            else
+                w_field = 0.0
+            end
+        else
+            local beat_v = 0.0
+            if type(G.media_audio) == "function" then
+                local ok_m, ma = pcall(G.media_audio, o, 0)
+                if ok_m and type(ma) == "table" then
+                    beat_v = math_max(clamp(ma.beat, 0.0, 1.0, 0.0), clamp(ma.kick, 0.0, 1.0, 0.0), clamp(ma.rms, 0.0, 1.0, 0.0) * 1.5)
+                end
+            end
+            if type(G.read_audio_block) == "function" and type(o.getaudio) == "function" then
+                local ok_s, cnt, _, spec = G.read_audio_block(o.getaudio, "spectrum", 32)
+                if ok_s and cnt and cnt > 0 and type(spec) == "table" then
+                    local b = (idx % cnt) + 1
+                    local sv = clamp(spec[b], 0.0, 1e6, 0.0) / math_max(rad * 4.0, 40.0)
+                    beat_v = math_max(beat_v, sat01(sv))
+                end
+            end
+            if beat_v <= 1e-4 and type(G.frame_audio_level) == "function" then
+                beat_v = math_max(G.frame_audio_level(o, 5, 0), G.frame_audio_level(o, 1, 0))
+            end
+            local thresh = sat01(fade / 2000.0) * 0.5
+            w_field = sat01((beat_v - thresh) / math_max(1.0 - thresh, 0.05))
+        end
+
+        if inv_on then w_field = 1.0 - w_field end
+
+        -- 2. Compute Satsuki temporal sequence weight w_time in [0, 1]
+        local w_time = 1.0
+        if mode == 1 or mode == 2 then
+            local cat = f.cat
+            if cat == 0 then
+                local r = order_rank(idx, num, f.c_ord, f.seed)
+                local del = clamp(f.c_del, 0.0, 2.0, 0.04)
+                if f.use_tp ~= 0 then
+                    local st = clamp(f.c_start, 0.0, 30.0, 0.0)
+                    local dur = math_max(clamp(f.c_dur, 0.05, 10.0, 0.85), 0.05)
+                    w_time = sat01((t - st - r * del) / dur)
+                else
+                    local span = 1.0 + math_max(num - 1, 0) * del
+                    w_time = sat01(sat01(clamp(f.c_prog, 0.0, 100.0, 100.0) * 0.01) * span - r * del)
+                end
+                if f.c_rev ~= 0 then w_time = 1.0 - w_time end
+            elseif cat == 1 then
+                local r = order_rank(idx, num, f.tx_ord, f.tx_seed)
+                local td = clamp(f.tx_dur, -5.0, 5.0, 0.55)
+                local ts = clamp(f.tx_step, 0.0, 5.0, 0.08)
+                local ad = math_abs(td)
+                if ad < 1e-4 then
+                    w_time = 1.0
+                else
+                    local tl = (td >= 0.0) and (t - r * ts) or (totalt - t - r * ts)
+                    w_time = sat01(tl / ad)
+                end
+            elseif cat == 2 then
+                local r = order_rank(idx, num, f.fl_ord, f.fl_seed)
+                local d = clamp(f.fl_del, 0.0, 100.0, 0.0) * 0.01
+                w_time = sat01(clamp(f.fl_prog, 0.0, 100.0, 100.0) * 0.01 * (1.0 + d * num) - d * r)
+            else
+                w_time = sat01(t / totalt)
+            end
+            if f.motion then w_time = sat01(f.motion(w_time)) end
+        end
+
+        -- 3. Combine w_time & w_field -> transfer easing / 2nd-order spring
+        local w_comb
+        if mode == 1 then
+            w_comb = w_time * w_field
+        elseif mode == 2 then
+            w_comb = sat01(w_time + w_field)
+        else
+            w_comb = w_field
+        end
+
+        local w_e = w_comb
+        if ease_id == 1 then
+            w_e = eval_spring(w_comb, clamp(f.dyn_f, 0.2, 12.0, 2.4), clamp(f.dyn_z, 0.05, 2.5, 0.55), clamp(f.dyn_r, -3.0, 3.0, 0.4))
+        elseif ease_id == 2 and type(G.ease) == "function" then
+            w_e = G.ease(23, w_comb)
+        elseif ease_id == 3 and type(G.ease) == "function" then
+            w_e = G.ease(35, w_comb)
+        elseif ease_id == 4 and type(G.ease) == "function" then
+            w_e = G.ease(8, w_comb)
+        elseif ease_id == 5 and type(G.ease) == "function" then
+            w_e = G.ease(31, w_comb)
+        elseif ease_id == 6 and type(G.ease) == "function" then
+            w_e = G.ease(39, w_comb)
+        end
+
+        -- 4. Modulate transform & optional Oklab tint
+        local wf = w_e * str_v
+        local wa = sat01(math_abs(wf))
+        o.ox = gx + fx_ox * wf + curl_dx * w_e
+        o.oy = gy + fx_oy * wf + curl_dy * w_e
+        o.oz = gz + fx_oz * wf + curl_dz * w_e
+        o.rz = (o.rz or 0.0) + fx_rot * wf
+        o.zoom = math_max(0.01, (o.zoom or 1.0) * math_max(0.01, 1.0 + fx_scl * wf))
+        o.alpha = sat01((o.alpha or 1.0) * sat01(1.0 + fx_alp * wa))
+
+        if col_on and wa > 0.005 and type(o.pixelshader) == "function" and (o.w or 0) > 0 and (o.h or 0) > 0 then
+            local tr, tg, tb = G.hex_to_rgb(math_floor(clamp(tonumber(f.col), 0, 16777215, 0x38bdf8)))
+            local cr, cg, cb = tr, tg, tb
+            if type(G.oklab_lerp) == "function" then
+                cr, cg, cb = G.oklab_lerp(1.0, 1.0, 1.0, tr, tg, tb, wa)
+            end
+            local px = (G.render and G.render.pixel) or function(host, ...) return host.pixelshader(...) end
+            px(o, "ps_ta_color_fx@TA空間場@Aul2Box_Text", "object", "object", {
+                cr, cg, cb, wa, 0.0, 0.0, 0.0, 0.0
+            }, "copy", "clamp")
+        end
+    end)(obj, {
+        enable = tf_enable, shape = tf_shape, rad = tf_rad, fade = tf_fade, str = tf_str,
+        pos = tf_shape <= 1 and tf_pos or nil, ease_id = tf_ease,
+        ox = tf_ox, oy = tf_oy, oz = tf_oz, rot = tf_rot, scl = tf_scl, alp = tf_alp,
+        col_on = tf_col_on, col = tf_col_on ~= 0 and tf_col or 0x38bdf8, inv = tf_inv,
+        cat = ta_cat, motion = motion, seed = ta_seed,
+        use_tp = use_time_prog, c_prog = progress, c_del = char_delay, c_ord = char_order,
+        c_dur = auto_dur, c_start = m0_start, c_rev = p6_reverse,
+        dyn_f = dyn_f, dyn_z = dyn_z, dyn_r = dyn_r,
+        tx_dur = tx_dur, tx_step = tx_step, tx_ord = tx_ord, tx_seed = tx_seed,
+        fl_prog = fl_prog, fl_del = fl_del, fl_ord = fl_ord, fl_seed = fl_seed,
+    })
+end
 
 @文字グリッチ
 --information:Aul2Box 文字グリッチ・暗号復号・文字化け・変換風

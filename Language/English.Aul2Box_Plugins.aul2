@@ -2553,6 +2553,7 @@ ColorIO Video Scopes=ColorIO Video Scopes
 ColorIO Native HDR Image Reader (EXR ZIP/Tiled/AOV, HDR, PFM)=ColorIO Native HDR Image Reader (EXR ZIP/Tiled/AOV, HDR, PFM)
 ColorIO Native HDR Image Exporter (EXR ZIP/ZIPS/RLE, HDR, PFM)=ColorIO Native HDR Image Exporter (EXR ZIP/ZIPS/RLE, HDR, PFM)
 ColorIO HDR Image (.exr/.hdr/.pfm)=ColorIO HDR Image (.exr/.hdr/.pfm)
+Aul2Box Grading Panel=Aul2Box Grading Panel
 
 [ColorIO Video Scopes]
 ColorIO Video Scopes=ColorIO Video Scopes
@@ -3366,3 +3367,21 @@ Add Snare Midpoints=Add Snare Midpoints
 Add Hi-Hat Midpoints=Add Hi-Hat Midpoints
 ColorIO Video Scopes=ColorIO Video Scopes
 ColorIO Native HDR Image Exporter (EXR/HDR/PFM)=ColorIO Native HDR Image Exporter (EXR/HDR/PFM)
+Aul2Box Grading Panel=Aul2Box Grading Panel
+[Aul2Box Grading Panel]
+Aul2Box Grading Panel=Aul2Box Grading Panel
+Slot=Slot
+Curves=Curves
+Wheels=Wheels
+Both=Both
+Reset=Reset
+Reset Ch=Reset Ch
+Export .cube=Export .cube
+Master=Master
+Lift=Lift
+Gamma=Gamma
+Gain=Gain
+Contrast=Contrast
+Saturation=Saturation
+Temp=Temp
+Tint=Tint

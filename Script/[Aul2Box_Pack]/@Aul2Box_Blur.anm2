@@ -617,11 +617,11 @@ if mix_v > 0.001 then
 end
 
 @レンズボケ
---information:Aul2Box Blur: 統合レンズボケ (多角形絞り・口径食・色収差・ガウス・チルトシフト・3DカメラDOF・深度マップ・カスタム画像核ボケ) v4.3
+--information:Aul2Box Blur: ガウス＆統合レンズボケ (多角形絞り・口径食・色収差・ガウスぼかし・チルトシフト・3DカメラDOF・深度マップ・カスタム画像核・マップぼかし) v4.4
 --label:Aul2Box\ぼかし
 --require:2003500
 --filter
---select@lb_preset:方式=0,薄レンズボケ=0,カメラ深度ボケ=1,チルトシフト=2,深度マップボケ=3,カスタム画像核=4
+--select@lb_preset:方式=0,薄レンズボケ=0,カメラ深度ボケ=1,チルトシフト=2,深度マップボケ=3,カスタム画像核=4,マップぼかし=5
 --track@strength:強度,0,200,100,0.5
 --check@linear_light:リニア光,1
 --track@mix_orig:元合成,0,100,0,0.5
@@ -789,6 +789,33 @@ end
 --hide@bk_img_rot:lb_preset~=4
 --check@bk_img_col:核色反映,0
 --hide@bk_img_col:lb_preset~=4
+--group@grp_cb:マップぼかし設定,true
+--hide@grp_cb:lb_preset~=5
+--select@cb_source:マップ参照元=0,現在の画像=0,共有スロット=1,画像ファイル=2,参照レイヤー=3,放射グラデ=4,直線グラデ=5
+--hide@cb_source:lb_preset~=5
+--track@cb_slot:マップ槽,1,16,1,1
+--hide@cb_slot:lb_preset~=5
+--hide@cb_slot:cb_source~=1
+--file@cb_file:マップ画像
+--hide@cb_file:lb_preset~=5
+--hide@cb_file:cb_source~=2
+--track@cb_layer:マップレイヤー,1,10000,1,1
+--hide@cb_layer:lb_preset~=5
+--hide@cb_layer:cb_source~=3
+--track@cb_grad_ang:グラデ角度,-180,180,0,0.1
+--hide@cb_grad_ang:lb_preset~=5
+--hide@cb_grad_ang:cb_source~=5
+--select@cb_chan:参照チャンネル=0,輝度=0,アルファ=1,赤(R)=2,緑(G)=3,青(B)=4
+--hide@cb_chan:lb_preset~=5
+--hide@cb_chan:cb_source>3
+--track@cb_radius:最大ぼかし半径,0,120,24,0.1
+--hide@cb_radius:lb_preset~=5
+--track@cb_focus:焦点値,0,100,0,0.1
+--hide@cb_focus:lb_preset~=5
+--check@cb_inv:マップ反転,0
+--hide@cb_inv:lb_preset~=5
+--check@cb_bleed:境界にじみ防止,1
+--hide@cb_bleed:lb_preset~=5
 --[[pixelshader@polygon_bokeh_hdr:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -1460,6 +1487,148 @@ float4 ps_fig_bokeh_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
     return float4(safe_fb(outPre.r, 0.0f, 65000.0f), safe_fb(outPre.g, 0.0f, 65000.0f), safe_fb(outPre.b, 0.0f, 65000.0f), outA);
 }
 ]]
+--[[pixelshader@ps_blur_compound:
+Texture2D src    : register(t0);
+Texture2D mapTex : register(t1);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float maxRadius;
+    float focusLevel;
+    float mapMode;
+    float chanMode;
+    float invMap;
+    float linearLight;
+    float bleedReject;
+    float gradAngle;
+    float mapScaleX;
+    float mapScaleY;
+};
+
+float safe_cb(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 srgb_to_lin_cb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 lin_to_srgb_cb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float read_map_cb(float2 uv, float aspect) {
+    float v = 0.0f;
+    if (mapMode > 4.5f) {
+        float2 p = uv - 0.5f;
+        float2 dir = float2(cos(gradAngle), sin(gradAngle));
+        v = saturate(dot(p, dir) + 0.5f);
+    } else if (mapMode > 3.5f) {
+        float2 p = (uv - 0.5f) * float2(aspect, 1.0f);
+        float maxR = length(float2(0.5f * aspect, 0.5f));
+        v = saturate(length(p) / max(maxR, 1e-4f));
+    } else {
+        float2 muv = uv;
+        if (mapScaleX > 0.0f) {
+            muv = (uv - 0.5f) * float2(mapScaleX, mapScaleY) + 0.5f;
+        }
+        float4 m = mapTex.SampleLevel(smp, saturate(muv), 0.0f);
+        float ma = safe_cb(m.a, 0.0f, 1.0f);
+        float3 mst = (ma > 1e-5f) ? saturate(m.rgb / max(ma, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+        uint ch = (uint)clamp(round(chanMode), 0.0f, 4.0f);
+        if (ch == 1u) {
+            v = ma;
+        } else if (ch == 2u) {
+            v = mst.r * ma;
+        } else if (ch == 3u) {
+            v = mst.g * ma;
+        } else if (ch == 4u) {
+            v = mst.b * ma;
+        } else {
+            v = dot(mst, float3(0.2126f, 0.7152f, 0.0722f)) * ma;
+        }
+    }
+    return (invMap > 0.5f) ? (1.0f - v) : v;
+}
+
+float eval_radius_cb(float mVal) {
+    float f = saturate(focusLevel);
+    float norm = (f <= 0.001f)
+        ? saturate(mVal)
+        : saturate(abs(mVal - f) / max(max(f, 1.0f - f), 1e-4f));
+    return norm * max(maxRadius, 0.0f);
+}
+
+float4 sample_pre_cb(float2 uv, float lin) {
+    float4 s = src.SampleLevel(smp, uv, 0.0f);
+    float a = safe_cb(s.a, 0.0f, 1.0f);
+    float3 st = (a > 1e-5f) ? max(s.rgb / max(a, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+    if (lin > 0.5f) st = srgb_to_lin_cb(st);
+    return float4(st * a, a);
+}
+
+float4 ps_blur_compound(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float W = max(width, 1.0f);
+    float H = max(height, 1.0f);
+    float aspect = W / H;
+    float2 invS = float2(1.0f / W, 1.0f / H);
+
+    float cRad = eval_radius_cb(read_map_cb(uv, aspect));
+    if (cRad < 0.25f) {
+        float4 c0 = src.SampleLevel(smp, uv, 0.0f);
+        float a0 = safe_cb(c0.a, 0.0f, 1.0f);
+        return float4(safe_cb(c0.r, 0.0f, 65000.0f), safe_cb(c0.g, 0.0f, 65000.0f), safe_cb(c0.b, 0.0f, 65000.0f), a0);
+    }
+
+    float4 centerS = sample_pre_cb(uv, linearLight);
+    float3 rgbAcc = centerS.rgb;
+    float aAcc = centerS.a;
+    float wSum = 1.0f;
+
+    static const int TAPS = 40;
+    static const float GOLDEN = 2.39996323f;
+    [loop]
+    for (int i = 0; i < TAPS; ++i) {
+        float fi = (float)i + 0.5f;
+        float rNorm = sqrt(fi / (float)TAPS);
+        float th = fi * GOLDEN;
+        float tapDist = rNorm * cRad;
+        float2 suv = saturate(uv + float2(cos(th), sin(th)) * tapDist * invS);
+        float gW = exp(-rNorm * rNorm * 2.25f);
+        float bW = 1.0f;
+        if (bleedReject > 0.5f) {
+            float sRad = eval_radius_cb(read_map_cb(suv, aspect));
+            if (sRad < cRad) {
+                float ratio = saturate(sRad / max(cRad, 1e-4f));
+                float reach = smoothstep(tapDist * 0.45f, tapDist + 1.0f, sRad);
+                bW = max(lerp(ratio, reach, 0.5f), 0.02f);
+            }
+        }
+        float wt = gW * bW;
+        float4 s = sample_pre_cb(suv, linearLight);
+        rgbAcc += s.rgb * wt;
+        aAcc += s.a * wt;
+        wSum += wt;
+    }
+
+    float invW = 1.0f / max(wSum, 1e-5f);
+    float3 outPre = rgbAcc * invW;
+    float outA = safe_cb(aAcc * invW, 0.0f, 1.0f);
+    if (linearLight > 0.5f) {
+        float3 st = (outA > 1e-5f) ? lin_to_srgb_cb(outPre / max(outA, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+        outPre = st * outA;
+    }
+    return float4(safe_cb(outPre.r, 0.0f, 65000.0f), safe_cb(outPre.g, 0.0f, 65000.0f), safe_cb(outPre.b, 0.0f, 65000.0f), outA);
+}
+]]
 --[[pixelshader@mix_orig_b3:
 Texture2D procTex : register(t0);
 Texture2D origTex : register(t1);
@@ -1786,6 +1955,57 @@ local function run_custom_fig_bokeh(w, h, str_scale, lin_flag, is_filter, mix_v)
     return true
 end
 
+local function run_compound_blur(w, h, str_scale, lin_flag, is_filter, mix_v)
+    local src_m = safe_int(cb_source, 0, 5, 0)
+    local max_rad = safe_num(cb_radius, 0.0, 120.0, 24.0) * str_scale
+    local foc = safe_num(cb_focus, 0.0, 100.0, 0.0) * 0.01
+    local ch = (src_m <= 3) and safe_int(cb_chan, 0, 4, 0) or 0
+    local inv_v = (cb_inv and cb_inv ~= 0) and 1.0 or 0.0
+    local bleed_v = (cb_bleed and cb_bleed ~= 0) and 1.0 or 0.0
+    local gang = (src_m == 5) and (safe_num(cb_grad_ang, -360.0, 360.0, 0.0) * DEG2RAD) or 0.0
+    local sl = (src_m == 1) and safe_int(cb_slot, 1, 16, 1) or 0
+    local fpath = (src_m == 2) and cb_file or nil
+    local lay = (src_m == 3) and cb_layer or nil
+
+    local map_buf = "object"
+    if src_m >= 1 and src_m <= 3 then
+        local B = require("aul2box")
+        map_buf = B.resolve_map(obj, src_m + 1, sl, fpath, lay, "cache:aul2_cb_map")
+        local bus = B.bus.raw()
+        local id = obj.effect_id or obj.id or obj.layer or 0
+        if not map_buf then
+            if type(debug_print) == "function" and not (obj.getinfo and obj.getinfo("saving")) and bus.cb_missing ~= id then
+                debug_print("Aul2Box CompoundBlur: no map source, skipped")
+                bus.cb_missing = id
+            end
+            return false
+        elseif bus.cb_missing == id then
+            bus.cb_missing = nil
+        end
+    end
+
+    local src_w, src_h = w, h
+    if not is_filter and max_rad > 0.2 then
+        local pad = math_floor(math_min(200.0, max_rad * 1.15) + 0.5)
+        if pad > 0 then
+            obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+            w, h = obj.w, obj.h
+            if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return false end
+        end
+    end
+    if mix_v > 0.001 then obj.copybuffer("cache:aul2_b3_orig", "object") end
+
+    local sx = (src_m >= 1 and src_m <= 3) and (w / src_w) or 0.0
+    local sy = (src_m >= 1 and src_m <= 3) and (h / src_h) or 0.0
+    local write = mix_v <= 0.001 and _ablast or _abpx
+    write(obj, "ps_blur_compound", "object", { "object", map_buf }, {
+        w, h, max_rad, foc,
+        src_m, ch, inv_v, lin_flag,
+        bleed_v, gang, sx, sy
+    }, "copy", "clamp")
+    return true
+end
+
 local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
@@ -1794,7 +2014,7 @@ local lin_flag  = (linear_light and linear_light ~= 0) and 1.0 or 0.0
 local mix_v     = safe_num(mix_orig, 0.0, 100.0, 0.0)
 local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
 
-local preset = safe_int(lb_preset, 0, 4, 0)
+local preset = safe_int(lb_preset, 0, 5, 0)
 local did_proc = false
 if preset == 0 then
     did_proc = run_thin_lens(w, h, str_scale, lin_flag, is_filter, mix_v)
@@ -1828,8 +2048,10 @@ elseif preset == 2 then
     did_proc = true
 elseif preset == 3 then
     did_proc = run_depthmap_dof(w, h, str_scale, lin_flag, is_filter, mix_v)
-else
+elseif preset == 4 then
     did_proc = run_custom_fig_bokeh(w, h, str_scale, lin_flag, is_filter, mix_v)
+else
+    did_proc = run_compound_blur(w, h, str_scale, lin_flag, is_filter, mix_v)
 end
 
 if did_proc and mix_v > 0.001 then
@@ -3452,7 +3674,7 @@ if mix_v > 0.001 then
 end
 
 @畳み込み核
---information:Aul2Box Blur: カスタム3x3・5x5畳み込みカーネル & 独立XY矩形ボックスブラー/非正規化加算 v3.2
+--information:Aul2Box Blur: ボックスぼかし (独立XY矩形/非正規化加算) & カスタム3x3・5x5畳み込みカーネル v3.3
 --label:Aul2Box\ぼかし
 --require:2003500
 --filter

@@ -113,19 +113,23 @@ local function time(opts,t,fail)
     setfenv(td,e)()
     return b.object,loads,calls
 end
-local result,loads,calls=time({})
+local result,loads,calls=time({td_span=4})
 assert(loads==8 and calls==5 and result[0]=="input")
 for i=-4,4 do
     if i~=0 then assert(math.abs(result[i]-(8-2*i/30))<1e-6) end
 end
+local defRes,defLoads,defCalls=time({})
+assert(defLoads==48 and defCalls==25 and defRes[0]=="input")
+assert(time({td_span=4,td_blend=1,td_decay=70})[0]=="input")
+assert(time({td_span=4,td_blend=2,td_rgb_off=2})[0]=="input")
 for _,dir in ipairs({0,1,2}) do
     local frames=time({td_dir=dir,td_span=7,td_step=3,td_filter=0})
     assert(frames[0]=="input")
     assert((frames[-3]~=nil)==(dir~=2) and (frames[3]~=nil)==(dir~=1))
     if dir~=2 then assert(math.abs(frames[-3]-(8+14/30))<1e-6) end
 end
-assert(time({},0)[-4]=="input" and time({},3)[4]=="input")
-assert(time({},1,3)=="input" and time({},1,"shader")=="input")
+assert(time({td_span=4},0)[-4]=="input" and time({td_span=4},3)[4]=="input")
+assert(time({td_span=4},1,3)=="input" and time({td_span=4},1,"shader")=="input")
 assert(time({td_span=0})=="input" and time({td_source=4,td_layer=1})=="input")
 local preview,reads=time({td_source=3,td_file="map.png",td_view=1})
 assert(preview=="preview" and reads==0)

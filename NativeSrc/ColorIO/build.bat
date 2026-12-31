@@ -34,11 +34,14 @@ cl /I"%GEN_DIR%" /nologo /std:c++20 /O2 /arch:SSE2 /MT /LD /EHsc /utf-8 /GS /sdl
    src\plugin_main.cpp ^
    src\gpu_engine.cpp ^
    src\scope_window.cpp ^
+   src\grade_state.cpp ^
+   src\grade_window.cpp ^
+   src\cube_lut.cpp ^
    src\hdr_codecs.cpp ^
    src\filter_dispatch.cpp ^
    src\mod_bridge.cpp ^
    /Fe:"%OUT_DIR%\ColorIO.aux2" ^
-   /link user32.lib gdi32.lib /DEF:ColorIO.def /IMPLIB:"%OBJ_DIR%\ColorIO.lib" ^
+   /link user32.lib gdi32.lib comdlg32.lib /DEF:ColorIO.def /IMPLIB:"%OBJ_DIR%\ColorIO.lib" ^
    /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /GUARD:CF /CETCOMPAT /OPT:REF /OPT:ICF /INCREMENTAL:NO
 if errorlevel 1 goto :fail
 

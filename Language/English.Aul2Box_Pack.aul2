@@ -308,7 +308,7 @@ effect.name=Slices the layer image via UV into 2D block VU meters, 3D audio bars
 曲線プリセット=Numbers match the existing preset IDs. Preview in the Bézier curve editor.
 
 [抗閃光発光@Aul2Box_Blur]
-抗閃光発光@Aul2Box_Blur=AntiFlicker Glow
+抗閃光発光@Aul2Box_Blur=Advanced Glow (Bloom)
 方式=Mode
 13点発光=13-Tap Bloom
 Kawase=Dual-Kawase
@@ -340,7 +340,7 @@ effect.name=Combines Jimenez 13-tap anti-flicker bloom and Dual-Kawase Karis HDR
 元合成=Adjusts Orig Blend for AntiFlicker Glow (range: 0 to 100, default: 0).
 
 [CAS鮮鋭化@Aul2Box_Blur]
-CAS鮮鋭化@Aul2Box_Blur=CAS Sharpen
+CAS鮮鋭化@Aul2Box_Blur=Smart Sharpen (CAS)
 強度=Strength
 HDR保護=HDR Protect
 元合成=Orig Blend
@@ -374,9 +374,9 @@ effect.name=Generates multi-ray diffraction star glints from bright highlights w
 元合成=Adjusts Orig Blend for Star Glint (range: 0 to 100, default: 0).
 
 [レンズボケ@Aul2Box_Blur]
-レンズボケ@Aul2Box_Blur=Lens Bokeh
+レンズボケ@Aul2Box_Blur=Gaussian & Lens Blur
 方式=Mode
-薄レンズボケ=Thin Lens Bokeh
+薄レンズボケ=Thin Lens / Gaussian
 カメラ深度ボケ=Camera Depth DOF
 チルトシフト=Tilt-Shift
 深度マップボケ=Depth Map Bokeh
@@ -386,7 +386,7 @@ effect.name=Generates multi-ray diffraction star glints from bright highlights w
 薄レンズ設定=Thin Lens Opts
 ボケ核=Bokeh Kernel
 多角絞り=Poly Aperture
-ガウス分離=Sep Gaussian
+ガウス分離=Gaussian Blur
 絞り形=Iris Shape
 円形=Circle
 五角=Pentagon
@@ -464,10 +464,30 @@ DOF強=DOF Bokeh
 S字=S curve
 加減速指数=Power
 領域サイズ固定=Keep canvas size
+マップぼかし=Compound Blur (Map)
+マップぼかし設定=Compound Blur
+マップ参照元=Map Source
+現在の画像=Current Image
+放射グラデ=Radial Vignette
+直線グラデ=Linear Gradient
+マップ槽=Map Slot
+マップ画像=Map Image
+マップレイヤー=Map Layer
+グラデ角度=Gradient Angle
+参照チャンネル=Map Channel
+輝度=Luminance
+アルファ=Alpha
+赤(R)=Red (R)
+緑(G)=Green (G)
+青(B)=Blue (B)
+最大ぼかし半径=Max Blur Radius
+焦点値=Focus Level
+マップ反転=Invert Map
+境界にじみ防止=Edge Bleed Reject
 
 [Tips.レンズボケ@Aul2Box_Blur]
-effect.name=Unified optical bokeh engine combining polygonal thin-lens bokeh (cat's-eye vignetting & chromatic fringe), separable Gaussian, 3D camera depth DOF, tilt-shift, and depth-map blur.
-方式=Select bokeh engine mode: Thin Lens Bokeh, 3D Camera Depth DOF, Tilt-Shift, or Depth Map Bokeh.
+effect.name=Unified optical blur engine combining Gaussian blur, polygonal thin-lens bokeh, 3D camera DOF, tilt-shift, depth map, custom kernel, and map-driven Compound Blur.
+方式=Select blur mode: Thin Lens/Gaussian, 3D Camera DOF, Tilt-Shift, Depth Map, Custom Kernel, or Compound Blur (Map).
 強度=Adjusts Strength for Lens Bokeh (range: 0 to 200, default: 100).
 リニア光=Processes in scene-linear light space to avoid dark fringes and preserve natural highlight bloom.
 元合成=Adjusts Orig Blend for Lens Bokeh (range: 0 to 100, default: 0).
@@ -525,6 +545,16 @@ DOF強=Adjusts DOF Bokeh for Lens Bokeh (range: 0 to 4, default: 1.2).
 減衰方式=Choose acceleration, deceleration or an S-curve.
 加減速指数=One is linear. Higher values increase the easing.
 領域サイズ固定=Keep canvas size fixed. Blur may be clipped at the edges.
+マップ参照元=Select the map driving per-pixel blur radius: current image, shared slot, image file, layer, radial vignette, or linear gradient.
+マップ槽=Shared buffer slot (1–16) providing the blur map.
+マップ画像=Select an image file to drive per-pixel blur radius.
+マップレイヤー=Layer number used as the blur map (1-based; self-reference ignored).
+グラデ角度=Sets the orientation angle of the linear gradient blur map (-180 to 180, default: 0).
+参照チャンネル=Select which map channel drives blur radius: Luminance, Alpha, Red, Green, or Blue.
+最大ぼかし半径=Maximum blur radius in pixels at peak map value (range: 0 to 120, default: 24).
+焦点値=Map value (%) that remains sharp: 0% keeps black sharp and blurs white; 50% keeps mid-gray sharp and blurs both near and far.
+マップ反転=Inverts the map values to swap sharp and blurred regions.
+境界にじみ防止=Rejects taps from sharper foreground pixels so crisp edges do not bleed halos into blurred regions.
 
 [動感ブラー@Aul2Box_Blur]
 音声同期ブラー=Audio-driven directional blur
@@ -649,7 +679,7 @@ MotBlurCenter=Grouped Center Pos parameters for Motion Blur.
 領域サイズ固定=Keep canvas size fixed. Blur may be clipped at the edges.
 
 [エッジ保持@Aul2Box_Blur]
-エッジ保持@Aul2Box_Blur=Edge-Aware Blur
+エッジ保持@Aul2Box_Blur=Surface & Edge-Preserve Blur
 種類=Mode
 双辺=Bilateral
 導引=Guided
@@ -709,7 +739,7 @@ Y拡散=Toggles Spread Y on or off for Edge-Aware Blur.
 
 [畳み込み核@Aul2Box_Blur]
 旧対称サンプル=Legacy symmetric taps
-畳み込み核@Aul2Box_Blur=Convolution
+畳み込み核@Aul2Box_Blur=Box Blur & Convolution
 種類=Mode
 鮮鋭3x3=Sharp 3x3
 輪郭3x3=Edge 3x3
@@ -726,7 +756,7 @@ Y拡散=Toggles Spread Y on or off for Edge-Aware Blur.
 絶対値=Abs Value
 リニア光=Linear Light
 元合成=Orig Blend
-独立XY箱=Split XY Box
+独立XY箱=Box Blur (XY)
 箱幅X=Box Width X
 箱高Y=Box Height Y
 非正規化加算=Unnorm Sum
@@ -1540,6 +1570,24 @@ HSV色相=HSV hue
 R倍率=R gain
 G倍率=G gain
 B倍率=B gain
+調色パネル槽(0:なし)=Grading Panel Slot (0: Off)
+パネル適用率=Panel Mix
+Slot 1=Slot 1
+Slot 2=Slot 2
+Slot 3=Slot 3
+Slot 4=Slot 4
+Slot 5=Slot 5
+Slot 6=Slot 6
+Slot 7=Slot 7
+Slot 8=Slot 8
+Slot 9=Slot 9
+Slot 10=Slot 10
+Slot 11=Slot 11
+Slot 12=Slot 12
+Slot 13=Slot 13
+Slot 14=Slot 14
+Slot 15=Slot 15
+Slot 16=Slot 16
 
 [Tips.シネマ調色@Aul2Box_Color]
 effect.name=All-in-one color suite uniting Oklab/AgX/ACES cinema grading, GfxCore HDR post (Kawase bloom, dispersion, 3D LUT), classic RGB/3x4 matrix presets, duotone/HSL, and anisotropic Kuwahara + film grain.
@@ -1638,6 +1686,8 @@ RGB合成=Select RGB Blend for Cinema Grade: Add / Sub / Multiply / Overlay / Sc
 R倍率=255 keeps the original channel strength.
 G倍率=255 keeps the original channel strength.
 B倍率=255 keeps the original channel strength.
+調色パネル槽(0:なし)=Layers the dockable 'Aul2Box Grading Panel' (Slots 1–16 Curves + 3-Way Wheels) on GPU after Cinema Color. Set to 0 to disable.
+パネル適用率=Adjusts the blend strength of the layered 'Aul2Box Grading Panel' slot (range: 0–100, default: 100).
 
 [グラデ地図@Aul2Box_Color]
 配色の送信先（0で無効）=Publish to image slot (0 off)
@@ -2326,6 +2376,25 @@ RGB全=All RGB
 参照レイヤー=Layer
 曲線参照画像=Curve image
 曲線参照レイヤー=Curve layer
+調色パネル槽(0:スライダ)=Grading Panel Slot (0: Sliders)
+スライダ=Sliders
+パネル適用率=Panel Mix
+Slot 1=Slot 1
+Slot 2=Slot 2
+Slot 3=Slot 3
+Slot 4=Slot 4
+Slot 5=Slot 5
+Slot 6=Slot 6
+Slot 7=Slot 7
+Slot 8=Slot 8
+Slot 9=Slot 9
+Slot 10=Slot 10
+Slot 11=Slot 11
+Slot 12=Slot 12
+Slot 13=Slot 13
+Slot 14=Slot 14
+Slot 15=Slot 15
+Slot 16=Slot 16
 
 [Tips.階調カーブ@Aul2Box_Color]
 effect.name=Unified tone curve engine with 5-point monotonic spline, image curves, extended contrast, gamma, metallic invert, and parabolic neon.
@@ -2369,6 +2438,8 @@ effect.name=Unified tone curve engine with 5-point monotonic spline, image curve
 参照レイヤー=Use the raw layer at the current frame, before added effects. Layers start at 1. Self-references are ignored.
 曲線参照画像=Curve image
 曲線参照レイヤー=Use the raw layer at the current frame, before added effects. Layers start at 1. Self-references are ignored.
+調色パネル槽(0:スライダ)=Syncs live on GPU with Slots 1–16 of the dockable 'Aul2Box Grading Panel' (Curves + 3-Way Wheels). Set to 0 (Sliders) for built-in slider modes.
+パネル適用率=Adjusts the blend strength of the 'Aul2Box Grading Panel' slot (range: 0–100, default: 100).
 
 [色域ミキサ@Aul2Box_Color]
 色域ミキサ@Aul2Box_Color=Channel & Hue
@@ -13554,6 +13625,12 @@ Twitch=Twitch
 時間と進行度=Clock and progress
 時間だけ=Internal clock only
 進行度だけ=Progress only
+Slide振幅%=Slide Amount %
+Scale拡大%=Scale Amount %
+Light閃光%=Light Flash %
+Color色収差%=Color Split %
+Blur残像%=Blur Amount %
+バースト閾値%=Burst Threshold %
 
 [Tips.カード折紙@Aul2Box_Motion]
 effect.name=Unifies 3D card flip, accordion fold, slide cut, Twitch impact shake, 3D page turn, and iris shutter in one script.
@@ -13594,6 +13671,12 @@ effect.name=Unifies 3D card flip, accordion fold, slide cut, Twitch impact shake
 裏面画像のレイヤー=Use the raw layer at the current frame, before added effects. Layers start at 1. Self-references are ignored.
 曲線プリセット=Numbers match the existing preset IDs. Preview in the Bézier curve editor.
 緩急の対象=Choose clock only for an already eased progress track. Choose progress only to keep the clock at normal speed. Both is the legacy default.
+Slide振幅%=Controls the seamless mirror-tiled slide displacement weight (%).
+Scale拡大%=Controls the impulse scale/zoom punch weight (%).
+Light閃光%=Controls linear-space exposure highlight bloom flash intensity (%).
+Color色収差%=Controls directional RGB/CMY chromatic split strength (%).
+Blur残像%=Controls 24-tap directional and radial zoom motion blur strength (%).
+バースト閾値%=Higher values produce sparser, punchier thresholded burst impulses.
 
 [展開と立方@Aul2Box_Motion]
 展開と立方@Aul2Box_Motion=Unfold & Cube
@@ -15394,6 +15477,18 @@ BPM参照元=BPM source
 参照レイヤー指定=Specific audio layer
 BPM参照レイヤー=Audio layer
 手動BPM=Manual BPM
+音声から強制自動=Force Auto from Audio
+拍速倍率=Beat Rate Multiplier
+0.25倍=0.25x
+0.5倍=0.5x
+1倍=1x
+2倍=2x
+4倍=4x
+緩急対象=Easing Target
+各波の飛行速度=Per-Wave Flight Speed
+全体の発射時間=Global Emission Time
+発射＋飛行の二重=Dual Emission + Flight
+飛行緩急プリセット=Flight Easing Preset
 
 [Tips.弾幕と追向@Aul2Box_Motion]
 effect.name=Radial wall-bouncing barrage, multi-wave ring bullets, BPM flicker grid, and velocity-aligned auto-heading.
@@ -15436,6 +15531,9 @@ BPM=Auto keeps legacy values other than 128. Reset to 128 for detection or selec
 曲線プリセット=Numbers match the existing preset IDs. Preview in the Bézier curve editor.
 BPM参照元=Detect tempo and beat phase from active audio, then video sound. Pick a layer for multiple sources. Falls back to project BPM without editing the grid.
 BPM参照レイヤー=Follow the audio or video on this timeline layer, numbered from 1.
+拍速倍率=Scales the auto-detected or manual BPM beat rate by 0.25x to 4x.
+緩急対象=Applies easing to each wave's radial flight, global emission timing, or both.
+飛行緩急プリセット=Selects the easing curve preset applied to each wave's flight distance in Dual mode.
 
 [粒子本体@Aul2Box_Particle]
 二方向と極座標格子=Dual emission and polar grid
@@ -20849,6 +20947,14 @@ Twitch抽動=Twitch Glitch
 波の振幅=Wave amplitude
 波長=Wavelength
 波の周期=Wave period
+Twitch方式=Twitch Engine
+AE Twitch (GPU)=AE Twitch (GPU)
+旧Satsuki風=Legacy Satsuki Style
+バースト速度=Burst Speed
+Slide振幅%=Slide Amount %
+Scale拡大%=Scale Amount %
+Light閃光%=Light Flash %
+Blur残像%=Blur Amount %
 
 [Tips.ランダムフィルタ@Aul2Box_Stylize]
 effect.name=Threshold-driven glitch & random trigger suite uniting Random Raster, Random Color Shift, Twitch Jitter, Random Band Warp, Random Flicker & Zoom, and Custom Threshold Filter.
@@ -20953,6 +21059,12 @@ effect.name=Threshold-driven glitch & random trigger suite uniting Random Raster
 波の振幅=Maximum displacement in pixels.
 波長=Length of a wave in pixels.
 波の周期=Seconds per cycle. Negative reverses motion. Zero freezes it.
+Twitch方式=Switch between 24-tap GPU AE Video Copilot-grade Twitch and Legacy Satsuki compatibility mode.
+バースト速度=Controls AE Twitch burst impulse evaluation rate (Hz).
+Slide振幅%=Controls seamless mirror-tiled slide operator weight (%).
+Scale拡大%=Controls impulse scale/zoom operator weight (%).
+Light閃光%=Controls linear-space exposure highlight bloom flash weight (%).
+Blur残像%=Controls 24-tap directional and radial zoom motion blur weight (%).
 
 [油絵筆致@Aul2Box_Stylize]
 油絵筆致@Aul2Box_Stylize=Painterly Oil
@@ -21531,6 +21643,10 @@ Block size variation (%)=Block size variation (%)
 Scatter direction (deg)=Scatter direction (deg)
 Direction bias (%)=Direction bias (%)
 Motion trigger (%)=Motion trigger (%)
+PCG形状=PCG Glitch Shape
+走査帯のみ=Scan Bands Only
+ブロック錯位=2D Macroblocks
+帯＋ブロック混合=Bands + 2D Blocks
 [Tips.デジタル崩壊@Aul2Box_Stylize]
 effect.name=Simulate JPEG bands, block shifts and dropout. Try 190 corruptions, seed 0 and quality 75. Files are unchanged.
 方式=Simulate JPEG bands, block shifts and dropout. Try 190 corruptions, seed 0 and quality 75. Files are unchanged.
@@ -21603,6 +21719,7 @@ Mirror source=Reflect motion from the selected side onto the opposite side.
 Offset threshold=Ignore measured motion below this threshold. Generated waves are unaffected.
 Motion layer (0 background)=Use 0 for the composited background or choose a different layer. Only its motion is transferred.
 連動信号=Detects audio automatically without an Audio Bus. Downbeats and bars assume four beats per bar. Pitch uses the current mix.
+PCG形状=Choose horizontal scan bands, multi-scale 2D rectangular block displacement, or a hybrid of both.
 
 [VHSテープ@Aul2Box_Stylize]
 VHSテープ@Aul2Box_Stylize=VHS & LED Retro
@@ -27462,7 +27579,7 @@ XY交互=XY Alternate
 退場回転=Exit Rot
 退場倍率=Exit Scale
 補間式=Easing
-二階バネ=2nd Spring
+二階バネ=2nd-Order Spring
 直線=Linear
 二乗入=Quad In
 二乗出=Quad Out
@@ -27785,6 +27902,51 @@ BPM拍動=BPM pulse
 旧式の文字切替=Classic glyph timing
 原文の文字間隔=Source letter spacing
 四隅の開始番号=First corner number
+待機・飛来距離・角=Wait / Fly Dist / Angle
+回転軸XYZ=Spin Axes XYZ
+乱数詳細設定=Random Details
+初期位置XYZ=Initial Pos XYZ
+初期回転XYZ=Initial Rot XYZ
+退場位置XYZ=Exit Pos XYZ
+退場回転XYZ=Exit Rot XYZ
+順初位置XYZ=Order Init Pos XYZ
+順初回転XYZ=Order Init Rot XYZ
+遅延数値ABC=Delay Values ABC
+ビートバネ設定=Beat Spring (f/z/r)
+93影響場・複合ウェイト=93 Spatial Field & Blend
+影響場モード=Field Mode
+オフ（時序のみ）=Off (Sequence Only)
+時序×影響場（乗算）=Sequence × Field (Multiply)
+時序＋影響場（加算）=Sequence + Field (Add)
+影響場のみ=Field Only
+場形状=Field Shape
+球面波紋=Sphere Ripple
+点・線・平面=Point / Line / Segment
+3Dカールノイズ=3D Curl Noise
+円環焦点=Ring Focus
+カメラ焦点=Camera Focus DOF
+音声ビート=Audio Beat
+場半径=Field Radius
+減衰幅=Falloff Width
+場強度=Field Strength
+場座標=Field 3D Anchor
+場緩急=Field Easing
+元のまま=Linear (Raw)
+OutExpo=OutExpo
+OutBack=OutBack
+InOutCubic=InOutCubic
+ElasticOut=ElasticOut
+BounceOut=BounceOut
+場変位X=Field Offset X
+場変位Y=Field Offset Y
+場変位Z=Field Offset Z
+場変位XYZ=Field Offset XYZ
+場回転Z=Field Rotate Z
+場拡縮%=Field Scale %
+場透明%=Field Alpha %
+場カラー連動=Field Oklab Tint
+場ターゲット色=Field Target Color
+場反転=Invert Field
 
 [Tips.文字アニメーション@Aul2Box_Text]
 行の散開設定=Enter X and Y range (%), spin rate, enable rotation (0 or 1), then scale variation (%).
@@ -27991,6 +28153,33 @@ BPM参照レイヤー=Follow the audio or video on this timeline layer, numbered
 旧式の文字切替=Cycle through the source text. Enable glyph replacement to combine the hiding and substitution steps from A and B.
 原文の文字間隔=Adjust the spacing between cycled source characters.
 四隅の開始番号=First corner number
+待機・飛来距離・角=Array {waitSec, flyDistance, flyAngle} for spin-stop entrance.
+回転軸XYZ=Array {rotX, rotY, rotZ} (0/1) enabling spin-stop axes.
+乱数詳細設定=Array {speed3D, stepSec, depthRotPct, alphaRandPct} for random placement.
+初期位置XYZ=Array {X, Y, Z} initial offset for custom interpolation.
+初期回転XYZ=Array {RX, RY, RZ} initial rotation for custom interpolation.
+退場位置XYZ=Array {X, Y, Z} exit offset when separate exit is enabled.
+退場回転XYZ=Array {RX, RY, RZ} exit rotation when separate exit is enabled.
+順初位置XYZ=Array {X, Y, Z} starting offset for custom sequence order.
+順初回転XYZ=Array {RX, RY, RZ} starting rotation for custom sequence order.
+遅延数値ABC=Array {valA, valB, valC} broadcast per character with delay.
+ビートバネ設定=Second-order spring {freq, damping, response} for text beat.
+影響場モード=Choose how Satsuki timing and the 93 spatial influence field combine: Off, Multiply, Add, or Field Only.
+場形状=Select the 93 influence field shape: Sphere Ripple, Point/Line, 3D Curl Noise, Ring Focus, Camera DOF, or Audio Beat.
+場半径=Effective radius (px) or noise spatial scale of the influence field (range: 10 to 4000, default: 280).
+減衰幅=Smooth falloff transition width of the influence field (range: 1 to 2000, default: 140).
+場強度=Overall field intensity multiplier (%); negative values reverse displacement (range: -300 to 300, default: 100).
+場座標=3D field anchor coordinates {Ax, Ay, Az, Bx, By, Bz}, draggable interactively in the preview.
+場緩急=Transfer easing curve or 2nd-order spring applied to the combined field weight.
+場変位X=Horizontal X displacement (px) driven by the field weight (range: -1500 to 1500, default: 0).
+場変位Y=Vertical Y displacement (px) driven by the field weight (range: -1500 to 1500, default: -120).
+場変位Z=Depth Z displacement (px) driven by the field weight (range: -1500 to 1500, default: 0).
+場回転Z=Z-axis rotation (deg) driven by the field weight (range: -720 to 720, default: 0).
+場拡縮%=Scale delta (%) driven by the field weight (range: -100 to 300, default: 0).
+場透明%=Opacity delta (%) driven by the field weight; negative values fade out (range: -100 to 100, default: 0).
+場カラー連動=Smoothly tints each glyph toward the target color in Oklab space based on the field weight.
+場ターゲット色=Target color reached at full field weight when Field Oklab Tint is enabled.
+場反転=Inverts the spatial field weight (w → 1 - w).
 
 [ベジェ曲線エディタ@Aul2Box_Spline]
 ベジェ曲線エディタ@Aul2Box_Spline=Bézier Curve Editor
@@ -31951,6 +32140,10 @@ Block size variation (%)=Block size variation (%)
 Scatter direction (deg)=Scatter direction (deg)
 Direction bias (%)=Direction bias (%)
 Motion trigger (%)=Motion trigger (%)
+PCG形状=PCG Glitch Shape
+走査帯のみ=Scan Bands Only
+ブロック錯位=2D Macroblocks
+帯＋ブロック混合=Bands + 2D Blocks
 [Tips.信号グリッチ@Aul2Box_Stylize]
 effect.name=Switch types to show their controls. Settings for other types are retained.
 効果の種類=Switch types to show their controls. Settings for other types are retained.
@@ -32089,6 +32282,7 @@ VHSテープ・緩急Y2=X sets time. Y sets progress and may overshoot the 0–1
 隙間補正=Adjusts Gap Fix for Pixel Sort Cell (range: 0 to 50, default: 0).
 背景原画=Toggles Source BG on or off for Pixel Sort Cell.
 ピクセル整列・シード=Adjusts Seed for Pixel Sort Cell (range: 0 to 9999, default: 1).
+PCG形状=Choose horizontal scan bands, multi-scale 2D rectangular block displacement, or a hybrid of both.
 
 [アートスタイル@Aul2Box_Stylize]
 アートスタイル@Aul2Box_Stylize=Art Styles
@@ -32823,6 +33017,12 @@ effect.name=Extracts frame-to-frame motion deltas via perceptual, RGB, luma, or 
 青=Blue
 マップ反転=Invert map
 マップを表示=Show map
+出力方式=Output Mode
+標準スリット置換=Standard Slit Displace
+残像トレイル合成=Echo Trail Composite
+RGB時間色収差=RGB Time Chromatic
+残像減衰=Trail Decay
+RGB時間差=RGB Time Offset
 
 [Tips.時間置換@Aul2Box_Motion]
 effect.name=Apply to a video object. Black selects the earliest frame and white the latest. The current frame keeps input effects. Other frames use the source video playback curve.
@@ -32837,6 +33037,9 @@ effect.name=Apply to a video object. Black selects the earliest frame and white 
 参照成分=Choose the current image, file, other layer, shared slot or a gradient to control each pixel's time.
 マップ反転=Apply to a video object. Black selects the earliest frame and white the latest. The current frame keeps input effects. Other frames use the source video playback curve.
 マップを表示=Show the grayscale time map. Turn off to see the displaced video.
+出力方式=Choose standard slit displacement, multi-frame echo trail, or RGB chromatic time offset. Works on non-video layers via ring history and transform fallback.
+残像減衰=Controls exponential decay rate (%) across trail frames in Echo Trail mode.
+RGB時間差=Frame offset separating R and B channels from G in RGB Time Chromatic mode.
 
 [残像遅延@Aul2Box_Motion]
 残像遅延@Aul2Box_Motion=Trails and Per-Object Delay
@@ -33445,13 +33648,13 @@ Aul2Box\切替演出=Aul2Box\Transitions
 音リアクト@Aul2Box_Audio=Audio React
 音声バス@Aul2Box_Audio=Audio Bus
 画像波形@Aul2Box_Audio=Image Waveform
-抗閃光発光@Aul2Box_Blur=AntiFlicker Glow
-CAS鮮鋭化@Aul2Box_Blur=CAS Sharpen
+抗閃光発光@Aul2Box_Blur=Advanced Glow (Bloom)
+CAS鮮鋭化@Aul2Box_Blur=Smart Sharpen (CAS)
 光条星芒@Aul2Box_Blur=Star Glint
-レンズボケ@Aul2Box_Blur=Lens Bokeh
+レンズボケ@Aul2Box_Blur=Gaussian & Lens Blur
 動感ブラー@Aul2Box_Blur=Motion Blur
-エッジ保持@Aul2Box_Blur=Edge-Aware Blur
-畳み込み核@Aul2Box_Blur=Convolution
+エッジ保持@Aul2Box_Blur=Surface & Edge-Preserve Blur
+畳み込み核@Aul2Box_Blur=Box Blur & Convolution
 領域内処理@Aul2Box_Blur=Region Blur/Mos
 螺旋カメラ@Aul2Box_Camera=Helix Camera
 カメラ揺れ@Aul2Box_Camera=Camera Shake

@@ -4,6 +4,9 @@
 --require:2003500
 --filter
 --select@cc_preset:方式=0,シネマAgX調色=0,GfxCore映画ポスト=1,定番RGB・色調=2,単色・デュオトーン=3,油彩クワハラ・粒子=4
+--select@cc_dock_slot:調色パネル槽(0:なし)=0,なし=0,Slot 1=1,Slot 2=2,Slot 3=3,Slot 4=4,Slot 5=5,Slot 6=6,Slot 7=7,Slot 8=8,Slot 9=9,Slot 10=10,Slot 11=11,Slot 12=12,Slot 13=13,Slot 14=14,Slot 15=15,Slot 16=16
+--track@cc_dock_mix:パネル適用率,0,100,100,0.5
+--hide@cc_dock_mix:cc_dock_slot==0
 --group@grp_agx:シネマ調色,true
 --hide@grp_agx:cc_preset~=0
 --track@exposure_ev:露出EV,-5,5,0,0.05
@@ -1108,12 +1111,90 @@ float4 ps_cinema_film_grain(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV
     return float4(safe_fg(pre.r, 0.0f, 65000.0f), safe_fg(pre.g, 0.0f, 65000.0f), safe_fg(pre.b, 0.0f, 65000.0f), oa);
 }
 ]]
+--[[pixelshader@ps_cc_dock_grade:
+Texture2D src : register(t0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float mixAmt;
+    float pad0;
+    float liftR;  float liftG;  float liftB;  float liftY;
+    float gamR;   float gamG;   float gamB;   float gamY;
+    float gainR;  float gainG;  float gainB;  float gainY;
+    float contrast; float sat;  float tempShift; float tintShift;
+    float4 lutR[64];
+    float4 lutG[64];
+    float4 lutB[64];
+};
+
+float safe_dg(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float eval_dg_lut256(float4 arr[64], float x) {
+    float fx = saturate(x) * 255.0f;
+    uint i0 = min((uint)floor(fx), 254u);
+    uint i1 = i0 + 1u;
+    float f = fx - (float)i0;
+    float4 v0 = arr[i0 >> 2u];
+    float4 v1 = arr[i1 >> 2u];
+    uint c0 = i0 & 3u;
+    uint c1 = i1 & 3u;
+    float y0 = (c0 == 0u) ? v0.x : ((c0 == 1u) ? v0.y : ((c0 == 2u) ? v0.z : v0.w));
+    float y1 = (c1 == 0u) ? v1.x : ((c1 == 1u) ? v1.y : ((c1 == 2u) ? v1.z : v1.w));
+    return saturate(lerp(y0, y1, f));
+}
+
+float4 ps_cc_dock_grade(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+    float4 c = src.Load(int3(ip, 0));
+    float oa = safe_dg(c.a, 0.0f, 1.0f);
+    if (oa < 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    float3 orig = max(c.rgb / max(oa, 1e-5f), 0.0f);
+    float3 col = saturate(orig);
+
+    if (abs(tempShift) > 1e-5f || abs(tintShift) > 1e-5f) {
+        float3 wb = max(float3(1.0f + tempShift * 0.24f, 1.0f + tintShift * 0.18f, 1.0f - tempShift * 0.24f), 0.10f);
+        float wbLum = max(dot(wb, float3(0.2126f, 0.7152f, 0.0722f)), 0.10f);
+        col = saturate(col * (wb / wbLum));
+    }
+
+    float3 liftOff = float3(liftR, liftG, liftB) * 0.35f + liftY * 0.25f;
+    float3 gainMul = max(1.0f + float3(gainR, gainG, gainB) * 0.65f + gainY * 0.50f, 0.05f);
+    float3 gamPow  = clamp(exp2(-(float3(gamR, gamG, gamB) * 0.75f + gamY * 0.65f)), 0.25f, 4.0f);
+    col = saturate((col + liftOff * (1.0f - col)) * gainMul);
+    col = saturate(pow(max(col, 1e-6f), gamPow));
+
+    if (abs(contrast) > 1e-5f) {
+        float conScale = exp2(contrast * 1.15f);
+        col = saturate((col - 0.5f) * conScale + 0.5f);
+    }
+
+    if (abs(sat) > 1e-5f) {
+        float satMul = max(0.0f, 1.0f + sat);
+        float lum = dot(col, float3(0.2126f, 0.7152f, 0.0722f));
+        col = saturate(lerp(float3(lum, lum, lum), col, satMul));
+    }
+
+    col = float3(eval_dg_lut256(lutR, col.r), eval_dg_lut256(lutG, col.g), eval_dg_lut256(lutB, col.b));
+
+    float3 outRgb = lerp(orig, col, saturate(mixAmt));
+    float3 pre = clamp(outRgb, 0.0f, 65000.0f) * oa;
+    return float4(safe_dg(pre.r, 0.0f, 65000.0f), safe_dg(pre.g, 0.0f, 65000.0f), safe_dg(pre.b, 0.0f, 65000.0f), oa);
+}
+]]
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
 local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+local _ablast_real = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+local _ablast = _ablast_real
+local _cc_dither_final = true
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_frame = obj.frame
 if ease_mode and ease_mode ~= 0 and cc_preset == 4 and grn_anim ~= 0 then
@@ -1417,7 +1498,7 @@ local function run_preset_gfxcore_post(w, h)
     end
     if fx_en_dither and fx_en_dither ~= 0 and type(G.dither_bluenoise) == "function" then
         pcall(G.dither_bluenoise, "object", "object", {
-            w = w, h = h, final_write = true, bits = 8.0, mode = 0, strength = 0.75, frame = safe_int(obj.frame, 0, 1e7, 0)
+            w = w, h = h, final_write = _cc_dither_final, bits = 8.0, mode = 0, strength = 0.75, frame = safe_int(obj.frame, 0, 1e7, 0)
         })
     end
 end
@@ -1557,13 +1638,68 @@ local function run_preset_kuwahara_grain(w, h)
 
     if grn_dither and grn_dither ~= 0 and G and type(G.dither_bluenoise) == "function" then
         pcall(G.dither_bluenoise, "object", "object", {
-            w = w, h = h, final_write = true, bits = 8.0, mode = 0, strength = 0.75, frame = safe_int(obj.frame, 0, 1e7, 0)
+            w = w, h = h, final_write = _cc_dither_final, bits = 8.0, mode = 0, strength = 0.75, frame = safe_int(obj.frame, 0, 1e7, 0)
         })
     end
 end
 
+local function fetch_cc_dock_grade(slot)
+    local mod = nil
+    if _abgpu and _abgpu.render and type(_abgpu.render.module) == "function" then
+        mod = _abgpu.render.module(obj, "colorio")
+    end
+    if not mod and type(obj.module) == "function" then
+        local ok_m, m = pcall(obj.module, "ColorIO")
+        if ok_m and type(m) == "table" then mod = m end
+    end
+    if not mod or type(mod.get_grade_slot) ~= "function" then return nil end
+
+    local cache = _G._AUL2_GRADE_SLOT_CACHE
+    if type(cache) ~= "table" then
+        cache = {}
+        _G._AUL2_GRADE_SLOT_CACHE = cache
+    end
+    local entry = cache[slot]
+    local ver = nil
+    if type(mod.get_grade_version) == "function" then
+        local ok_v, v = pcall(mod.get_grade_version, slot)
+        if ok_v and type(v) == "number" then ver = v end
+    end
+    if entry and ver and entry.ver == ver and entry.cb_cc then
+        return entry
+    end
+    local ok_s, st, lr, lg, lb = pcall(mod.get_grade_slot, slot)
+    if not ok_s or type(st) ~= "table" or type(lr) ~= "table" or type(lg) ~= "table" or type(lb) ~= "table" then
+        return nil
+    end
+    local cb = {
+        0.0, 0.0, 1.0, 0.0,
+        safe_num(st.lift_r, -2.0, 2.0, 0.0), safe_num(st.lift_g, -2.0, 2.0, 0.0), safe_num(st.lift_b, -2.0, 2.0, 0.0), safe_num(st.lift_y, -1.0, 1.0, 0.0),
+        safe_num(st.gamma_r, -2.0, 2.0, 0.0), safe_num(st.gamma_g, -2.0, 2.0, 0.0), safe_num(st.gamma_b, -2.0, 2.0, 0.0), safe_num(st.gamma_y, -1.0, 1.0, 0.0),
+        safe_num(st.gain_r, -2.0, 2.0, 0.0), safe_num(st.gain_g, -2.0, 2.0, 0.0), safe_num(st.gain_b, -2.0, 2.0, 0.0), safe_num(st.gain_y, -1.0, 1.0, 0.0),
+        safe_num(st.contrast, -1.0, 1.0, 0.0), safe_num(st.sat, -1.0, 1.0, 0.0), safe_num(st.temp, -1.0, 1.0, 0.0), safe_num(st.tint, -1.0, 1.0, 0.0)
+    }
+    for i = 1, 256 do cb[#cb + 1] = safe_num(lr[i], 0.0, 1.0, (i - 1) / 255.0) end
+    for i = 1, 256 do cb[#cb + 1] = safe_num(lg[i], 0.0, 1.0, (i - 1) / 255.0) end
+    for i = 1, 256 do cb[#cb + 1] = safe_num(lb[i], 0.0, 1.0, (i - 1) / 255.0) end
+    entry = entry or {}
+    entry.ver = ver or st.version or 0
+    entry.st = st
+    entry.cb_cc = cb
+    cache[slot] = entry
+    return entry
+end
+
 local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local dock_slot = safe_int(cc_dock_slot, 0, 16, 0)
+local dock_mix  = safe_num(cc_dock_mix, 0.0, 100.0, 100.0) * 0.01
+local dock_ent  = (dock_slot >= 1 and dock_mix > 1e-4) and fetch_cc_dock_grade(dock_slot) or nil
+if dock_ent then
+    _ablast = _abpx
+    _cc_dither_final = false
+end
 
 local preset = safe_int(cc_preset, 0, 4, 0)
 if preset == 0 then
@@ -1576,6 +1712,18 @@ elseif preset == 3 then
     run_preset_duotone(w, h)
 else
     run_preset_kuwahara_grain(w, h)
+end
+
+if dock_ent then
+    local dw, dh = obj.w, obj.h
+    if dw and dh and dw > 0 and dh > 0 then
+        local cb = dock_ent.cb_cc
+        cb[1] = dw
+        cb[2] = dh
+        cb[3] = dock_mix
+        cb[4] = 0.0
+        _ablast_real(obj, "ps_cc_dock_grade", "object", "object", cb, "copy", "dot")
+    end
 end
 
 @グラデ地図
@@ -5334,11 +5482,14 @@ _ablast(obj,"halation_local_ps", "object", "object", {
 }, "copy", "clamp")
 
 @階調カーブ
---information:Aul2Box Color: 5点単調スプライン曲線・画像曲線・拡張対比・数値ガンマ・メタル反転・放物ネオン v4.0
+--information:Aul2Box Color: 5点単調スプライン曲線・調色パネル連動・画像曲線・拡張対比・数値ガンマ・メタル反転・放物ネオン v4.1
 --label:Aul2Box\色調補正
 --require:2003500
 --filter
 --select@tc_mode:方式=0,曲線調整=0,画像曲線=1,拡張対比=2,数値ガンマ=3,メタル=4,放物ネオン=5
+--select@tc_dock_slot:調色パネル槽(0:スライダ)=0,スライダ=0,Slot 1=1,Slot 2=2,Slot 3=3,Slot 4=4,Slot 5=5,Slot 6=6,Slot 7=7,Slot 8=8,Slot 9=9,Slot 10=10,Slot 11=11,Slot 12=12,Slot 13=13,Slot 14=14,Slot 15=15,Slot 16=16
+--track@tc_dock_mix:パネル適用率,0,100,100,0.5
+--hide@tc_dock_mix:tc_dock_slot==0
 --track@tc_mix:適用率,0,100,100,0.5
 --check@tc_hud:曲線表示,0
 --group@grp_crv:曲線設定,true
@@ -5689,6 +5840,112 @@ float4 ps_tone_curve_suite(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
     return float4(safe_f(pre.r, 0.0f, 65000.0f), safe_f(pre.g, 0.0f, 65000.0f), safe_f(pre.b, 0.0f, 65000.0f), safe_f(outA, 0.0f, 1.0f));
 }
 ]]
+--[[pixelshader@ps_tc_dock_grade:
+Texture2D src : register(t0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float mixAmt;
+    float showHud;
+    float liftR;  float liftG;  float liftB;  float liftY;
+    float gamR;   float gamG;   float gamB;   float gamY;
+    float gainR;  float gainG;  float gainB;  float gainY;
+    float contrast; float sat;  float tempShift; float tintShift;
+    float4 lutR[64];
+    float4 lutG[64];
+    float4 lutB[64];
+};
+
+float safe_tdg(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float eval_tdg_lut256(float4 arr[64], float x) {
+    float fx = saturate(x) * 255.0f;
+    uint i0 = min((uint)floor(fx), 254u);
+    uint i1 = i0 + 1u;
+    float f = fx - (float)i0;
+    float4 v0 = arr[i0 >> 2u];
+    float4 v1 = arr[i1 >> 2u];
+    uint c0 = i0 & 3u;
+    uint c1 = i1 & 3u;
+    float y0 = (c0 == 0u) ? v0.x : ((c0 == 1u) ? v0.y : ((c0 == 2u) ? v0.z : v0.w));
+    float y1 = (c1 == 0u) ? v1.x : ((c1 == 1u) ? v1.y : ((c1 == 2u) ? v1.z : v1.w));
+    return saturate(lerp(y0, y1, f));
+}
+
+float4 ps_tc_dock_grade(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+    float4 c = src.Load(int3(ip, 0));
+    float oa = safe_tdg(c.a, 0.0f, 1.0f);
+
+    float3 orig = (oa > 1e-5f) ? max(c.rgb / max(oa, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+    float3 col = saturate(orig);
+
+    if (oa > 1e-5f) {
+        if (abs(tempShift) > 1e-5f || abs(tintShift) > 1e-5f) {
+            float3 wb = max(float3(1.0f + tempShift * 0.24f, 1.0f + tintShift * 0.18f, 1.0f - tempShift * 0.24f), 0.10f);
+            float wbLum = max(dot(wb, float3(0.2126f, 0.7152f, 0.0722f)), 0.10f);
+            col = saturate(col * (wb / wbLum));
+        }
+
+        float3 liftOff = float3(liftR, liftG, liftB) * 0.35f + liftY * 0.25f;
+        float3 gainMul = max(1.0f + float3(gainR, gainG, gainB) * 0.65f + gainY * 0.50f, 0.05f);
+        float3 gamPow  = clamp(exp2(-(float3(gamR, gamG, gamB) * 0.75f + gamY * 0.65f)), 0.25f, 4.0f);
+        col = saturate((col + liftOff * (1.0f - col)) * gainMul);
+        col = saturate(pow(max(col, 1e-6f), gamPow));
+
+        if (abs(contrast) > 1e-5f) {
+            float conScale = exp2(contrast * 1.15f);
+            col = saturate((col - 0.5f) * conScale + 0.5f);
+        }
+
+        if (abs(sat) > 1e-5f) {
+            float satMul = max(0.0f, 1.0f + sat);
+            float lum = dot(col, float3(0.2126f, 0.7152f, 0.0722f));
+            col = saturate(lerp(float3(lum, lum, lum), col, satMul));
+        }
+
+        col = float3(eval_tdg_lut256(lutR, col.r), eval_tdg_lut256(lutG, col.g), eval_tdg_lut256(lutB, col.b));
+    }
+
+    float3 outRgb = lerp(orig, col, saturate(mixAmt));
+    float outA = oa;
+
+    if (showHud > 0.5f) {
+        float boxSz = clamp(min(width, height) * 0.28f, 64.0f, 220.0f);
+        float2 boxOrg = float2(width - boxSz - 16.0f, height - boxSz - 16.0f);
+        float2 rel = (pos.xy - boxOrg) / max(boxSz, 1.0f);
+        if (rel.x >= 0.0f && rel.x <= 1.0f && rel.y >= 0.0f && rel.y <= 1.0f) {
+            float gx = rel.x;
+            float gy = 1.0f - rel.y;
+            float3 hudBg = float3(0.06f, 0.08f, 0.12f);
+            float grid = (abs(frac(gx * 4.0f) - 0.5f) > 0.47f || abs(frac(gy * 4.0f) - 0.5f) > 0.47f) ? 0.20f : 0.0f;
+            float diag = (abs(gy - gx) < 0.012f) ? 0.25f : 0.0f;
+            float border = (rel.x < 0.015f || rel.x > 0.985f || rel.y < 0.015f || rel.y > 0.985f) ? 0.7f : 0.0f;
+            float3 hCol = hudBg + grid + diag;
+            float cyR = eval_tdg_lut256(lutR, gx);
+            float cyG = eval_tdg_lut256(lutG, gx);
+            float cyB = eval_tdg_lut256(lutB, gx);
+            float cR = 1.0f - smoothstep(0.010f, 0.022f, abs(gy - cyR));
+            float cG = 1.0f - smoothstep(0.010f, 0.022f, abs(gy - cyG));
+            float cB = 1.0f - smoothstep(0.010f, 0.022f, abs(gy - cyB));
+            hCol = lerp(hCol, float3(1.0f, 0.30f, 0.30f), cR * 0.85f);
+            hCol = lerp(hCol, float3(0.30f, 1.0f, 0.40f), cG * 0.85f);
+            hCol = lerp(hCol, float3(0.35f, 0.65f, 1.0f), cB * 0.85f);
+            hCol = lerp(hCol, float3(0.75f, 0.80f, 0.90f), border);
+            outRgb = lerp(outRgb, hCol, 0.85f);
+            outA = max(outA, 0.88f);
+        }
+    }
+
+    float3 pre = clamp(outRgb, 0.0f, 65000.0f) * outA;
+    return float4(safe_tdg(pre.r, 0.0f, 65000.0f), safe_tdg(pre.g, 0.0f, 65000.0f), safe_tdg(pre.b, 0.0f, 65000.0f), safe_tdg(outA, 0.0f, 1.0f));
+}
+]]
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
@@ -5772,6 +6029,61 @@ local mode = safe_int(tc_mode, 0, 5, 0)
 local mix_v = safe_num(tc_mix, 0.0, 100.0, 100.0) * 0.01
 local is_saving = (type(obj.getinfo) == "function") and (obj.getinfo("saving") == true) or false
 local hud_f = (not is_saving and tc_hud and tc_hud ~= 0) and 1.0 or 0.0
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+
+local dock_slot = safe_int(tc_dock_slot, 0, 16, 0)
+if dock_slot >= 1 then
+    local mod = nil
+    if _abgpu and _abgpu.render and type(_abgpu.render.module) == "function" then
+        mod = _abgpu.render.module(obj, "colorio")
+    end
+    if not mod and type(obj.module) == "function" then
+        local ok_m, m = pcall(obj.module, "ColorIO")
+        if ok_m and type(m) == "table" then mod = m end
+    end
+    if mod and type(mod.get_grade_slot) == "function" then
+        local cache = _G._AUL2_GRADE_SLOT_CACHE
+        if type(cache) ~= "table" then
+            cache = {}
+            _G._AUL2_GRADE_SLOT_CACHE = cache
+        end
+        local entry = cache[dock_slot]
+        local ver = nil
+        if type(mod.get_grade_version) == "function" then
+            local ok_v, v = pcall(mod.get_grade_version, dock_slot)
+            if ok_v and type(v) == "number" then ver = v end
+        end
+        local cb = (entry and ver and entry.ver == ver and entry.cb_tc) or nil
+        if not cb then
+            local ok_s, st, lr, lg, lb = pcall(mod.get_grade_slot, dock_slot)
+            if ok_s and type(st) == "table" and type(lr) == "table" and type(lg) == "table" and type(lb) == "table" then
+                cb = {
+                    w, h, 1.0, hud_f,
+                    safe_num(st.lift_r, -2.0, 2.0, 0.0), safe_num(st.lift_g, -2.0, 2.0, 0.0), safe_num(st.lift_b, -2.0, 2.0, 0.0), safe_num(st.lift_y, -1.0, 1.0, 0.0),
+                    safe_num(st.gamma_r, -2.0, 2.0, 0.0), safe_num(st.gamma_g, -2.0, 2.0, 0.0), safe_num(st.gamma_b, -2.0, 2.0, 0.0), safe_num(st.gamma_y, -1.0, 1.0, 0.0),
+                    safe_num(st.gain_r, -2.0, 2.0, 0.0), safe_num(st.gain_g, -2.0, 2.0, 0.0), safe_num(st.gain_b, -2.0, 2.0, 0.0), safe_num(st.gain_y, -1.0, 1.0, 0.0),
+                    safe_num(st.contrast, -1.0, 1.0, 0.0), safe_num(st.sat, -1.0, 1.0, 0.0), safe_num(st.temp, -1.0, 1.0, 0.0), safe_num(st.tint, -1.0, 1.0, 0.0)
+                }
+                for i = 1, 256 do cb[#cb + 1] = safe_num(lr[i], 0.0, 1.0, (i - 1) / 255.0) end
+                for i = 1, 256 do cb[#cb + 1] = safe_num(lg[i], 0.0, 1.0, (i - 1) / 255.0) end
+                for i = 1, 256 do cb[#cb + 1] = safe_num(lb[i], 0.0, 1.0, (i - 1) / 255.0) end
+                entry = entry or {}
+                entry.ver = ver or st.version or 0
+                entry.st = st
+                entry.cb_tc = cb
+                cache[dock_slot] = entry
+            end
+        end
+        if cb then
+            cb[1] = w
+            cb[2] = h
+            cb[3] = safe_num(tc_dock_mix, 0.0, 100.0, 100.0) * 0.01 * mix_v
+            cb[4] = hud_f
+            _ablast(obj, "ps_tc_dock_grade", "object", "object", cb, "copy", "dot")
+            return
+        end
+    end
+end
 
 local lut = build_pchip_lut64(
     safe_num(tc_y0, 0.0, 100.0, 0.0) * 0.01,
@@ -5837,7 +6149,6 @@ local cb = {
 for i = 1, 64 do
     cb[#cb + 1] = lut[i]
 end
-local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 _ablast(obj,"ps_tone_curve_suite", "object", { "object", ref_buf }, cb, "copy", "clamp")
 
 @色域ミキサ

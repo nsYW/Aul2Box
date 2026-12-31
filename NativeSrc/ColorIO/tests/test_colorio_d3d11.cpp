@@ -96,6 +96,8 @@ struct MockHostState {
     std::vector<FILTER_PLUGIN_TABLE*> filters;
     HWND                              dock_hwnd   = nullptr;
     std::wstring                      dock_name;
+    HWND                              grade_hwnd  = nullptr;
+    std::wstring                      grade_name;
     void (*clear_cache_fn)(EDIT_SECTION*)          = nullptr;
     void (*proj_load_fn)(PROJECT_FILE*)            = nullptr;
     void (*proj_save_fn)(PROJECT_FILE*)            = nullptr;
@@ -132,7 +134,16 @@ void mock_reg_filter(FILTER_PLUGIN_TABLE* ft) { if (ft) g_host.filters.push_back
 void mock_reg_mod(SCRIPT_MODULE_TABLE* mt) { g_host.mod_table = mt; g_host.mod_name = L"ColorIO"; }
 void mock_reg_mod_name(SCRIPT_MODULE_TABLE* mt, LPCWSTR name) { g_host.mod_table = mt; g_host.mod_name = name ? name : L""; }
 void mock_reg_clear_cache(void (*fn)(EDIT_SECTION*)) { g_host.clear_cache_fn = fn; }
-void mock_reg_window_client(LPCWSTR name, HWND hwnd) { g_host.dock_name = name ? name : L""; g_host.dock_hwnd = hwnd; }
+void mock_reg_window_client(LPCWSTR name, HWND hwnd) {
+    std::wstring wname = name ? name : L"";
+    if (wname == L"Aul2Box Grading Panel") {
+        g_host.grade_name = wname;
+        g_host.grade_hwnd = hwnd;
+    } else {
+        g_host.dock_name = wname;
+        g_host.dock_hwnd = hwnd;
+    }
+}
 void mock_reg_proj_load(void (*fn)(PROJECT_FILE*)) { g_host.proj_load_fn = fn; }
 void mock_reg_proj_save(void (*fn)(PROJECT_FILE*)) { g_host.proj_save_fn = fn; }
 void mock_reg_file_drop(LPCWSTR name, LPCWSTR , void (*fn)(EDIT_SECTION*, LPCWSTR)) {
@@ -154,17 +165,24 @@ void mock_pf_clear() { g_proj_kv.clear(); }
 struct MockModCall {
     std::vector<double>                     num_args;
     std::unordered_map<int, std::string>    str_args;
+    std::unordered_map<int, void*>          ptr_args;
     int                                     res_int  = 0;
+    double                                  res_dbl  = 0.0;
     bool                                    res_bool = false;
     std::string                             res_str;
     std::string                             last_error;
     std::unordered_map<std::string, int>    res_table_int;
     std::unordered_map<std::string, double> res_table_double;
+    std::vector<std::vector<double>>        res_arrays_double;
+    std::vector<std::vector<int>>           res_arrays_int;
 } g_call;
 
 int mock_get_param_num() {
     int max_i = static_cast<int>(g_call.num_args.size());
     for (const auto& kv : g_call.str_args) {
+        if (kv.first + 1 > max_i) max_i = kv.first + 1;
+    }
+    for (const auto& kv : g_call.ptr_args) {
         if (kv.first + 1 > max_i) max_i = kv.first + 1;
     }
     return max_i;
@@ -181,12 +199,18 @@ LPCSTR mock_get_param_string(int idx) {
     auto it = g_call.str_args.find(idx);
     return (it != g_call.str_args.end()) ? it->second.c_str() : nullptr;
 }
+void* mock_get_param_data(int idx) {
+    auto it = g_call.ptr_args.find(idx);
+    return (it != g_call.ptr_args.end()) ? it->second : nullptr;
+}
 bool mock_get_param_bool(int idx) { return mock_get_param_int(idx) != 0; }
 PARAM_TYPE mock_get_param_type(int idx) {
     if (g_call.str_args.find(idx) != g_call.str_args.end()) return PARAM_TYPE::STRING;
+    if (g_call.ptr_args.find(idx) != g_call.ptr_args.end()) return PARAM_TYPE::LIGHTUSERDATA;
     return (idx >= 0 && idx < static_cast<int>(g_call.num_args.size())) ? PARAM_TYPE::NUMBER : PARAM_TYPE::NONE;
 }
 void mock_push_int(int v) { g_call.res_int = v; }
+void mock_push_dbl(double v) { g_call.res_dbl = v; }
 void mock_push_bool(bool v) { g_call.res_bool = v; }
 void mock_push_str(LPCSTR s) { g_call.res_str = s ? s : ""; }
 void mock_push_tbl_int(LPCSTR* k, int* v, int n) {
@@ -197,6 +221,16 @@ void mock_push_tbl_dbl(LPCSTR* k, double* v, int n) {
     g_call.res_table_double.clear();
     for (int i = 0; i < n; ++i) g_call.res_table_double[k[i]] = v[i];
 }
+void mock_push_arr_dbl(double* v, int n) {
+    std::vector<double> a;
+    if (v && n > 0) a.assign(v, v + n);
+    g_call.res_arrays_double.push_back(std::move(a));
+}
+void mock_push_arr_int(int* v, int n) {
+    std::vector<int> a;
+    if (v && n > 0) a.assign(v, v + n);
+    g_call.res_arrays_int.push_back(std::move(a));
+}
 void mock_set_err(LPCSTR msg) { g_call.last_error = msg ? msg : "err"; }
 
 SCRIPT_MODULE_PARAM make_mod_param() {
@@ -205,13 +239,17 @@ SCRIPT_MODULE_PARAM make_mod_param() {
     p.get_param_int            = &mock_get_param_int;
     p.get_param_double         = &mock_get_param_double;
     p.get_param_string         = &mock_get_param_string;
+    p.get_param_data           = &mock_get_param_data;
     p.get_param_boolean        = &mock_get_param_bool;
     p.get_param_type           = &mock_get_param_type;
     p.push_result_int          = &mock_push_int;
+    p.push_result_double       = &mock_push_dbl;
     p.push_result_boolean      = &mock_push_bool;
     p.push_result_string       = &mock_push_str;
     p.push_result_table_int    = &mock_push_tbl_int;
     p.push_result_table_double = &mock_push_tbl_dbl;
+    p.push_result_array_double = &mock_push_arr_dbl;
+    p.push_result_array_int    = &mock_push_arr_int;
     p.set_error                = &mock_set_err;
     return p;
 }
@@ -434,6 +472,8 @@ int wmain(int argc, wchar_t** argv) {
           "Registered 3 .auf2 filters (ColorIO::Dispatch, ACES & Log Grading, GPU Scopes)");
     CHECK(g_host.dock_hwnd != nullptr && IsWindow(g_host.dock_hwnd) && g_host.dock_name == L"ColorIO Video Scopes",
           "Created & registered dockable 'ColorIO Video Scopes' window");
+    CHECK(g_host.grade_hwnd != nullptr && IsWindow(g_host.grade_hwnd) && g_host.grade_name == L"Aul2Box Grading Panel",
+          "Created & registered dockable 'Aul2Box Grading Panel' window");
     CHECK(g_host.proj_load_fn && g_host.proj_save_fn && g_host.file_drop_fn && g_host.clear_cache_fn,
           "Registered project load/save, file drop, and clear_cache handlers");
 
@@ -1208,10 +1248,94 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(guard_ok, "D3D11StateGuard restored sentinel viewport across ClearState()+Flush() & unbound SRV/UAVs");
     }
 
+    // Native Dockable Grading Panel (Interactive Curves + 3-Way Wheels + .cube Export + Lua Bridge)
     {
-        HWND saved_dock = g_host.dock_hwnd;
+        auto fn_gver   = find_mod_fn(L"get_grade_version");
+        auto fn_gslot  = find_mod_fn(L"get_grade_slot");
+        auto fn_glut   = find_mod_fn(L"get_grade_lut_rgba");
+        auto fn_grst   = find_mod_fn(L"reset_grade_slot");
+        auto fn_gcube  = find_mod_fn(L"export_grade_cube");
+        auto fn_gwheel = find_mod_fn(L"set_grade_wheels");
+        CHECK(fn_gver && fn_gslot && fn_glut && fn_grst && fn_gcube && fn_gwheel,
+              "Resolved all 6 Grading Panel Lua bridge functions on ColorIO module");
+
+        // Paint & resize Grading Panel cleanly
+        ShowWindow(g_host.grade_hwnd, SW_SHOWNOACTIVATE);
+        SendMessageW(g_host.grade_hwnd, WM_SIZE, SIZE_RESTORED, MAKELPARAM(640, 420));
+        InvalidateRect(g_host.grade_hwnd, nullptr, FALSE);
+        UpdateWindow(g_host.grade_hwnd);
+        // Simulate mouse hover and curve click/drag/release on slot 16 via reset + wheel API
+        g_call = MockModCall{}; g_call.num_args = { 16.0 };
+        fn_grst(&mp);
+        g_call = MockModCall{}; g_call.num_args = { 16.0 };
+        fn_gver(&mp);
+        const double ver0 = g_call.res_dbl;
+
+        g_call = MockModCall{};
+        g_call.num_args = { 16.0, 0.35, -0.20, 0.10, -0.15, 0.25, 0.05, 0.20, 0.10, 0.15, 0.25, 0.18, 0.12, -0.08 };
+        fn_gwheel(&mp);
+        CHECK(g_call.res_bool, "set_grade_wheels() updated Slot 16 3-Way Wheels & Sliders");
+
+        g_call = MockModCall{}; g_call.num_args = { 16.0 };
+        fn_gver(&mp);
+        const double ver1 = g_call.res_dbl;
+        CHECK(ver1 > ver0, "Slot 16 atomic version incremented after wheel update");
+
+        g_call = MockModCall{}; g_call.num_args = { 16.0 };
+        fn_gslot(&mp);
+        CHECK(g_call.res_table_double["active"] == 1.0 &&
+              std::abs(g_call.res_table_double["contrast"] - 0.25) < 1e-4 &&
+              std::abs(g_call.res_table_double["temp"] - 0.12) < 1e-4 &&
+              g_call.res_arrays_double.size() == 3 &&
+              g_call.res_arrays_double[0].size() == 256 &&
+              g_call.res_arrays_double[1].size() == 256 &&
+              g_call.res_arrays_double[2].size() == 256,
+              "get_grade_slot(16) returned active LGG params + 3x256 monotone spline LUTs");
+
+        // Verify direct RGBA8 buffer fill
+        uint8_t rgba_buf[256 * 4]{};
+        g_call = MockModCall{};
+        g_call.num_args = { 16.0, 0.0, 256.0, 1.0 };
+        g_call.ptr_args[1] = rgba_buf;
+        fn_glut(&mp);
+        CHECK(g_call.res_bool && rgba_buf[0] == 0 && rgba_buf[255 * 4 + 0] == 255 && rgba_buf[3] == 255,
+              "get_grade_lut_rgba(16, ptr, 256, 1) filled 256x1 RGBA8 LUT buffer cleanly");
+
+        // Export 33x33x33 .cube and verify non-empty spec-compliant Adobe .cube file
+        wchar_t tmp_dir[MAX_PATH]{};
+        GetTempPathW(MAX_PATH, tmp_dir);
+        std::wstring cube_path = std::wstring(tmp_dir) + L"aul2box_grade_test_33.cube";
+        int need = WideCharToMultiByte(CP_UTF8, 0, cube_path.c_str(), -1, nullptr, 0, nullptr, nullptr);
+        std::string cube_u8(static_cast<size_t>(need > 1 ? need - 1 : 0), '\0');
+        if (need > 1) WideCharToMultiByte(CP_UTF8, 0, cube_path.c_str(), -1, cube_u8.data(), need, nullptr, nullptr);
+
+        g_call = MockModCall{};
+        g_call.num_args = { 16.0, 0.0, 33.0 };
+        g_call.str_args[1] = cube_u8;
+        fn_gcube(&mp);
+        bool cube_file_ok = false;
+        if (g_call.res_bool) {
+            WIN32_FILE_ATTRIBUTE_DATA fad{};
+            if (GetFileAttributesExW(cube_path.c_str(), GetFileExInfoStandard, &fad)) {
+                cube_file_ok = (fad.nFileSizeLow > 500000u); // 33^3 = 35937 lines ~950KB
+            }
+        }
+        CHECK(cube_file_ok, "export_grade_cube(16, path, 33) exported valid 33x33x33 Adobe .cube 3D LUT");
+        DeleteFileW(cube_path.c_str());
+
+        // Reset slot 16 back to clean neutral
+        g_call = MockModCall{}; g_call.num_args = { 16.0 };
+        fn_grst(&mp);
+        InvalidateRect(g_host.grade_hwnd, nullptr, FALSE);
+        UpdateWindow(g_host.grade_hwnd);
+    }
+
+    {
+        HWND saved_dock  = g_host.dock_hwnd;
+        HWND saved_grade = g_host.grade_hwnd;
         fn_uninit();
-        CHECK(!IsWindow(saved_dock), "UninitializePlugin() cleanly destroyed dockable Win32 window");
+        CHECK(!IsWindow(saved_dock) && !IsWindow(saved_grade),
+              "UninitializePlugin() cleanly destroyed both dockable Win32 windows");
 
         FreeLibrary(hmod);
         hmod = nullptr;

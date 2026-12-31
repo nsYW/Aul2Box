@@ -51,8 +51,25 @@
 --hide@rf_blur:rf_preset~=1
 --group@grp_tw:抽動設定,true
 --hide@grp_tw:rf_preset~=2
+--select@rf_tw_mode:Twitch方式=0,AE Twitch (GPU)=0,旧Satsuki風=1
+--hide@rf_tw_mode:rf_preset~=2
 --track@rf_tw_str:強さ,0,200,30,1
 --hide@rf_tw_str:rf_preset~=2
+--track@rf_tw_spd:バースト速度,1,30,8,0.1
+--hide@rf_tw_spd:rf_preset~=2
+--hide@rf_tw_spd:rf_tw_mode~=0
+--track@rf_tw_slide:Slide振幅%,0,200,100,1
+--hide@rf_tw_slide:rf_preset~=2
+--hide@rf_tw_slide:rf_tw_mode~=0
+--track@rf_tw_scale:Scale拡大%,0,200,70,1
+--hide@rf_tw_scale:rf_preset~=2
+--hide@rf_tw_scale:rf_tw_mode~=0
+--track@rf_tw_light:Light閃光%,0,200,85,1
+--hide@rf_tw_light:rf_preset~=2
+--hide@rf_tw_light:rf_tw_mode~=0
+--track@rf_tw_blur:Blur残像%,0,200,100,1
+--hide@rf_tw_blur:rf_preset~=2
+--hide@rf_tw_blur:rf_tw_mode~=0
 --track@rf_tw_vib:振動幅,0,200,50,1
 --hide@rf_tw_vib:rf_preset~=2
 --track@rf_tw_cyc:振動周期,1,100,10,0.5
@@ -911,32 +928,81 @@ elseif preset == 2 then
             end
         end
     end
-    local l = rf_rand_int(0, 100, -200, step_key, sd)
-    if l > th1 then
-        local a
-        if l > th2 then
-            a = rf_rand_int(math_floor(tw_str * 0.4 + 0.5), math_floor(tw_str * 1.35 + 0.5), -201, step_key, sd)
-        else
-            a = rf_rand_int(0, math_floor(tw_str + 0.5), -202, step_key, sd)
+    local tw_mode = safe_int(rf_tw_mode, 0, 1, 0)
+    if tw_mode == 0 and has_ps and tw_str > 0.05 then
+        -- AE Video Copilot Twitch grade GPU burst-impulse operator
+        local tw = {
+            br = safe_num(rf_tw_spd, 1.0, 30.0, 8.0),
+            amp = tw_str * 0.025,
+            th = th1 * 0.0085,
+            w_sl = safe_num(rf_tw_slide, 0.0, 200.0, 100.0) * 0.01,
+            w_sc = safe_num(rf_tw_scale, 0.0, 200.0, 70.0) * 0.01,
+            w_lt = safe_num(rf_tw_light, 0.0, 200.0, 85.0) * 0.01,
+            w_cl = tw_iro * 0.01,
+            w_bl = safe_num(rf_tw_blur, 0.0, 200.0, 100.0) * 0.01,
+            bth = tw_glow * 0.01,
+        }
+        tw.slot = math_floor(cur_t * tw.br + 0.0001)
+        tw.frac = cur_t * tw.br - tw.slot
+        local function tw_imp(sl, age)
+            local rg = h01_rf(sl, 211, sd)
+            if rg < tw.th then return 0.0, 0.0, 0.0, 0.0, 0.0 end
+            local mag = (rg - tw.th) / math_max(1.0 - tw.th, 0.05)
+            local e = math.exp(-age * 5.2) * (0.35 + 0.65 * mag) * tw.amp
+            local da = h01_rf(sl, 223, sd) * TWO_PI
+            local sp = (h01_rf(sl, 227, sd) * 0.65 + 0.35) * 120.0 * e
+            local zd = (h01_rf(sl, 229, sd) * 0.38 + 0.06) * e
+            local rd = (h01_rf(sl, 233, sd) * 2.0 - 1.0) * 0.075 * e
+            return e, math_cos(da) * sp, math_sin(da) * sp, zd, rd
         end
-        if a > 0 then
-            if has_fx then
-                local sw_h = math_floor(safe_num(obj.screen_w, 64.0, 16384.0, 1920.0) * 0.5)
-                local sh_h = math_floor(safe_num(obj.screen_h, 64.0, 16384.0, 1080.0) * 0.5)
-                local rx = rf_rand_int(-sw_h, sw_h, -203, step_key, sd)
-                local ry = rf_rand_int(-sh_h, sh_h, -204, step_key, sd)
-                pcall(obj.effect, "放射ブラー", "範囲", a, "X", rx, "Y", ry)
-                pcall(obj.effect, "発光", "強さ", 100.0 + a * 4.0, "拡散", 800, "しきい値", tw_glow)
-                local ca_w = a * 0.5 * tw_iro * 0.01
-                if ca_w > 0.05 then
-                    local c_ang = rf_rand_int(0, 360, -205, step_key, sd)
-                    pcall(obj.effect, "色ずれ", "ずれ幅", ca_w, "角度", c_ang, "type", ct)
-                end
-            end
-            if not is_flt then
-                obj.zoom = math_max(0.01, math_min(100.0, safe_num(obj.zoom, 0.01, 100.0, 1.0) + a * 0.02))
+        local e0, sx0, sy0, zm0, rt0 = tw_imp(tw.slot, tw.frac)
+        local e1, sx1, sy1, zm1, rt1 = tw_imp(tw.slot - 1, tw.frac + 1.0)
+        local env = e0 + e1
+        if env > 1e-4 then
+            local sx = (sx0 + sx1) * tw.w_sl + (is_flt and (du * w) or 0.0)
+            local sy = (sy0 + sy1) * tw.w_sl + (is_flt and (dv * h) or 0.0)
+            local zm = (is_flt and z_scale or 1.0) * (1.0 + (zm0 + zm1) * tw.w_sc)
+            local rot_r = (rt0 + rt1) * tw.w_sl
+            local ca_ang = (math_abs(sx) + math_abs(sy) > 1e-3) and math.atan2(sy, sx) or (h01_rf(tw.slot, 239, sd) * TWO_PI)
+            local rgb_sp = 16.0 * env * tw.w_cl
+            local blur_px = (26.0 + math.sqrt(sx * sx + sy * sy) * 0.38) * math_min(2.4, env) * tw.w_bl
+            local rad_bl = math_min(0.32, math_max(0.0, (zm - 1.0) * 0.55) * tw.w_bl)
+            local fl_amt = 0.95 * env * tw.w_lt
+            local cmode = (ct == 2) and 1.0 or 0.0
+            _ablast(obj, "ps_mot_twitch@カード折紙@Aul2Box_Motion", "object", "object", {
+                w, h, sx, sy, zm, rgb_sp, blur_px, fl_amt, 1.0, 0.96, 0.92, sd + tw.slot * 0.37,
+                rot_r, rad_bl, ca_ang, cmode, 0.0, tw.bth, 0.0, 0.0
+            }, "copy", "clamp")
+            return
+        end
+    else
+        local l = rf_rand_int(0, 100, -200, step_key, sd)
+        if l > th1 then
+            local a
+            if l > th2 then
+                a = rf_rand_int(math_floor(tw_str * 0.4 + 0.5), math_floor(tw_str * 1.35 + 0.5), -201, step_key, sd)
             else
-                z_scale=z_scale*(1.0+a*0.02)
+                a = rf_rand_int(0, math_floor(tw_str + 0.5), -202, step_key, sd)
+            end
+            if a > 0 then
+                if has_fx then
+                    local sw_h = math_floor(safe_num(obj.screen_w, 64.0, 16384.0, 1920.0) * 0.5)
+                    local sh_h = math_floor(safe_num(obj.screen_h, 64.0, 16384.0, 1080.0) * 0.5)
+                    local rx = rf_rand_int(-sw_h, sw_h, -203, step_key, sd)
+                    local ry = rf_rand_int(-sh_h, sh_h, -204, step_key, sd)
+                    pcall(obj.effect, "放射ブラー", "範囲", a, "X", rx, "Y", ry)
+                    pcall(obj.effect, "発光", "強さ", 100.0 + a * 4.0, "拡散", 800, "しきい値", tw_glow)
+                    local ca_w = a * 0.5 * tw_iro * 0.01
+                    if ca_w > 0.05 then
+                        local c_ang = rf_rand_int(0, 360, -205, step_key, sd)
+                        pcall(obj.effect, "色ずれ", "ずれ幅", ca_w, "角度", c_ang, "type", ct)
+                    end
+                end
+                if not is_flt then
+                    obj.zoom = math_max(0.01, math_min(100.0, safe_num(obj.zoom, 0.01, 100.0, 1.0) + a * 0.02))
+                else
+                    z_scale=z_scale*(1.0+a*0.02)
+                end
             end
         end
     end
@@ -2908,6 +2974,8 @@ end
 --filter
 --require:2003500
 --select@dg_mode:方式=0,PCG崩壊=0,走査変調=1,JPEG風=2,DCT崩壊=3,CrushJPG=4,Datamosh=5
+--select@dg_pcg_shape:PCG形状=2,走査帯のみ=0,ブロック錯位=1,帯＋ブロック混合=2
+--hide@dg_pcg_shape:dg_mode~=0
 --track@dig_intensity:強度,0,100,55,0.1
 --hide@dig_intensity:dg_mode==1
 --hide@dig_intensity:dg_mode==2
@@ -3238,7 +3306,7 @@ cbuffer constant0 : register(b0) {
     float subFallback;
     float jpegQuality;
     float seedVal;
-    float pad0;
+    float pcgShape;
 };
 
 uint pcg_u32(uint v) {
@@ -3277,27 +3345,96 @@ float4 npr_pcg_glitch(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
     }
 
     float amt = saturate(intensity);
+    uint shapeMode = (uint)clamp(floor(pcgShape + 0.5f), 0.0f, 2.0f);
+
     float bandH = max(scalePx * 2.0f, 2.0f);
     uint rowBand = (uint)max(floor(pos.y / bandH), 0.0f);
     uint fineBand = (uint)max(floor(pos.y / max(scalePx * 0.5f, 1.0f)), 0.0f);
     uint colBand = (uint)max(floor(pos.x / max(scalePx * 6.0f, 8.0f)), 0.0f);
 
-    float rGate = pcg_f(rowBand, 11u, sd);
-    float fGate = pcg_f(fineBand, 29u, sd);
-    float bGate = pcg_f(rowBand, colBand + 71u, sd);
-
     float shiftX = 0.0f;
-    if (rGate < amt * 0.55f) {
-        shiftX += (pcg_f(rowBand, 43u, sd) * 2.0f - 1.0f) * amt * 0.16f;
-    }
-    if (fGate < amt * 0.25f) {
-        shiftX += (pcg_f(fineBand, 97u, sd) * 2.0f - 1.0f) * amt * 0.06f;
+    float shiftY = 0.0f;
+    float caSplitX = amt * 0.018f * (0.4f + 0.6f * pcg_f(rowBand, 131u, sd));
+    float caSplitY = 0.0f;
+    float blkPoster = 0.0f;
+    uint blkSwap = 0u;
+
+    // Horizontal scan-band glitch (shapeMode == 0: exact legacy, shapeMode == 2: mixed)
+    if (shapeMode != 1u) {
+        float rGate = pcg_f(rowBand, 11u, sd);
+        float fGate = pcg_f(fineBand, 29u, sd);
+        float bandGain = (shapeMode == 0u) ? 1.0f : 0.65f;
+        if (rGate < amt * 0.55f * bandGain) {
+            shiftX += (pcg_f(rowBand, 43u, sd) * 2.0f - 1.0f) * amt * 0.16f * bandGain;
+        }
+        if (fGate < amt * 0.25f * bandGain) {
+            shiftX += (pcg_f(fineBand, 97u, sd) * 2.0f - 1.0f) * amt * 0.06f * bandGain;
+        }
+        float bGate = pcg_f(rowBand, colBand + 71u, sd);
+        if (bGate < amt * 0.18f) blkPoster = 1.0f;
     }
 
-    float caSplit = amt * 0.018f * (0.4f + 0.6f * pcg_f(rowBand, 131u, sd));
-    float2 uvR = float2(frac(uv.x + shiftX + caSplit + 1.0f), uv.y);
-    float2 uvG = float2(frac(uv.x + shiftX + 1.0f), uv.y);
-    float2 uvB = float2(frac(uv.x + shiftX - caSplit + 1.0f), uv.y);
+    // Multi-scale 2D rectangular macroblock displacement (shapeMode == 1 or 2)
+    if (shapeMode >= 1u) {
+        // Scale 1: Coarse large rectangular macroblocks (varied aspect ratios per row)
+        float cH1 = max(scalePx * 5.0f, 20.0f);
+        uint r1 = (uint)max(floor(pos.y / cH1), 0.0f);
+        float cW1 = max(cH1 * (1.2f + 3.2f * pcg_f(r1, 211u, sd)), 8.0f);
+        float xOff1 = pcg_f(r1, 223u, sd) * cW1;
+        uint c1 = (uint)max(floor((pos.x + xOff1) / cW1), 0.0f);
+        uint id1 = r1 * 4099u + c1;
+        float g1 = pcg_f(id1, 227u, sd);
+        bool hit1 = (g1 < amt * 0.36f);
+        if (hit1) {
+            shiftX += (pcg_f(id1, 229u, sd) * 2.0f - 1.0f) * amt * 0.24f;
+            shiftY += (pcg_f(id1, 233u, sd) * 2.0f - 1.0f) * amt * 0.14f;
+            float fx1 = pcg_f(id1, 239u, sd);
+            caSplitX = (pcg_f(id1, 241u, sd) * 2.0f - 1.0f) * amt * 0.032f;
+            caSplitY = (pcg_f(id1, 247u, sd) * 2.0f - 1.0f) * amt * 0.012f;
+            if (fx1 > 0.86f) blkSwap = 1u;
+            else if (fx1 < 0.22f) blkPoster = 1.0f;
+        }
+
+        // Scale 2: Medium rectangular tiles
+        float cH2 = max(scalePx * 2.2f, 8.0f);
+        uint r2 = (uint)max(floor(pos.y / cH2), 0.0f);
+        float cW2 = max(cH2 * (0.85f + 2.6f * pcg_f(r2, 251u, sd)), 4.0f);
+        float xOff2 = pcg_f(r2, 257u, sd) * cW2;
+        uint c2 = (uint)max(floor((pos.x + xOff2) / cW2), 0.0f);
+        uint id2 = r2 * 4099u + c2;
+        float g2 = pcg_f(id2, 263u, sd);
+        bool hit2 = (g2 < amt * 0.42f);
+        if (hit2) {
+            shiftX += (pcg_f(id2, 269u, sd) * 2.0f - 1.0f) * amt * 0.15f;
+            shiftY += (pcg_f(id2, 271u, sd) * 2.0f - 1.0f) * amt * 0.08f;
+            float fx2 = pcg_f(id2, 277u, sd);
+            caSplitX += (pcg_f(id2, 281u, sd) * 2.0f - 1.0f) * amt * 0.022f;
+            if (fx2 > 0.89f) blkSwap = 2u;
+            else if (fx2 < 0.18f) blkPoster = 1.0f;
+        }
+
+        // Scale 3: Fine digital micro-blocks
+        float cH3 = max(scalePx * 0.9f, 3.0f);
+        uint r3 = (uint)max(floor(pos.y / cH3), 0.0f);
+        float cW3 = max(cH3 * (1.0f + 3.5f * pcg_f(r3, 283u, sd)), 2.0f);
+        float xOff3 = pcg_f(r3, 293u, sd) * cW3;
+        uint c3 = (uint)max(floor((pos.x + xOff3) / cW3), 0.0f);
+        uint id3 = r3 * 4099u + c3;
+        if (pcg_f(id3, 307u, sd) < amt * 0.24f) {
+            shiftX += (pcg_f(id3, 311u, sd) * 2.0f - 1.0f) * amt * 0.09f;
+            shiftY += (pcg_f(id3, 313u, sd) * 2.0f - 1.0f) * amt * 0.03f;
+        }
+
+        if (shapeMode == 1u && !hit1 && !hit2) {
+            caSplitX *= 0.35f;
+        }
+    }
+
+    float2 baseOff = float2(shiftX, shiftY);
+    float2 caOff = float2(caSplitX, caSplitY);
+    float2 uvR = frac(uv + baseOff + caOff + 10.0f);
+    float2 uvG = frac(uv + baseOff + 10.0f);
+    float2 uvB = frac(uv + baseOff - caOff + 10.0f);
 
     float4 sR = src.SampleLevel(smp, uvR, 0.0f);
     float4 sG = src.SampleLevel(smp, uvG, 0.0f);
@@ -3316,11 +3453,17 @@ float4 npr_pcg_glitch(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
     );
     rgb = clamp(rgb, -65000.0f, 65000.0f);
 
-    if (bGate < amt * 0.18f) {
+    if (blkSwap == 1u) {
+        rgb = rgb.gbr;
+    } else if (blkSwap == 2u) {
+        rgb = rgb.brg;
+    }
+    if (blkPoster > 0.5f) {
         float lv = max(3.0f, floor(14.0f - amt * 10.0f));
         rgb = floor(rgb * lv + 0.5f) / lv;
     }
-    float scanDark = 1.0f - amt * 0.16f * (float)(((uint)pos.y) & 1u);
+    float scanK = (shapeMode == 1u) ? 0.05f : 0.16f;
+    float scanDark = 1.0f - amt * scanK * (float)(((uint)pos.y) & 1u);
     rgb *= scanDark;
     return float4(rgb * outA, outA);
 }
@@ -3789,8 +3932,9 @@ elseif dm == 3 then
     }, "copy", "clamp")
 else
     local fb = (dm == 0) and 1 or 2
+    local shp = (dm == 0) and safe_int(dg_pcg_shape, 0, 2, 2) or 0
     _ablast(obj,"npr_pcg_glitch", "object", "object", {
-        w, h, inten, sc, fb, safe_num(dig_quality, 1.0, 100.0, 15.0), sd, 0.0
+        w, h, inten, sc, fb, safe_num(dig_quality, 1.0, 100.0, 15.0), sd, shp
     }, "copy", "clamp")
 end
 
@@ -7451,6 +7595,9 @@ end
 --hide@grp_page0:family_mode~=0
 --select@dg_mode:方式=0,PCG崩壊=0,走査変調=1,JPEG風=2,DCT崩壊=3,CrushJPG=4,Datamosh=5
 --hide@dg_mode:family_mode~=0
+--select@dg_pcg_shape:PCG形状=2,走査帯のみ=0,ブロック錯位=1,帯＋ブロック混合=2
+--hide@dg_pcg_shape:family_mode~=0
+--hide@dg_pcg_shape:dg_mode~=0
 --track@dig_intensity:強度,0,100,55,0.1
 --hide@dig_intensity:family_mode~=0
 --hide@dig_intensity:dg_mode==1
@@ -8064,8 +8211,9 @@ elseif dm == 3 then
     }, "copy", "clamp")
 else
     local fb = (dm == 0) and 1 or 2
+    local shp = (dm == 0) and safe_int(dg_pcg_shape, 0, 2, 2) or 0
     _ablast(obj,"npr_pcg_glitch@デジタル崩壊@Aul2Box_Stylize", "object", "object", {
-        w, h, inten, sc, fb, safe_num(dig_quality, 1.0, 100.0, 15.0), sd, 0.0
+        w, h, inten, sc, fb, safe_num(dig_quality, 1.0, 100.0, 15.0), sd, shp
     }, "copy", "clamp")
 end
     end)(dg_mode,dig_intensity,dig_scale,dig_quality,dig_corrupt,dig_seed,dig_anim,cr_count,cr_seed,cr_quality,cr_shift,cr_chroma,cr_damage,cr_repeat,cr_tail,cr_start,cr_end,cr_time,cr_hold,mosh_group,mosh_path,mosh_offset,mosh_scatter,mosh_space,mosh_average,mosh_mirror,mosh_sweep,mosh_sine,mosh_wave,mosh_pan_x)

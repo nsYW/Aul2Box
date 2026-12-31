@@ -1,0 +1,686 @@
+#include "grade_state.hpp"
+
+#include <sstream>
+
+namespace scio {
+
+namespace {
+
+constexpr float kPi = 3.14159265358979323846f;
+
+void clamp_disk(float& dx, float& dy) noexcept {
+    if (!std::isfinite(dx)) dx = 0.0f;
+    if (!std::isfinite(dy)) dy = 0.0f;
+    const float r2 = dx * dx + dy * dy;
+    if (r2 > 1.0f) {
+        const float inv = 1.0f / std::sqrt(r2);
+        dx *= inv;
+        dy *= inv;
+    }
+}
+
+void sanitize_curve(std::vector<CurvePoint>& pts) {
+    if (pts.size() < 2) {
+        pts = { { 0.0f, 0.0f }, { 1.0f, 1.0f } };
+        return;
+    }
+    for (auto& p : pts) {
+        p.x = clamp_f(p.x, 0.0f, 1.0f);
+        p.y = clamp_f(p.y, 0.0f, 1.0f);
+    }
+    std::sort(pts.begin(), pts.end(), [](const CurvePoint& a, const CurvePoint& b) {
+        return a.x < b.x;
+    });
+    if (pts.size() > static_cast<size_t>(kMaxCurvePoints)) {
+        pts.resize(static_cast<size_t>(kMaxCurvePoints));
+    }
+    // Enforce endpoints at x=0 and x=1, and strictly increasing X
+    pts.front().x = 0.0f;
+    pts.back().x  = 1.0f;
+    for (size_t i = 1; i + 1 < pts.size(); ++i) {
+        const float lo = pts[i - 1].x + 0.005f;
+        const float hi = 1.0f - 0.005f * static_cast<float>(pts.size() - 1 - i);
+        pts[i].x = std::clamp(pts[i].x, lo, (std::max)(lo, hi));
+    }
+}
+
+bool is_identity_curve(const std::vector<CurvePoint>& pts) noexcept {
+    if (pts.size() != 2) return false;
+    return std::abs(pts[0].x) < 1e-4f && std::abs(pts[0].y) < 1e-4f &&
+           std::abs(pts[1].x - 1.0f) < 1e-4f && std::abs(pts[1].y - 1.0f) < 1e-4f;
+}
+
+bool parse_curve_str(const std::string& val, std::vector<CurvePoint>& out) {
+    std::vector<CurvePoint> parsed;
+    size_t pos = 0;
+    while (pos < val.size()) {
+        size_t comma = val.find(',', pos);
+        std::string tok = (comma == std::string::npos) ? val.substr(pos) : val.substr(pos, comma - pos);
+        size_t colon = tok.find(':');
+        if (colon != std::string::npos) {
+            float x = std::strtof(tok.substr(0, colon).c_str(), nullptr);
+            float y = std::strtof(tok.substr(colon + 1).c_str(), nullptr);
+            if (std::isfinite(x) && std::isfinite(y)) {
+                parsed.push_back({ std::clamp(x, 0.0f, 1.0f), std::clamp(y, 0.0f, 1.0f) });
+            }
+        }
+        if (comma == std::string::npos) break;
+        pos = comma + 1;
+    }
+    if (parsed.size() >= 2) {
+        sanitize_curve(parsed);
+        out = std::move(parsed);
+        return true;
+    }
+    return false;
+}
+
+bool parse_floats_csv(const std::string& val, float* dst, int expected) {
+    int count = 0;
+    size_t pos = 0;
+    while (pos < val.size() && count < expected) {
+        size_t comma = val.find(',', pos);
+        std::string tok = (comma == std::string::npos) ? val.substr(pos) : val.substr(pos, comma - pos);
+        float v = std::strtof(tok.c_str(), nullptr);
+        if (!std::isfinite(v)) return false;
+        dst[count++] = v;
+        if (comma == std::string::npos) break;
+        pos = comma + 1;
+    }
+    return count == expected;
+}
+
+std::string format_curve_str(const std::vector<CurvePoint>& pts) {
+    std::string s;
+    char buf[48];
+    for (size_t i = 0; i < pts.size(); ++i) {
+        if (i > 0) s.push_back(',');
+        std::snprintf(buf, sizeof(buf), "%.4f:%.4f",
+                      static_cast<double>(pts[i].x), static_cast<double>(pts[i].y));
+        s += buf;
+    }
+    return s;
+}
+
+} // namespace
+
+GradeSlotData::GradeSlotData() {
+    reset_all();
+}
+
+void GradeSlotData::reset_all() {
+    for (int ch = 0; ch < kGradeChCount; ++ch) {
+        reset_channel(ch);
+    }
+    lift       = WheelState{};
+    gamma      = WheelState{};
+    gain       = WheelState{};
+    contrast   = 0.0f;
+    saturation = 0.0f;
+    temp       = 0.0f;
+    tint       = 0.0f;
+}
+
+void GradeSlotData::reset_channel(int ch) {
+    if (ch < 0 || ch >= kGradeChCount) return;
+    curves[static_cast<size_t>(ch)] = { { 0.0f, 0.0f }, { 1.0f, 1.0f } };
+}
+
+void hsv_to_rgb_f(float h, float s, float v, float& r, float& g, float& b) noexcept {
+    h = h - std::floor(h);
+    s = std::clamp(s, 0.0f, 1.0f);
+    v = std::clamp(v, 0.0f, 1.0f);
+    const float h6 = h * 6.0f;
+    const int   sector = static_cast<int>(std::floor(h6)) % 6;
+    const float f = h6 - std::floor(h6);
+    const float p = v * (1.0f - s);
+    const float q = v * (1.0f - s * f);
+    const float t = v * (1.0f - s * (1.0f - f));
+    switch (sector) {
+        case 0: r = v; g = t; b = p; break;
+        case 1: r = q; g = v; b = p; break;
+        case 2: r = p; g = v; b = t; break;
+        case 3: r = p; g = q; b = v; break;
+        case 4: r = t; g = p; b = v; break;
+        default: r = v; g = p; b = q; break;
+    }
+}
+
+void wheel_xy_to_rgb_tint(float dx, float dy, float out_rgb[3]) noexcept {
+    clamp_disk(dx, dy);
+    const float rad = std::min(1.0f, std::sqrt(dx * dx + dy * dy));
+    if (rad < 1e-5f) {
+        out_rgb[0] = 0.0f;
+        out_rgb[1] = 0.0f;
+        out_rgb[2] = 0.0f;
+        return;
+    }
+    const float angle = std::atan2(-dy, dx);
+    float hue = angle / (2.0f * kPi);
+    if (hue < 0.0f) hue += 1.0f;
+    float r = 0.0f, g = 0.0f, b = 0.0f;
+    hsv_to_rgb_f(hue, 1.0f, 1.0f, r, g, b);
+    const float mean = (r + g + b) * (1.0f / 3.0f);
+    out_rgb[0] = (r - mean) * rad;
+    out_rgb[1] = (g - mean) * rad;
+    out_rgb[2] = (b - mean) * rad;
+}
+
+void bake_monotone_curve_256(const std::vector<CurvePoint>& pts, std::array<float, 256>& out_lut) noexcept {
+    const size_t n = pts.size();
+    if (n < 2) {
+        for (size_t i = 0; i < 256; ++i) {
+            out_lut[i] = static_cast<float>(i) / 255.0f;
+        }
+        return;
+    }
+
+    float h[kMaxCurvePoints]{};
+    float d[kMaxCurvePoints]{};
+    float m[kMaxCurvePoints]{};
+    const size_t count = (std::min)(n, static_cast<size_t>(kMaxCurvePoints));
+
+    for (size_t k = 0; k + 1 < count; ++k) {
+        h[k] = (std::max)(pts[k + 1].x - pts[k].x, 1e-5f);
+        d[k] = (pts[k + 1].y - pts[k].y) / h[k];
+    }
+
+    m[0] = d[0];
+    m[count - 1] = d[count - 2];
+
+    for (size_t k = 1; k + 1 < count; ++k) {
+        if (d[k - 1] * d[k] <= 0.0f) {
+            m[k] = 0.0f;
+        } else {
+            // Fritsch-Butland weighted harmonic mean for non-uniform knots
+            const float w1 = 2.0f * h[k] + h[k - 1];
+            const float w2 = h[k] + 2.0f * h[k - 1];
+            m[k] = (w1 + w2) / (w1 / d[k - 1] + w2 / d[k]);
+        }
+    }
+
+    // Fritsch-Carlson overshoot prevention (strict monotonicity)
+    for (size_t k = 0; k + 1 < count; ++k) {
+        if (std::abs(d[k]) < 1e-7f) {
+            m[k]     = 0.0f;
+            m[k + 1] = 0.0f;
+        } else {
+            const float alpha = m[k] / d[k];
+            const float beta  = m[k + 1] / d[k];
+            const float s2    = alpha * alpha + beta * beta;
+            if (s2 > 9.0f) {
+                const float tau = 3.0f / std::sqrt(s2);
+                m[k]     = tau * alpha * d[k];
+                m[k + 1] = tau * beta  * d[k];
+            }
+        }
+    }
+
+    size_t seg = 0;
+    for (size_t i = 0; i < 256; ++i) {
+        const float x = static_cast<float>(i) / 255.0f;
+        if (x <= pts[0].x) {
+            out_lut[i] = std::clamp(pts[0].y, 0.0f, 1.0f);
+            continue;
+        }
+        if (x >= pts[count - 1].x) {
+            out_lut[i] = std::clamp(pts[count - 1].y, 0.0f, 1.0f);
+            continue;
+        }
+        while (seg + 2 < count && x > pts[seg + 1].x) {
+            ++seg;
+        }
+        const float t  = std::clamp((x - pts[seg].x) / h[seg], 0.0f, 1.0f);
+        const float t2 = t * t;
+        const float t3 = t2 * t;
+        const float h00 =  2.0f * t3 - 3.0f * t2 + 1.0f;
+        const float h10 =         t3 - 2.0f * t2 + t;
+        const float h01 = -2.0f * t3 + 3.0f * t2;
+        const float h11 =         t3 -        t2;
+        const float y = h00 * pts[seg].y + h10 * h[seg] * m[seg]
+                      + h01 * pts[seg + 1].y + h11 * h[seg] * m[seg + 1];
+        out_lut[i] = std::clamp(std::isfinite(y) ? y : x, 0.0f, 1.0f);
+    }
+}
+
+float eval_lut256_linear(const std::array<float, 256>& lut, float x) noexcept {
+    const float fx = std::clamp(x, 0.0f, 1.0f) * 255.0f;
+    const size_t i0 = (std::min)(static_cast<size_t>(fx), static_cast<size_t>(254));
+    const float frac = fx - static_cast<float>(i0);
+    return std::clamp(lut[i0] + (lut[i0 + 1] - lut[i0]) * frac, 0.0f, 1.0f);
+}
+
+void evaluate_grade_rgb(const BakedGradeSlot& baked, float r, float g, float b,
+                        float& out_r, float& out_g, float& out_b) noexcept {
+    float c[3] = {
+        std::clamp(r, 0.0f, 1.0f),
+        std::clamp(g, 0.0f, 1.0f),
+        std::clamp(b, 0.0f, 1.0f)
+    };
+
+    // 1. White balance (Temp / Tint) with luma preservation
+    if (std::abs(baked.temp) > 1e-5f || std::abs(baked.tint) > 1e-5f) {
+        float wb[3] = {
+            (std::max)(1.0f + baked.temp * 0.24f, 0.10f),
+            (std::max)(1.0f + baked.tint * 0.18f, 0.10f),
+            (std::max)(1.0f - baked.temp * 0.24f, 0.10f)
+        };
+        const float wb_lum = (std::max)(0.2126f * wb[0] + 0.7152f * wb[1] + 0.0722f * wb[2], 0.10f);
+        for (int i = 0; i < 3; ++i) {
+            c[i] = std::clamp(c[i] * (wb[i] / wb_lum), 0.0f, 1.0f);
+        }
+    }
+
+    // 2. 3-Way Lift / Gamma / Gain
+    for (int i = 0; i < 3; ++i) {
+        const float lift_off = baked.lift_rgb[i] * 0.35f + baked.lift_y * 0.25f;
+        const float gain_mul = (std::max)(1.0f + baked.gain_rgb[i] * 0.65f + baked.gain_y * 0.50f, 0.05f);
+        const float gam_pow  = std::clamp(std::exp2(-(baked.gamma_rgb[i] * 0.75f + baked.gamma_y * 0.65f)), 0.25f, 4.0f);
+
+        float v = c[i] + lift_off * (1.0f - c[i]);
+        v = std::clamp(v * gain_mul, 0.0f, 1.0f);
+        v = std::pow((std::max)(v, 1e-6f), gam_pow);
+        c[i] = std::clamp(v, 0.0f, 1.0f);
+    }
+
+    // 3. Contrast (pivot 0.5)
+    if (std::abs(baked.contrast) > 1e-5f) {
+        const float con_scale = std::exp2(baked.contrast * 1.15f);
+        for (int i = 0; i < 3; ++i) {
+            c[i] = std::clamp((c[i] - 0.5f) * con_scale + 0.5f, 0.0f, 1.0f);
+        }
+    }
+
+    // 4. Saturation (Rec.709 luma)
+    if (std::abs(baked.saturation) > 1e-5f) {
+        const float sat_mul = (std::max)(0.0f, 1.0f + baked.saturation);
+        const float lum = 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2];
+        for (int i = 0; i < 3; ++i) {
+            c[i] = std::clamp(lum + (c[i] - lum) * sat_mul, 0.0f, 1.0f);
+        }
+    }
+
+    // 5. Tone Curves (256-entry Master-composed R/G/B LUTs)
+    out_r = eval_lut256_linear(baked.lut_r, c[0]);
+    out_g = eval_lut256_linear(baked.lut_g, c[1]);
+    out_b = eval_lut256_linear(baked.lut_b, c[2]);
+}
+
+GradeStateStore::GradeStateStore() {
+    for (int i = 0; i < kGradeSlotCount; ++i) {
+        m_versions[static_cast<size_t>(i)].store(1ULL, std::memory_order_relaxed);
+        bake_slot(m_slots[static_cast<size_t>(i)], 1ULL, m_baked[static_cast<size_t>(i)]);
+    }
+}
+
+void GradeStateStore::sanitize_slot(GradeSlotData& d) {
+    for (int ch = 0; ch < kGradeChCount; ++ch) {
+        sanitize_curve(d.curves[static_cast<size_t>(ch)]);
+    }
+    clamp_disk(d.lift.dx, d.lift.dy);
+    clamp_disk(d.gamma.dx, d.gamma.dy);
+    clamp_disk(d.gain.dx, d.gain.dy);
+    d.lift.luma  = clamp_f(d.lift.luma,  -1.0f, 1.0f);
+    d.gamma.luma = clamp_f(d.gamma.luma, -1.0f, 1.0f);
+    d.gain.luma  = clamp_f(d.gain.luma,  -1.0f, 1.0f);
+    d.contrast   = clamp_f(d.contrast,   -1.0f, 1.0f);
+    d.saturation = clamp_f(d.saturation, -1.0f, 1.0f);
+    d.temp       = clamp_f(d.temp,       -1.0f, 1.0f);
+    d.tint       = clamp_f(d.tint,       -1.0f, 1.0f);
+}
+
+void GradeStateStore::bake_slot(const GradeSlotData& src, uint64_t ver, BakedGradeSlot& dst) {
+    dst.version = ver;
+
+    std::array<float, 256> raw_r{}, raw_g{}, raw_b{};
+    bake_monotone_curve_256(src.curves[kGradeChMaster], dst.lut_master);
+    bake_monotone_curve_256(src.curves[kGradeChR],      raw_r);
+    bake_monotone_curve_256(src.curves[kGradeChG],      raw_g);
+    bake_monotone_curve_256(src.curves[kGradeChB],      raw_b);
+
+    // Compose: per-channel(Master(x))
+    for (size_t i = 0; i < 256; ++i) {
+        const float m = dst.lut_master[i];
+        dst.lut_r[i] = eval_lut256_linear(raw_r, m);
+        dst.lut_g[i] = eval_lut256_linear(raw_g, m);
+        dst.lut_b[i] = eval_lut256_linear(raw_b, m);
+    }
+
+    for (int k = 0; k < 9; ++k) {
+        const float x = static_cast<float>(k) / 8.0f;
+        dst.key_master[static_cast<size_t>(k)] = eval_lut256_linear(dst.lut_master, x);
+        dst.key_r[static_cast<size_t>(k)]      = eval_lut256_linear(dst.lut_r, x);
+        dst.key_g[static_cast<size_t>(k)]      = eval_lut256_linear(dst.lut_g, x);
+        dst.key_b[static_cast<size_t>(k)]      = eval_lut256_linear(dst.lut_b, x);
+    }
+
+    wheel_xy_to_rgb_tint(src.lift.dx,  src.lift.dy,  dst.lift_rgb);
+    wheel_xy_to_rgb_tint(src.gamma.dx, src.gamma.dy, dst.gamma_rgb);
+    wheel_xy_to_rgb_tint(src.gain.dx,  src.gain.dy,  dst.gain_rgb);
+    dst.lift_y     = src.lift.luma;
+    dst.gamma_y    = src.gamma.luma;
+    dst.gain_y     = src.gain.luma;
+    dst.contrast   = src.contrast;
+    dst.saturation = src.saturation;
+    dst.temp       = src.temp;
+    dst.tint       = src.tint;
+
+    const bool curves_id = is_identity_curve(src.curves[0]) &&
+                           is_identity_curve(src.curves[1]) &&
+                           is_identity_curve(src.curves[2]) &&
+                           is_identity_curve(src.curves[3]);
+    const bool wheels_id = std::abs(src.lift.dx) < 1e-4f && std::abs(src.lift.dy) < 1e-4f && std::abs(src.lift.luma) < 1e-4f &&
+                           std::abs(src.gamma.dx) < 1e-4f && std::abs(src.gamma.dy) < 1e-4f && std::abs(src.gamma.luma) < 1e-4f &&
+                           std::abs(src.gain.dx) < 1e-4f && std::abs(src.gain.dy) < 1e-4f && std::abs(src.gain.luma) < 1e-4f &&
+                           std::abs(src.contrast) < 1e-4f && std::abs(src.saturation) < 1e-4f &&
+                           std::abs(src.temp) < 1e-4f && std::abs(src.tint) < 1e-4f;
+    dst.active = !(curves_id && wheels_id);
+}
+
+GradeSlotData GradeStateStore::get_slot_data(int slot_idx) const {
+    const int s = clamp_i(slot_idx, 0, kGradeSlotCount - 1);
+    std::lock_guard<std::mutex> lk(m_mtx);
+    return m_slots[static_cast<size_t>(s)];
+}
+
+BakedGradeSlot GradeStateStore::get_baked(int slot_idx) const {
+    const int s = clamp_i(slot_idx, 0, kGradeSlotCount - 1);
+    std::lock_guard<std::mutex> lk(m_mtx);
+    return m_baked[static_cast<size_t>(s)];
+}
+
+uint64_t GradeStateStore::get_version(int slot_idx) const noexcept {
+    const int s = clamp_i(slot_idx, 0, kGradeSlotCount - 1);
+    return m_versions[static_cast<size_t>(s)].load(std::memory_order_acquire);
+}
+
+void GradeStateStore::set_slot_data(int slot_idx, const GradeSlotData& data, bool mark_dirty) {
+    const int s = clamp_i(slot_idx, 0, kGradeSlotCount - 1);
+    GradeSlotData clean = data;
+    sanitize_slot(clean);
+
+    std::lock_guard<std::mutex> lk(m_mtx);
+    const uint64_t new_ver = m_versions[static_cast<size_t>(s)].load(std::memory_order_relaxed) + 1ULL;
+    m_slots[static_cast<size_t>(s)] = std::move(clean);
+    bake_slot(m_slots[static_cast<size_t>(s)], new_ver, m_baked[static_cast<size_t>(s)]);
+    m_versions[static_cast<size_t>(s)].store(new_ver, std::memory_order_release);
+    if (mark_dirty) {
+        m_dirty.store(true, std::memory_order_release);
+    }
+}
+
+void GradeStateStore::reset_slot(int slot_idx) {
+    GradeSlotData clean;
+    clean.reset_all();
+    set_slot_data(slot_idx, clean, true);
+}
+
+void GradeStateStore::reset_slot_channel(int slot_idx, int ch) {
+    const int s = clamp_i(slot_idx, 0, kGradeSlotCount - 1);
+    std::lock_guard<std::mutex> lk(m_mtx);
+    m_slots[static_cast<size_t>(s)].reset_channel(ch);
+    const uint64_t new_ver = m_versions[static_cast<size_t>(s)].load(std::memory_order_relaxed) + 1ULL;
+    bake_slot(m_slots[static_cast<size_t>(s)], new_ver, m_baked[static_cast<size_t>(s)]);
+    m_versions[static_cast<size_t>(s)].store(new_ver, std::memory_order_release);
+    m_dirty.store(true, std::memory_order_release);
+}
+
+void GradeStateStore::set_wheel_and_sliders(
+    int slot_idx,
+    const WheelState& lift,
+    const WheelState& gamma,
+    const WheelState& gain,
+    float contrast, float saturation, float temp, float tint) {
+    const int s = clamp_i(slot_idx, 0, kGradeSlotCount - 1);
+    std::lock_guard<std::mutex> lk(m_mtx);
+    GradeSlotData& d = m_slots[static_cast<size_t>(s)];
+    d.lift       = lift;
+    d.gamma      = gamma;
+    d.gain       = gain;
+    d.contrast   = contrast;
+    d.saturation = saturation;
+    d.temp       = temp;
+    d.tint       = tint;
+    sanitize_slot(d);
+    const uint64_t new_ver = m_versions[static_cast<size_t>(s)].load(std::memory_order_relaxed) + 1ULL;
+    bake_slot(d, new_ver, m_baked[static_cast<size_t>(s)]);
+    m_versions[static_cast<size_t>(s)].store(new_ver, std::memory_order_release);
+    m_dirty.store(true, std::memory_order_release);
+}
+
+void GradeStateStore::set_active_ui_slot(int slot_idx) noexcept {
+    m_active_ui_slot.store(clamp_i(slot_idx, 0, kGradeSlotCount - 1), std::memory_order_relaxed);
+}
+
+bool GradeStateStore::fill_lut_rgba8(int slot_idx, uint8_t* dst, int width, int height) const noexcept {
+    if (!dst || width < 256 || height < 1) return false;
+    const BakedGradeSlot b = get_baked(slot_idx);
+    auto to_u8 = [](float v) -> uint8_t {
+        return static_cast<uint8_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f);
+    };
+    for (int i = 0; i < 256; ++i) {
+        const size_t idx = static_cast<size_t>(i);
+        dst[i * 4 + 0] = to_u8(b.lut_r[idx]);
+        dst[i * 4 + 1] = to_u8(b.lut_g[idx]);
+        dst[i * 4 + 2] = to_u8(b.lut_b[idx]);
+        dst[i * 4 + 3] = 255u;
+    }
+    return true;
+}
+
+bool GradeStateStore::export_cube_lut(int slot_idx, LPCWSTR path, int size_3d) const {
+    if (!path || path[0] == L'\0') return false;
+    const int s = clamp_i(slot_idx, 0, kGradeSlotCount - 1);
+    const int n = clamp_i(size_3d, 2, 65);
+    const BakedGradeSlot baked = get_baked(s);
+
+    FILE* fp = nullptr;
+    if (_wfopen_s(&fp, path, L"wb") != 0 || !fp) {
+        return false;
+    }
+
+    std::fprintf(fp, "# Exported by Aul2Box ColorIO Grading Panel\n");
+    std::fprintf(fp, "TITLE \"Aul2Box Grade Slot %d\"\n", s + 1);
+    std::fprintf(fp, "DOMAIN_MIN 0.0 0.0 0.0\n");
+    std::fprintf(fp, "DOMAIN_MAX 1.0 1.0 1.0\n");
+    std::fprintf(fp, "LUT_3D_SIZE %d\n", n);
+
+    const float inv = 1.0f / static_cast<float>(n - 1);
+    for (int bi = 0; bi < n; ++bi) {
+        const float bf = static_cast<float>(bi) * inv;
+        for (int gi = 0; gi < n; ++gi) {
+            const float gf = static_cast<float>(gi) * inv;
+            for (int ri = 0; ri < n; ++ri) {
+                const float rf = static_cast<float>(ri) * inv;
+                float or_f = 0.0f, og_f = 0.0f, ob_f = 0.0f;
+                evaluate_grade_rgb(baked, rf, gf, bf, or_f, og_f, ob_f);
+                std::fprintf(fp, "%.6f %.6f %.6f\n",
+                             static_cast<double>(or_f),
+                             static_cast<double>(og_f),
+                             static_cast<double>(ob_f));
+            }
+        }
+    }
+
+    const bool ok = (std::ferror(fp) == 0);
+    std::fclose(fp);
+    return ok;
+}
+
+std::wstring GradeStateStore::default_ini_path() {
+    wchar_t buf[MAX_PATH * 2]{};
+    DWORD n = GetEnvironmentVariableW(L"APPDATA", buf, static_cast<DWORD>(std::size(buf)));
+    std::wstring dir;
+    if (n > 0 && n < std::size(buf)) {
+        dir = std::wstring(buf, n) + L"\\Aul2Box";
+    } else {
+        n = GetEnvironmentVariableW(L"USERPROFILE", buf, static_cast<DWORD>(std::size(buf)));
+        if (n > 0 && n < std::size(buf)) {
+            dir = std::wstring(buf, n) + L"\\AppData\\Roaming\\Aul2Box";
+        }
+    }
+    if (dir.empty()) return {};
+    return dir + L"\\colorio_grade_slots.ini";
+}
+
+bool GradeStateStore::load_from_disk(LPCWSTR custom_path) {
+    const std::wstring path = (custom_path && custom_path[0] != L'\0') ? std::wstring(custom_path) : default_ini_path();
+    if (path.empty()) return false;
+
+    FILE* fp = nullptr;
+    if (_wfopen_s(&fp, path.c_str(), L"rb") != 0 || !fp) {
+        return false;
+    }
+
+    std::string content;
+    char chunk[4096];
+    size_t rd = 0;
+    while ((rd = std::fread(chunk, 1, sizeof(chunk), fp)) > 0) {
+        content.append(chunk, rd);
+        if (content.size() > 1024u * 1024u) break; // safety cap 1MB
+    }
+    std::fclose(fp);
+
+    std::array<GradeSlotData, kGradeSlotCount> loaded;
+    int cur_slot = -1;
+    int loaded_active = 0;
+
+    std::istringstream iss(content);
+    std::string line;
+    while (std::getline(iss, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty() || line[0] == ';' || line[0] == '#') continue;
+
+        if (line.front() == '[' && line.back() == ']') {
+            std::string sec = line.substr(1, line.size() - 2);
+            if (sec.rfind("Slot", 0) == 0) {
+                int idx = std::atoi(sec.c_str() + 4) - 1;
+                cur_slot = (idx >= 0 && idx < kGradeSlotCount) ? idx : -1;
+            } else {
+                cur_slot = -1;
+            }
+            continue;
+        }
+
+        size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        std::string key = line.substr(0, eq);
+        std::string val = line.substr(eq + 1);
+
+        if (cur_slot < 0) {
+            if (key == "active_slot") {
+                loaded_active = clamp_i(std::atoi(val.c_str()) - 1, 0, kGradeSlotCount - 1);
+            }
+            continue;
+        }
+
+        GradeSlotData& d = loaded[static_cast<size_t>(cur_slot)];
+        if (key == "curve_m") {
+            parse_curve_str(val, d.curves[kGradeChMaster]);
+        } else if (key == "curve_r") {
+            parse_curve_str(val, d.curves[kGradeChR]);
+        } else if (key == "curve_g") {
+            parse_curve_str(val, d.curves[kGradeChG]);
+        } else if (key == "curve_b") {
+            parse_curve_str(val, d.curves[kGradeChB]);
+        } else if (key == "lift") {
+            float v[3]{};
+            if (parse_floats_csv(val, v, 3)) { d.lift.dx = v[0]; d.lift.dy = v[1]; d.lift.luma = v[2]; }
+        } else if (key == "gamma") {
+            float v[3]{};
+            if (parse_floats_csv(val, v, 3)) { d.gamma.dx = v[0]; d.gamma.dy = v[1]; d.gamma.luma = v[2]; }
+        } else if (key == "gain") {
+            float v[3]{};
+            if (parse_floats_csv(val, v, 3)) { d.gain.dx = v[0]; d.gain.dy = v[1]; d.gain.luma = v[2]; }
+        } else if (key == "sliders") {
+            float v[4]{};
+            if (parse_floats_csv(val, v, 4)) {
+                d.contrast   = v[0];
+                d.saturation = v[1];
+                d.temp       = v[2];
+                d.tint       = v[3];
+            }
+        }
+    }
+
+    {
+        std::lock_guard<std::mutex> lk(m_mtx);
+        for (int i = 0; i < kGradeSlotCount; ++i) {
+            sanitize_slot(loaded[static_cast<size_t>(i)]);
+            const uint64_t new_ver = m_versions[static_cast<size_t>(i)].load(std::memory_order_relaxed) + 1ULL;
+            m_slots[static_cast<size_t>(i)] = std::move(loaded[static_cast<size_t>(i)]);
+            bake_slot(m_slots[static_cast<size_t>(i)], new_ver, m_baked[static_cast<size_t>(i)]);
+            m_versions[static_cast<size_t>(i)].store(new_ver, std::memory_order_release);
+        }
+    }
+    m_active_ui_slot.store(loaded_active, std::memory_order_relaxed);
+    m_dirty.store(false, std::memory_order_release);
+    return true;
+}
+
+bool GradeStateStore::save_to_disk(LPCWSTR custom_path) {
+    const std::wstring path = (custom_path && custom_path[0] != L'\0') ? std::wstring(custom_path) : default_ini_path();
+    if (path.empty()) return false;
+
+    const size_t slash = path.find_last_of(L"\\/");
+    if (slash != std::wstring::npos) {
+        const std::wstring parent = path.substr(0, slash);
+        CreateDirectoryW(parent.c_str(), nullptr);
+    }
+
+    std::array<GradeSlotData, kGradeSlotCount> snap;
+    {
+        std::lock_guard<std::mutex> lk(m_mtx);
+        snap = m_slots;
+    }
+    const int active_s = m_active_ui_slot.load(std::memory_order_relaxed);
+
+    const std::wstring tmp_path = path + L".tmp";
+    FILE* fp = nullptr;
+    if (_wfopen_s(&fp, tmp_path.c_str(), L"wb") != 0 || !fp) {
+        return false;
+    }
+
+    std::fprintf(fp, "[Aul2BoxColorIOGrade]\nversion=1\nactive_slot=%d\n\n", active_s + 1);
+    for (int i = 0; i < kGradeSlotCount; ++i) {
+        const GradeSlotData& d = snap[static_cast<size_t>(i)];
+        std::fprintf(fp, "[Slot%d]\n", i + 1);
+        std::fprintf(fp, "curve_m=%s\n", format_curve_str(d.curves[kGradeChMaster]).c_str());
+        std::fprintf(fp, "curve_r=%s\n", format_curve_str(d.curves[kGradeChR]).c_str());
+        std::fprintf(fp, "curve_g=%s\n", format_curve_str(d.curves[kGradeChG]).c_str());
+        std::fprintf(fp, "curve_b=%s\n", format_curve_str(d.curves[kGradeChB]).c_str());
+        std::fprintf(fp, "lift=%.4f,%.4f,%.4f\n",
+                     static_cast<double>(d.lift.dx), static_cast<double>(d.lift.dy), static_cast<double>(d.lift.luma));
+        std::fprintf(fp, "gamma=%.4f,%.4f,%.4f\n",
+                     static_cast<double>(d.gamma.dx), static_cast<double>(d.gamma.dy), static_cast<double>(d.gamma.luma));
+        std::fprintf(fp, "gain=%.4f,%.4f,%.4f\n",
+                     static_cast<double>(d.gain.dx), static_cast<double>(d.gain.dy), static_cast<double>(d.gain.luma));
+        std::fprintf(fp, "sliders=%.4f,%.4f,%.4f,%.4f\n\n",
+                     static_cast<double>(d.contrast), static_cast<double>(d.saturation),
+                     static_cast<double>(d.temp), static_cast<double>(d.tint));
+    }
+
+    const bool write_ok = (std::ferror(fp) == 0);
+    std::fclose(fp);
+    if (!write_ok) {
+        DeleteFileW(tmp_path.c_str());
+        return false;
+    }
+
+    if (!MoveFileExW(tmp_path.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        // Fallback if MOVEFILE_WRITE_THROUGH not supported on network/ram drive
+        if (!MoveFileExW(tmp_path.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+            DeleteFileW(tmp_path.c_str());
+            return false;
+        }
+    }
+    m_dirty.store(false, std::memory_order_release);
+    return true;
+}
+
+bool GradeStateStore::save_if_dirty(LPCWSTR custom_path) {
+    if (!m_dirty.load(std::memory_order_acquire)) return true;
+    return save_to_disk(custom_path);
+}
+
+} // namespace scio

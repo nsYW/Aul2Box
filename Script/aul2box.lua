@@ -18546,6 +18546,32 @@ function B.paint_motion(obj,
                     local half_bw = math_max(2.0, sz * 0.65)
                     local verts, vn = {}, 0
                     local invW, invH = 1.0 / w, 1.0 / h
+                    local CAP_N = 8
+                    local cap_c, cap_s = {}, {}
+                    local cap_step = (2.0 * math.pi) / CAP_N
+                    for k = 0, CAP_N do
+                        local a = k * cap_step
+                        cap_c[k], cap_s[k] = math_cos(a), math_sin(a)
+                    end
+                    local function mk_v(px, py, r, g, b)
+                        if keep_fg > 0.5 then
+                            return { px, py, 0.0, math_max(0.0, math_min(1.0, (px + hw) * invW)), math_max(0.0, math_min(1.0, (py + hh) * invH)) }
+                        end
+                        return { px, py, 0.0, r, g, b, 1.0 }
+                    end
+                    local function emit_disc(cx, cy, r, g, b)
+                        local vc = mk_v(cx, cy, r, g, b)
+                        local px0, py0 = cx + half_bw * cap_c[0], cy + half_bw * cap_s[0]
+                        local v0 = mk_v(px0, py0, r, g, b)
+                        for k = 1, CAP_N do
+                            local px1, py1 = cx + half_bw * cap_c[k], cy + half_bw * cap_s[k]
+                            local v1 = mk_v(px1, py1, r, g, b)
+                            verts[vn + 1], verts[vn + 2], verts[vn + 3] = vc, v0, v1
+                            vn = vn + 3
+                            v0 = v1
+                        end
+                    end
+                    local started = false
                     for i = 2, pn do
                         local l0, l1 = cum[i - 1], cum[i]
                         if l0 <= target_l then
@@ -18559,26 +18585,26 @@ function B.paint_motion(obj,
                                 tip_x, tip_y = bx, by
                                 tip_deg = math_atan2(ddy, ddx) * (180.0 / math.pi)
                                 local nx, ny = -ddy * (half_bw / sl), ddx * (half_bw / sl)
-                                if keep_fg > 0.5 then
-                                    local p0x, p0y = ax - nx, ay - ny
-                                    local p1x, p1y = bx - nx, by - ny
-                                    local p2x, p2y = bx + nx, by + ny
-                                    local p3x, p3y = ax + nx, ay + ny
-                                    verts[vn + 1] = { p0x, p0y, 0.0, math_max(0, math_min(1, (p0x + hw) * invW)), math_max(0, math_min(1, (p0y + hh) * invH)) }
-                                    verts[vn + 2] = { p1x, p1y, 0.0, math_max(0, math_min(1, (p1x + hw) * invW)), math_max(0, math_min(1, (p1y + hh) * invH)) }
-                                    verts[vn + 3] = { p2x, p2y, 0.0, math_max(0, math_min(1, (p2x + hw) * invW)), math_max(0, math_min(1, (p2y + hh) * invH)) }
-                                    verts[vn + 4] = { p3x, p3y, 0.0, math_max(0, math_min(1, (p3x + hw) * invW)), math_max(0, math_min(1, (p3y + hh) * invH)) }
-                                else
-                                    local u_col = i / pn
-                                    local r = c1r + (c2r - c1r) * u_col
-                                    local g = c1g + (c2g - c1g) * u_col
-                                    local b = c1b + (c2b - c1b) * u_col
-                                    verts[vn + 1] = { ax - nx, ay - ny, 0.0, r, g, b, 1.0 }
-                                    verts[vn + 2] = { bx - nx, by - ny, 0.0, r, g, b, 1.0 }
-                                    verts[vn + 3] = { bx + nx, by + ny, 0.0, r, g, b, 1.0 }
-                                    verts[vn + 4] = { ax + nx, ay + ny, 0.0, r, g, b, 1.0 }
+                                local u0 = (i - 1) / pn
+                                local u1 = ((i - 1) + seg_f) / pn
+                                local r0 = c1r + (c2r - c1r) * u0
+                                local g0 = c1g + (c2g - c1g) * u0
+                                local b0 = c1b + (c2b - c1b) * u0
+                                local r1 = c1r + (c2r - c1r) * u1
+                                local g1 = c1g + (c2g - c1g) * u1
+                                local b1 = c1b + (c2b - c1b) * u1
+                                if not started then
+                                    emit_disc(ax, ay, r0, g0, b0)
+                                    started = true
                                 end
-                                vn = vn + 4
+                                local v0 = mk_v(ax - nx, ay - ny, r0, g0, b0)
+                                local v1 = mk_v(bx - nx, by - ny, r1, g1, b1)
+                                local v2 = mk_v(bx + nx, by + ny, r1, g1, b1)
+                                local v3 = mk_v(ax + nx, ay + ny, r0, g0, b0)
+                                verts[vn + 1], verts[vn + 2], verts[vn + 3] = v0, v1, v2
+                                verts[vn + 4], verts[vn + 5], verts[vn + 6] = v0, v2, v3
+                                vn = vn + 6
+                                emit_disc(bx, by, r1, g1, b1)
                             end
                         end
                     end
@@ -18611,8 +18637,8 @@ function B.paint_motion(obj,
                     st_bus[tip_key] = tip_entry
                     if lay_i > 0 then st_bus[lay_i] = tip_entry end
                     st_bus.latest = tip_entry
-                    if vn >= 4 then
-                        obj.drawpoly(verts, 4, 1.0)
+                    if vn >= 3 then
+                        obj.drawpoly(verts, 3, 1.0)
                         drew_zz = true
                     elseif prog <= 1e-4 then
                         obj.alpha = 0.0

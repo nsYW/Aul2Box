@@ -1325,11 +1325,11 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(g_call.res_table_int["shader_count"] == 17 &&
               g_call.res_table_int["has_cinematic_chain"] == 1 &&
               g_call.res_table_int["render_api"] == 1 &&
-              g_call.res_table_int["script_shader_count"] == 385 &&
+              g_call.res_table_int["script_shader_count"] == 389 &&
               g_call.res_table_int["max_vram_mb"] == 256 &&
               g_call.res_table_int["has_hidemenu"] == 1 &&
               g_call.res_table_int["zero_copy_hdr"] == 1,
-              "get_capabilities() reports 17 built-in and 385 script shaders, 256MB VRAM cap, hidemenu=1, zero_copy_hdr=1");
+              "get_capabilities() reports 17 built-in and 389 script shaders, 256MB VRAM cap, hidemenu=1, zero_copy_hdr=1");
     }
 
     // Verify exposed Film Halation & Film Stock UI controls on GfxCore HDR Cinematic Post
@@ -1549,7 +1549,7 @@ int wmain(int argc, wchar_t** argv) {
             while (pixelCount+computeCount<512 && api->shader_name(pixelCount+computeCount,&stage)) {
                 if (stage) ++computeCount; else ++pixelCount;
             }
-            CHECK(pixelCount==370 && computeCount==15,"Entire precompiled shader library accessible by API");
+            CHECK(pixelCount==374 && computeCount==15,"Entire precompiled shader library accessible by API");
             auto* src=hdr_tex.Get();
             float values[]={128,128,.5f,0};
             GfxCorePassV1 raw{sizeof(GfxCorePassV1),5,"jfa_seed",src,&src,values,1,4,0,0};

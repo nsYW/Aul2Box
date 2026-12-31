@@ -129,6 +129,8 @@ struct ScopeSnapshot {
 class ColorCommandQueue;
 class ColorGpuEngine;
 class ScopeDockWindow;
+class GradeStateStore;
+class GradeDockWindow;
 
 extern std::atomic<DWORD> g_host_ver;
 extern LOG_HANDLE*        g_logger;
@@ -140,6 +142,8 @@ extern HMODULE            g_dll_module;
 extern ColorCommandQueue* g_cmd_queue;
 extern ColorGpuEngine*    g_gpu_engine;
 extern ScopeDockWindow*   g_scope_window;
+extern GradeStateStore*   g_grade_store;
+extern GradeDockWindow*   g_grade_window;
 
 ProjectColorPrefs get_project_prefs();
 void set_project_prefs(const ProjectColorPrefs& prefs);

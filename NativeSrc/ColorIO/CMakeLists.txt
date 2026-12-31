@@ -21,6 +21,7 @@ target_link_libraries(ColorIO PRIVATE
     kernel32
     user32
     gdi32
+    comdlg32
 )
 
 aul2_add_native_test(test_colorio_d3d11 ColorIO tests/test_colorio_d3d11.cpp
