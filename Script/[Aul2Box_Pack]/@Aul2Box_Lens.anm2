@@ -30,6 +30,19 @@
 --string@pp_w_csv:剛性CSV,
 --string@pp_z_csv:深度CSV,
 --string@pp_bind_slots:槽紐付,
+--group@grp_pp_ik:骨格IK連動 (FABRIK),false
+--check@pp_ik_en:骨格IK駆動,0
+--track@pp_ik_n:IK関節数,2,6,4,1
+--hide@pp_ik_n:pp_ik_en==0
+--track@pp_ik_tx:IK目標X,-2000,2000,220,1
+--hide@pp_ik_tx:pp_ik_en==0
+--track@pp_ik_ty:IK目標Y,-2000,2000,-120,1
+--hide@pp_ik_ty:pp_ik_en==0
+--trackgroup@pp_ik_tx,pp_ik_ty:IK目標XY
+--track@pp_ik_iter:IK反復,1,24,10,1
+--hide@pp_ik_iter:pp_ik_en==0
+--check@pp_ik_guide:骨格ガイド表示,1
+--hide@pp_ik_guide:pp_ik_en==0
 --value@pp_dst:目標,{}
 --hide@pp_dst
 --value@pp_src:基準,{}
@@ -264,15 +277,22 @@ local AUTO_PINS = {
 local orig_w, orig_h = obj.w, obj.h
 if not (orig_w and orig_h and orig_w > 0 and orig_h > 0 and orig_w < 65536 and orig_h < 65536) then return end
 
-local n_pins = safe_int(pp_count, 2, 12, 4)
-local pmodel = safe_int(pp_model, 0, 2, 0)
-local prec   = safe_int(pp_prec, 4, 32, 16)
-local stiff  = safe_num(pp_stiff, 10.0, 300.0, 100.0) * 0.01
-local zsort  = (pp_zsort and pp_zsort ~= 0)
-local zsep   = safe_num(pp_zsep, 0.0, 100.0, 20.0)
-local pad    = safe_int(pp_pad, 0, 400, 0)
-local layout = safe_int(pp_layout, 0, 1, 0)
-local show_p = (pp_show and pp_show ~= 0)
+local n_pins   = safe_int(pp_count, 2, 12, 4)
+local pmodel   = safe_int(pp_model, 0, 2, 0)
+local prec     = safe_int(pp_prec, 4, 32, 16)
+local stiff    = safe_num(pp_stiff, 10.0, 300.0, 100.0) * 0.01
+local zsort    = (pp_zsort and pp_zsort ~= 0)
+local zsep     = safe_num(pp_zsep, 0.0, 100.0, 20.0)
+local pad      = safe_int(pp_pad, 0, 400, 0)
+local layout   = safe_int(pp_layout, 0, 1, 0)
+local show_p   = (pp_show and pp_show ~= 0)
+local ik_on    = (pp_ik_en and pp_ik_en ~= 0)
+local ik_n     = safe_int(pp_ik_n, 2, 6, 4)
+local ik_tx    = safe_num(pp_ik_tx, -2000.0, 2000.0, 220.0)
+local ik_ty    = safe_num(pp_ik_ty, -2000.0, 2000.0, -120.0)
+local ik_iters = safe_int(pp_ik_iter, 1, 24, 10)
+local ik_guide = (pp_ik_guide and pp_ik_guide ~= 0)
+if ik_on and n_pins < ik_n then n_pins = ik_n end
 
 local preset = AUTO_PINS[n_pins] or AUTO_PINS[4]
 local rest_def = {}
@@ -294,10 +314,17 @@ for i = 1, n_pins do
 end
 
 if show_p and type(obj.setanchor) == "function" then
-    obj.setanchor("pp_dst", n_pins, "color", 0x33ff99, dst_def)
+    if not ik_on or n_pins > ik_n then
+        obj.setanchor("pp_dst", n_pins, "color", 0x33ff99, dst_def)
+    end
     if layout == 1 then
         obj.setanchor("pp_src", n_pins, "small", "color", 0xffaa33, src_def)
     end
+end
+if ik_on and type(obj.setanchor) == "function" then
+    pcall(obj.setanchor, "pp_ik_tx,pp_ik_ty", 0, "small", "color", 0xf43f5e)
+    ik_tx = safe_num(pp_ik_tx, -2000.0, 2000.0, ik_tx)
+    ik_ty = safe_num(pp_ik_ty, -2000.0, 2000.0, ik_ty)
 end
 
 local function parse_csv_nums(str_in, max_n)
@@ -336,6 +363,122 @@ local dst_tbl_raw = (type(pp_dst) == "table" and #pp_dst >= n_pins * 2) and pp_d
 local dst_tbl = {}
 for i = 1, n_pins * 2 do dst_tbl[i] = dst_tbl_raw[i] end
 local src_tbl = (layout == 1 and type(pp_src) == "table" and #pp_src >= n_pins * 2) and pp_src or rest_def
+
+-- 2D FABRIK Bone-IK chain solving pins 1..ik_n toward (ik_tx, ik_ty)
+local ik_solved = nil
+if ik_on and ik_n >= 2 then
+    local rj, sj, lens = {}, {}, {}
+    local total_len = 0.0
+    for i = 1, ik_n do
+        local xi, yi = i * 2 - 1, i * 2
+        local rx = safe_num(src_tbl[xi], -8192.0, 8192.0, rest_def[xi])
+        local ry = safe_num(src_tbl[yi], -8192.0, 8192.0, rest_def[yi])
+        rj[i] = { rx, ry }
+        sj[i] = { rx, ry }
+    end
+    for i = 1, ik_n - 1 do
+        local dx, dy = rj[i + 1][1] - rj[i][1], rj[i + 1][2] - rj[i][2]
+        local d = math_max(1e-3, math_sqrt(dx * dx + dy * dy))
+        lens[i] = d
+        total_len = total_len + d
+    end
+    local root_x, root_y = rj[1][1], rj[1][2]
+    local rdx, rdy = ik_tx - root_x, ik_ty - root_y
+    local rd = math_sqrt(rdx * rdx + rdy * rdy)
+    if rd >= total_len then
+        local inv = (rd > 1e-6) and (1.0 / rd) or 0.0
+        for i = 1, ik_n - 1 do
+            sj[i + 1][1] = sj[i][1] + rdx * inv * lens[i]
+            sj[i + 1][2] = sj[i][2] + rdy * inv * lens[i]
+        end
+    else
+        for _ = 1, ik_iters do
+            sj[ik_n][1], sj[ik_n][2] = ik_tx, ik_ty
+            for i = ik_n - 1, 1, -1 do
+                local vx, vy = sj[i][1] - sj[i + 1][1], sj[i][2] - sj[i + 1][2]
+                local d = math_sqrt(vx * vx + vy * vy)
+                local s = (d > 1e-6) and (lens[i] / d) or 0.0
+                sj[i][1] = sj[i + 1][1] + vx * s
+                sj[i][2] = sj[i + 1][2] + vy * s
+            end
+            sj[1][1], sj[1][2] = root_x, root_y
+            for i = 1, ik_n - 1 do
+                local vx, vy = sj[i + 1][1] - sj[i][1], sj[i + 1][2] - sj[i][2]
+                local d = math_sqrt(vx * vx + vy * vy)
+                local s = (d > 1e-6) and (lens[i] / d) or 0.0
+                sj[i + 1][1] = sj[i][1] + vx * s
+                sj[i + 1][2] = sj[i][2] + vy * s
+            end
+            local ex, ey = sj[ik_n][1] - ik_tx, sj[ik_n][2] - ik_ty
+            if ex * ex + ey * ey < 1e-6 then break end
+        end
+    end
+    ik_solved = sj
+    for i = 1, ik_n do
+        dst_tbl[i * 2 - 1] = safe_num(sj[i][1], -8192.0, 8192.0, dst_tbl[i * 2 - 1])
+        dst_tbl[i * 2]     = safe_num(sj[i][2], -8192.0, 8192.0, dst_tbl[i * 2])
+    end
+end
+
+local function build_ik_guide_verts(off_x, off_y, sc)
+    if not (ik_on and ik_guide and ik_solved) then return nil, 0 end
+    off_x, off_y, sc = off_x or 0.0, off_y or 0.0, sc or 1.0
+    local verts, vn = {}, 0
+    local function push_q(x0, y0, x1, y1, x2, y2, x3, y3, r, g, b, a)
+        local pr, pg, pb = r * a, g * a, b * a
+        verts[vn + 1] = { x0, y0, 0.0, pr, pg, pb, a }
+        verts[vn + 2] = { x1, y1, 0.0, pr, pg, pb, a }
+        verts[vn + 3] = { x2, y2, 0.0, pr, pg, pb, a }
+        verts[vn + 4] = { x3, y3, 0.0, pr, pg, pb, a }
+        vn = vn + 4
+    end
+    local function push_line(ax, ay, bx, by, hw_l, r, g, b, a)
+        local dx, dy = bx - ax, by - ay
+        local len = math_sqrt(dx * dx + dy * dy)
+        if len < 1e-4 then return end
+        local nx, ny = -dy * (hw_l / len), dx * (hw_l / len)
+        push_q(ax - nx, ay - ny, bx - nx, by - ny, bx + nx, by + ny, ax + nx, ay + ny, r, g, b, a)
+    end
+    local function tx_p(x, y) return (x - off_x) * sc, (y - off_y) * sc end
+    for i = 1, ik_n - 1 do
+        local ax, ay = tx_p(ik_solved[i][1], ik_solved[i][2])
+        local bx, by = tx_p(ik_solved[i + 1][1], ik_solved[i + 1][2])
+        local dx, dy = bx - ax, by - ay
+        local len = math_max(1e-3, math_sqrt(dx * dx + dy * dy))
+        local nx, ny = -dy / len, dx / len
+        local mx, my = ax + dx * 0.22, ay + dy * 0.22
+        local bw_d = math.min(12.0 * sc, len * 0.14)
+        push_q(ax, ay, mx + nx * bw_d, my + ny * bw_d, bx, by, mx - nx * bw_d, my - ny * bw_d, 0.22, 0.74, 0.97, 0.85)
+    end
+    for i = 1, ik_n do
+        local jx, jy = tx_p(ik_solved[i][1], ik_solved[i][2])
+        local jr = ((i == 1) and 8.0 or 5.5) * sc
+        push_q(jx - jr, jy - jr, jx + jr, jy - jr, jx + jr, jy + jr, jx - jr, jy + jr, 0.98, 0.99, 1.0, 0.95)
+    end
+    local ttx, tty = tx_p(ik_tx, ik_ty)
+    local cr = 12.0 * sc
+    local cw = math_max(1.5, 2.0 * sc)
+    push_line(ttx - cr, tty, ttx + cr, tty, cw, 0.96, 0.25, 0.37, 0.95)
+    push_line(ttx, tty - cr, ttx, tty + cr, cw, 0.96, 0.25, 0.37, 0.95)
+    return verts, vn
+end
+
+local function overlay_ik_guide_on_object(cur_w, cur_h)
+    local gverts, gvn = build_ik_guide_verts(0.0, 0.0, 1.0)
+    if not gverts or gvn < 4 then return end
+    local target = obj.getoption and obj.getoption("drawtarget") or "framebuffer"
+    local ok = pcall(function()
+        if obj.setoption("drawtarget", "tempbuffer", cur_w, cur_h) == false then return end
+        if type(obj.clearbuffer) == "function" then obj.clearbuffer("tempbuffer", cur_w, cur_h) end
+        obj.draw(0, 0, 0, 1.0, 1.0)
+        obj.drawpoly(gverts, 4)
+        obj.copybuffer("object", "tempbuffer")
+    end)
+    if obj.setoption then
+        obj.setoption("drawtarget", target == "tempbuffer" and "tempbuffer" or "framebuffer")
+    end
+    local _ = ok
+end
 
 local bind_slots = parse_csv_nums(pp_bind_slots, 12)
 local obj_wx = safe_num(obj.x, -1e6, 1e6, 0.0) + safe_num(obj.ox, -1e6, 1e6, 0.0)
@@ -425,7 +568,10 @@ end
 local auto=pp_auto and pp_auto~=0 and not lock_edge and not zsort
 local mesh = not zsort and pp_inverse ~= 1 and nonuniform
 if not mesh and not zsort and not auto and not lock_edge then expand(pad,pad) end
-if not moved then return end
+if not moved then
+    if ik_on and ik_guide then overlay_ik_guide_on_object(w, h) end
+    return
+end
 
 local alpha_pow = math_max(0.5, math_floor((0.5 + stiff * 0.5) * 100.0 + 0.5) * 0.01)
 
@@ -545,6 +691,14 @@ if zsort or auto or mesh then
             end
             prev = row
         end
+        if ik_on and ik_guide and ik_solved then
+            for k = 1, ik_n do
+                xmin, xmax = math.min(xmin, ik_solved[k][1] - 16), math_max(xmax, ik_solved[k][1] + 16)
+                ymin, ymax = math.min(ymin, ik_solved[k][2] - 16), math_max(ymax, ik_solved[k][2] + 16)
+            end
+            xmin, xmax = math.min(xmin, ik_tx - 16), math_max(xmax, ik_tx + 16)
+            ymin, ymax = math.min(ymin, ik_ty - 16), math_max(ymax, ik_ty + 16)
+        end
         local filter = obj.getinfo("filter")
         local fixed = lock_edge or filter==true or filter==1
         local mw,mh = obj.getinfo("image_max")
@@ -569,6 +723,10 @@ if zsort or auto or mesh then
             if obj.setoption("drawtarget","tempbuffer",tw,th)==false then return false end
             obj.setoption("culling",0)
             if obj.drawpoly(verts,3,1.0)==false then return false end
+            if ik_on and ik_guide then
+                local gverts, gvn = build_ik_guide_verts(cx, cy, scale)
+                if gverts and gvn >= 4 then obj.drawpoly(gverts, 4) end
+            end
             return obj.copybuffer("object","tempbuffer")~=false
         end
         local last,offX,offY=1,0,0
@@ -663,6 +821,10 @@ if zsort or auto or mesh then
             vn = vn + 1; verts[vn] = { gx_p[c], gy_p[c], 0.0, gu_p[c], gv_p[c] }
         end
         if vn >= 3 then obj.drawpoly(verts, 3, 1.0) end
+        if ik_on and ik_guide then
+            local gverts, gvn = build_ik_guide_verts(0.0, 0.0, 1.0)
+            if gverts and gvn >= 4 then obj.drawpoly(gverts, 4) end
+        end
         return
     end
 end
@@ -718,7 +880,11 @@ if not done_nat then
     for i = 1, 12 do
         cb[#cb + 1] = pin_w[i] or 1.0
     end
-    _ablast(obj,"mls_puppet12_hdr", "object", "object", cb, "copy", "clip")
+    local write_pp = (ik_on and ik_guide) and _abpx or _ablast
+    write_pp(obj,"mls_puppet12_hdr", "object", "object", cb, "copy", "clip")
+end
+if ik_on and ik_guide then
+    overlay_ik_guide_on_object(w, h)
 end
 
 @液化ブラシ
@@ -936,7 +1102,7 @@ B.render.pixel(obj,"aul2_liquify_brush","object",{"object",map},params,"copy",ed
 --hide@mode_fisheye:ln_mode~=1
 --group@grp_m2:光学補正,true
 --hide@grp_m2:ln_mode~=2
---track@optics_amount:補償角,0,175,60,0.5
+--track@optics_amount:補償角,0,179.9,60,0.1
 --hide@optics_amount:ln_mode~=2
 --check@reverse:歪み反転,0
 --hide@reverse:ln_mode~=2
@@ -1131,30 +1297,37 @@ float2 eval_optical_map(float2 uv) {
         float2 outZ = (r > 1e-5f) ? (z * (rBlend / r)) : z;
         srcUv = (outZ * 0.5f) / aspV + ctr;
     } else if (mode < 2.5f) {
-        // Mode 2: AE-accurate Optics Compensation (diagonal-normalized, zero corner singularity & auto-fit edge fill)
+        // Mode 2: True AE Optics Compensation (diagonal half-length normalized, extreme stretch up to 179.85 deg)
         float2 z = (uv - ctr) * float2(aspect, 1.0f) * 2.0f;
         float r = length(z);
         float rMax = length(float2(aspect, 1.0f));
         float rMin = min(aspect, 1.0f);
         float rn = r / max(rMax, 1e-4f);
-        float halfFov = clamp(p0 * 0.5f, 1e-4f, 1.52f);
-        float tanHalf = tan(halfFov);
-        if (p1 < 0.5f) {
-            // Normal Optics Compensation (rectilinear / edge expansion): fit short-axis midpoint when fov_comp=100%
-            float rEdge = rMin / max(rMax, 1e-4f);
-            float edgeRatio = (atan(rEdge * tanHalf) / max(halfFov, 1e-4f)) / max(rEdge, 1e-4f);
-            float compScale = lerp(1.0f, 1.0f / max(edgeRatio, 1.0f), saturate(p2));
-            float mappedRn = (atan(rn * tanHalf) / max(halfFov, 1e-4f)) * compScale;
-            float2 outZ = (r > 1e-5f) ? (z * ((mappedRn * rMax) / r)) : z;
-            srcUv = (outZ * 0.5f) / float2(aspect, 1.0f) + ctr;
+        float halfFov = clamp(p0 * 0.5f, 0.0f, 1.56948734f);
+        if (halfFov < 1e-4f || r <= 1e-6f) {
+            srcUv = uv;
         } else {
-            // Reverse Lens Distortion (barrel / AE wide-angle): rn<=1 so rn*halfFov<=1.52 NEVER hits tan(pi/2) clamp
-            float ang = min(rn * halfFov, 1.525f);
-            float mappedCornerPinned = tan(ang) / max(tanHalf, 1e-4f);
-            float centerMatchScale = max(tanHalf / max(halfFov, 1e-4f), 1.0f);
-            float mappedRn = mappedCornerPinned * lerp(centerMatchScale, 1.0f, saturate(p2));
-            float2 outZ = (r > 1e-5f) ? (z * ((mappedRn * rMax) / r)) : z;
-            srcUv = (outZ * 0.5f) / float2(aspect, 1.0f) + ctr;
+            float tanHalf = tan(halfFov);
+            float atanTan = halfFov;
+            float comp = saturate(p2);
+            if (p1 < 0.5f) {
+                // Normal Optics Compensation (rectilinear / un-distort): u_src = u * (atan(r*tanHalf) / (r*atan(tanHalf)))
+                float rEdge = rMin / max(rMax, 1e-4f);
+                float edgeRatio = (atan(rEdge * tanHalf) / max(atanTan, 1e-4f)) / max(rEdge, 1e-4f);
+                float compScale = lerp(1.0f, 1.0f / max(edgeRatio, 1.0f), comp);
+                float mappedRn = (atan(rn * tanHalf) / max(atanTan, 1e-4f)) * compScale;
+                float2 outZ = z * ((mappedRn * rMax) / r);
+                srcUv = (outZ * 0.5f) / float2(aspect, 1.0f) + ctr;
+            } else {
+                // Reverse Lens Distortion (AE extreme AMV/MAD tunnel stretch): u_src = u * (tan(r*atan(tanHalf)) / (r*tanHalf))
+                float ang = min(rn * atanTan, 1.5698f);
+                float mappedCornerPinned = tan(ang) / max(tanHalf, 1e-4f);
+                float centerMatchScale = max(tanHalf / max(atanTan, 1e-4f), 1.0f);
+                float autoScale = exp(log(centerMatchScale) * (1.0f - comp));
+                float mappedRn = mappedCornerPinned * autoScale;
+                float2 outZ = z * ((mappedRn * rMax) / r);
+                srcUv = (outZ * 0.5f) / float2(aspect, 1.0f) + ctr;
+            }
         }
     } else {
         float2 polarUv = uv;
@@ -1338,9 +1511,13 @@ elseif mode_i == 1 then
     p2v = safe_num(aspect, 0.25, 4.0, 1.0)
     p3v = safe_int(mode_fisheye, 0, 3, 0)
 elseif mode_i == 2 then
-    p0 = safe_num(optics_amount, 0.0, 175.0, 60.0) * DEG2RAD
+    local opt_deg = safe_num(optics_amount, 0.0, 179.9, 60.0)
+    p0 = opt_deg * DEG2RAD
     p1v = (reverse and reverse ~= 0) and 1.0 or 0.0
     p2v = safe_num(fov_comp, 0.0, 100.0, 100.0) * 0.01
+    if edge_i == 0 and opt_deg >= 90.0 and p2v >= 0.995 then
+        smp_str = "clamp"
+    end
 else
     p0 = (polar_inv and polar_inv ~= 0) and 1.0 or 0.0
     p1v = safe_num(polar_amount, 0.0, 100.0, 100.0) * 0.01
@@ -1366,26 +1543,51 @@ if extra_pass then
 end
 
 @四点透視
---information:Aul2Box Lens: DLTホモグラフィ四点透視ピン補正 v3.0
+--information:Aul2Box Lens: DLTホモグラフィ四点透視ピン補正・各辺伸縮 v3.1
 --label:Aul2Box\変形
 --filter
 --require:2003500
+--select@qp_mode:変形モード=0,四点透視=0,各辺伸縮=1
 --select@sampler:補間=1,双線形=0,CR5=1,Lcz3=2,RGSS=3,EWA=4
 --select@edge:端処理=0,透明=0,端延長=1,鏡面=2,ループ=3
 --check@dlt_inv:逆展開,0
+--hide@dlt_inv:qp_mode~=0
 --check@dlt_legacy:対辺の和で出力,0
+--hide@dlt_legacy:qp_mode~=0
 --hide@dlt_legacy:dlt_inv==0
 --track@dlt_zoom:展開サイズ%,0,800,100,0.1
+--hide@dlt_zoom:qp_mode~=0
 --hide@dlt_zoom:dlt_inv==0
 --hide@dlt_zoom:dlt_legacy==0
 --check@dlt_keep:元画像も表示,0
+--hide@dlt_keep:qp_mode~=0
 --hide@dlt_keep:dlt_inv==0
 --hide@dlt_keep:dlt_legacy==0
 --check@use_anchor:ピン表示,1
+--hide@use_anchor:qp_mode~=0
 --check@dlt_parallel:平行四辺形,0
+--hide@dlt_parallel:qp_mode~=0
 --track@dlt_mix:形状反映率,0,100,100,0.1
 --value@dlt_pts:四隅,{}
 --hide@dlt_pts
+--group@grp_qp_es:各辺伸縮設定,true
+--hide@grp_qp_es:qp_mode~=1
+--track@qp_top:上辺率%,-400,400,75,0.1
+--hide@qp_top:qp_mode~=1
+--track@qp_right:右辺率%,-400,400,100,0.1
+--hide@qp_right:qp_mode~=1
+--track@qp_bot:下辺率%,-400,400,120,0.1
+--hide@qp_bot:qp_mode~=1
+--track@qp_left:左辺率%,-400,400,100,0.1
+--hide@qp_left:qp_mode~=1
+--track@qp_pt:上中心%,-100,100,0,0.1
+--hide@qp_pt:qp_mode~=1
+--track@qp_pr:右中心%,-100,100,0,0.1
+--hide@qp_pr:qp_mode~=1
+--track@qp_pb:下中心%,-100,100,0,0.1
+--hide@qp_pb:qp_mode~=1
+--track@qp_pl:左中心%,-100,100,0,0.1
+--hide@qp_pl:qp_mode~=1
 --[[pixelshader@dlt_homography:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -1394,7 +1596,7 @@ cbuffer constant0 : register(b0) {
     float width;
     float height;
     float samplerMode;
-    float pad0;
+    float edgeMode;
     float h00; float h01; float h02; float h10;
     float h11; float h12; float h20; float h21;
     float h22; float pad1; float pad2; float pad3;
@@ -1496,29 +1698,56 @@ float4 sample_ewa(float2 uv, float2 du, float2 dv, float2 sz) {
     return acc / max(wSum, 1e-5f);
 }
 
+float eval_edge_cov(float2 u, float2 fw) {
+    float2 dLo = u / fw;
+    float2 dHi = (1.0f - u) / fw;
+    float cx = smoothstep(-0.5f, 0.5f, min(dLo.x, dHi.x));
+    float cy = smoothstep(-0.5f, 0.5f, min(dLo.y, dHi.y));
+    return cx * cy;
+}
+
 float4 dlt_homography(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float2 sz = float2(max(width, 1.0f), max(height, 1.0f));
     float2 invS = 1.0f / sz;
     float2 srcUv = map_h(uv);
     float2 du = ddx(srcUv);
     float2 dv = ddy(srcUv);
+    float2 fw = max(fwidth(srcUv), float2(1e-6f, 1e-6f));
+
+    bool transparentEdge = (edgeMode < 0.5f);
+    float edgeCov = transparentEdge ? eval_edge_cov(srcUv, fw) : 1.0f;
+    if (transparentEdge && (samplerMode < 2.5f || samplerMode >= 3.5f) && edgeCov <= 1e-5f) {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
 
     float4 col = float4(0.0f, 0.0f, 0.0f, 0.0f);
     if (samplerMode < 0.5f) {
-        col = src.SampleLevel(smp, srcUv, 0.0f);
+        col = src.SampleLevel(smp, srcUv, 0.0f) * edgeCov;
     } else if (samplerMode < 1.5f) {
-        col = sample_cr5(srcUv, sz);
+        col = sample_cr5(srcUv, sz) * edgeCov;
     } else if (samplerMode < 2.5f) {
-        col = sample_lanczos3(srcUv, sz);
+        col = sample_lanczos3(srcUv, sz) * edgeCov;
     } else if (samplerMode < 3.5f) {
-        col = 0.25f * (
-            sample_cr5(map_h(uv + float2(-0.375f, -0.125f) * invS), sz) +
-            sample_cr5(map_h(uv + float2( 0.125f, -0.375f) * invS), sz) +
-            sample_cr5(map_h(uv + float2( 0.375f,  0.125f) * invS), sz) +
-            sample_cr5(map_h(uv + float2(-0.125f,  0.375f) * invS), sz)
-        );
+        float2 u0 = map_h(uv + float2(-0.375f, -0.125f) * invS);
+        float2 u1 = map_h(uv + float2( 0.125f, -0.375f) * invS);
+        float2 u2 = map_h(uv + float2( 0.375f,  0.125f) * invS);
+        float2 u3 = map_h(uv + float2(-0.125f,  0.375f) * invS);
+        if (transparentEdge) {
+            float2 subFw = fw * 0.5f;
+            col = 0.25f * (
+                sample_cr5(u0, sz) * eval_edge_cov(u0, subFw) +
+                sample_cr5(u1, sz) * eval_edge_cov(u1, subFw) +
+                sample_cr5(u2, sz) * eval_edge_cov(u2, subFw) +
+                sample_cr5(u3, sz) * eval_edge_cov(u3, subFw)
+            );
+        } else {
+            col = 0.25f * (
+                sample_cr5(u0, sz) + sample_cr5(u1, sz) +
+                sample_cr5(u2, sz) + sample_cr5(u3, sz)
+            );
+        }
     } else {
-        col = sample_ewa(srcUv, du, dv, sz);
+        col = sample_ewa(srcUv, du, dv, sz) * edgeCov;
     }
     return sanitize_col(col);
 }
@@ -1636,33 +1865,59 @@ end
 local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
-local EDGE_MAP = { [0] = "clip", [1] = "clamp", [2] = "mirror", [3] = "loop" }
-local smp_str = EDGE_MAP[safe_int(edge, 0, 3, 0)] or "clip"
+local EDGE_MAP = { [0] = "clamp", [1] = "clamp", [2] = "mirror", [3] = "loop" }
+local edge_i = safe_int(edge, 0, 3, 0)
+local smp_str = EDGE_MAP[edge_i] or "clamp"
 local sampler_i = safe_int(sampler, 0, 4, 1)
+local mode_qp = safe_int(qp_mode, 0, 1, 0)
 
 local hw, hh = w * 0.5, h * 0.5
 local def_pts = { -hw, -hh, hw, -hh, hw, hh, -hw, hh }
-local legacy = dlt_inv and dlt_inv~=0 and dlt_legacy and dlt_legacy~=0
-local corners = legacy and {-100,-100,100,-100,100,100,-100,100} or def_pts
-if use_anchor and use_anchor ~= 0 and type(obj.setanchor) == "function" then
-    if dlt_parallel == 1 or dlt_parallel == true then
-        obj.setanchor("dlt_pts", 2, "color", 0x33ccff, {corners[1],corners[2],corners[3],corners[4]})
-    else
-        obj.setanchor("dlt_pts", 4, "loop", "color", 0x33ccff, corners)
-    end
-end
-local pts = type(dlt_pts) == "table" and dlt_pts or corners
-local parallel = dlt_parallel == 1 or dlt_parallel == true
-local amount = safe_num(dlt_mix,0,100,100) * .01
+local amount = safe_num(dlt_mix, 0, 100, 100) * 0.01
 local quad_uv = {}
-for i = 1, 4 do
-    local j = i*2
-    local p = (parallel and i > 2) and j-4 or j
-    local sign = p == j and 1 or -1
-    local x = sign * safe_num(pts[p-1],-8192,8192,corners[p-1])
-    local y = sign * safe_num(pts[p],-8192,8192,corners[p])
-    quad_uv[j-1] = (def_pts[j-1] + amount*(x-def_pts[j-1]) + hw)/w
-    quad_uv[j]   = (def_pts[j] + amount*(y-def_pts[j]) + hh)/h
+local legacy = false
+
+if mode_qp == 1 then
+    local st = safe_num(qp_top,   -400.0, 400.0, 75.0) * 0.01
+    local sr = safe_num(qp_right, -400.0, 400.0, 100.0) * 0.01
+    local sb = safe_num(qp_bot,   -400.0, 400.0, 120.0) * 0.01
+    local sl = safe_num(qp_left,  -400.0, 400.0, 100.0) * 0.01
+    local pt = safe_num(qp_pt,    -100.0, 100.0, 0.0) * 0.01 * hw
+    local pr = safe_num(qp_pr,    -100.0, 100.0, 0.0) * 0.01 * hh
+    local pb = safe_num(qp_pb,    -100.0, 100.0, 0.0) * 0.01 * hw
+    local pl = safe_num(qp_pl,    -100.0, 100.0, 0.0) * 0.01 * hh
+    local es_pts = {
+        (-hw - pt) * st + pt, (-hh - pl) * sl + pl,
+        ( hw - pt) * st + pt, (-hh - pr) * sr + pr,
+        ( hw - pb) * sb + pb, ( hh - pr) * sr + pr,
+        (-hw - pb) * sb + pb, ( hh - pl) * sl + pl,
+    }
+    for i = 1, 4 do
+        local j = i * 2
+        quad_uv[j - 1] = (def_pts[j - 1] + amount * (es_pts[j - 1] - def_pts[j - 1]) + hw) / w
+        quad_uv[j]     = (def_pts[j]     + amount * (es_pts[j]     - def_pts[j])     + hh) / h
+    end
+else
+    legacy = dlt_inv and dlt_inv~=0 and dlt_legacy and dlt_legacy~=0
+    local corners = legacy and {-100,-100,100,-100,100,100,-100,100} or def_pts
+    if use_anchor and use_anchor ~= 0 and type(obj.setanchor) == "function" then
+        if dlt_parallel == 1 or dlt_parallel == true then
+            obj.setanchor("dlt_pts", 2, "color", 0x33ccff, {corners[1],corners[2],corners[3],corners[4]})
+        else
+            obj.setanchor("dlt_pts", 4, "loop", "color", 0x33ccff, corners)
+        end
+    end
+    local pts = type(dlt_pts) == "table" and dlt_pts or corners
+    local parallel = dlt_parallel == 1 or dlt_parallel == true
+    for i = 1, 4 do
+        local j = i*2
+        local p = (parallel and i > 2) and j-4 or j
+        local sign = p == j and 1 or -1
+        local x = sign * safe_num(pts[p-1],-8192,8192,corners[p-1])
+        local y = sign * safe_num(pts[p],-8192,8192,corners[p])
+        quad_uv[j-1] = (def_pts[j-1] + amount*(x-def_pts[j-1]) + hw)/w
+        quad_uv[j]   = (def_pts[j] + amount*(y-def_pts[j]) + hh)/h
+    end
 end
 local rect_uv = { 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0 }
 -- 白水 角度補正 draws the two vertical sides into the *width*, not the height.
@@ -1707,8 +1962,9 @@ if legacy then
         if ok and done then return end
     end
 end
-local from_uv = (dlt_inv and dlt_inv ~= 0) and rect_uv or quad_uv
-local to_uv   = (dlt_inv and dlt_inv ~= 0) and quad_uv or rect_uv
+local inv_flag = (mode_qp == 0) and (dlt_inv and dlt_inv ~= 0)
+local from_uv = inv_flag and rect_uv or quad_uv
+local to_uv   = inv_flag and quad_uv or rect_uv
 
 local H = nil
 local B = safe_require("aul2box")
@@ -1721,7 +1977,7 @@ if not H then H = solve_homography_lua(from_uv, to_uv) end
 
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 _ablast(obj,"dlt_homography", "object", "object", {
-    w, h, sampler_i, 0.0,
+    w, h, sampler_i, edge_i,
     H[1], H[2], H[3], H[4],
     H[5], H[6], H[7], H[8],
     H[9], 0.0, 0.0, 0.0
@@ -7249,6 +7505,7 @@ else
 end
 
 @ボーンIK
+--hidemenu
 --information:Aul2Box 2D/3Dボーンチェーン・FABRIK逆運動学追従
 --label:Aul2Box\変形
 --require:2003500
@@ -8210,7 +8467,7 @@ end
 --require:2003500
 --track@ff_slot:力場槽(Slot),1,8,1,1
 --select@ff_kind:力場種別=0,2D/3Dカール乱流=0,fBm指向風=1,渦巻スワール=2,放射バースト・吸引=3,GfxCore 2D流体(MacCormack)=4
---select@ff_preview:可視化表示=0,配信のみ(元画維持)=0,流線ヒートマップ=1,速度ベクトルRGB=2
+--select@ff_preview:可視化表示=1,配信のみ(元画維持)=0,流線ヒートマップ=1,速度ベクトルRGB=2
 --group@grp_ff_param:力場パラメータ,true
 --track@ff_amp:力場強度,-500,500,100,1
 --track@ff_freq:空間周波数,0.2,24,3.0,0.1
@@ -8464,7 +8721,7 @@ if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
 local slot    = safe_int_ff(ff_slot, 1, 8, 1)
 local kind    = safe_int_ff(ff_kind, 0, 4, 0)
-local preview = safe_int_ff(ff_preview, 0, 2, 0)
+local preview = safe_int_ff(ff_preview, 0, 2, 1)
 local amp_v   = safe_num_ff(ff_amp, -500.0, 500.0, 100.0) * 0.01
 local freq_v  = safe_num_ff(ff_freq, 0.2, 24.0, 3.0)
 local spd_v   = safe_num_ff(ff_spd, -10.0, 10.0, 1.0)

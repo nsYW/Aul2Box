@@ -1,4 +1,5 @@
 @3D配列
+--hidemenu
 --information:Aul2Box 3D配列 (黄金角球面/緯経球面/多角軌道/多角柱UV/3D格子/段付円環/二重球面)
 --label:Aul2Box\3D配置
 --require:2003500
@@ -3079,6 +3080,7 @@ else
 end
 
 @連番配列
+--hidemenu
 --information:Aul2Box 位相差動画＆連番画像 3D格子・円形・2D円形・3D螺旋・乱数・球状配列
 --label:Aul2Box\3D配置
 --require:2003500
@@ -3697,17 +3699,17 @@ return B.circular_layout(obj, {
 --track@cl_nz:格子Z個数,1,32,1,1
 --hide@cl_nz:cl_layout~=1
 --trackgroup@cl_nx,cl_ny,cl_nz:格子分割数
---track@cl_sx:間隔X,-2000,2000,120,0.1
+--track@cl_sx:間隔X,-2000,2000,240,0.1
 --hide@cl_sx:cl_layout==2
 --hide@cl_sx:cl_layout==3
 --hide@cl_sx:cl_layout==4
 --hide@cl_sx:cl_layout==5
---track@cl_sy:間隔Y,-2000,2000,0,0.1
+--track@cl_sy:間隔Y,-2000,2000,180,0.1
 --hide@cl_sy:cl_layout==2
 --hide@cl_sy:cl_layout==3
 --hide@cl_sy:cl_layout==4
 --hide@cl_sy:cl_layout==5
---track@cl_sz:間隔Z,-2000,2000,0,0.1
+--track@cl_sz:間隔Z,-2000,2000,180,0.1
 --hide@cl_sz:cl_layout==2
 --hide@cl_sz:cl_layout==3
 --hide@cl_sz:cl_layout==4
@@ -3756,7 +3758,7 @@ return B.circular_layout(obj, {
 --check@cl_orient:接線・法線整列,0
 --check@cl_billboard:カメラ正対,0
 --check@cl_dsort:深度ソート,1
---track@cl_base_sc:基本倍率%,0,500,100,0.1
+--track@cl_base_sc:基本倍率%,0,500,45,0.1
 --track@cl_step_sc:段階倍率%,-50,50,0,0.1
 --track@cl_step_al:段階透明%,-50,50,0,0.1
 --track@cl_step_rx:段階回転X,-180,180,0,0.1
@@ -3863,7 +3865,7 @@ local cfg = {
     orient = cl_orient,
     billboard = cl_billboard,
     depth_sort = (cl_dsort ~= 0),
-    base_scale = (cl_base_sc or 100) * 0.01,
+    base_scale = (cl_base_sc or 45) * 0.01,
     step_scale = (cl_step_sc or 0) * 0.01,
     step_alpha = (cl_step_al or 0) * 0.01,
     step_rx = cl_step_rx, step_ry = cl_step_ry, step_rz = cl_step_rz,
@@ -3895,4 +3897,4 @@ local cfg = {
 }
 
 local items = PC.Cloner.compute_transforms(obj, cfg)
-PC.Cloner.draw(obj, items, { hide_empty = true, gpu_batch = true })
+PC.Cloner.draw(obj, items, { hide_empty = true, gpu_batch = false })

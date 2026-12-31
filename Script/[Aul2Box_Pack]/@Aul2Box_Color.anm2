@@ -70,9 +70,9 @@
 --hide@fx_ca_tang:cc_preset~=1
 --group@grp_fx_tm:映画調色,true
 --hide@grp_fx_tm:cc_preset~=1
---select@fx_tm_mode:トーン=0,AgX=0,PBR中立=1,ACES=2,Reinh=3,調色のみ=4
+--select@fx_tm_mode:映画トーン=0,AgX=0,PBR中立=1,ACES=2,Reinh=3,調色のみ=4
 --hide@fx_tm_mode:cc_preset~=1
---track@fx_exp_ev:露出EV,-4,4,0.0,0.05
+--track@fx_exp_ev:映画露出EV,-4,4,0.0,0.05
 --hide@fx_exp_ev:cc_preset~=1
 --track@fx_punchy:AgX強さ,0,1,0.35,0.02
 --hide@fx_punchy:cc_preset~=1
@@ -83,13 +83,13 @@
 --hide@fx_ok_c:cc_preset~=1
 --track@fx_ok_h:色相H,-180,180,0.0,0.5
 --hide@fx_ok_h:cc_preset~=1
---track@fx_temp:色温度,-1,1,0.0,0.02
+--track@fx_temp:映画色温度,-1,1,0.0,0.02
 --hide@fx_temp:cc_preset~=1
---track@fx_tint:色被り,-1,1,0.0,0.02
+--track@fx_tint:映画色被り,-1,1,0.0,0.02
 --hide@fx_tint:cc_preset~=1
---track@fx_con:対比,0.2,2.5,1.02,0.01
+--track@fx_con:映画対比,0.2,2.5,1.02,0.01
 --hide@fx_con:cc_preset~=1
---track@fx_vig:周辺減光,0,2,0.20,0.02
+--track@fx_vig:映画減光,0,2,0.20,0.02
 --hide@fx_vig:cc_preset~=1
 --group@grp_fx_lut:LUT・転写,false
 --hide@grp_fx_lut:cc_preset~=1
@@ -110,7 +110,7 @@
 --hide@fx_lut_str:fx_lut_mode==0
 --check@fx_en_dither:帯縞低減,1
 --hide@fx_en_dither:cc_preset~=1
---track@fx_grain:粒子強度,0,100,0,0.5
+--track@fx_grain:映画粒子強度,0,100,0,0.5
 --hide@fx_grain:cc_preset~=1
 --track@fx_grain_seed:粒子種,0,9999,1,1
 --hide@fx_grain_seed:cc_preset~=1
@@ -127,9 +127,9 @@
 --hide@fx_kuw_ecc:fx_en_kuw==0
 --group@grp_cp_main:定番色調,true
 --hide@grp_cp_main:cc_preset~=2
---select@cp_preset:種別=0,銀残し=0,金属=1,黄金=2,三色調=3,パステル=4,S字曲線=5,ネオン=6,暗部復元=7,RGB行列=8,特定色残=9,熱分布A=10,熱分布B=11,RGB分解=12,RGB加減乗=13,階調化=14,ソラライズ=15
+--select@cp_preset:定番種別=0,銀残し=0,金属=1,黄金=2,三色調=3,パステル=4,S字曲線=5,ネオン=6,暗部復元=7,RGB行列=8,特定色残=9,熱分布A=10,熱分布B=11,RGB分解=12,RGB加減乗=13,階調化=14,ソラライズ=15
 --hide@cp_preset:cc_preset~=2
---track@cp_strength:強度,0,100,100,0.5
+--track@cp_strength:定番強度,0,100,100,0.5
 --hide@cp_strength:cc_preset~=2
 --track@cp_param1:調整1,-100,100,0,0.5
 --hide@cp_param1:cc_preset~=2
@@ -149,10 +149,10 @@
 --select@cp_rgb_op:RGB合成=1,加算減算=0,乗算着色=1,重畳合成=2,画面合成=3
 --hide@cp_rgb_op:cc_preset~=2
 --hide@cp_rgb_op:cp_preset~=13
---color@cp_col_dark:暗部色,0x141e38
+--color@cp_col_dark:定番暗部色,0x141e38
 --hide@cp_col_dark:cc_preset~=2
 --hide@cp_col_dark:cp_preset~=3
---color@cp_col_mid:中間色,0xd86048
+--color@cp_col_mid:定番中間色,0xd86048
 --hide@cp_col_mid:cc_preset~=2
 --hide@cp_col_mid:cp_preset<3
 --hide@cp_col_mid:cp_preset==5
@@ -162,7 +162,7 @@
 --hide@cp_col_mid:cp_preset==11
 --hide@cp_col_mid:cp_preset==12
 --hide@cp_col_mid:cp_preset>13
---color@cp_col_light:明部色,0xfff0cc
+--color@cp_col_light:定番明部色,0xfff0cc
 --hide@cp_col_light:cc_preset~=2
 --hide@cp_col_light:cp_preset<3
 --hide@cp_col_light:cp_preset==4
@@ -250,35 +250,35 @@
 
 --group@grp_duo:単色・二色調,true
 --hide@grp_duo:cc_preset~=3
---select@du_mode:種別=0,デュオトーン=0,単色着色=1,セピア=2,色反転=3,三色調=4,HSL色調=5
+--select@du_mode:単色種別=0,デュオトーン=0,単色着色=1,セピア=2,色反転=3,三色調=4,HSL色調=5
 --hide@du_mode:cc_preset~=3
---track@du_strength:強度,0,100,100,0.5
+--track@du_strength:単色強度,0,100,100,0.5
 --hide@du_strength:cc_preset~=3
---color@du_col_a:暗部色,0x121c36
+--color@du_col_a:単色暗部色,0x121c36
 --hide@du_col_a:cc_preset~=3
 --hide@du_col_a:du_mode==1
 --hide@du_col_a:du_mode==2
 --hide@du_col_a:du_mode==3
 --hide@du_col_a:du_mode==5
---color@du_col_b:明部色,0xffe8c2
+--color@du_col_b:単色明部色,0xffe8c2
 --hide@du_col_b:cc_preset~=3
 --hide@du_col_b:du_mode==2
 --hide@du_col_b:du_mode==3
 --hide@du_col_b:du_mode==5
---color@du_col_m:中間色,0xd86048
+--color@du_col_m:単色中間色,0xd86048
 --hide@du_col_m:cc_preset~=3
 --hide@du_col_m:du_mode~=4
---track@du_hue:色相,-180,180,15,0.5
+--track@du_hue:単色色相,-180,180,15,0.5
 --hide@du_hue:cc_preset~=3
 --hide@du_hue:du_mode~=5
---track@du_sat:彩度,-100,100,0,0.5
+--track@du_sat:単色彩度,-100,100,0,0.5
 --hide@du_sat:cc_preset~=3
 --hide@du_sat:du_mode==3
 --hide@du_sat:du_mode==4
 --track@du_lum:明度,-100,100,0,0.5
 --hide@du_lum:cc_preset~=3
 --hide@du_lum:du_mode==4
---track@du_con:対比,-100,100,0,0.5
+--track@du_con:単色対比,-100,100,0,0.5
 --hide@du_con:cc_preset~=3
 --track@du_mid:中間点,-100,100,0,0.5
 --hide@du_mid:cc_preset~=3
@@ -316,7 +316,7 @@
 --track@kuw_ecc:異方離心,0.25,2.5,1.0,0.05
 --hide@kuw_ecc:cc_preset~=4
 --hide@kuw_ecc:kuw_en==0
---check@kuw_gpu:GPU優先,1
+--check@kuw_gpu:油彩GPU優先,1
 --hide@kuw_gpu:cc_preset~=4
 --hide@kuw_gpu:kuw_en==0
 --group@grp_grn:フィルム粒子,true
@@ -331,9 +331,9 @@
 --hide@grn_anim:cc_preset~=4
 --track@grn_seed:シード,0,9999,1,1
 --hide@grn_seed:cc_preset~=4
---check@grn_dither:帯縞低減,1
+--check@grn_dither:油彩帯縞低減,1
 --hide@grn_dither:cc_preset~=4
---track@grn_vig:周辺減光,0,2,0.15,0.02
+--track@grn_vig:油彩減光,0,2,0.15,0.02
 --hide@grn_vig:cc_preset~=4
 --group@grp_easing:動きの緩急,false
 --hide@grp_easing:cc_preset~=4
@@ -3467,9 +3467,16 @@ end
 --track@mc_cluster:CL色数,0,500,0,1
 --hide@mc_cluster:qm_mode~=0
 --hide@mc_cluster:quant_algo~=3
+--select@quant_pal_preset:パレットプリセット=1,カスタムRGB指定=0,レトロ4色(GB)=1,サイバー6色=2,暖色フィルム5色=3,モノクロ4階調=4,パステル6色=5
+--hide@quant_pal_preset:qm_mode~=0
+--hide@quant_pal_preset:quant_algo~=4
+--string@quant_pal_txt:カスタムRGB,
+--hide@quant_pal_txt:qm_mode~=0
+--hide@quant_pal_txt:quant_algo~=4
+--hide@quant_pal_txt:quant_pal_preset~=0
 --string@mc_fixed:指定色RGB,
 --hide@mc_fixed:qm_mode~=0
---hide@mc_fixed:quant_algo<3
+--hide@mc_fixed:quant_algo~=3
 --track@quant_dither:ディザ,0,100,25,0.5
 --hide@quant_dither:qm_mode~=0
 --hide@quant_dither:quant_algo>0
@@ -3501,13 +3508,6 @@ end
 --hide@mp_adapt_inv:qm_mode~=8
 --track@mp_mix:適用率,0,100,100,0.5
 --hide@mp_mix:qm_mode==0
---check@mp_use_native:高速演算,1
---hide@mp_use_native:qm_mode==0
---hide@mp_use_native:qm_mode==8
---check@mp_classic:旧DLL演算,0
---hide@mp_classic:qm_mode==8
---hide@mp_classic:qm_mode==0
---hide@mp_use_native:mp_classic==1
 --[[pixelshader@quant_oklab_gpu:
 Texture2D src : register(t0);
 
@@ -3803,7 +3803,16 @@ local B = safe_require("aul2box")
 local nat = B and type(B.core) == "function" and B.core() or nil
 local qm = safe_int(qm_mode, 0, 9, 0)
 local passes = safe_int(mp_passes, 1, 5, 1)
-local mp_legacy = mp_classic ~= nil and mp_classic ~= 0 and mp_classic ~= false
+local mp_use_native = (mp_use_native ~= nil) and mp_use_native or 1
+local mp_classic = (mp_classic ~= nil) and mp_classic or 0
+local mp_legacy = mp_classic ~= 0 and mp_classic ~= false
+local PALETTE_PRESETS = {
+    { 0x0f380f, 0x306230, 0x8bac0f, 0x9bbc0f },
+    { 0x0d0221, 0x261447, 0x6b1d57, 0xff2a6d, 0x05d9e8, 0xd1f7ff },
+    { 0x1b1512, 0x5c3324, 0xb85d38, 0xe8a86b, 0xf7e6c4 },
+    { 0x111111, 0x555555, 0xaaaaaa, 0xf4f4f4 },
+    { 0x3d3456, 0x8a79af, 0xf4a9c4, 0xf9d5a7, 0xa8e0d1, 0xfff8f0 },
+}
 local function native_morph(rx, ry, op, shape, channels)
     if not (nat and type(nat.morph_2d) == "function") then return false end
     local data, pw, ph = obj.getpixeldata("object", "rgba")
@@ -3848,11 +3857,29 @@ if qm == 0 then
                 end
                 if algo == 4 then
                     count, cl = 0, 0
+                    local custom_txt = tostring(quant_pal_txt or "")
+                    local pal_fixed = {}
+                    for token in custom_txt:gmatch("[0-9a-fA-F]+") do
+                        if #token == 6 and #pal_fixed < 512 then pal_fixed[#pal_fixed + 1] = tonumber(token, 16) end
+                    end
+                    if #pal_fixed == 0 and #fixed > 0 then
+                        pal_fixed = fixed
+                    end
+                    local pal_preset = safe_int(quant_pal_preset, 0, 5, 1)
                     local slot = B.classic_palette
                     if slot and slot.matches and slot:matches(obj) then
+                        if slot.consumed then return end
                         fixed = slot.colors
-                        B.classic_palette = nil
+                        slot.consumed = true
                         _G.ClusterReductionIdxC_T = nil
+                    elseif slot and not slot.consumed and #pal_fixed == 0 and pal_preset <= 1 then
+                        return
+                    elseif pal_preset >= 1 and PALETTE_PRESETS[pal_preset] then
+                        fixed = PALETTE_PRESETS[pal_preset]
+                    elseif #pal_fixed > 0 then
+                        fixed = pal_fixed
+                    else
+                        fixed = PALETTE_PRESETS[1]
                     end
                     if #fixed == 0 then return end
                 end
@@ -4004,6 +4031,15 @@ end
 --require:2003500
 --filter
 --select@dith_algo:方式=0,IGN=0,R2乱数=1,Bayer=2,誤差拡散=3,大津自動=4,固定閾値=5,STBN=6,最小誤差=7,平均自動=8,割合自動=9,ノイズ二値=10,ディザグラデ=11
+--select@dith_bayer_sz:行列サイズ=2,2×2=0,4×4=1,8×8=2
+--hide@dith_bayer_sz:dith_algo~=2
+--track@dith_px_scale:ドット倍率,1,16,1,1
+--hide@dith_px_scale:dith_algo==3
+--hide@dith_px_scale:dith_algo==4
+--hide@dith_px_scale:dith_algo==5
+--hide@dith_px_scale:dith_algo==7
+--hide@dith_px_scale:dith_algo==8
+--hide@dith_px_scale:dith_algo==9
 --select@dith_ch:対象=0,輝度二色=0,RGB独立=1,RGBA独立=2,チャネル個別閾値=3
 --hide@dith_ch:dith_algo==10
 --hide@dith_ch:dith_algo==11
@@ -4124,7 +4160,7 @@ end
 --hide@dg_ease:dith_algo~=11
 --select@dg_blend:合成=0,通常=0,加算=1,減算=2,乗算=3,スクリーン=4,オーバーレイ=5,比較暗=6,比較明=7,覆い焼き=8,焼き込み=9,ハードライト=10,ソフトライト=11,差の絶対値=12,除外=13
 --hide@dg_blend:dith_algo~=11
---track@dg_seed:シード,0,9999,1,1
+--track@dg_seed:グラデシード,0,9999,1,1
 --hide@dg_seed:dith_algo~=11
 --check@dg_keep_a:α保持,1
 --hide@dg_keep_a:dith_algo~=11
@@ -4419,7 +4455,8 @@ cbuffer constant0 : register(b0) {
     float darkR; float darkG; float darkB; float nzType;
     float lightR; float lightG; float lightB; float nzScale;
     float nzPhase; float nzMix; float nzSeed; float useAutoTex;
-    float threshA; float toneMode; float chMask; float pad0;
+    float threshA; float toneMode; float chMask; float bayerSize;
+    float pxScale; float pad1; float pad2; float pad3;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -4435,6 +4472,23 @@ float bayer8x8(uint x, uint y) {
     v |= ((m & 2u) << 2u) | ((ry & 2u) << 1u);
     v |= ((m & 4u) >> 1u) | ((ry & 4u) >> 2u);
     return ((float)v + 0.5f) * (1.0f / 64.0f);
+}
+
+float bayer_eval(uint x, uint y, uint sz) {
+    if (sz == 0u) {
+        uint rx = x & 1u;
+        uint ry = y & 1u;
+        uint m = rx ^ ry;
+        uint v = (m << 1u) | ry;
+        return ((float)v + 0.5f) * 0.25f;
+    } else if (sz == 1u) {
+        uint rx = x & 3u;
+        uint ry = y & 3u;
+        uint m = rx ^ ry;
+        uint v = ((m & 1u) << 3u) | ((ry & 1u) << 2u) | (m & 2u) | ((ry & 2u) >> 1u);
+        return ((float)v + 0.5f) * 0.0625f;
+    }
+    return bayer8x8(x, y);
 }
 
 float2 hash22_dz(float2 p, float sd) {
@@ -4521,12 +4575,16 @@ float4 dither_binarize_gpu(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
         wipeBias = (wipeAmt * 2.0f - 1.0f) + (proj - 0.5f) * 1.25f;
     }
 
-    uint ux = (uint)max(ip.x, 0);
-    uint uy = (uint)max(ip.y, 0);
+    float pSc = clamp(round(pxScale), 1.0f, 16.0f);
+    uint2 cell = (uint2)max(floor(pos.xy / pSc), 0.0f);
+    uint ux = cell.x;
+    uint uy = cell.y;
+    float2 dPos = (pSc > 1.5f) ? (float2(cell) + 0.5f) : pos.xy;
     uint alg = (uint)clamp(round(algo), 0.0f, 10.0f);
     uint cm = (uint)clamp(round(chMode), 0.0f, 3.0f);
     uint tm = (uint)clamp(round(toneMode), 0.0f, 4.0f);
     uint cMask = (uint)clamp(round(chMask), 0.0f, 15.0f);
+    uint bSz = (uint)clamp(round(bayerSize), 0.0f, 2.0f);
     float3 baseTh = float3(threshR, threshG, threshB);
     if (useAutoTex > 0.5f) {
         float4 at = thTex.Load(int3(0, 0, 0));
@@ -4537,7 +4595,8 @@ float4 dither_binarize_gpu(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
 
     if (alg == 10u) {
         uint nt = (uint)clamp(round(nzType), 0.0f, 4.0f);
-        float nv = eval_bin_noise(pos.xy, nt, nzScale, nzPhase, nzSeed);
+        float2 nzPos = (pSc > 1.5f) ? (float2(cell) * pSc + pSc * 0.5f) : pos.xy;
+        float nv = eval_bin_noise(nzPos, nt, nzScale, nzPhase, nzSeed);
         float sig = lerp(nv, luma * nv * 1.65f, saturate(nzMix));
         float bitN = (sig >= thVec.r) ? 1.0f : 0.0f;
         float outA = (darkAlpha > 0.5f) ? (oa * bitN) : oa;
@@ -4549,18 +4608,18 @@ float4 dither_binarize_gpu(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
     float n = 0.5f;
     bool useNoise = false;
     if (alg == 0u) {
-        float2 p = pos.xy + frac(frameSeed * 0.015625f) * 5.588238f;
+        float2 p = dPos + frac(frameSeed * 0.015625f) * 5.588238f;
         n = frac(52.9829189f * frac(dot(p, float2(0.06711056f, 0.00583715f))));
         useNoise = true;
     } else if (alg == 1u) {
         n = frac(0.5f + 0.7548776662f * (float)ux + 0.5698402909f * (float)uy);
         useNoise = true;
     } else if (alg == 2u) {
-        n = bayer8x8(ux, uy);
+        n = bayer_eval(ux, uy, bSz);
         useNoise = true;
     } else if (alg == 6u) {
         float tf = frac(frameSeed * 0.61803398875f);
-        float2 p0 = pos.xy + tf * 5.588238f;
+        float2 p0 = dPos + tf * 5.588238f;
         float n0 = frac(52.9829189f * frac(dot(p0, float2(0.06711056f, 0.00583715f))));
         float n1 = frac(52.9829189f * frac(dot(p0 + float2(1.0f, 0.0f), float2(0.06711056f, 0.00583715f))));
         float n2 = frac(52.9829189f * frac(dot(p0 + float2(0.0f, 1.0f), float2(0.06711056f, 0.00583715f))));
@@ -4647,7 +4706,7 @@ cbuffer constant0 : register(b0) {
     float dgSeed;
     float c1R; float c1G; float c1B; float a1;
     float c2R; float c2G; float c2B; float a2;
-    float keepAlpha; float pad0; float pad1; float pad2;
+    float keepAlpha; float pxScale; float pad1; float pad2;
 };
 
 float safe_f_dg(float x, float lo, float hi) {
@@ -4760,17 +4819,20 @@ float4 ps_dither_grad_gpu(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
     }
 
     float te = eval_ease_dg(t, (uint)clamp(round(easeId), 0.0f, 18.0f));
-    uint ux = (uint)max(ip.x, 0);
-    uint uy = (uint)max(ip.y, 0);
+    float pSc = clamp(round(pxScale), 1.0f, 16.0f);
+    uint2 cell = (uint2)max(floor(pos.xy / pSc), 0.0f);
+    uint ux = cell.x;
+    uint uy = cell.y;
+    float2 dPos = (pSc > 1.5f) ? (float2(cell) + 0.5f) : pos.xy;
     uint pat = (uint)clamp(round(dgPat), 0.0f, 3.0f);
     float dn = 0.5f;
     if (pat == 0u) {
         dn = bayer8x8_dg(ux, uy);
     } else if (pat == 1u) {
-        float2 q = pos.xy + frac(dgSeed * 0.015625f) * 5.588238f;
+        float2 q = dPos + frac(dgSeed * 0.015625f) * 5.588238f;
         dn = frac(52.9829189f * frac(dot(q, float2(0.06711056f, 0.00583715f))));
     } else if (pat == 2u) {
-        dn = hash12_dg(pos.xy, dgSeed);
+        dn = hash12_dg(dPos, dgSeed);
     } else {
         dn = frac(0.5f + 0.7548776662f * (float)ux + 0.5698402909f * (float)uy + frac(dgSeed * 0.61803399f));
     }
@@ -5186,6 +5248,8 @@ if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
 local B = safe_require("aul2box")
 local algo = safe_int(dith_algo, 0, 11, 0)
+local bayer_sz = safe_int(dith_bayer_sz, 0, 2, 2)
+local px_sc = safe_int(dith_px_scale, 1, 16, 1)
 local ch_m = safe_int(dith_ch, 0, 3, 0)
 local tone_m = safe_int(dith_tone, 0, 4, 0)
 
@@ -5218,7 +5282,7 @@ if algo == 11 then
         p1y, safe_int(dg_ease, 0, 18, 0), safe_int(dg_blend, 0, 13, 0), safe_int(dg_seed, 0, 9999, 1),
         r1, g1, b1, safe_num(dg_a1, 0.0, 100.0, 100.0) * 0.01,
         r2, g2, b2, safe_num(dg_a2, 0.0, 100.0, 100.0) * 0.01,
-        (dg_keep_a and dg_keep_a ~= 0) and 1.0 or 0.0, 0.0, 0.0, 0.0
+        (dg_keep_a and dg_keep_a ~= 0) and 1.0 or 0.0, px_sc, 0.0, 0.0
     }, "copy", "dot")
     return
 end
@@ -5241,7 +5305,7 @@ local done_nat = false
 local is_def_col = (safe_int(dith_col_dark, 0, 16777215, 0) == 0) and (safe_int(dith_col_light, 0, 16777215, 0xffffff) == 0xffffff)
 local is_def_th  = (math_abs(th - 50.0) <= 0.25)
 
-if algo == 6 and ch_m == 0 and tone_m == 0 and lv > 1 and is_def_col and is_def_th and wipe_v <= 1e-4 and not dark_a and B and type(B.dither_stbn) == "function" then
+if algo == 6 and ch_m == 0 and tone_m == 0 and lv > 1 and is_def_col and is_def_th and wipe_v <= 1e-4 and not dark_a and px_sc <= 1 and B and type(B.dither_stbn) == "function" then
     local ok_s = pcall(B.dither_stbn, "object", "object", {
         w = w, h = h,
         bits = safe_int(lv + 1, 2, 12, 2),
@@ -5328,7 +5392,8 @@ if not done_nat then
         dr, dg, db, safe_int(dith_nz_t, 0, 4, 0),
         lr, lg, lb, safe_num(dith_nz_sc, 2.0, 256.0, 24.0),
         nz_ph, safe_num(dith_nz_mix, 0.0, 100.0, 65.0) * 0.01, safe_int(dith_nz_sd, 0, 9999, 1), use_auto_tex,
-        thA, tone_m, ch_mask, 0.0
+        thA, tone_m, ch_mask, bayer_sz,
+        px_sc, 0.0, 0.0, 0.0
     }, "copy", "dot")
 end
 
@@ -5516,16 +5581,28 @@ _ablast(obj,"halation_local_ps", "object", "object", {
 --hide@grp_crv:tc_mode~=0
 --select@tc_ch:対象=0,RGB全=0,赤=1,緑=2,青=3
 --hide@tc_ch:tc_mode~=0
+--check@tc_canvas_edit:画面上ハンドル編集,0
+--hide@tc_canvas_edit:tc_mode~=0
+--hide@tc_canvas_edit:tc_dock_slot~=0
+--value@tc_canvas_pts:曲線ハンドル,{0,0,0,0,0,0,0,0,0,0}
+--hide@tc_canvas_pts:tc_mode~=0
+--hide@tc_canvas_pts:tc_dock_slot~=0
+--hide@tc_canvas_pts:tc_canvas_edit==0
 --track@tc_y0:黒点Y,0,100,0,0.5
 --hide@tc_y0:tc_mode~=0
+--hide@tc_y0:tc_canvas_edit==1
 --track@tc_y1:暗部Y,0,100,20,0.5
 --hide@tc_y1:tc_mode~=0
+--hide@tc_y1:tc_canvas_edit==1
 --track@tc_y2:中間Y,0,100,50,0.5
 --hide@tc_y2:tc_mode~=0
+--hide@tc_y2:tc_canvas_edit==1
 --track@tc_y3:明部Y,0,100,80,0.5
 --hide@tc_y3:tc_mode~=0
+--hide@tc_y3:tc_canvas_edit==1
 --track@tc_y4:白点Y,0,100,100,0.5
 --hide@tc_y4:tc_mode~=0
+--hide@tc_y4:tc_canvas_edit==1
 --track@tc_bias:凹凸,-50,50,0,0.5
 --hide@tc_bias:tc_mode~=0
 --group@grp_img:画像曲線,true
@@ -6042,6 +6119,73 @@ local function build_pchip_lut64(y0, y1, y2, y3, y4, bias)
     return lut
 end
 
+-- Non-uniform Fritsch-Carlson monotonic cubic Hermite spline (5 sorted knots)
+local function build_pchip_lut64_xy(xs, ys, bias)
+    local h_seg = {}
+    local d = {}
+    for k = 1, 4 do
+        h_seg[k] = math_max(xs[k + 1] - xs[k], 1e-4)
+        d[k] = (ys[k + 1] - ys[k]) / h_seg[k]
+    end
+    local m = {}
+    m[1] = d[1]
+    m[5] = d[4]
+    for k = 2, 4 do
+        if d[k - 1] * d[k] <= 0.0 then
+            m[k] = 0.0
+        else
+            local w1 = 2.0 * h_seg[k] + h_seg[k - 1]
+            local w2 = h_seg[k] + 2.0 * h_seg[k - 1]
+            m[k] = (w1 + w2) / (w1 / d[k - 1] + w2 / d[k])
+        end
+    end
+    for k = 1, 4 do
+        if math_abs(d[k]) < 1e-8 then
+            m[k] = 0.0
+            m[k + 1] = 0.0
+        else
+            local a = m[k] / d[k]
+            local b = m[k + 1] / d[k]
+            local s2 = a * a + b * b
+            if s2 > 9.0 then
+                local tau = 3.0 / math.sqrt(s2)
+                m[k] = tau * a * d[k]
+                m[k + 1] = tau * b * d[k]
+            end
+        end
+    end
+    local gam = math_pow(2.0, -bias * 0.025)
+    local lut = {}
+    for i = 0, 63 do
+        local x = i / 63.0
+        local xb = (x > 0.0) and math_pow(x, gam) or 0.0
+        local v
+        if xb <= xs[1] then
+            v = ys[1]
+        elseif xb >= xs[5] then
+            v = ys[5]
+        else
+            local seg = 1
+            for k = 1, 4 do
+                if xb <= xs[k + 1] or k == 4 then
+                    seg = k
+                    break
+                end
+            end
+            local t = math_max(0.0, math_min(1.0, (xb - xs[seg]) / h_seg[seg]))
+            local t2 = t * t
+            local t3 = t2 * t
+            local h00 = 2.0 * t3 - 3.0 * t2 + 1.0
+            local h10 = t3 - 2.0 * t2 + t
+            local h01 = -2.0 * t3 + 3.0 * t2
+            local h11 = t3 - t2
+            v = h00 * ys[seg] + h10 * h_seg[seg] * m[seg] + h01 * ys[seg + 1] + h11 * h_seg[seg] * m[seg + 1]
+        end
+        lut[i + 1] = math_max(0.0, math_min(1.0, v))
+    end
+    return lut
+end
+
 local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
@@ -6105,14 +6249,71 @@ if dock_slot >= 1 then
     end
 end
 
-local lut = build_pchip_lut64(
-    safe_num(tc_y0, 0.0, 100.0, 0.0) * 0.01,
-    safe_num(tc_y1, 0.0, 100.0, 20.0) * 0.01,
-    safe_num(tc_y2, 0.0, 100.0, 50.0) * 0.01,
-    safe_num(tc_y3, 0.0, 100.0, 80.0) * 0.01,
-    safe_num(tc_y4, 0.0, 100.0, 100.0) * 0.01,
-    safe_num(tc_bias, -50.0, 50.0, 0.0)
-)
+local y0_v = safe_num(tc_y0, 0.0, 100.0, 0.0) * 0.01
+local y1_v = safe_num(tc_y1, 0.0, 100.0, 20.0) * 0.01
+local y2_v = safe_num(tc_y2, 0.0, 100.0, 50.0) * 0.01
+local y3_v = safe_num(tc_y3, 0.0, 100.0, 80.0) * 0.01
+local y4_v = safe_num(tc_y4, 0.0, 100.0, 100.0) * 0.01
+local bias_v = safe_num(tc_bias, -50.0, 50.0, 0.0)
+local lut
+if mode == 0 and tc_canvas_edit and tc_canvas_edit ~= 0 then
+    if not is_saving then hud_f = 1.0 end
+    local box_sz = math_max(64.0, math_min(220.0, math_min(w, h) * 0.28))
+    local box_org_x = w - box_sz - 16.0
+    local box_org_y = h - box_sz - 16.0
+    local init_ys = { y0_v, y1_v, y2_v, y3_v, y4_v }
+    local need_init = (type(tc_canvas_pts) ~= "table")
+    if not need_init then
+        local all_zero = true
+        for i = 1, 10 do
+            local v = tc_canvas_pts[i]
+            if type(v) ~= "number" or v ~= v then
+                need_init = true
+                break
+            end
+            if math_abs(v) > 1e-6 then
+                all_zero = false
+            end
+        end
+        if all_zero then need_init = true end
+    end
+    if need_init then
+        tc_canvas_pts = {}
+        for k = 1, 5 do
+            local gx = (k - 1) * 0.25
+            tc_canvas_pts[2 * k - 1] = box_org_x + gx * box_sz - w * 0.5
+            tc_canvas_pts[2 * k]     = box_org_y + (1.0 - init_ys[k]) * box_sz - h * 0.5
+        end
+    end
+    if not is_saving and type(obj.setanchor) == "function" then
+        pcall(obj.setanchor, "tc_canvas_pts", 5, "line", "color", 0x38bdf8)
+    end
+    local pts = {}
+    for k = 1, 5 do
+        local def_x = box_org_x + (k - 1) * 0.25 * box_sz - w * 0.5
+        local def_y = box_org_y + (1.0 - init_ys[k]) * box_sz - h * 0.5
+        local px = safe_num(tc_canvas_pts[2 * k - 1], -8000.0, 8000.0, def_x) + w * 0.5
+        local py = safe_num(tc_canvas_pts[2 * k],     -8000.0, 8000.0, def_y) + h * 0.5
+        pts[k] = {
+            x = math_max(0.0, math_min(1.0, (px - box_org_x) / box_sz)),
+            y = math_max(0.0, math_min(1.0, 1.0 - (py - box_org_y) / box_sz)),
+            idx = k
+        }
+    end
+    table.sort(pts, function(a, b) return (a.x < b.x) or (a.x == b.x and a.idx < b.idx) end)
+    local xs, ys = {}, {}
+    for k = 1, 5 do
+        local xk = pts[k].x
+        if k > 1 and xk < xs[k - 1] + 0.005 then
+            xk = math_min(1.0, xs[k - 1] + 0.005)
+        end
+        xs[k] = xk
+        ys[k] = pts[k].y
+    end
+    lut = build_pchip_lut64_xy(xs, ys, bias_v)
+else
+    lut = build_pchip_lut64(y0_v, y1_v, y2_v, y3_v, y4_v, bias_v)
+end
 
 local p1, p2, p3, p4 = 0.0, 0.5, 0.0, 0.75
 local ref_buf = "object"

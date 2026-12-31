@@ -4407,7 +4407,7 @@ return require("aul2box").bus.layout_slot(obj, cl_mode, cl_slot, cl_inc_base, cl
 --require:2003500
 --track@tb_slot:追尾槽(TrackBus),1,16,1,1
 --select@tb_kind:追尾方式=0,レイヤ変換追従=0,輝点自動追尾=1,4点平面アンカー=2,重心・フロー追尾=3
---check@tb_overlay:追尾レティクル表示,0
+--check@tb_overlay:追尾レティクル表示,1
 --group@grp_tb_off:基準オフセット・検出設定,true
 --track@tb_ox:基準オフセットX,-2000,2000,0,1
 --track@tb_oy:基準オフセットY,-2000,2000,0,1

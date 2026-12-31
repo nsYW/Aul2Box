@@ -2062,7 +2062,8 @@ function Cloner.compute_transforms(obj, cfg)
     return items
 end
 
--- Draw clones cleanly via GPU sprite batching (for high counts > 128 when eligible) or obj.draw(...)
+-- Draw clones cleanly via world-space obj.draw(...) by default (full scene viewport & Camera Control),
+-- or canvas-local GPU sprite batching ONLY when caller explicitly passes opts.gpu_batch == "canvas"
 function Cloner.draw(obj, items, opts)
     if raw_type(obj) ~= "table" or raw_type(items) ~= "table" then return 0 end
     local n = #items
@@ -2073,8 +2074,8 @@ function Cloner.draw(obj, items, opts)
 
     opts = raw_type(opts) == "table" and opts or {}
 
-    -- Fast GPU sprite batching via B.render.sprites for high counts (> 128) without per-clone time offsets
-    if n > 128 and opts.gpu_batch ~= false and not opts.per_clone_time then
+    -- Canvas-local GPU sprite batching clips inside object's w*h canvas; opt-in only via gpu_batch == "canvas"
+    if n > 128 and opts.gpu_batch == "canvas" and not opts.per_clone_time then
         local B = get_aul2box()
         local w = safe_num(obj.w, 0.0)
         local h = safe_num(obj.h, 0.0)

@@ -1602,6 +1602,29 @@ Slot 16=Slot 16
 マスクバス槽=MaskBus Slot
 マスク強度=Mask Opacity
 マスク反転=Invert Mask
+映画トーン=Film Tone Map
+映画露出EV=Film Exposure EV
+映画色温度=Film Temperature
+映画色被り=Film Tint
+映画対比=Film Contrast
+映画減光=Film Vignette
+映画粒子強度=Film Grain Strength
+定番種別=Classic Preset
+定番強度=Classic Strength
+定番暗部色=Classic Shadow Color
+定番中間色=Classic Midtone Color
+定番明部色=Classic Highlight Color
+単色種別=Duotone Mode
+単色強度=Duotone Strength
+単色暗部色=Duotone Shadow Color
+単色明部色=Duotone Highlight Color
+単色中間色=Tritone Midtone Color
+単色色相=Mono Hue
+単色彩度=Mono Saturation
+単色対比=Mono Contrast
+油彩GPU優先=Oil Paint GPU Priority
+油彩帯縞低減=Oil Paint Deband
+油彩減光=Oil Paint Vignette
 
 [Tips.シネマ調色@Aul2Box_Color]
 effect.name=All-in-one color suite uniting Oklab/AgX/ACES cinema grading, GfxCore HDR post (Kawase bloom, dispersion, 3D LUT), classic RGB/3x4 matrix presets, duotone/HSL, and anisotropic Kuwahara + film grain.
@@ -1702,6 +1725,29 @@ G倍率=255 keeps the original channel strength.
 B倍率=255 keeps the original channel strength.
 調色パネル槽(0:なし)=Layers the dockable 'Aul2Box Grading Panel' (Slots 1–16 Curves + 3-Way Wheels) on GPU after Cinema Color. Set to 0 to disable.
 パネル適用率=Adjusts the blend strength of the layered 'Aul2Box Grading Panel' slot (range: 0–100, default: 100).
+映画トーン=Selects the HDR tonemapper for the GfxCore Film Post stage (AgX, PBR Neutral, ACES, Reinhard, or Grade Only).
+映画露出EV=Adjusts linear exposure compensation in EV stops for GfxCore Film Post (range: -4 to 4, default: 0.0).
+映画色温度=Adjusts warm/cool color temperature for GfxCore Film Post (range: -1 to 1, default: 0.0).
+映画色被り=Adjusts green/magenta tint balance for GfxCore Film Post (range: -1 to 1, default: 0.0).
+映画対比=Adjusts tonal contrast for GfxCore Film Post (range: 0.2 to 2.5, default: 1.02).
+映画減光=Adjusts optical vignette falloff for GfxCore Film Post (range: 0 to 2, default: 0.20).
+映画粒子強度=Controls optional film grain strength applied after GfxCore Film Post (range: 0 to 100, default: 0).
+定番種別=Selects one of 16 classic color grading & matrix presets (Bleach Bypass, Metal, Gold, Tritone, RGB Matrix, Heatmap, etc.).
+定番強度=Controls blend intensity of the classic RGB/color preset (range: 0 to 100, default: 100).
+定番暗部色=Shadow tint color used in Classic Tritone preset.
+定番中間色=Midtone or reference color used by Classic Tritone, Pastel, Neon, Color Keep, and RGB Tint.
+定番明部色=Highlight color used in Classic Tritone and Neon presets.
+単色種別=Selects the monochrome/duotone grading mode (Duotone, Mono Tint, Sepia, Invert, Tritone, HSL Grade).
+単色強度=Controls blend intensity of the duotone/monochrome effect (range: 0 to 100, default: 100).
+単色暗部色=Shadow color for Duotone and Tritone modes.
+単色明部色=Highlight or tint color for Duotone, Mono Tint, and Tritone modes.
+単色中間色=Midtone color for Duotone Tritone mode.
+単色色相=Hue rotation angle in degrees for HSL Grade mode (range: -180 to 180, default: 15).
+単色彩度=Saturation adjustment for Duotone, Mono Tint, Sepia, and HSL modes (range: -100 to 100, default: 0).
+単色対比=Contrast adjustment for Duotone and Monochrome modes (range: -100 to 100, default: 0).
+油彩GPU優先=Prefers GfxCore native GPU acceleration for the Anisotropic Kuwahara oil-paint filter.
+油彩帯縞低減=Applies blue-noise deband dithering after oil paint & grain to prevent 8-bit color banding.
+油彩減光=Adjusts vignette darkening strength for the Oil Paint & Grain preset (range: 0 to 2, default: 0.15).
 
 [グラデ地図@Aul2Box_Color]
 配色の送信先（0で無効）=Publish to image slot (0 off)
@@ -2044,6 +2090,14 @@ RGB別膨張収縮=Per-RGB Morph
 平均(Mean)=Mean
 ガウス(Gauss)=Gaussian
 反転=Invert
+パレットプリセット=Palette Preset
+カスタムRGB指定=Custom RGB List
+レトロ4色(GB)=Retro 4-Color (GB)
+サイバー6色=Cyberpunk 6-Color
+暖色フィルム5色=Warm Film 5-Color
+モノクロ4階調=Monochrome 4-Tone
+パステル6色=Pastel 6-Color
+カスタムRGB=Custom RGB Hex
 
 [Tips.減色と形態@Aul2Box_Color]
 effect.name=Unifies Oklab GPU, Wu, and K-Means++ color quantization with morphological dilate/erode/open/close/top-hat/adaptive threshold.
@@ -2062,6 +2116,8 @@ effect.name=Unifies Oklab GPU, Wu, and K-Means++ color quantization with morphol
 青膨張収縮=Adjusts Blue Morph for Quant & Morph (range: -48 to 48, default: -4).
 局所平均=Select Local Mean for Quant & Morph: Mean / Gaussian.
 反転=Toggles Invert on or off for Quant & Morph.
+パレットプリセット=Selects a built-in color palette for Palette Apply mode, or choose Custom RGB List to enter hex colors manually.
+カスタムRGB=Space- or comma-separated 6-digit hex RGB colors (e.g. 0f380f 306230 8bac0f 9bbc0f). Falls back to Retro 4-Color when empty.
 
 [ディザ二値@Aul2Box_Color]
 ディザ二値@Aul2Box_Color=Dither Binarize
@@ -2248,6 +2304,12 @@ Smooth=Smoothstep
 時間と進行度=Clock and progress
 時間だけ=Internal clock only
 進行度だけ=Progress only
+行列サイズ=Matrix Size
+2×2=2×2
+4×4=4×4
+8×8=8×8
+ドット倍率=Dot Scale
+グラデシード=Gradient Seed
 
 [Tips.ディザ二値@Aul2Box_Color]
 effect.name=Dithering and binarizer with Otsu/Kittler/auto thresholds, 4 error-diffusion kernels, RGB/RGBA channels, noise threshold, and wipe.
@@ -2306,6 +2368,9 @@ DithGradCenter=Grouped Grad Center parameters for Dither Binarize.
 緩急Y2=X sets time. Y sets progress and may overshoot the 0–1 range.
 曲線プリセット=Numbers match the existing preset IDs. Preview in the Bézier curve editor.
 緩急の対象=Choose clock only for an already eased progress track. Choose progress only to keep the clock at normal speed. Both is the legacy default.
+行列サイズ=Selects the Bayer ordered-dither threshold matrix size (2×2, 4×4, or 8×8). Smaller sizes produce bolder retro halftone patterns.
+ドット倍率=Scales each dither pattern cell in pixels (1× to 16×) for bold pixel-art and halftone looks at high resolutions.
+グラデシード=Random seed for IGN, Hash, and R2 patterns in Dither Gradient mode (range: 0 to 9999, default: 1).
 
 [ハレーション@Aul2Box_Color]
 ハレーション@Aul2Box_Color=Film Halation
@@ -2409,6 +2474,8 @@ Slot 13=Slot 13
 Slot 14=Slot 14
 Slot 15=Slot 15
 Slot 16=Slot 16
+画面上ハンドル編集=On-Canvas Handle Edit
+曲線ハンドル=Curve Handles
 
 [Tips.階調カーブ@Aul2Box_Color]
 effect.name=Unified tone curve engine with 5-point monotonic spline, image curves, extended contrast, gamma, metallic invert, and parabolic neon.
@@ -2454,6 +2521,8 @@ effect.name=Unified tone curve engine with 5-point monotonic spline, image curve
 曲線参照レイヤー=Use the raw layer at the current frame, before added effects. Layers start at 1. Self-references are ignored.
 調色パネル槽(0:スライダ)=Syncs live on GPU with Slots 1–16 of the dockable 'Aul2Box Grading Panel' (Curves + 3-Way Wheels). Set to 0 (Sliders) for built-in slider modes.
 パネル適用率=Adjusts the blend strength of the 'Aul2Box Grading Panel' slot (range: 0–100, default: 100).
+画面上ハンドル編集=Displays 5 draggable anchor handles directly over the bottom-right curve preview box for interactive monotone cubic spline editing on the canvas.
+曲線ハンドル=Stored 5-point canvas handle coordinates for interactive tone curve editing.
 
 [色域ミキサ@Aul2Box_Color]
 色域ミキサ@Aul2Box_Color=Channel & Hue
@@ -8360,9 +8429,17 @@ effect.name=Single-layer X/Y/Z 3D circular orbit layout plus cylindrical and sph
 槽紐付=Bus Bind CSV
 自動領域拡張=Auto-fit canvas
 旧版の逆変形=Legacy inverse warp
+骨格IK連動 (FABRIK)=Bone IK Chain (FABRIK)
+骨格IK駆動=Enable Bone IK
+IK関節数=IK Joint Count
+IK目標X=IK Target X
+IK目標Y=IK Target Y
+IK目標XY=IK Target XY
+IK反復=IK Iterations
+骨格ガイド表示=Show Bone Guide
 
 [Tips.パペット@Aul2Box_Lens]
-effect.name=Interactive 2 to 12 pin MLS puppet warp with per-pin stiffness weights and depth overlap sorting.
+effect.name=2–12 pin Moving Least Squares (MLS) rigid, similarity, and elastic puppet mesh deformation with per-pin weights, depth overlap, edge locking, bus binding, and built-in 2D FABRIK Bone IK chain driving.
 ピン数=Number of interactive puppet control pins (2 to 12).
 変形方式=Select Warp Model for Puppet Pin: Rigid / Similarity / Elastic.
 格子精度=Adjusts Mesh Detail for Puppet Pin (range: 4 to 32, default: 16).
@@ -8385,6 +8462,12 @@ effect.name=Interactive 2 to 12 pin MLS puppet warp with per-pin stiffness weigh
 槽紐付=Sets the Bus Bind CSV text string for Puppet Pin.
 自動領域拡張=Fit the deformed image within the host image size limit. Disable for a fixed margin.
 旧版の逆変形=Legacy inverse warp
+骨格IK駆動=Solves rest puppet pins 1..IK Joint Count as a 2D FABRIK inverse kinematics bone chain and feeds the solved joints directly into the MLS deformer.
+IK関節数=Number of joints (2–6) included in the FABRIK IK bone chain; automatically expands active pin count if needed.
+IK目標X=Target X coordinate pulled by the IK chain end-effector (draggable interactively on canvas).
+IK目標Y=Target Y coordinate pulled by the IK chain end-effector (draggable interactively on canvas).
+IK反復=Number of forward/backward FABRIK solver iterations (1–24); higher values improve end-effector convergence.
+骨格ガイド表示=Draws the solved bone segments, joint nodes, and IK target crosshair overlay. Turn off for clean final output.
 
 [液化ブラシ@Aul2Box_Lens]
 液化ブラシ@Aul2Box_Lens=Liquify Brush
@@ -8520,7 +8603,7 @@ LensCenter=Grouped Lens Center parameters for Lens Distortion.
 魚眼強=Adjusts Fisheye Str for Lens Distortion (range: -2 to 2, default: 1).
 縦横比=Adjusts Aspect for Lens Distortion (range: 0.25 to 4, default: 1).
 投影=Select Projection for Lens Distortion: Equidistant / Equisolid / Orthographic / Stereograph.
-補償角=Optics compensation field-of-view angle in degrees (range: 0 to 175, default: 60).
+補償角=Virtual Optics Compensation field of view (0°–179.9°). Combine Reverse Lens Distortion with 170°–179.9° for extreme AE-style AMV/MAD tunnel corner stretching.
 歪み反転=Toggles Invert Warp on or off for Lens Distortion.
 自動倍率=Auto-zoom compensation percentage to prevent blank corners after lens correction.
 極から直=Off maps rectangular to polar; On inverts polar back to rectangular.
@@ -8558,9 +8641,21 @@ EWA=EWA Filter
 対辺の和で出力=Size from opposite edges
 展開サイズ%=Unwrap size %
 元画像も表示=Show original
+変形モード=Warp Mode
+四点透視=4-Point Perspective
+各辺伸縮=Edge Stretch
+各辺伸縮設定=Edge Stretch Settings
+上辺率%=Top Edge %
+右辺率%=Right Edge %
+下辺率%=Bottom Edge %
+左辺率%=Left Edge %
+上中心%=Top Pivot %
+右中心%=Right Pivot %
+下中心%=Bottom Pivot %
+左中心%=Left Pivot %
 
 [Tips.四点透視@Aul2Box_Lens]
-effect.name=Exact DLT homography 4-corner perspective pinning for screen replacement or inverse quad-to-rectangle rectification.
+effect.name=Normalized DLT homography four-corner perspective warp and per-edge stretch mode with CR5/Lanczos3/RGSS/EWA resampling and analytical 1px edge anti-aliasing.
 補間=Select Resample for 4-Point Warp: Bilinear / Catmull-Rom 5 / Lanczos-3 / 4x RGSS / EWA Filter.
 端処理=Select Edge Mode for 4-Point Warp: Transparent / Clamp / Mirror / Loop.
 逆展開=Computes inverse homography to rectify a tilted 4-corner quad into a flat rectangle.
@@ -8571,6 +8666,15 @@ effect.name=Exact DLT homography 4-corner perspective pinning for screen replace
 対辺の和で出力=Initial corners enclose a centered 200×200 square. Output is capped at 8192 pixels per side.
 展開サイズ%=Unwrap size %
 元画像も表示=Show original
+変形モード=Switches between 4-corner pin perspective warping and per-edge stretch sliders using the same crisp DLT homography and analytical 1px AA shader.
+上辺率%=Horizontal stretch ratio (%) of the top edge for trapezoidal perspective.
+右辺率%=Vertical stretch ratio (%) of the right edge.
+下辺率%=Horizontal stretch ratio (%) of the bottom edge.
+左辺率%=Vertical stretch ratio (%) of the left edge.
+上中心%=Horizontal pivot offset (-100% to 100%) when scaling the top edge.
+右中心%=Vertical pivot offset (-100% to 100%) when scaling the right edge.
+下中心%=Horizontal pivot offset (-100% to 100%) when scaling the bottom edge.
+左中心%=Vertical pivot offset (-100% to 100%) when scaling the left edge.
 
 [等角変形@Aul2Box_Lens]
 等角変形@Aul2Box_Lens=Conformal Warp
@@ -17164,6 +17268,16 @@ Z深度=Adjusts Z Depth for Grid Particles (range: 0 to 1200, default: 180).
 素材・連番文字=Source · numbered text
 効果・ランダム自転=Effect · random spin
 効果・拡縮と残像=Effect · pulse and echo
+追加アニメ方式=Additional Anim Mode
+なし(内蔵子アニメのみ)=None (Built-in Child Anim Only)
+呼吸パルス=Breathing Pulse
+浮遊ホバー=Floating Hover
+フェード点滅=Fade Flicker
+螺旋スピン=Spiral Spin
+弾性バウンス=Elastic Bounce
+グリッチ震動=Glitch Jitter
+外部アニメファイル=External Anim File
+カスタム式(Lua)=Custom Expression (Lua)
 
 [Tips.粒子出力@Aul2Box_Particle]
 二方向と極座標格子=Dual emission and polar grid
@@ -17204,6 +17318,7 @@ effect.name=Pipeline terminator rendering queued Particle Emitter + modifiers wi
 素材・連番文字=Source · numbered text
 効果・ランダム自転=Effect · random spin
 効果・拡縮と残像=Effect · pulse and echo
+追加アニメ方式=Selects per-particle additional animation mode. Choose from 6 built-in presets (Breathing Pulse, Floating Hover, Fade Flicker, Spiral Spin, Elastic Bounce, Glitch Jitter), or switch to External Anim File / Custom Expression to reveal advanced inputs.
 
 [粒子分裂@Aul2Box_Particle]
 粒子分裂@Aul2Box_Particle=Particle Split
@@ -33940,6 +34055,7 @@ Aul2Box\マスク=Aul2Box\Mask
 流体力場バス@Aul2Box_Lens=Field & Fluid Bus
 トラッキングバス@Aul2Box_LayerBus=TrackBus Publisher
 モジュレータバス@Aul2Box_Motion=Modulator Bus
+3D空間光源@Aul2Box_GFX=3D Spatial Light
 
 [旧画像処理@Aul2Box_Classic]
 MeanShift=Mean Shift
@@ -34253,6 +34369,7 @@ SDF形態・境界=SDF Morphology & Edge
 赤オーバーレイ=Ruby Overlay
 元画像に適用=Apply to Source
 適用強度=Apply Opacity
+オフ(配信のみ)=Off (Publish Only)
 
 [ベクター図形@Aul2Box_Mask]
 ベクター図形@Aul2Box_Mask=Vector Shape Engine
@@ -34447,6 +34564,7 @@ GfxCore 2D流体(MacCormack)=GfxCore 2D Fluid (MacCormack)
 
 [Tips.流体力場バス@Aul2Box_Lens]
 力場槽(Slot)=Publishes both a GPU velocity texture and analytic force descriptor to Slot 1-8 for simultaneous consumption by Warp, Cloth, Particles, Cloner, and Text.
+可視化表示=Field visualization overlay mode (default: Streamline Heatmap). Switch to 'Publish Only (Keep Image)' when you want to hide the overlay while keeping bus broadcast active.
 
 [トラッキングバス@Aul2Box_LayerBus]
 追尾槽(TrackBus)=TrackBus Slot
@@ -34469,6 +34587,7 @@ GfxCore 2D流体(MacCormack)=GfxCore 2D Fluid (MacCormack)
 
 [Tips.トラッキングバス@Aul2Box_LayerBus]
 追尾槽(TrackBus)=Publishes live position, frame delta (dx, dy), rotation, scale, and 4-point planar corners to TrackBus Slot 1-16 for Optical Flares, Warp, Blur, and Cloner.
+追尾レティクル表示=Draws the live tracking crosshair reticle and 4-point planar quad overlay on the clip (default: On). Disable before final render.
 
 [モジュレータバス@Aul2Box_Motion]
 モジュレータバス@Aul2Box_Motion=Modulator Bus
@@ -34530,3 +34649,41 @@ LFO波形種=Waveform shape used in LFO mode.
 バネ減衰比=Damping ratio (ζ) of the analytical 2nd-order spring (< 1 bounces).
 出力反転=Inverts the normalized [0, 1] and bipolar [-1, +1] outputs.
 HUDメーター表示=Overlays a live HUD meter bar and bipolar needle preview at the top-left corner.
+[3D空間光源@Aul2Box_GFX]
+3D空間光源@Aul2Box_GFX=3D Spatial Light
+光源スロット=Light Slot
+光源種=Light Type
+点光源=Point Light
+平行光=Directional Light
+スポット=Spot Light
+光色=Light Color
+光強度=Light Intensity
+照射半径=Attenuation Radius
+スポット角=Spot Cone Angle
+目標X=Target X
+目標Y=Target Y
+目標Z=Target Z
+目標座標XYZ=Target Position XYZ
+発光表示=Light Display
+非表示(配信のみ)=Hidden (Publish Only)
+ソフト光球=Soft Light Orb
+編集ガイド=Editor Gizmo
+光球サイズ=Orb / Gizmo Size
+
+[Tips.3D空間光源@Aul2Box_GFX]
+effect.name=Standalone 3D spatial light custom object. Publishes live 3D position, color, intensity, attenuation radius, cone, and target direction to _G._AUL2_BUS.lights3d, Scene3DBus, and the optical flare bus so Optical Flares, 3D Material Light, Particles, and Mesh3D lock onto it automatically.
+光源スロット=Target light bus slot (1–8) published to _G._AUL2_BUS.lights3d, Scene3DBus, and Aul2Box_flare_N.
+光源種=Selects the 3D light emitter type: Point, Directional, or Spot.
+光色=Sets the emitted light color shared across flares, 3D material lighting, particles, and the visible orb/gizmo.
+光強度=Adjusts light emission intensity (%) (default: 140%).
+照射半径=Sets the light falloff / attenuation radius in pixels.
+スポット角=Adjusts the full spotlight cone angle in degrees.
+目標X=World-space target X coordinate for Directional and Spot lights.
+目標Y=World-space target Y coordinate for Directional and Spot lights.
+目標Z=World-space target Z coordinate for Directional and Spot lights.
+目標座標XYZ=Adjusts the 3D aim target coordinates (X, Y, Z) defining Directional and Spot light direction.
+発光表示=Switches self-visualization: Hidden (publish only), Soft Light Orb, or Editor Gizmo with direction ray/cone.
+光球サイズ=Adjusts the display diameter (px) of the Soft Light Orb or Editor Gizmo.
+
+[Tips.マスクバス発行@Aul2Box_Mask]
+マスク確認=Selects mask preview visualization. Defaults to Ruby Overlay for immediate visual feedback; switch to Off (Publish Only) once dialed in.

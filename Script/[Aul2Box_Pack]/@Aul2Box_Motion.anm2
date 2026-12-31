@@ -3451,6 +3451,7 @@ end
 --information:Aul2Box 複製配列 (直線/放射/格子/3D螺旋/伸縮/波形/3Dリピート/Z軸ループ/六角千鳥・明滅＆順次フェード)
 --label:Aul2Box\動き演出
 --require:2003500
+--hidemenu
 --select@rp_mode:配列方式=0,直線複製=0,放射配列=1,格子配列=2,3D螺旋=3,伸縮分割=4,波形複製=5,3Dリピート=6,Z軸ループ=7,六角千鳥=8
 --track@rp_prog:展開度,0,100,100,0.2
 --track@rp_cnt:個数,2,64,8,1
@@ -12266,7 +12267,7 @@ obj.setoption("drawtarget", "framebuffer")
 --track@mb_spr_z:バネ減衰比,0.05,2.0,0.35,0.01
 --hide@mb_spr_z:mb_mode~=4
 --check@mb_inv:出力反転,0
---check@mb_hud:HUDメーター表示,0
+--check@mb_hud:HUDメーター表示,1
 
 local raw_type   = _G.type
 local math_floor = math.floor
@@ -12312,7 +12313,7 @@ local rec = TD.ModulatorBus.publish(obj, slot, {
     invert       = (safe_num(mb_inv, 0, 1, 0) >= 0.5) and 1 or 0,
 })
 
-if safe_num(mb_hud, 0, 1, 0) >= 0.5 and rec and raw_type(obj.copybuffer) == "function" and raw_type(obj.setoption) == "function" and raw_type(obj.load) == "function" and raw_type(obj.drawpoly) == "function" then
+if safe_num(mb_hud, 0, 1, 1) >= 0.5 and rec and raw_type(obj.copybuffer) == "function" and raw_type(obj.setoption) == "function" and raw_type(obj.load) == "function" and raw_type(obj.drawpoly) == "function" then
     local w, h = obj.getpixel()
     w = math_floor(safe_num(w, 64, 8192, 320))
     h = math_floor(safe_num(h, 64, 8192, 180))

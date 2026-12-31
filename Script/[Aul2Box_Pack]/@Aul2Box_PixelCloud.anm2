@@ -684,6 +684,7 @@ end
 --information:Aul2Box 粒子モーフィング (画像・立体形状・登録点群)
 --label:Aul2Box\取色点群
 --require:2003500
+--hidemenu
 --select@md_play:再生方法=0,手動進行=0,自動変形=1,自動往復=2
 --track@md_prog:進行度,0,100,50,0.2
 --hide@md_prog:md_play~=0
@@ -1372,6 +1373,7 @@ obj.setoption("drawtarget", "framebuffer")
 --information:Aul2Box 3D頂点点群・ModelMorph・Pushapart・多灯受光面・星座k-NN線 (GEN-VERTEX)
 --label:Aul2Box\取色点群
 --require:2003500
+--hidemenu
 --select@gv_style:描画形式=0,線と点=0,線のみ=1,点のみ=2,星座線=3,面(受光)=4
 --select@gv_shape_a:形状A=0,画像平面=0,円盤=1,円柱=2,球面=3,トーラス=4,空間格子=5
 --select@gv_shape_b:形状B=3,画像平面=0,円盤=1,円柱=2,球面=3,トーラス=4,空間格子=5

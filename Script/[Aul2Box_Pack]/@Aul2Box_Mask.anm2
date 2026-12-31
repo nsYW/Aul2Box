@@ -3026,6 +3026,7 @@ end
 --information:Aul2Box Mask: Burt-Adelson ラプラシアン多帯域ピラミッド & Screened Poisson シームレス融合 v3.0
 --label:Aul2Box\マスク合成
 --require:2003500
+--hidemenu
 --filter
 --select@mb_mode:方式=0,多帯域=0,ポアソン=1
 --select@mb_src:背景元=0,下層画面=0,読込=1,保存=2,外部画像=3,参照レイヤー=4
@@ -8894,7 +8895,7 @@ end
 
 @マスクバス発行
 --information:Aul2Box Mask: Mask & SDF Bus (Slot 1..16 / ブール演算 / JFA-SDF拡張・ぼかし / 汎用効果マスク) v1.0
---label:Aul2Box\マスク
+--label:Aul2Box\マスク合成
 --require:2003500
 --filter
 --select@mb_slot:発行スロット=1,Mask 1=1,Mask 2=2,Mask 3=3,Mask 4=4,Mask 5=5,Mask 6=6,Mask 7=7,Mask 8=8,Mask 9=9,Mask 10=10,Mask 11=11,Mask 12=12,Mask 13=13,Mask 14=14,Mask 15=15,Mask 16=16
@@ -8918,7 +8919,7 @@ end
 --track@mb_feather:ぼかしpx,0,200,0,0.5
 --check@mb_invert:マスク反転,0
 --group@grp_mb_out:出力・プレビュー,true
---select@mb_preview:マスク確認=0,オフ=0,白黒マット=1,赤オーバーレイ=2
+--select@mb_preview:マスク確認=2,オフ(配信のみ)=0,白黒マット=1,赤オーバーレイ=2
 --check@mb_apply_self:元画像に適用,0
 --track@mb_opacity:適用強度,0,100,100,0.5
 --hide@mb_opacity:mb_apply_self==0
@@ -9264,7 +9265,7 @@ else
 end
 if not rec then return end
 
-local prev_mode = safe_int(mb_preview, 0, 2, 0)
+local prev_mode = safe_int(mb_preview, 0, 2, 2)
 local apply_self = (mb_apply_self and mb_apply_self ~= 0)
 local op_v = safe_num(mb_opacity, 0.0, 100.0, 100.0) * 0.01
 
@@ -9285,7 +9286,7 @@ end
 
 @ベクター図形
 --information:Aul2Box Mask: Vector Shape Engine (角丸・楕円・多角形・星・超楕円・自由曲線 / Offset・Trim Paths / PathBus・MaskBus発行) v1.0
---label:Aul2Box\マスク
+--label:Aul2Box\マスク合成
 --require:2003500
 --filter
 --select@vs_shape:図形種別=0,角丸四角=0,楕円=1,多角形=2,星型=3,超楕円=4,自由曲線=5

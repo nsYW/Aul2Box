@@ -8149,8 +8149,11 @@ obj.setoption("drawtarget", "framebuffer")
 --track@po_sfreq:周波数,0.5,30,6.0,0.5
 --hide@po_sfreq:po_sub==0
 --select@po_extra:重ねる動き=0,なし=0,小さな公転=1,呼吸する拡縮=2,振り子回転=3,上昇らせん=4,極座標格子=5,発射位置ゆらぎ=6,進行方向の波=7,不規則な跳躍=8,時間指定の分散=9,中心軌道=10,間欠活動=11,同時発生メッシュ=12,個別の物理量=13,二方向放射=14,発射時間帯=15,素材・伸縮トゲ=16,素材・光芒=17,素材・泡=18,素材・雪結晶=19,素材・小粒子=20,α格子=21,α格子反転=22,二方向と極座標格子=23,図形でつなぐ=24,素材・交替図形=25,素材・連番文字=26,効果・ランダム自転=27,効果・拡縮と残像=28
+--select@po_custom_mode:追加アニメ方式=0,なし(内蔵子アニメのみ)=0,呼吸パルス=1,浮遊ホバー=2,フェード点滅=3,螺旋スピン=4,弾性バウンス=5,グリッチ震動=6,外部アニメファイル=7,カスタム式(Lua)=8
 --file@po_anim:追加アニメファイル
+--hide@po_anim:po_custom_mode~=7
 --text@po_stack:粒子ごとの式,
+--hide@po_stack:po_custom_mode~=8
 --track@po_hook_id:カスタムHook,0,999,0,1
 --check@po_sort:深度ソート,1
 --track@po_custom_id:外部素材番号,0,999,0,1
@@ -8994,6 +8997,7 @@ local C = {
     sub_anim = math_floor(safe_clamp(po_sub, 0, 18, 0)),
     sub_amp  = safe_clamp(po_samp, 0.0, 200.0, 40.0),
     sub_freq = safe_clamp(po_sfreq, 0.5, 30.0, 6.0),
+    custom_mode = math_floor(safe_clamp(po_custom_mode, 0, 8, 0)),
     hook_id  = math_floor(safe_clamp(po_hook_id, 0, 999, 0)),
     do_sort  = (safe_clamp(po_sort, 0, 1, 1) >= 0.5),
     blend_m  = math_floor(safe_clamp(po_blend, 0, 3, 0)),
@@ -9543,8 +9547,11 @@ end
 
 local function animation_config()
     C.extra=math_floor(safe_clamp(po_extra,0,28,0))
-    local inline=raw_type(po_stack)=="string" and po_stack or ""
-    local path=raw_type(po_anim)=="string" and po_anim or ""
+    local cmode=C.custom_mode or 0
+    local raw_inline=raw_type(po_stack)=="string" and po_stack or ""
+    local raw_path=raw_type(po_anim)=="string" and po_anim or ""
+    local inline=(cmode==0 or cmode==8) and raw_inline or ""
+    local path=(cmode==0 or cmode==7) and raw_path or ""
     if C.extra>=5 then
         local preset={
             [5]="grid 12 20 15 1",
@@ -9762,6 +9769,54 @@ local function animate_item(it,refining)
     elseif C.extra==4 then
         local r=20+60*e.u
         e.ox,e.oy,e.oz=r*math_cos(phase),-120*e.u,r*math_sin(phase)
+    end
+    local cm=C.custom_mode or 0
+    if cm>=1 and cm<=6 then
+        local pid_ph=(it.id*GOLDEN_ANG)%TWO_PI
+        local pid_var=0.85+0.30*(math_abs(math_sin(it.id*12.9898+(C.sd or 0)*0.017))%1.0)
+        if cm==1 then
+            local w=math_sin(age*1.6*TWO_PI*pid_var+pid_ph)
+            e.zoom=e.zoom*(1.0+0.32*w)
+            e.alpha=e.alpha*(0.85+0.15*w)
+        elseif cm==2 then
+            local ph1=age*0.85*TWO_PI*pid_var+pid_ph
+            local ph2=age*0.55*TWO_PI*pid_var+pid_ph*1.7
+            e.ox=e.ox+18.0*math_sin(ph2)
+            e.oy=e.oy+28.0*math_sin(ph1)
+            e.oz=e.oz+16.0*math_cos(ph2)
+            e.rz=e.rz+8.0*math_cos(ph1)
+        elseif cm==3 then
+            local tw=0.5+0.5*math_sin(age*3.2*TWO_PI*pid_var+pid_ph)
+            local tw2=0.5+0.5*math_cos(age*1.9*TWO_PI+pid_ph*2.3)
+            e.alpha=e.alpha*(0.18+0.82*(tw*tw*(0.7+0.3*tw2)))
+            e.zoom=e.zoom*(0.92+0.16*tw)
+        elseif cm==4 then
+            local sp=age*1.4*TWO_PI*pid_var+pid_ph
+            local rad=18.0+48.0*e.u
+            e.ox=e.ox+rad*math_cos(sp)
+            e.oy=e.oy-24.0*e.u+rad*0.35*math_sin(sp*0.5)
+            e.oz=e.oz+rad*math_sin(sp)
+            e.rz=e.rz+age*240.0*pid_var
+            e.ry=e.ry+age*120.0*((it.id%2==0) and 1.0 or -1.0)
+        elseif cm==5 then
+            local cyc=(age*1.5*pid_var+it.id*0.381966)%1.0
+            local hop=math_abs(math_sin(cyc*math_pi))
+            local damp=1.0-0.35*e.u
+            e.oy=e.oy-54.0*hop*damp
+            local sq=(hop<0.2) and (1.0-hop*5.0) or 0.0
+            e.zoom=e.zoom*(1.0+0.18*sq-0.06*hop)
+            e.aspect=e.aspect-0.22*sq+0.08*hop
+        else
+            local step_t=math_floor(age*18.0+(it.id%7)*0.14)
+            local h1=math_sin(step_t*127.1+it.id*311.7+(C.sd or 0)*19.3)*43758.5453123; h1=h1-math_floor(h1)
+            local h2=math_sin(step_t*269.5+it.id*183.3+(C.sd or 0)*37.1)*43758.5453123; h2=h2-math_floor(h2)
+            local h3=math_sin(step_t*419.2+it.id*97.7+(C.sd or 0)*53.7)*43758.5453123; h3=h3-math_floor(h3)
+            local burst=(h3>0.68) and 1.0 or 0.22
+            e.ox=e.ox+(h1*2.0-1.0)*42.0*burst
+            e.oy=e.oy+(h2*2.0-1.0)*16.0*burst
+            e.rz=e.rz+(h3*2.0-1.0)*18.0*burst
+            if h3>0.86 then e.alpha=e.alpha*0.45; e.aspect=e.aspect+(h1>0.5 and 0.25 or -0.25) end
+        end
     end
     if C.plan and not (skip and skip[1]) and not play_animation(C.plan,e,it) then return end
     if C.chain then
@@ -10111,7 +10166,7 @@ local function sim_particles()
     local dyn_col = C.dyn_col
     local has_curl = (C.curl_str > 0.1)
     local curl_batch_fn = (has_curl and nat and raw_type(nat.curl_noise_3d_batch) == "function") and nat.curl_noise_3d_batch or nil
-    local has_animation = C.extra~=0 or C.plan~=nil
+    local has_animation = C.extra~=0 or C.plan~=nil or (C.custom_mode>=1 and C.custom_mode<=6)
     local refine=motion and motion.refine and motion.refine[1]==1
     local function sample_animation(p,t)
         local q={x=0,y=0,z=0,vx=p.vx,vy=p.vy,vz=p.vz,sc=1,a=1,rx=0,ry=0,rz=0,
@@ -10136,7 +10191,7 @@ local function sim_particles()
                 it.age = child_age
                 it.age_u = sat01(child_age / it.duration)
             end
-            if C.extra~=0 or #C.plan.ops>0 then
+            if C.extra~=0 or (C.custom_mode>=1 and C.custom_mode<=6) or (C.plan and #C.plan.ops>0) then
                 pcall(animate_item,it)
                 if it.sc<=1e-3 or it.a<=1e-3 then return end
             end
