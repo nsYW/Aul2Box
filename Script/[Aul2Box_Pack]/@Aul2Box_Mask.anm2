@@ -6585,6 +6585,8 @@ _ablast(obj,"ps_bg_diff_key", "object", { "object", bg_buf }, {
 --require:2003500
 --filter
 --group:縁設定,true
+--select@so_pos:縁位置=0,外側(内→外)=0,内側(外→内)=1,中央=2
+--track@so_iso:等距縮小拡張,-200,200,0,0.1
 --track@so_w1:縁幅,0,160,12,0.2
 --track@so_round:丸み幅,0,80,8,0.2
 --track@so_fth:縁ぼかし,0,80,1.5,0.1
@@ -6753,7 +6755,8 @@ cbuffer constant0 : register(b0) {
     float c2R; float c2G; float c2B; float w3;
     float c3R; float c3G; float c3B; float srcAlpha;
     float gR;  float gG;  float gB;  float edgeAlpha;
-    float c4R; float c4G; float c4B; float pad0;
+    float c4R; float c4G; float c4B; float strokePos;
+    float isoOffset; float pad1; float pad2; float pad3;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -6773,6 +6776,8 @@ float4 ps_so_compose(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     bool hasSeed = (jf.b > 0.16f && jf.b < 0.5f) || (jf.b > 0.83f);
     float dist = hasSeed ? length(jf.rg) : length(float2(width, height));
     float sd = inside ? -dist : dist;
+    float iso = clamp(isoOffset, -200.0f, 200.0f);
+    float sdEff = sd - iso;
 
     float aa = max(featherPx, 0.5f);
     float3 col1 = float3(c1R, c1G, c1B);
@@ -6782,10 +6787,12 @@ float4 ps_so_compose(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     float3 gCol = float3(gR, gG, gB);
     float sMul = (onlyFlag > 0.5f) ? 0.0f : saturate(srcAlpha);
     float eMul = saturate(edgeAlpha);
+    // Equidistant inward shrink (<0) smoothly erodes arbitrary irregular shapes along exact Euclidean normals
+    float shapeA = (iso < -0.05f) ? saturate(oa * (1.0f - smoothstep(-aa, aa, sdEff))) : oa;
 
     float3 bodyCol = st;
-    if (innerGlowR > 0.5f && glowInt > 1e-4f && oa > 1e-4f) {
-        float ig = exp(-max(-sd, 0.0f) / max(innerGlowR * 0.45f, 1.0f)) * glowInt * 0.85f * eMul;
+    if (innerGlowR > 0.5f && glowInt > 1e-4f && shapeA > 1e-4f) {
+        float ig = exp(-max(-sdEff, 0.0f) / max(innerGlowR * 0.45f, 1.0f)) * glowInt * 0.85f * eMul;
         bodyCol += gCol * ig;
     }
 
@@ -6801,11 +6808,12 @@ float4 ps_so_compose(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     float totalW = w12 + w3;
     if (minB > 0.98f) {
         // Opaque full-frame (e.g. filter mode): draw inward smooth 3-ring frame border & glow along perimeter
-        float dIn = max(-sd, 0.0f);
-        float m1In = (w1 > 0.05f) ? (1.0f - smoothstep(w1 - aa, w1 + aa, dIn)) : 0.0f;
+        float dIn = max(-sdEff, 0.0f);
+        float inMaskF = (iso < -0.05f) ? (1.0f - smoothstep(-aa, aa, sdEff)) : 1.0f;
+        float m1In = (w1 > 0.05f) ? ((1.0f - smoothstep(w1 - aa, w1 + aa, dIn)) * inMaskF) : 0.0f;
         float3 b1In = lerp(col1, col2, saturate(dIn / max(w1, 1e-4f)));
-        float m2In = (w2 > 0.05f) ? ((1.0f - smoothstep(w12 - aa, w12 + aa, dIn)) * smoothstep(w1 - aa, w1 + aa, dIn)) : 0.0f;
-        float m3In = (w3 > 0.05f) ? ((1.0f - smoothstep(totalW - aa, totalW + aa, dIn)) * smoothstep(w12 - aa, w12 + aa, dIn)) : 0.0f;
+        float m2In = (w2 > 0.05f) ? ((1.0f - smoothstep(w12 - aa, w12 + aa, dIn)) * smoothstep(w1 - aa, w1 + aa, dIn) * inMaskF) : 0.0f;
+        float m3In = (w3 > 0.05f) ? ((1.0f - smoothstep(totalW - aa, totalW + aa, dIn)) * smoothstep(w12 - aa, w12 + aa, dIn) * inMaskF) : 0.0f;
         float a12In = saturate(m1In + m2In * (1.0f - m1In));
         float3 b12In = b1In * m1In + col3 * m2In * (1.0f - m1In);
         float3 bPreIn = (b12In + col4 * m3In * (1.0f - a12In)) * eMul;
@@ -6814,7 +6822,7 @@ float4 ps_so_compose(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
         float ogAIn = 0.0f;
         if (outerGlowR > 0.5f && glowInt > 1e-4f) {
             float gd = max(dIn - totalW, 0.0f);
-            float gf = exp(-gd / max(outerGlowR * 0.42f, 1.0f)) * glowInt * eMul;
+            float gf = exp(-gd / max(outerGlowR * 0.42f, 1.0f)) * glowInt * eMul * inMaskF;
             ogIn = gCol * gf;
             ogAIn = saturate(gf * 0.7f);
         }
@@ -6823,7 +6831,7 @@ float4 ps_so_compose(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
             float oA = saturate(bAIn + ogAIn * (1.0f - bAIn));
             return float4(safe_f(oPre.r, 0.0f, 65000.0f), safe_f(oPre.g, 0.0f, 65000.0f), safe_f(oPre.b, 0.0f, 65000.0f), oA);
         }
-        float effOa = oa * sMul;
+        float effOa = shapeA * sMul;
         float3 fxPreIn = bPreIn + ogIn * (1.0f - bAIn);
         float fxAIn = saturate(bAIn + ogAIn * (1.0f - bAIn));
         float3 outInPre = fxPreIn + bodyCol * effOa * (1.0f - fxAIn);
@@ -6831,12 +6839,43 @@ float4 ps_so_compose(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
         return float4(safe_f(outInPre.r, 0.0f, 65000.0f), safe_f(outInPre.g, 0.0f, 65000.0f), safe_f(outInPre.b, 0.0f, 65000.0f), outInA);
     }
 
-    float m1 = (w1 > 0.05f) ? (1.0f - smoothstep(w1 - aa, w1 + aa, max(sd, 0.0f))) : 0.0f;
-    float3 b1Col = lerp(col1, col2, saturate(max(sd, 0.0f) / max(w1, 1e-4f)));
+    float m1 = 0.0f, m2 = 0.0f, m3 = 0.0f;
+    float t1 = 0.0f;
+    float gdGlow = 0.0f;
+    float glowMask = 1.0f;
 
-    float m2 = (w2 > 0.05f) ? ((1.0f - smoothstep(w12 - aa, w12 + aa, max(sd, 0.0f))) * smoothstep(w1 - aa, w1 + aa, sd)) : 0.0f;
-    float m3 = (w3 > 0.05f) ? ((1.0f - smoothstep(totalW - aa, totalW + aa, max(sd, 0.0f))) * smoothstep(w12 - aa, w12 + aa, sd)) : 0.0f;
+    if (strokePos < 0.5f) {
+        // Mode 0: Outer (Inner -> Outer)
+        float dOut = max(sdEff, 0.0f);
+        float outGate = (iso > 0.05f) ? smoothstep(-aa, aa, sdEff) : 1.0f;
+        m1 = (w1 > 0.05f) ? ((1.0f - smoothstep(w1 - aa, w1 + aa, dOut)) * outGate) : 0.0f;
+        t1 = saturate(dOut / max(w1, 1e-4f));
+        m2 = (w2 > 0.05f) ? ((1.0f - smoothstep(w12 - aa, w12 + aa, dOut)) * smoothstep(w1 - aa, w1 + aa, sdEff)) : 0.0f;
+        m3 = (w3 > 0.05f) ? ((1.0f - smoothstep(totalW - aa, totalW + aa, dOut)) * smoothstep(w12 - aa, w12 + aa, sdEff)) : 0.0f;
+        gdGlow = max(sdEff - totalW, 0.0f);
+        glowMask = outGate;
+    } else if (strokePos < 1.5f) {
+        // Mode 1: Inner (Outer -> Inner — outer silhouette stays pinned while stroke grows/shrinks inward)
+        float inMask = 1.0f - smoothstep(-aa, aa, sdEff);
+        float dIn = max(-sdEff, 0.0f);
+        m1 = (w1 > 0.05f) ? ((1.0f - smoothstep(w1 - aa, w1 + aa, dIn)) * inMask) : 0.0f;
+        t1 = saturate(dIn / max(w1, 1e-4f));
+        m2 = (w2 > 0.05f) ? ((1.0f - smoothstep(w12 - aa, w12 + aa, dIn)) * smoothstep(w1 - aa, w1 + aa, dIn) * inMask) : 0.0f;
+        m3 = (w3 > 0.05f) ? ((1.0f - smoothstep(totalW - aa, totalW + aa, dIn)) * smoothstep(w12 - aa, w12 + aa, dIn) * inMask) : 0.0f;
+        gdGlow = max(dIn - totalW, 0.0f);
+        glowMask = inMask;
+    } else {
+        // Mode 2: Centered (straddles sdEff == 0 symmetrically: [-w1/2, +w1/2])
+        float hw1 = 0.5f * w1;
+        float dAbs = abs(sdEff);
+        m1 = (w1 > 0.05f) ? (1.0f - smoothstep(hw1 - aa, hw1 + aa, dAbs)) : 0.0f;
+        t1 = saturate((sdEff + hw1) / max(w1, 1e-4f));
+        m2 = (w2 > 0.05f) ? ((1.0f - smoothstep(hw1 + w2 - aa, hw1 + w2 + aa, max(sdEff, 0.0f))) * smoothstep(hw1 - aa, hw1 + aa, sdEff)) : 0.0f;
+        m3 = (w3 > 0.05f) ? ((1.0f - smoothstep(hw1 + w2 + w3 - aa, hw1 + w2 + w3 + aa, max(sdEff, 0.0f))) * smoothstep(hw1 + w2 - aa, hw1 + w2 + aa, sdEff)) : 0.0f;
+        gdGlow = max(sdEff - (hw1 + w2 + w3), 0.0f);
+    }
 
+    float3 b1Col = lerp(col1, col2, t1);
     float a12 = saturate(m1 + m2 * (1.0f - m1));
     float3 b12 = b1Col * m1 + col3 * m2 * (1.0f - m1);
     float3 borderPre = (b12 + col4 * m3 * (1.0f - a12)) * eMul;
@@ -6845,8 +6884,7 @@ float4 ps_so_compose(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     float3 ogRgb = float3(0.0f, 0.0f, 0.0f);
     float ogA = 0.0f;
     if (outerGlowR > 0.5f && glowInt > 1e-4f) {
-        float gd = max(sd - totalW, 0.0f);
-        float gf = exp(-gd / max(outerGlowR * 0.42f, 1.0f)) * glowInt * eMul;
+        float gf = exp(-gdGlow / max(outerGlowR * 0.42f, 1.0f)) * glowInt * eMul * glowMask;
         ogRgb = gCol * gf;
         ogA = saturate(gf * 0.7f);
     }
@@ -6855,14 +6893,25 @@ float4 ps_so_compose(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     float fxA = saturate(borderA + ogA * (1.0f - borderA));
 
     if (onlyFlag > 0.5f) {
-        float cutA = fxA * (1.0f - oa);
-        float3 cutPre = fxPre * (1.0f - oa);
-        return float4(safe_f(cutPre.r, 0.0f, 65000.0f), safe_f(cutPre.g, 0.0f, 65000.0f), safe_f(cutPre.b, 0.0f, 65000.0f), cutA);
+        if (strokePos < 0.5f && iso <= 0.05f) {
+            float cutA = fxA * (1.0f - shapeA);
+            float3 cutPre = fxPre * (1.0f - shapeA);
+            return float4(safe_f(cutPre.r, 0.0f, 65000.0f), safe_f(cutPre.g, 0.0f, 65000.0f), safe_f(cutPre.b, 0.0f, 65000.0f), cutA);
+        }
+        return float4(safe_f(fxPre.r, 0.0f, 65000.0f), safe_f(fxPre.g, 0.0f, 65000.0f), safe_f(fxPre.b, 0.0f, 65000.0f), fxA);
     }
 
-    float effOa = oa * sMul;
-    float3 outPre = bodyCol * effOa + fxPre * (1.0f - effOa);
-    float outA = saturate(effOa + fxA * (1.0f - effOa));
+    float effOa = shapeA * sMul;
+    float3 outPre;
+    float outA;
+    if (strokePos >= 0.5f) {
+        // Inner / Centered strokes composite cleanly over the source body
+        outPre = fxPre + bodyCol * effOa * (1.0f - fxA);
+        outA = saturate(fxA + effOa * (1.0f - fxA));
+    } else {
+        outPre = bodyCol * effOa + fxPre * (1.0f - effOa);
+        outA = saturate(effOa + fxA * (1.0f - effOa));
+    }
     return float4(safe_f(outPre.r, 0.0f, 65000.0f), safe_f(outPre.g, 0.0f, 65000.0f), safe_f(outPre.b, 0.0f, 65000.0f), outA);
 }
 ]]
@@ -6902,6 +6951,8 @@ end
 local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
+local pos_m = safe_int(so_pos, 0, 2, 0)
+local iso_off = safe_num(so_iso, -200.0, 200.0, 0.0)
 local w1 = safe_num(so_w1, 0.0, 160.0, 12.0)
 local rnd = safe_num(so_round, 0.0, 80.0, 8.0)
 local fth = safe_num(so_fth, 0.0, 80.0, 1.5)
@@ -6916,7 +6967,8 @@ local edge_a = safe_num(so_edge_a, 0.0, 100.0, 100.0) * 0.01
 
 local is_filter = (type(obj.getinfo) == "function") and obj.getinfo("filter") or false
 if so_pad and so_pad ~= 0 and not is_filter and type(obj.effect) == "function" then
-    local pad = safe_int(w1 + w2 + w3 + og + rnd + fth + 4.0, 0, 512, 0)
+    local out_reach = (pos_m == 1) and 0.0 or ((pos_m == 2) and (w1 * 0.5 + w2 + w3 + og) or (w1 + w2 + w3 + og))
+    local pad = safe_int(out_reach + math_max(0.0, iso_off) + rnd + fth + 4.0, 0, 512, 0)
     if pad > 0 then
         pcall(obj.effect, "領域拡張", "左", pad, "右", pad, "上", pad, "下", pad)
         local nw, nh = tonumber(obj.w), tonumber(obj.h)
@@ -6941,7 +6993,7 @@ if rnd > 0.5 then
 end
 
 _abpx(obj,"ps_so_jfa_seed", ping, seed_src, { w, h, 0.35, 0.0 }, "copy", "dot")
-local max_need = math_max(w1 + w2 + w3 + og * 1.5, math_max(ig, 16.0))
+local max_need = math_max(w1 + w2 + w3 + og * 1.5 + math.abs(iso_off), math_max(ig, 16.0))
 local max_dim = math_min(math_max(w, h), math_max(16, math_floor(max_need + 0.5)))
 local step_px = 1
 while step_px < max_dim do step_px = step_px * 2 end
@@ -6968,7 +7020,8 @@ _ablast(obj,"ps_so_compose", "object", { cur_dst, orig_c }, {
     c2r, c2g, c2b, w3,
     c3r, c3g, c3b, src_a,
     gr, gg, gb, edge_a,
-    c4r, c4g, c4b, 0.0
+    c4r, c4g, c4b, pos_m,
+    iso_off, 0.0, 0.0, 0.0
 }, "copy", "clamp")
 
 @マスクと切り抜き

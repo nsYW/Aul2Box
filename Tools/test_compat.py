@@ -943,7 +943,7 @@ do
             {"mix_drawing",{dg_mode=14}},{"mix_shatter",{family_mode=0,gl_mode=3}},
             {"mix_model",{family_mode=0,render_style=4}},{"mix_mask",{family_mode=1,gm_type=6}},
             {"mix_path",{family_mode=0}},{"mix_path",{family_mode=2}},
-            {"mix_card",{cf_type=3}},{"mix_border",{ol_type=2}},{"mix_vector",{vec_mode=0}},
+            {"mix_card",{cf_type=3}},{"mix_border",{ol_type=2,ol_tr_mode=1}},{"mix_vector",{vec_mode=0}},
             {"mix_array",{rp_mode=5}},{"mix_ribbon",{rb_strands=2}},{"mix_slot",{sl_mode=0}}
         }) do check(entry[1],entry[2],scope,scope~=2,scope~=1) end
         check("mix_ink",{ik_auto=1},scope,true,false)

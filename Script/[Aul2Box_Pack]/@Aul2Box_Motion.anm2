@@ -3704,6 +3704,29 @@ for i = 1, #items do obj.drawpoly(items[i].v, 4, items[i].a) end
 --hide@ol_shape_n:ol_style<6
 --group@grp_ol_tr:輪郭追跡詳細,true
 --hide@grp_ol_tr:ol_type~=2
+--select@ol_tr_mode:追跡方式=0,修剪パス(AE)=0,周回ストリーク=1
+--hide@ol_tr_mode:ol_type~=2
+--hide@ol_tr_mode:ol_pixel==1
+--track@ol_tr_start:開始%,0,100,0,0.1
+--hide@ol_tr_start:ol_type~=2
+--hide@ol_tr_start:ol_tr_mode==1
+--track@ol_tr_end:終了%,0,100,100,0.1
+--hide@ol_tr_end:ol_type~=2
+--hide@ol_tr_end:ol_tr_mode==1
+--track@ol_tr_off:オフセット%,-1000,1000,0,0.1
+--hide@ol_tr_off:ol_type~=2
+--hide@ol_tr_off:ol_tr_mode==1
+--select@ol_tr_multi:複数輪郭=0,同時に修剪=0,順番に修剪=1
+--hide@ol_tr_multi:ol_type~=2
+--hide@ol_tr_multi:ol_pixel==1
+--hide@ol_tr_multi:ol_tr_mode~=0
+--track@ol_tr_taper:先細り%,0,100,0,0.1
+--hide@ol_tr_taper:ol_type~=2
+--hide@ol_tr_taper:ol_pixel==1
+--hide@ol_tr_taper:ol_tr_mode~=0
+--track@ol_tr_spd:自動周回,-5,5,0,0.01
+--hide@ol_tr_spd:ol_type~=2
+--hide@ol_tr_spd:ol_tr_mode~=0
 --track@ol_thr:輪郭のアルファ閾値,0,255,128,1
 --hide@ol_thr:ol_type~=2
 --hide@ol_thr:ol_pixel==0
@@ -4135,17 +4158,28 @@ local bgr, bgg, bgb = hex_rgb01(ol_bg_col)
 local shape_n = safe_clamp(ol_shape_n, 4.0, 36.0, 12.0)
 local dash_p = safe_clamp(ol_dash_p, 0.0, 100.0, 0.0) * 0.01
 local dash_g = safe_clamp(ol_dash_g, 0.0, 100.0, 50.0) * 0.01
-local rev_tr = (ol_rev ~= 0)
-local body_a = safe_clamp(ol_body_a, 0.0, 100.0, 100.0) * 0.01
-local z_dep  = safe_clamp(ol_z_depth, 0.0, 1000.0, 0.0)
-local z_num  = math_floor(safe_clamp(ol_z_num, 1, 32, 1) + 0.5)
-local bar_len = safe_clamp(ol_bar_len, 5.0, 200.0, 100.0) * 0.01
-local bar_pad = safe_clamp(ol_bar_pad, -200.0, 400.0, 12.0)
-local bar_stag = safe_clamp(ol_bar_stag, 0.0, 80.0, 15.0) * 0.01
-local bar_cdel = safe_clamp(ol_bar_cdel, 0.0, 80.0, 12.0) * 0.01
-local box_on = (ol_box_on ~= 0)
-local bxr, bxg, bxb = hex_rgb01(ol_box_col)
-local box_a  = safe_clamp(ol_box_a, 0.0, 100.0, 50.0) * 0.01
+local tr = {
+    mode  = math_floor(safe_clamp(ol_tr_mode, 0, 1, 0) + 0.5),
+    start = safe_clamp(ol_tr_start, 0.0, 100.0, 0.0) * 0.01,
+    e     = safe_clamp(ol_tr_end, 0.0, 100.0, 100.0) * 0.01,
+    off   = safe_clamp(ol_tr_off, -1000.0, 1000.0, 0.0) * 0.01,
+    multi = math_floor(safe_clamp(ol_tr_multi, 0, 1, 0) + 0.5),
+    taper = safe_clamp(ol_tr_taper, 0.0, 100.0, 0.0) * 0.01,
+    spd   = safe_clamp(ol_tr_spd, -5.0, 5.0, 0.0),
+    rev   = (ol_rev ~= 0),
+    body_a = safe_clamp(ol_body_a, 0.0, 100.0, 100.0) * 0.01,
+    z_dep  = safe_clamp(ol_z_depth, 0.0, 1000.0, 0.0),
+    z_num  = math_floor(safe_clamp(ol_z_num, 1, 32, 1) + 0.5),
+}
+local bar = {
+    len  = safe_clamp(ol_bar_len, 5.0, 200.0, 100.0) * 0.01,
+    pad  = safe_clamp(ol_bar_pad, -200.0, 400.0, 12.0),
+    stag = safe_clamp(ol_bar_stag, 0.0, 80.0, 15.0) * 0.01,
+    cdel = safe_clamp(ol_bar_cdel, 0.0, 80.0, 12.0) * 0.01,
+    on   = (ol_box_on ~= 0),
+    a    = safe_clamp(ol_box_a, 0.0, 100.0, 50.0) * 0.01,
+}
+bar.r, bar.g, bar.b = hex_rgb01(ol_box_col)
 local has_ps  = (raw_type(obj.pixelshader) == "function")
 local cur_t   = safe_clamp(obj.time, 0.0, 1e6, 0.0)
 local motion = ease_mode ~= 0 and B and B.motion_ease and function(u)
@@ -4222,51 +4256,57 @@ if pr==2 and ol_pixel==1 then
     end
     local lw=math_floor(safe_clamp(ol_size,1,1000,10))
     local cx,cy=obj.cx,obj.cy
-    local show=ol_only~=1 and body_a>0
+    local show=ol_only~=1 and tr.body_a>0
     local cache="cache:aul2_outline_body"
     if show and ol_keep==1 and obj.copybuffer(cache,"object")==false then return end
     obj.setoption("drawtarget","tempbuffer",w+lw,h+lw)
     obj.clearbuffer("tempbuffer",w+lw,h+lw)
-    if show and ol_keep~=1 then obj.draw(0,0,0,1,body_a) end
+    if show and ol_keep~=1 then obj.draw(0,0,0,1,tr.body_a) end
     if prog>0 then
-        obj.load("figure",ol_marker~="" and ol_marker or "円",ol_c1,lw)
-        local first=math_floor(n*(ol_first or 0)*.01)
-        local total=0
-        local x,y,angle
-        local quads={}
-        local function stamp(a,b)
-            local r=math.rad(angle)
-            local cs,sn=math.cos(r)*lw*.5,math.sin(r)*lw*.5
-            local j=#quads
-            quads[j+1]={a-cs+sn,b-sn-cs,0,0,0}
-            quads[j+2]={a+cs+sn,b+sn-cs,0,1,0}
-            quads[j+3]={a+cs-sn,b+sn+cs,0,1,1}
-            quads[j+4]={a-cs-sn,b-sn+cs,0,0,1}
-            if #quads>=4096 then obj.drawpoly(quads,4);quads={} end
-        end
-        for i=1,n do
-            local k=(i+first)%n
-            k=rev_tr and k+1 or n-k
-            total=total+len[k]
-            local f=total/dist
-            local period=dash_p>0 and dash_p or 1
-            local gap=dash_p>0 and dash_p*dash_g or 0
-            local group=math_floor(f/period)
-            local on=group*period<f and f<=(group+1)*period-gap
-            x,y=xs[k]-w*.5,ys[k]-h*.5
-            angle=ol_dir==1 and math.deg(math.atan2(ys[k]-ys[k-1],xs[k]-xs[k-1])) or 0
-            if on then stamp(x,y) end
-            if total>=dist*prog then break end
-        end
-        if #quads>0 then obj.drawpoly(quads,4) end
-        if ol_tip==1 and x then
-            obj.load("figure",ol_tip_fig~="" and ol_tip_fig or "三角形",ol_c1,ol_tip_size)
-            obj.draw(x,y,0,1,1,0,0,angle-90)
+        local t_lo = math_min(tr.start, tr.e)
+        local t_hi = math_max(tr.start, tr.e)
+        local t_span = (t_hi - t_lo) * prog
+        local t_shift = ((ol_first or 0) * 0.01 + t_lo + tr.off + cur_t * tr.spd) % 1.0
+        if t_span > 1e-5 then
+            obj.load("figure",ol_marker~="" and ol_marker or "円",ol_c1,lw)
+            local first=math_floor(n * t_shift)
+            local total=0
+            local x,y,angle
+            local quads={}
+            local function stamp(a,b)
+                local r=math.rad(angle)
+                local cs,sn=math.cos(r)*lw*.5,math.sin(r)*lw*.5
+                local j=#quads
+                quads[j+1]={a-cs+sn,b-sn-cs,0,0,0}
+                quads[j+2]={a+cs+sn,b+sn-cs,0,1,0}
+                quads[j+3]={a+cs-sn,b+sn+cs,0,1,1}
+                quads[j+4]={a-cs-sn,b-sn+cs,0,0,1}
+                if #quads>=4096 then obj.drawpoly(quads,4);quads={} end
+            end
+            for i=1,n do
+                local k=(i+first)%n
+                k=tr.rev and k+1 or n-k
+                total=total+len[k]
+                local f=total/dist
+                local period=dash_p>0 and dash_p or 1
+                local gap=dash_p>0 and dash_p*dash_g or 0
+                local group=math_floor(f/period)
+                local on=group*period<f and f<=(group+1)*period-gap
+                x,y=xs[k]-w*.5,ys[k]-h*.5
+                angle=ol_dir==1 and math.deg(math.atan2(ys[k]-ys[k-1],xs[k]-xs[k-1])) or 0
+                if on then stamp(x,y) end
+                if total>=dist*t_span then break end
+            end
+            if #quads>0 then obj.drawpoly(quads,4) end
+            if ol_tip==1 and x then
+                obj.load("figure",ol_tip_fig~="" and ol_tip_fig or "三角形",ol_c1,ol_tip_size)
+                obj.draw(x,y,0,1,1,0,0,angle-90)
+            end
         end
     end
     if show and ol_keep==1 then
         obj.copybuffer("object",cache)
-        obj.draw(0,0,0,1,body_a)
+        obj.draw(0,0,0,1,tr.body_a)
     end
     obj.copybuffer("object","tempbuffer")
     obj.setoption("drawtarget","framebuffer")
@@ -4312,18 +4352,18 @@ elseif pr == 3 then
     local o_idx = math_floor(safe_clamp(obj.index, 0, 10000, 0))
     local o_num = math_max(1, math_floor(safe_clamp(obj.num, 1, 10000, 1)))
     local char_prog = prog
-    if o_num > 1 and bar_cdel > 1e-4 then
+    if o_num > 1 and bar.cdel > 1e-4 then
         local cu = o_idx / (o_num - 1)
-        char_prog = sat01((prog - cu * bar_cdel) / math_max(1.0 - bar_cdel, 0.05))
+        char_prog = sat01((prog - cu * bar.cdel) / math_max(1.0 - bar.cdel, 0.05))
     end
 
-    local bw = math_max(2.0, w * 0.5 + bar_pad)
-    local bh = math_max(2.0, h * 0.5 + bar_pad)
-    if box_on and box_a > 1e-4 then
+    local bw = math_max(2.0, w * 0.5 + bar.pad)
+    local bh = math_max(2.0, h * 0.5 + bar.pad)
+    if bar.on and bar.a > 1e-4 then
         local ez_b = motion and motion(char_prog) or char_prog * char_prog * (3.0 - 2.0 * char_prog)
-        local ba = box_a * ez_b
+        local ba = bar.a * ez_b
         if ba > 1e-4 then
-            local prb, pgb, pbb = bxr * ba, bxg * ba, bxb * ba
+            local prb, pgb, pbb = bar.r * ba, bar.g * ba, bar.b * ba
             obj.drawpoly({
                 { -bw, -bh, 0.5, prb, pgb, pbb, ba },
                 {  bw, -bh, 0.5, prb, pgb, pbb, ba },
@@ -4354,15 +4394,15 @@ elseif pr == 3 then
     for ai = 1, n_act do
         local ae = active_edges[ai]
         local eu = (n_act > 1) and ((ai - 1) / (n_act - 1)) or 0.0
-        local lp = sat01((char_prog - eu * bar_stag) / math_max(1.0 - bar_stag, 0.05))
+        local lp = sat01((char_prog - eu * bar.stag) / math_max(1.0 - bar.stag, 0.05))
         local ez = motion and motion(lp) or lp * lp * (3.0 - 2.0 * lp)
         local t0, t1
-        if bar_len < 0.999 then
-            local travel = ez * (1.0 + bar_len)
+        if bar.len < 0.999 then
+            local travel = ez * (1.0 + bar.len)
             t1 = sat01(travel)
-            t0 = sat01(travel - bar_len)
+            t0 = sat01(travel - bar.len)
         else
-            local travel = ez * bar_len
+            local travel = ez * bar.len
             t1 = sat01(travel)
             t0 = sat01(travel - 1.0)
         end
@@ -4428,8 +4468,8 @@ else
     if not segs then segs = marching_squares_lua(field, fw, fh, 0.5) end
     local n_segs = math_min(math_floor(#segs / 4), 2400)
     if n_segs <= 0 then return end
-    if keep_fg > 0.5 and body_a > 1e-4 then
-        obj.draw(0.0, 0.0, 0.0, 1.0, body_a)
+    if keep_fg > 0.5 and tr.body_a > 1e-4 then
+        obj.draw(0.0, 0.0, 0.0, 1.0, tr.body_a)
     end
 
     -- Stitch raw segments into connected ordered perimeter loops via quantized endpoint adjacency + nearest fallback
@@ -4493,7 +4533,7 @@ else
             local pts, pn = {}, 0
             for k = #bwd, 1, -1 do pn = pn + 1; pts[pn] = bwd[k] end
             for k = 1, #fwd do pn = pn + 1; pts[pn] = fwd[k] end
-            if rev_tr then
+            if tr.rev then
                 for k = 1, math_floor(pn * 0.5) do
                     pts[k], pts[pn - k + 1] = pts[pn - k + 1], pts[k]
                 end
@@ -4518,34 +4558,81 @@ else
     local half_w = math_max(0.75, sz * 0.35)
     local phase_shift = cur_t * 0.35 + prog
     local duty_on = 1.0 - dash_g
-    local use_3d = (z_dep > 0.5)
-    local layers_z = use_3d and math_max(1, z_num) or 1
+    local use_3d = (tr.z_dep > 0.5)
+    local layers_z = use_3d and math_max(1, tr.z_num) or 1
     local verts, vn = {}, 0
     local rib_v, rvn = {}, 0
+
+    -- AE Trim Paths fusion parameters (Start %, End %, Offset %, Simultaneous vs Sequential multi-contour, Taper)
+    local is_trim = (tr.mode == 0)
+    local t_lo = math_min(tr.start, tr.e)
+    local t_hi = math_max(tr.start, tr.e)
+    local t_span = (t_hi - t_lo) * prog
+    local t_origin = t_lo + tr.off + cur_t * tr.spd
+    local grand_len = 0.0
+    local loop_off = {}
+    if is_trim and tr.multi == 1 then
+        for li = 1, #loops do
+            loop_off[li] = grand_len
+            grand_len = grand_len + loops[li].len
+        end
+    end
+    local inv_grand = (grand_len > 1e-4) and (1.0 / grand_len) or 0.0
 
     for li = 1, #loops do
         local lp_obj = loops[li]
         local pts, cum, tot_l = lp_obj.pts, lp_obj.cum, lp_obj.len
         local inv_l = 1.0 / tot_l
+        local base_off = loop_off[li] or 0.0
         for k = 2, #pts do
-            local u_mid = 0.5 * (cum[k - 1] + cum[k]) * inv_l
+            local seg_mid = 0.5 * (cum[k - 1] + cum[k])
+            local u_mid = seg_mid * inv_l
+            local u_eval = (is_trim and tr.multi == 1 and inv_grand > 0.0) and ((base_off + seg_mid) * inv_grand) or u_mid
             local dash_ok = true
             if dash_p > 0.002 then
-                local du = ((u_mid + phase_shift * 0.25) % dash_p) / dash_p
+                local d_phase = is_trim and (tr.off + cur_t * tr.spd) or (phase_shift * 0.25)
+                local du = ((u_eval - d_phase) % dash_p) / dash_p
                 dash_ok = (du <= duty_on)
             end
             if dash_ok then
                 local best_w = 0.0
-                if prog >= 0.995 and tail_frac >= 0.94 then
-                    best_w = 1.0
-                else
-                    for hi = 0, n_heads - 1 do
-                        local d_back = ((phase_shift + hi / n_heads) % 1.0 - u_mid) % 1.0
-                        if d_back <= tail_frac then
-                            local wt = 1.0 - d_back / tail_frac
-                            if wt > best_w then best_w = wt end
+                local width_mul = 1.0
+                local col_t = u_eval
+                if is_trim then
+                    if t_span > 1e-5 then
+                        if t_span >= 0.999 then
+                            best_w = 1.0
+                            col_t = (u_eval - t_origin) % 1.0
+                        else
+                            local rel = (u_eval - t_origin) % 1.0
+                            if rel <= t_span then
+                                local t_arc = rel / t_span
+                                col_t = t_arc
+                                best_w = 1.0
+                                if tr.taper > 1e-3 then
+                                    local edge_d = math_min(t_arc, 1.0 - t_arc) * 2.0
+                                    local tp = sat01(edge_d / math_max(tr.taper, 0.05))
+                                    local tp_s = tp * tp * (3.0 - 2.0 * tp)
+                                    width_mul = (1.0 - tr.taper * 0.85) + (tr.taper * 0.85) * tp_s
+                                    best_w = 0.25 + 0.75 * tp_s
+                                end
+                            end
                         end
                     end
+                else
+                    if prog >= 0.995 and tail_frac >= 0.94 then
+                        best_w = 1.0
+                    else
+                        for hi = 0, n_heads - 1 do
+                            local d_back = ((phase_shift + hi / n_heads) % 1.0 - u_mid) % 1.0
+                            if d_back <= tail_frac then
+                                local wt = 1.0 - d_back / tail_frac
+                                if wt > best_w then best_w = wt end
+                            end
+                        end
+                    end
+                    col_t = best_w
+                    width_mul = 0.35 + 0.85 * best_w
                 end
                 if best_w > 0.01 then
                     local x0, y0 = pts[k - 1][1] * sx_px - hw, pts[k - 1][2] * sy_px - hh
@@ -4554,12 +4641,12 @@ else
                     local l = math_sqrt(dx * dx + dy * dy)
                     if l > 1e-4 then
                         local nx, ny = -dy / l, dx / l
-                        local rw = half_w * (0.35 + 0.85 * best_w)
-                        local r = math_min(1.0, (c1r + (c2r - c1r) * best_w) * (0.7 + glow_v * 0.4))
-                        local g = math_min(1.0, (c1g + (c2g - c1g) * best_w) * (0.7 + glow_v * 0.4))
-                        local b = math_min(1.0, (c1b + (c2b - c1b) * best_w) * (0.7 + glow_v * 0.4))
+                        local rw = half_w * width_mul
+                        local r = math_min(1.0, (c1r + (c2r - c1r) * col_t) * (0.7 + glow_v * 0.4))
+                        local g = math_min(1.0, (c1g + (c2g - c1g) * col_t) * (0.7 + glow_v * 0.4))
+                        local b = math_min(1.0, (c1b + (c2b - c1b) * col_t) * (0.7 + glow_v * 0.4))
                         if use_3d then
-                            local za, zb = -z_dep * 0.5, z_dep * 0.5
+                            local za, zb = -tr.z_dep * 0.5, tr.z_dep * 0.5
                             local ra = best_w * 0.42
                             local rr1, rg1, rb1 = c1r * ra, c1g * ra, c1b * ra
                             local rr2, rg2, rb2 = c2r * ra * 0.55, c2g * ra * 0.55, c2b * ra * 0.55
@@ -4570,7 +4657,7 @@ else
                             rvn = rvn + 4
                             for zi = 0, layers_z - 1 do
                                 local zu = (layers_z > 1) and (zi / (layers_z - 1)) or 0.0
-                                local z_pos = za + z_dep * zu
+                                local z_pos = za + tr.z_dep * zu
                                 local z_fade = best_w * (1.0 - zu * 0.45)
                                 verts[vn + 1] = { x0 + nx * rw, y0 + ny * rw, z_pos, r * z_fade, g * z_fade, b * z_fade, z_fade }
                                 verts[vn + 2] = { x1 + nx * rw, y1 + ny * rw, z_pos, r * z_fade, g * z_fade, b * z_fade, z_fade }
