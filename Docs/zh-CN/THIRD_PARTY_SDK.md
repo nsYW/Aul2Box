@@ -1,5 +1,7 @@
 # Aul2Box 第三方开发者 SDK 指南
 
+> **简体中文** | [English](../en/THIRD_PARTY_SDK.md)
+>
 > **定位**：面向 AviUtl2 脚本作者与插件开发者的**极薄、零绑架**公开入口。
 > **核心承诺**：稳定保持导出命名空间、函数名、参数顺序与返回值契约；即使终端用户**未安装 Aul2Box**，脚本也可零报错自动回退至 AviUtl2 原生 `obj.*` 与纯 Lua 算法。
 
@@ -83,3 +85,18 @@ obj.pixelshader("my_ps", "object", {"object", mask_buf}, {1.0}, "copy", "clamp")
 
 ### 示例 5：C/C++ 插件接入跨插件显存总线
 原生 `.aux2` / `.auf2` 开发者可直接拷贝单头文件 [NativeSrc/PublicSDK/aul2box_bus.hpp](../../NativeSrc/PublicSDK/aul2box_bus.hpp)（参考示例见 [NativeSrc/Samples/ThirdPartyBusSample](../../NativeSrc/Samples/ThirdPartyBusSample)），以纯 C ABI 读取 `Mesh3D` 深度/法线、共享 `GfxCore` STBN 蓝噪波，并注册显存压力协同回收回调。
+
+---
+
+## 4. 开箱即用的 4 份完整 `.anm2` 示例脚本（`Examples/SDK_Samples/`）
+
+以下 4 份完整脚本可直接复制到 AviUtl2 的 `Script/` 目录（或从 `Studio` / `Complete` 发行包的 `Plugin/GfxCore/SDK_Samples/` 中提取），并均已通过 `Tools/test_aul2_sdk.py` 在**已安装 Aul2Box** 与**未安装 Aul2Box（纯原版回退）** 双模式及 `NaN`/`±Inf` 模糊测试下的自动化验证：
+
+| 示例脚本 | 演示的 SDK 能力 | 无 Aul2Box 时的零报错回退 |
+|---|---|---|
+| [`01_SDK_FastBlurGlow.anm2`](../../Examples/SDK_Samples/01_SDK_FastBlurGlow.anm2) | `aul2.fx.blur` / `aul2.fx.glow` 零回读 GPU 加速与 `--filter` 安全保护 | 自动回退原生 `obj.effect("ぼかし", ...)` 与 `obj.effect("発光", ...)` |
+| [`02_SDK_BatchRingCards.anm2`](../../Examples/SDK_Samples/02_SDK_BatchRingCards.anm2) | `aul2.batch.quads` 高数量卡片环合批 + `aul2.math.bezier_lut` / `aul2.math.ease` | 自动回退纯 Lua 缓动与单次合批 `obj.drawpoly(verts, 4, alpha)` |
+| [`03_SDK_3DLightProject.anm2`](../../Examples/SDK_Samples/03_SDK_3DLightProject.anm2) | `aul2.scene.camera`（编辑视角与渲染视角一致）+ `aul2.scene.light` + `aul2.scene.project` | 自动回退 `obj.getoption("camera_param")` 与纯 Lua 针孔投影 |
+| [`04_SDK_AudioReactiveMask.anm2`](../../Examples/SDK_Samples/04_SDK_AudioReactiveMask.anm2) | `aul2.audio.level` / `aul2.audio.bpm` 共享音频总线 + `aul2.mem.publish` / `aul2.mem.read` 零拷贝显存槽 | 自动回退 `obj.getaudio` 频谱 + `obj.getinfo("bpm")` + `obj.copybuffer` |
+
+更多展示工程见 [Examples/README.md](../../Examples/README.md)。

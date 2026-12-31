@@ -1178,6 +1178,26 @@ void check_sprites(FILTER_PLUGIN_TABLE* filter,FILTER_PROC_VIDEO video,
         CHECK(std::memcmp(visible.data(),base.data(),base.size()*sizeof(Pixel4f))!=0,
               "A front-facing quad produces visible output");
     }
+    target=out.Get();
+    // Exercise WRITE_NO_OVERWRITE ring-buffer advancement and wraparound across
+    // >65536 vertices alongside partial-region CopySubresourceRegion backdrops.
+    {
+        std::vector<float> big_batch;
+        big_batch.reserve(2560*24);
+        for (int i=0;i<2560;++i)
+            big_batch.insert(big_batch.end(),quads.begin(),quads.begin()+24);
+        bool wrap_ok=true;
+        for (int iter=0;iter<5;++iter) {
+            upload_fp16(ctx,target,base);
+            if (run(9,big_batch)!=1) wrap_ok=false;
+        }
+        upload_fp16(ctx,target,base);
+        wrap_ok=wrap_ok && run(19,quads,0,1)==1;
+        auto post_wrap=readback_fp16(ctx,target,staging)[60*kW+60];
+        CHECK(wrap_ok && post_wrap.r==.1875f && post_wrap.g==.25f &&
+              post_wrap.b==.5f && post_wrap.a==.71875f,
+              "Sprite ring-buffer wraparound and partial backdrop copy preserve exact FP16 pixels");
+    }
     target=nullptr;
     CHECK(run(30,front,0,256)==2 && host_calls==previous_calls,
           "A failed options draw is not silently retried with default winding");
@@ -1305,11 +1325,11 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(g_call.res_table_int["shader_count"] == 17 &&
               g_call.res_table_int["has_cinematic_chain"] == 1 &&
               g_call.res_table_int["render_api"] == 1 &&
-              g_call.res_table_int["script_shader_count"] == 384 &&
+              g_call.res_table_int["script_shader_count"] == 385 &&
               g_call.res_table_int["max_vram_mb"] == 256 &&
               g_call.res_table_int["has_hidemenu"] == 1 &&
               g_call.res_table_int["zero_copy_hdr"] == 1,
-              "get_capabilities() reports 17 built-in and 384 script shaders, 256MB VRAM cap, hidemenu=1, zero_copy_hdr=1");
+              "get_capabilities() reports 17 built-in and 385 script shaders, 256MB VRAM cap, hidemenu=1, zero_copy_hdr=1");
     }
 
     // Verify exposed Film Halation & Film Stock UI controls on GfxCore HDR Cinematic Post
@@ -1529,7 +1549,7 @@ int wmain(int argc, wchar_t** argv) {
             while (pixelCount+computeCount<512 && api->shader_name(pixelCount+computeCount,&stage)) {
                 if (stage) ++computeCount; else ++pixelCount;
             }
-            CHECK(pixelCount==369 && computeCount==15,"Entire precompiled shader library accessible by API");
+            CHECK(pixelCount==370 && computeCount==15,"Entire precompiled shader library accessible by API");
             auto* src=hdr_tex.Get();
             float values[]={128,128,.5f,0};
             GfxCorePassV1 raw{sizeof(GfxCorePassV1),5,"jfa_seed",src,&src,values,1,4,0,0};

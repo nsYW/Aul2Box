@@ -386,6 +386,7 @@ bool GpuEngine::ensure_sprite_buffers_locked(ID3D11Device* dev,bool colored,bool
         bd.BindFlags=D3D11_BIND_VERTEX_BUFFER;
         bd.CPUAccessFlags=D3D11_CPU_ACCESS_WRITE;
         if (FAILED(dev->CreateBuffer(&bd,nullptr,&s.sprite_vb))) return false;
+        s.sprite_vb_cursor=0;
     }
     if (!triangles && !s.sprite_ib) {
         std::array<uint16_t,4096*6> indices;
@@ -491,11 +492,33 @@ bool GpuEngine::draw_sprites(FILTER_PROC_VIDEO* video,const GpuCommand& cmd,cons
         const struct { float scale[4]; UINT blend,pad[3]; } params={
             {2.f/out.Width,-2.f/out.Height,float(in.Width),float(in.Height)},snapshot ? blend : 0u,{}};
         if (!upload_cb_locked(ctx.Get(),&params,sizeof(params))) return false;
+        constexpr UINT vb_capacity=65535u*UINT(sizeof(VERTEX_COLOR));
+        const UINT byte_size=count*stride;
+        const UINT vb_offset=(byte_size<=vb_capacity-s.sprite_vb_cursor) ? s.sprite_vb_cursor : 0u;
         D3D11_MAPPED_SUBRESOURCE mapped{};
-        if (FAILED(ctx->Map(s.sprite_vb.Get(),0,D3D11_MAP_WRITE_DISCARD,0,&mapped))) return false;
+        const auto map_mode=vb_offset ? D3D11_MAP_WRITE_NO_OVERWRITE : D3D11_MAP_WRITE_DISCARD;
+        if (FAILED(ctx->Map(s.sprite_vb.Get(),0,map_mode,0,&mapped))) return false;
+        auto* vb_dst=static_cast<unsigned char*>(mapped.pData)+vb_offset;
         bool valid_pose=true;
-        if (!pose) std::memcpy(mapped.pData,data,count*stride);
-        else {
+        const float half_w=0.5f*float(out.Width), half_h=0.5f*float(out.Height);
+        float min_x=float(out.Width), min_y=float(out.Height), max_x=0.f, max_y=0.f;
+        bool tight_bounds=snapshot;
+        auto expand_bounds=[&](float vx,float vy,float vz) noexcept {
+            const float inv_w=1.f/(1.f+vz*(1.f/1024.f));
+            const float sx=half_w+vx*inv_w, sy=half_h+vy*inv_w;
+            if (!std::isfinite(sx) || !std::isfinite(sy)) { tight_bounds=false; return; }
+            min_x=(std::min)(min_x,sx); max_x=(std::max)(max_x,sx);
+            min_y=(std::min)(min_y,sy); max_y=(std::max)(max_y,sy);
+        };
+        if (!pose) {
+            std::memcpy(vb_dst,data,byte_size);
+            if (snapshot) {
+                auto scan=[&]<class V>(const std::vector<V>& vertices) noexcept {
+                    for (const auto& v:vertices) expand_bounds(v.x,v.y,v.z);
+                };
+                if (colored) scan(*cmd.colors); else scan(*cmd.quads);
+            }
+        } else {
             // Combine the object's pose with local polygon coordinates while
             // filling the mapped vertex stream. Never read write-combined memory.
             using namespace DirectX;
@@ -516,7 +539,7 @@ bool GpuEngine::draw_sprites(FILTER_PROC_VIDEO* video,const GpuCommand& cmd,cons
                 m=m*XMMatrixTranslation(p.x,p.y,p.z)*g;
             } else if (p.z) m=m*XMMatrixTranslation(0,0,p.z);
             const auto transform=[&]<class V>(const std::vector<V>& vertices) {
-                auto* output=static_cast<V*>(mapped.pData);
+                auto* output=reinterpret_cast<V*>(vb_dst);
                 for (auto v:vertices) {
                     XMFLOAT3 t;
                     XMStoreFloat3(&t,XMVector3Transform(XMVectorSet(v.x,v.y,v.z,1),m));
@@ -525,6 +548,7 @@ bool GpuEngine::draw_sprites(FILTER_PROC_VIDEO* video,const GpuCommand& cmd,cons
                     v.x=t.x+offset_x*w; v.y=t.y+offset_y*w;
                     if (v.z<=-1023.f || !std::isfinite(v.x) || !std::isfinite(v.y) ||
                         !std::isfinite(v.z)) return false;
+                    if (snapshot) expand_bounds(v.x,v.y,v.z);
                     v.a*=p.alpha;
                     *output++=v;
                 }
@@ -534,14 +558,14 @@ bool GpuEngine::draw_sprites(FILTER_PROC_VIDEO* video,const GpuCommand& cmd,cons
         }
         ctx->Unmap(s.sprite_vb.Get(),0);
         if (!valid_pose) return false;
+        s.sprite_vb_cursor=(vb_offset+byte_size+15u)&~15u;
 
-        const UINT offset=0;
         const D3D11_VIEWPORT vp{0,0,float(out.Width),float(out.Height),0,1};
         ctx->RSSetViewports(1,&vp);
         ctx->RSSetState(cmd.sprite_cull ? s.backface.Get() : s.raster.Get());
         ctx->IASetInputLayout(s.sprite_layout[colored].Get());
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        ctx->IASetVertexBuffers(0,1,s.sprite_vb.GetAddressOf(),&stride,&offset);
+        ctx->IASetVertexBuffers(0,1,s.sprite_vb.GetAddressOf(),&stride,&vb_offset);
         if (!cmd.triangles) ctx->IASetIndexBuffer(s.sprite_ib.Get(),DXGI_FORMAT_R16_UINT,0);
         ctx->VSSetShader(s.sprite_vs.Get(),nullptr,0);
         ctx->VSSetConstantBuffers(0,1,m_cb_dynamic.GetAddressOf());
@@ -556,7 +580,21 @@ bool GpuEngine::draw_sprites(FILTER_PROC_VIDEO* video,const GpuCommand& cmd,cons
         }
         if (snapshot) {
             ctx->OMSetRenderTargets(0,nullptr,nullptr);
-            ctx->CopyResource(backdrop.surface.texture,dst);
+            bool copied_region=false;
+            if (tight_bounds && min_x<=max_x && min_y<=max_y) {
+                const LONG l=(std::max)(0L,LONG(std::floor(min_x))-2L);
+                const LONG t=(std::max)(0L,LONG(std::floor(min_y))-2L);
+                const LONG r=(std::min)(LONG(out.Width),LONG(std::ceil(max_x))+2L);
+                const LONG b=(std::min)(LONG(out.Height),LONG(std::ceil(max_y))+2L);
+                if (l<r && t<b && int64_t(r-l)*(b-t)*2<int64_t(out.Width)*out.Height) {
+                    const D3D11_BOX box{UINT(l),UINT(t),0,UINT(r),UINT(b),1};
+                    ctx->CopySubresourceRegion(backdrop.surface.texture,0,box.left,box.top,0,dst,0,&box);
+                    copied_region=true;
+                } else if (l>=r || t>=b) {
+                    copied_region=true; // Completely off-screen; no pixel shader reads backdrop.
+                }
+            }
+            if (!copied_region) ctx->CopyResource(backdrop.surface.texture,dst);
             ctx->PSSetShaderResources(1,1,&backdrop.surface.srv);
         }
         ctx->OMSetRenderTargets(1,rtv.GetAddressOf(),nullptr);

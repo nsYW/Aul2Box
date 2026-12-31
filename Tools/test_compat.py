@@ -661,13 +661,13 @@ do
     end
     for mask=0,7 do
         local p,l,f=mask%2,math.floor(mask/2)%2,math.floor(mask/4)
-        local groups,reads=render({"gc_pixel"},{gc_points=p,gc_lines=l,gc_faces=f,gc_m_opacity=25})
+        local groups,reads=render({"gc_pixel"},{p3_preset=4,gc_points=p,gc_lines=l,gc_faces=f,gc_m_opacity=25})
         assert(#groups==p+l+f and reads==121,"GetColor group mask "..mask)
         if p==1 then assert(groups[#groups].v[1][7]==.25) end
     end
-    local a,reads=render({"gc_pixel"})
+    local a,reads=render({"gc_pixel"},{p3_preset=4})
     assert(#a==2 and reads==121 and #a[1].v==110*4 and #a[2].v==121*36)
-    assert(#render({"gc_pixel"},{},1920,1080)[1].v==110*4)
+    assert(#render({"gc_pixel"},{p3_preset=4},1920,1080)[1].v==110*4)
     assert(#render({"gc_line"},{},3840,2160)[1].v==110*4)
     assert(#render({"gc_poly"},{},3840,2160)[1].v==600)
     assert(#render({"gc_line"},{gc_fit=0},3840,2160)==0)
@@ -678,11 +678,11 @@ do
     assert(#reverse==2 and #reverse[1].v==#b[1].v and #reverse[2].v==#b[2].v)
     local c=render({"gc_poly","gc_line","gc_main"})
     assert(#c==3 and #c[1].v==600 and #c[2].v==440 and #c[3].v==4356)
-    local d=render({"gc_line","gc_poly","gc_pixel"},{gc_l_mode=4,gc_p_tri=0})
+    local d=render({"gc_line","gc_poly","gc_pixel"},{p3_preset=4,gc_l_mode=4,gc_p_tri=0})
     assert(#d[1].v==400 and #d[2].v>440 and #d[3].v==4356)
     local extra=lineSet(d[2])
     for k in pairs(lineSet(a[1])) do assert(extra[k]) end
-    local mixed=render({"gc_pixel"},{gc_l_mode=4,gc_m_size=0})
+    local mixed=render({"gc_pixel"},{p3_preset=4,gc_l_mode=4,gc_m_size=0})
     assert(#mixed==1 and #mixed[1].v==#d[2].v)
     for i,v in ipairs(mixed[1].v) do
         for j,x in ipairs(v) do assert(x==d[2].v[i][j],"faces changed existing edges") end
@@ -722,7 +722,7 @@ do
     assert(lit[1].v[1][4]~=c[1].v[1][4])
     local tex=render({"gc_poly"},{gc_p_env=1,gc_p_texture=1,gc_p_source=1})
     assert(#tex[1].v[1]==5 and tex[#tex].blend=="add")
-    local dense=render({"gc_pixel"},{gc_m_cols=24,gc_m_rows=20,gc_l_mode=3,gc_l_radius=62,gc_m_size=0})
+    local dense=render({"gc_pixel"},{p3_preset=4,gc_m_cols=24,gc_m_rows=20,gc_l_mode=3,gc_l_radius=62,gc_m_size=0})
     local right=false
     for _,v in ipairs(dense[1].v) do if v[1]>500 and v[2]>300 then right=true end end
     assert(right,"spatial links stopped before the last row")
@@ -741,7 +741,9 @@ do
         return true
     end
     local function draw(p,t)
-        return render({"gc_pixel"},p,1280,720,t)
+        local q={p3_preset=4}
+        if p then for k,v in pairs(p) do q[k]=v end end
+        return render({"gc_pixel"},q,1280,720,t)
     end
     local function timed(scope)
         return draw({gc_field=1,gc_l_progress=50,gc_l_dist=3600,ease_mode=1,ease_id=2,timing_scope=scope},1)

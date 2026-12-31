@@ -9347,6 +9347,21 @@ effect.name=Unifies 5 geometric warps: per-edge stretch, GPU rotating kaleidosco
 張り%=Tension %
 細かいしわ%=Fine folds %
 しわの陰影%=Fold shading %
+フラクタル風=Fractal Wind
+フラクタル風設定=Fractal Wind Settings
+水平変位=Horizontal Displace
+垂直変位=Vertical Displace
+ノイズ拡大=Noise Scale
+複雑度=Complexity
+流れ速度=Flow Speed
+展開速度=Evolution Speed
+風向角F=Wind Angle
+固定領域=Anchor Edge
+固定境界%=Anchor Feather %
+端処理F=Edge Mode
+透明=Transparent
+端延長=Clamp
+鏡面=Mirror
 
 [Tips.風揺れ布@Aul2Box_Lens]
 effect.name=Three wind deformations: pendulum sway with horizontal repeats, lit 3D Simplex-fBm waving flag with pinned edges, and GPU grid wobble.
@@ -9386,6 +9401,16 @@ effect.name=Three wind deformations: pendulum sway with horizontal repeats, lit 
 緩急X2=X sets time. Y sets progress and may overshoot the 0–1 range.
 緩急Y2=X sets time. Y sets progress and may overshoot the 0–1 range.
 曲線プリセット=Numbers match the existing preset IDs. Preview in the Bézier curve editor.
+水平変位=Adjusts maximum horizontal fractal noise displacement in px (range: 0 to 300, default: 28).
+垂直変位=Adjusts maximum vertical fractal noise displacement in px (range: 0 to 300, default: 10).
+ノイズ拡大=Adjusts fractal noise cell size in px (range: 16 to 800, default: 180).
+複雑度=Adjusts fractal noise octaves / detail complexity (range: 1 to 6, default: 4).
+流れ速度=Adjusts wind advection scroll speed along the wind angle (range: -10 to 10, default: 1.2).
+展開速度=Adjusts 3D fractal noise evolution speed (range: 0 to 10, default: 0.65).
+風向角F=Adjusts the flow direction angle of the fractal wind (range: -180 to 180, default: 0).
+固定領域=Selects which edge stays pinned still (None / Top / Bottom / Left / Right / All 4 Edges).
+固定境界%=Adjusts the feather width (%) from the pinned edge (range: 5 to 100, default: 45).
+端処理F=Selects edge handling when displacement samples outside bounds (Transparent / Clamp / Mirror).
 
 [画像モーフ@Aul2Box_Lens]
 画像モーフ@Aul2Box_Lens=Image Morph 2D
@@ -18301,7 +18326,7 @@ effect.name=Place beside DrawLine and Draw(Mein) to draw faces first, then lines
 
 [画素3D展開@Aul2Box_PixelCloud]
 指定間隔を維持=Keep specified spacing
-画素3D展開@Aul2Box_PixelCloud=Particle Network
+画素3D展開@Aul2Box_PixelCloud=Pixel 3D Extrude
 図形の個別倍率%=Individual shape scale %
 方式=Output type
 ボクセル展開=Voxel Expansion
@@ -18413,7 +18438,7 @@ effect.name=Place beside DrawLine and Draw(Mein) to draw faces first, then lines
 線表示=Show lines
 側面着色=Tint Sides
 側面色=Side Color
-GetColor=Particle network
+GetColor=Particle network (Compat)
 Draw(Mein)=Points · Draw(Mein)
 DrawLine=Lines · DrawLine
 DrawPolygon=Faces · DrawPolygon
@@ -33533,7 +33558,7 @@ Trackingライン適用@Aul2Box_Motion=Tracking Line FX (Easy & Attach)
 Draw(Mein)@Aul2Box_PixelCloud=Draw(Mein) Sample points
 DrawLine@Aul2Box_PixelCloud=DrawLine Connections
 DrawPolygon@Aul2Box_PixelCloud=DrawPolygon Faces
-画素3D展開@Aul2Box_PixelCloud=Particle Network
+画素3D展開@Aul2Box_PixelCloud=Pixel 3D Extrude
 10万粒子@Aul2Box_Sim=100K Particles
 連結と群衆@Aul2Box_Sim=Plexus Particles and Flocks
 流体と波紋@Aul2Box_Sim=Fluid & Weather

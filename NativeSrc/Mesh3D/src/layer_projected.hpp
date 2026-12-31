@@ -10,91 +10,124 @@
 
 namespace mesh3d {
 
+// Preloaded transform for per-face bounds/overlap loops. Avoids reloading
+// view/proj matrices and executing a second 4x4 transform per vertex when
+// proj is a standard diagonal perspective matrix.
+struct FastProject {
+    DirectX::XMMATRIX m, p;
+    float v11, v12, v13, v21, v22, v23, v31, v32, v33, v41, v42, v43;
+    float p11, p22, p11_w, p22_h, half_w, half_h, max_wh;
+    LONG w, h;
+    bool simple_proj;
+
+    FastProject(const DirectX::XMFLOAT4X4& view, const DirectX::XMFLOAT4X4& proj, UINT width, UINT height) noexcept
+        : m(DirectX::XMLoadFloat4x4(&view)), p(DirectX::XMLoadFloat4x4(&proj)),
+          v11(std::abs(view._11)), v12(std::abs(view._12)), v13(std::abs(view._13)),
+          v21(std::abs(view._21)), v22(std::abs(view._22)), v23(std::abs(view._23)),
+          v31(std::abs(view._31)), v32(std::abs(view._32)), v33(std::abs(view._33)),
+          v41(std::abs(view._41)), v42(std::abs(view._42)), v43(std::abs(view._43)),
+          p11(proj._11), p22(proj._22), p11_w(proj._11 * float(width)), p22_h(proj._22 * float(height)),
+          half_w(0.5f * float(width)), half_h(0.5f * float(height)),
+          max_wh(float((std::max)(width, height))),
+          w(LONG(width)), h(LONG(height)),
+          simple_proj(!proj._12 && !proj._13 && !proj._14 &&
+                      !proj._21 && !proj._23 && !proj._24 &&
+                      !proj._31 && !proj._32 && proj._34 == -1.f &&
+                      !proj._41 && !proj._42 && !proj._44 &&
+                      !view._14 && !view._24 && !view._34 && view._44 == 1.f) {}
+
+    template<class Vertex>
+    D3D11_RECT project(const Vertex* v, unsigned count, bool* simple = nullptr) const noexcept {
+        using namespace DirectX;
+        const D3D11_RECT full{0,0,w,h};
+        if (simple) *simple = false;
+        D3D11_RECT b{w,h,0,0};
+        XMFLOAT2 point[4];
+        XMFLOAT3 corners[8];
+        const bool box = !simple && count >= 1024;
+        if (box) {
+            auto lo = XMVectorReplicate(1.e6f), hi = XMVectorNegate(lo);
+            auto valid = XMVectorTrueInt();
+            const auto limit = lo;
+            for (unsigned i = 0; i < count; ++i) {
+                XMFLOAT3 pos;
+                std::memcpy(&pos, &v[i].x, sizeof(pos));
+                const auto t = XMLoadFloat3(&pos);
+                valid = XMVectorAndInt(valid, XMVectorLessOrEqual(XMVectorAbs(t), limit));
+                lo = XMVectorMin(lo, t);
+                hi = XMVectorMax(hi, t);
+            }
+            if (!XMVector3EqualInt(valid, XMVectorTrueInt())) return full;
+            for (unsigned i = 0; i < 8; ++i)
+                XMStoreFloat3(corners + i, XMVectorSelect(lo, hi, XMVectorSelectControl(i & 1, (i >> 1) & 1, i >> 2, 0)));
+        }
+        const unsigned n = box ? 8u : count;
+        for (unsigned i = 0; i < n; ++i) {
+            const auto u = box ? corners[i] : XMFLOAT3{v[i].x, v[i].y, v[i].z};
+            if (std::abs(u.x) > 1.e6f || std::abs(u.y) > 1.e6f || std::abs(u.z) > 1.e6f) return full;
+            float qx, qy, qw;
+            const auto pt = XMVectorSet(u.x, u.y, u.z, 1.f);
+            const auto view_pt = XMVector4Transform(pt, m);
+            if (simple_proj) {
+                XMFLOAT4 vp;
+                XMStoreFloat4(&vp, view_pt);
+                qx = vp.x * p11;
+                qy = vp.y * p22;
+                qw = -vp.z;
+            } else {
+                XMFLOAT4 q;
+                XMStoreFloat4(&q, XMVector4Transform(view_pt, p));
+                qx = q.x; qy = q.y; qw = q.w;
+            }
+            if (!(qw > .081f && qw < 249.9f) || !std::isfinite(qx) || !std::isfinite(qy)) return full;
+            const float inv_w = 1.f / qw;
+            const float x = (1.f + qx * inv_w) * half_w;
+            const float y = (1.f - qy * inv_w) * half_h;
+            if (simple) {
+                if (!(x > 0 && x < float(w) && y > 0 && y < float(h))) return full;
+                if (count == 4) point[i] = {x, y};
+                const float ax = std::abs(u.x), ay = std::abs(u.y), az = std::abs(u.z);
+                const float sx = ax * v11 + ay * v21 + az * v31 + v41;
+                const float sy = ax * v12 + ay * v22 + az * v32 + v42;
+                const float sz = ax * v13 + ay * v23 + az * v33 + v43;
+                const float error = ((std::max)(sx * p11_w, sy * p22_h) + sz * max_wh) * inv_w;
+                if (!(error < 65536.f)) return full;
+                b.left   = (std::min)(b.left,   LONG(x - .125f));
+                b.right  = (std::max)(b.right,  LONG(x + .125f) + 1);
+                b.top    = (std::min)(b.top,    LONG(y - .125f));
+                b.bottom = (std::max)(b.bottom, LONG(y + .125f) + 1);
+                continue;
+            }
+            const LONG ix = LONG((std::clamp)(x, 0.f, float(w)));
+            const LONG iy = LONG((std::clamp)(y, 0.f, float(h)));
+            b.left = (std::min)(b.left, ix); b.right = (std::max)(b.right, ix);
+            b.top  = (std::min)(b.top,  iy); b.bottom = (std::max)(b.bottom, iy);
+        }
+        if (simple && count == 4) {
+            const auto a = point[1], d = point[3];
+            auto side = [&](XMFLOAT2 pt) { return (pt.x - a.x) * (d.y - a.y) - (pt.y - a.y) * (d.x - a.x); };
+            const float s = side(point[0]), t = side(point[2]);
+            const float margin = .5f * float(b.right - b.left + b.bottom - b.top + 2);
+            *simple = (s > margin && t < -margin) || (s < -margin && t > margin);
+        }
+        if (simple) return b;
+        return D3D11_RECT{(std::max)(0L, b.left - 2), (std::max)(0L, b.top - 2),
+                          (std::min)(w, b.right + 3), (std::min)(h, b.bottom + 3)};
+    }
+};
+
 // Script vertices may lie outside the source texture. Use their projected
 // hull, padded for viewport and raster-grid rounding. A near-plane crossing
 // or an ill-conditioned transform requires the full destination.
 template<class Batch>
 D3D11_RECT script_bounds(const Batch& batch,const DirectX::XMFLOAT4X4& view,
         const DirectX::XMFLOAT4X4& proj,UINT width,UINT height,bool* simple=nullptr) {
-    using namespace DirectX;
-    const LONG w=LONG(width),h=LONG(height);
-    const D3D11_RECT full{0,0,w,h};
+    const D3D11_RECT full{0,0,LONG(width),LONG(height)};
     if (simple) *simple=false;
     if (!batch.data || !batch.count || batch.count>65535) return full;
-    const auto m=XMLoadFloat4x4(&view),p=XMLoadFloat4x4(&proj);
-    D3D11_RECT b{w,h,0,0};
-    auto project=[&](const auto* v) {
-        XMFLOAT2 point[4];
-        // Perspective extrema of a box wholly in front of the near plane
-        // occur at its corners. For large batches reduce XYZ once and
-        // project just those eight corners. Never use the looser bound for
-        // per-face overlap tests or clip a box crossing either Z plane.
-        XMFLOAT3 corners[8];
-        const bool box=!simple && batch.count>=1024;
-        if (box) {
-            auto lo=XMVectorReplicate(1.e6f),hi=XMVectorNegate(lo);
-            auto valid=XMVectorTrueInt();
-            const auto limit=lo;
-            for (unsigned i=0;i<batch.count;++i) {
-                XMFLOAT3 pos;
-                std::memcpy(&pos,&v[i].x,sizeof(pos));
-                const auto t=XMLoadFloat3(&pos);
-                valid=XMVectorAndInt(valid,XMVectorLessOrEqual(XMVectorAbs(t),limit));
-                lo=XMVectorMin(lo,t);
-                hi=XMVectorMax(hi,t);
-            }
-            if (!XMVector3EqualInt(valid,XMVectorTrueInt())) return full;
-            for (unsigned i=0;i<8;++i)
-                XMStoreFloat3(corners+i,XMVectorSelect(lo,hi,XMVectorSelectControl(i&1,(i>>1)&1,i>>2,0)));
-        }
-        for (unsigned i=0;i<(box ? 8u : batch.count);i++) {
-            const auto u=box ? corners[i] : XMFLOAT3{v[i].x,v[i].y,v[i].z};
-            if (std::abs(u.x)>1.e6f || std::abs(u.y)>1.e6f || std::abs(u.z)>1.e6f) return full;
-            XMFLOAT4 q;
-            const auto pt=XMVectorSet(u.x,u.y,u.z,1);
-            XMStoreFloat4(&q,XMVector4Transform(XMVector4Transform(pt,m),p));
-            if (!(q.w>.081f && q.w<249.9f) || !std::isfinite(q.x) || !std::isfinite(q.y)) return full;
-            const float x=(1+q.x/q.w)*(.5f*w), y=(1-q.y/q.w)*(.5f*h);
-            if (simple) {
-                if (!(x>0 && x<w && y>0 && y<h)) return full;
-                if (batch.count==4) point[i]={x,y};
-                // For overlap tests, round outwards to pixel boxes with a
-                // guard for subpixel snap and CPU/GPU projection differences.
-                // Reject tight bounds if the transform has large cancellation.
-                const float sx=std::abs(u.x*view._11)+std::abs(u.y*view._21)+
-                               std::abs(u.z*view._31)+std::abs(view._41);
-                const float sy=std::abs(u.x*view._12)+std::abs(u.y*view._22)+
-                               std::abs(u.z*view._32)+std::abs(view._42);
-                const float sz=std::abs(u.x*view._13)+std::abs(u.y*view._23)+
-                               std::abs(u.z*view._33)+std::abs(view._43);
-                const float error=((std::max)(sx*proj._11*w,sy*proj._22*h)+sz*(std::max)(w,h))/q.w;
-                if (!(error<65536.f)) return full;
-                b.left=(std::min)(b.left,LONG(x-.125f));
-                b.right=(std::max)(b.right,LONG(x+.125f)+1);
-                b.top=(std::min)(b.top,LONG(y-.125f));
-                b.bottom=(std::max)(b.bottom,LONG(y+.125f)+1);
-                continue;
-            }
-            const LONG ix=LONG((std::clamp)(x,0.f,float(w)));
-            const LONG iy=LONG((std::clamp)(y,0.f,float(h)));
-            b.left=(std::min)(b.left,ix); b.right=(std::max)(b.right,ix);
-            b.top=(std::min)(b.top,iy); b.bottom=(std::max)(b.bottom,iy);
-        }
-        if (simple && batch.count==4) {
-            // Opposite corners must lie on different sides of the 1-3
-            // diagonal, with ample room for the device's subpixel snap.
-            const auto a=point[1],d=point[3];
-            auto side=[&](XMFLOAT2 p){ return (p.x-a.x)*(d.y-a.y)-(p.y-a.y)*(d.x-a.x); };
-            const float s=side(point[0]),t=side(point[2]);
-            const float margin=.5f*float(b.right-b.left+b.bottom-b.top+2);
-            *simple=(s>margin && t<-margin) || (s<-margin && t>margin);
-        }
-        if (simple) return b;
-        return D3D11_RECT{(std::max)(0L,b.left-2),(std::max)(0L,b.top-2),
-                          (std::min)(w,b.right+3),(std::min)(h,b.bottom+3)};
-    };
-    return batch.color ? project(static_cast<const VERTEX_COLOR*>(batch.data)) :
-                         project(static_cast<const VERTEX_TEXTURE*>(batch.data));
+    const FastProject fp(view, proj, width, height);
+    return batch.color ? fp.project(static_cast<const VERTEX_COLOR*>(batch.data), batch.count, simple) :
+                         fp.project(static_cast<const VERTEX_TEXTURE*>(batch.data), batch.count, simple);
 }
 
 // One bit per conservative screen cell. A collision only rejects the
@@ -102,7 +135,7 @@ D3D11_RECT script_bounds(const Batch& batch,const DirectX::XMFLOAT4X4& view,
 // Coarsening on large displays caps scratch space without ever making two
 // overlapping bounds appear disjoint.
 inline bool disjoint_script_faces(const ScriptBatch& batch,const DirectX::XMFLOAT4X4& view,
-        const DirectX::XMFLOAT4X4& proj,UINT width,UINT height) {
+        const DirectX::XMFLOAT4X4& proj,UINT width,UINT height,D3D11_RECT* out_bounds=nullptr) {
     const UINT stride=batch.triangles ? 3u : 4u;
     if (!batch.data || batch.count<stride || batch.count>65535 || batch.count%stride ||
         !width || !height || width>16384 || height>16384) return false;
@@ -115,21 +148,29 @@ inline bool disjoint_script_faces(const ScriptBatch& batch,const DirectX::XMFLOA
     }
     // Do not clear a viewport-sized bitmap for a pair of primitives.
     D3D11_RECT shortList[16];
-    std::unique_ptr<uint64_t[]> bits;
+    static thread_local std::array<uint64_t,16384> bit_scratch;
+    uint64_t* bits=nullptr;
     if (batch.count>stride*std::size(shortList)) {
-        bits.reset(new(std::nothrow) uint64_t[words*rows]());
-        if (!bits) return false;
+        bits=bit_scratch.data();
+        std::memset(bits,0,size_t(words)*rows*sizeof(uint64_t));
     }
-    auto face=batch;
-    face.count=stride;
+    const FastProject fp(view, proj, width, height);
+    D3D11_RECT merged{LONG(width),LONG(height),0,0};
+    const auto* vc=batch.color ? static_cast<const VERTEX_COLOR*>(batch.data) : nullptr;
+    const auto* vt=batch.color ? nullptr : static_cast<const VERTEX_TEXTURE*>(batch.data);
     for (UINT k=0;k<batch.count;k+=stride) {
-        face.data=static_cast<const char*>(batch.data)+k*(batch.color ? sizeof(VERTEX_COLOR) : sizeof(VERTEX_TEXTURE));
         bool simple=false;
-        const auto b=script_bounds(face,view,proj,width,height,&simple);
+        const auto b=vc ? fp.project(vc+k,stride,&simple) : fp.project(vt+k,stride,&simple);
         // The two triangles in a folded quad may hit the same sample.
         if ((!batch.triangles && !simple) || b.left<0 || b.top<0 ||
             b.right<=b.left || b.bottom<=b.top || b.right>LONG(width) || b.bottom>LONG(height) ||
             (!b.left && !b.top && b.right==LONG(width) && b.bottom==LONG(height))) return false;
+        if (out_bounds) {
+            merged.left=(std::min)(merged.left,b.left);
+            merged.top=(std::min)(merged.top,b.top);
+            merged.right=(std::max)(merged.right,b.right);
+            merged.bottom=(std::max)(merged.bottom,b.bottom);
+        }
         if (!bits) {
             for (UINT j=0;j<k/stride;++j) {
                 const auto& a=shortList[j];
@@ -151,6 +192,10 @@ inline bool disjoint_script_faces(const ScriptBatch& batch,const DirectX::XMFLOA
             }
         }
     }
+    if (out_bounds) {
+        *out_bounds={(std::max)(0L,merged.left-2),(std::max)(0L,merged.top-2),
+                     (std::min)(LONG(width),merged.right+3),(std::min)(LONG(height),merged.bottom+3)};
+    }
     return true;
 }
 
@@ -169,18 +214,18 @@ inline uint64_t sparse_script_limit(const ScriptBatch& batch,const DirectX::XMFL
     UINT shift=3;
     while ((std::max)(width,height)>(256u<<shift)) ++shift;
     const UINT side=1u<<shift,cols=(width+side-1)>>shift,rows=(height+side-1)>>shift;
-    std::array<unsigned char,256*256> hits;
+    static thread_local std::array<unsigned char,256*256> hits;
     std::memset(hits.data(),0,cols*rows);
     const UINT weight=batch.triangles ? 1u : 2u;
     uint64_t total=0;
-    auto face=batch;
-    face.count=stride;
+    const FastProject fp(view, proj, width, height);
+    const auto* vc=batch.color ? static_cast<const VERTEX_COLOR*>(batch.data) : nullptr;
+    const auto* vt=batch.color ? nullptr : static_cast<const VERTEX_TEXTURE*>(batch.data);
     for (UINT i=0;i<batch.count;i+=stride) {
-        face.data=static_cast<const char*>(batch.data)+i*(batch.color ? sizeof(VERTEX_COLOR) : sizeof(VERTEX_TEXTURE));
         bool simple=false;
         // The overlap test returns the full viewport on clipping or
         // cancellation. Avoid narrowing those bounds or trusting the Z.
-        const auto b=script_bounds(face,view,proj,width,height,&simple);
+        const auto b=vc ? fp.project(vc+i,stride,&simple) : fp.project(vt+i,stride,&simple);
         if ((!b.left && !b.top && b.right>=LONG(width) && b.bottom>=LONG(height)) ||
             b.left<0 || b.top<0 || b.left>=b.right || b.top>=b.bottom) return 0;
         total+=uint64_t(b.right-b.left)*(b.bottom-b.top)*weight*samples;
@@ -212,12 +257,12 @@ inline void ordered_runs(const Batch& batch,const DirectX::XMFLOAT4X4& view,
         begin+=used*step;
         used=0;
     };
-    auto face=batch;
-    face.count=stride;
+    const FastProject fp(view, proj, width, height);
+    const auto* vc=batch.color ? static_cast<const VERTEX_COLOR*>(batch.data) : nullptr;
+    const auto* vt=batch.color ? nullptr : static_cast<const VERTEX_TEXTURE*>(batch.data);
     for (UINT k=0;k<batch.count;k+=stride) {
-        face.data=static_cast<const char*>(batch.data)+k*(batch.color ? sizeof(VERTEX_COLOR) : sizeof(VERTEX_TEXTURE));
         bool simple=false;
-        const auto r=script_bounds(face,view,proj,width,height,&simple);
+        const auto r=vc ? fp.project(vc+k,stride,&simple) : fp.project(vt+k,stride,&simple);
         if (!batch.triangles && !simple) {
             // A folded or near-clipped quad may cover its own first triangle.
             flush();

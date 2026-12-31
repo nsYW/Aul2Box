@@ -478,10 +478,57 @@ do
         close(t[j][4],1)
         close(t[j][7],.4*.72)
     end)((edges+plane)*nz)
-    applyVolume(2,function(n,t,j)
-        checkDot(math.floor(n/4),t,j)
-        assert(t[j][7]>0 and t[j][7]<.1)
-    end)(4*plane*nz)
+    -- #11: Verify depth-banded real blur path (1 quad per point + exact ぼかし radius)
+    -- AND Gaussian geometric fallback when copybuffer is unavailable.
+    do
+        local blurs={}
+        local saved_fx=B.render.effect
+        B.render.effect=function(_,name,...)
+            blurs[#blurs+1]={name,...}
+            return true
+        end
+        local o,done=object(4,7,function(n,t,j)
+            checkDot(n,t,j)
+            close(t[j][7],.4)
+        end)
+        apply(16,{gv_seed=0,gv_style=2,gv_step=6,gv_noise=0,gv_zsc=0,gv_zdiv=20,
+            gv_zpitch=-10,gv_rx=0,gv_ry=0,gv_fog=0,gv_depth=1,
+            gv_blur=8,gv_focus=4000,gv_dalpha=0},o)
+        done(plane*nz)
+        assert(#blurs==1 and blurs[1][1]=="ぼかし" and blurs[1][2]=="範囲" and math.abs(blurs[1][3]-8)<1e-8 and blurs[1][4]=="サイズ固定" and blurs[1][5]==1,"#11 banded blur call")
+        -- Multi-depth far -> in-focus -> near band ordering & exact radii.
+        blurs={}
+        local mo=make()
+        mo.w,mo.h=64,64
+        mo.getoption=function(k)
+            if k=="camera_param" then return {x=0,y=0,z=-1024,tx=0,ty=0,tz=0} end
+        end
+        local band_events={}
+        mo.drawpoly=function(t,k) band_events[#band_events+1]="poly:"..(#t/k) end
+        B.render.effect=function(_,name,_,r)
+            band_events[#band_events+1]=string.format("blur:%.2f",r)
+            blurs[#blurs+1]=r
+            return true
+        end
+        apply(16,{gv_seed=0,gv_style=2,gv_step=32,gv_noise=0,gv_zsc=0,gv_zdiv=4,
+            gv_zpitch=300,gv_rx=0,gv_ry=0,gv_fog=0,gv_depth=1,
+            gv_focus=0,gv_band=50,gv_fade=600,gv_blur=20,gv_dalpha=0},mo)
+        -- 5 z-layers: -600, -300, 0 (sharp!), +300, +600 -> far bands first, then sharp (no blur), then near bands.
+        assert(#blurs==4,"#11 far+near band count: "..#blurs)
+        assert(blurs[1]>blurs[2] and blurs[3]<blurs[4],"#11 optical far->near ordering")
+        B.render.effect=saved_fx
+        -- Fallback when host blur effect is absent: Gaussian-weighted 4-ring PSF.
+        B.render.effect=nil
+        local fo,fdone=object(4,7,function(n,t,j)
+            checkDot(math.floor(n/4),t,j)
+            assert(t[j][7]>0 and t[j][7]<.2)
+        end)
+        apply(16,{gv_seed=0,gv_style=2,gv_step=6,gv_noise=0,gv_zsc=0,gv_zdiv=20,
+            gv_zpitch=-10,gv_rx=0,gv_ry=0,gv_fog=0,gv_depth=1,
+            gv_blur=8,gv_focus=4000,gv_dalpha=0},fo)
+        B.render.effect=saved_fx
+        fdone(4*plane*nz)
+    end
     applyVolume(4,function(n,t,j)
         local s=factor(math.floor(n/(2*cells)))
         local idx=math.floor(n/2)%cells
@@ -1256,6 +1303,40 @@ if sampleMesh then
         end
     end
     assert(hits==1296)
+    -- #83: Verify exact AviUtl1 BT.601 fixed-point rgb2yc fallback and 4-point Catmull-Rom fallback.
+    do
+        local ffi=require("ffi")
+        local rgba=ffi.new("uint8_t[?]",16*16*4)
+        for y=0,15 do for x=0,15 do
+            local k=(y*16+x)*4
+            rgba[k],rgba[k+1],rgba[k+2],rgba[k+3]=(x*17)%256,(y*13+40)%256,((x+y)*9)%256,255
+        end end
+        local a=make()
+        a.w,a.h=16,16
+        a.time=1.375
+        a.getpixel=function(x) if not x then return 16,16 end return 0xffffff,1 end
+        a.interpolation=nil
+        a.getpixeldata=function() return rgba,16,16 end
+        apply(83,{gc_role=0,gc_reflect=1,gc_sphere=0,gc_z=3,gc_rand=50,gc_wave=0,
+            gc_divx=4,gc_divy=3,gc_width=90,gc_scene=0},a)
+        local mesh=B.bus.read_render("reflect_mesh",a,1,0)
+        assert(mesh and #mesh==16)
+        -- Check exact BT.601 fixed-point Y + Catmull-Rom (a,a,b,c) on node (0,0).
+        local r0,g0,b0=rgba[0],rgba[1],rgba[2]
+        local y12=math.floor((4918*r0+354)/1024)+math.floor((9655*g0+585)/1024)+math.floor((1875*b0+523)/1024)
+        local function cr_drift(interval,seed,k)
+            local t=a.time*100/interval
+            local left=math.floor(t)
+            local f=t-left
+            local va=a.rand(-100000,100000,seed,left+k)*.001
+            local vb=a.rand(-100000,100000,seed,left+1+k)*.001
+            local vc=a.rand(-100000,100000,seed,left+2+k)*.001
+            local f2=f*f
+            return .5*(2*va+(vb-va)*f+(-3*va+4*vb-vc)*f2+(2*va-3*vb+vc)*f2*f)
+        end
+        local exp_z=(y12/4096)*30 + .5*(cr_drift(100,0,0)+cr_drift(300,0,0))
+        assert(math.abs(mesh[1][3]-exp_z)<1e-8,"#83 fallback BT.601+Catmull-Rom: "..mesh[1][3].." vs "..exp_z)
+    end
     print("Reflection Y and alpha: "..hits.." displaced points")
 end
 local scount,wcount,wireCorners=0,0,0
@@ -1792,11 +1873,32 @@ if directionalSource and radialSource then
                 px_align=4,px_div=256,px_spread=33,px_power=2,px_grow=4,px_size=115,
                 px_vx=1.3,px_vy=-.2,px_vz=.8,px_cx=7,px_cy=-11,px_softpix=18,px_diam=700},b)
     assert(hits==256*520 and swaps==16 and coroutine.resume(ref) and coroutine.status(ref)=="dead")
+    -- #1025: With getpixeldata snapshot, px_fixed=1 keeps full 133,120 particles even if copybuffer fails.
+    do
+        local ffi=require("ffi")
+        local snap_buf=ffi.new("uint8_t[?]",256*520*4)
+        for y=0,519 do for x=0,255 do
+            local k=(y*256+x)*4
+            snap_buf[k],snap_buf[k+1],snap_buf[k+2],snap_buf[k+3]=0x33,0x66,0x99,255
+        end end
+        local o=source(4)
+        o.w,o.h=256,520
+        o.getpixel=function() return 256,520 end
+        o.getpixeldata=function() return snap_buf,256,520 end
+        o.copybuffer=function() return false end
+        local snap_draws=0
+        o.draw=function(...) if select("#",...)==8 then snap_draws=snap_draws+1 end end
+        apply(1024,{px_mode=0,px_classic=1,px_pat=1,px_inside=1,px_fixed=1,
+            px_align=4,px_div=256,px_spread=33,px_power=2,px_grow=4,px_size=115,
+            px_vx=1.3,px_vy=-.2,px_vz=.8,px_cx=7,px_cy=-11,px_softpix=18,px_diam=700},o)
+        assert(snap_draws==256*520,"#1025 snapshot exact spacing without cache: "..snap_draws)
+    end
     print("Radial exact spacing: "..hits.." particles, "..swaps.." source restores")
 
 end
 -- At full HD, 256 columns exceed the full-grid budget but the active
 -- half-plane and inner circle still fit at their original resolution.
+-- #1025: Also test 512 columns (>131,072 total cells!) with a small inner circle.
 for pat=0,1 do
     local o=make()
     o.w,o.h=1920,1080
@@ -1810,6 +1912,20 @@ for pat=0,1 do
         end
     end
     assert(draws==expected,"dense active region")
+end
+do
+    local o=make()
+    o.w,o.h=256,600
+    local draws=0
+    o.draw=function(...) if select("#",...)==8 then draws=draws+1 end end
+    apply(1024,{px_mode=0,px_classic=1,px_pat=1,px_inside=1,px_fixed=0,px_div=256,px_diam=100},o)
+    local expected=0
+    for x=1,256 do
+        for y=1,600 do
+            if (x-128.5)^2+(y-300.5)^2<50^2 then expected=expected+1 end
+        end
+    end
+    assert(draws==expected,"#1025 portrait >131072 small active circle: "..draws.." vs "..expected)
 end
 local tileCount=0
 if tileSource then

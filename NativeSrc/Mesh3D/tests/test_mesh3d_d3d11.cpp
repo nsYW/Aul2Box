@@ -2975,6 +2975,35 @@ int wmain(int argc, wchar_t** argv) {
                     submitted=separate(true) && submitted;
                     CHECK(submitted && diff(disjoint,empty)>100 && !diff(disjoint,capture()),
                           "Disjoint camera updates preserve both projected regions");
+                    // Consecutive disjoint fused frames: frame A leaves live heads at x=-150.
+                    // Frame B starts at x=+150 (reset_heads discards in old\clip after zeroing
+                    // heads without full-buffer ClearUAV), then draws a second plane at x=-150.
+                    // No red ghost from frame A may survive in frame B.
+                    {
+                        pose.sx=pose.sy=.25f;
+                        clear_scene();
+                        pose.x=-150.f;
+                        bool ok=plane(red,0,0);
+                        clear_scene();
+                        pose.x=150.f;
+                        ok=plane(green,0,0) && ok;
+                        pose.x=-150.f;
+                        ok=plane(green,0,0) && ok;
+                        const auto reused=capture();
+                        // Reference with a fresh non-disjoint full-canvas reset in between.
+                        clear_scene();
+                        pose.sx=pose.sy=4.f; pose.x=0;
+                        ok=plane(invisible,0,0) && ok;
+                        clear_scene();
+                        pose.sx=pose.sy=.25f;
+                        pose.x=150.f;
+                        ok=plane(green,0,0) && ok;
+                        pose.x=-150.f;
+                        ok=plane(green,0,0) && ok;
+                        pose.sx=pose.sy=1; pose.x=0;
+                        CHECK(ok && diff(reused,empty)>100 && !diff(reused,capture()),
+                              "Disjoint consecutive fused frames clear prior heads without ghosting");
+                    }
                 }
                 const XMFLOAT4 hostCamera={.5f,180.f/256.f,4.f,128.f/std::tan(21.f*3.14159265f/180.f)};
                 camera_override=&hostCamera;camera_roll=5.f;

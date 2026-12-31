@@ -610,17 +610,25 @@ inline bool packed_sprites(SCRIPT_MODULE_PARAM* p, std::vector<Vertex>& out, boo
     constexpr int stride=colored ? 7 : 6;
     const int n=p->get_param_array_num(1);
     if (n<=0 || n>(triangles ? 65535 : 16384)*stride || n%(stride*(triangles ? 3 : 4))) return false;
-    out.reserve(n/stride);
+    const size_t count=size_t(n/stride);
+    out.resize(count);
+    Vertex* dst=out.data();
+    const auto read=p->get_param_array_double;
+    auto ok_pos=[](double x) noexcept { return std::isfinite(x) && std::abs(x)<=1e6; };
+    auto ok_unit=[](double x) noexcept { return x>=0.0 && x<=1.0; };
+    auto ok_uv=[extended](double x) noexcept { return extended ? (std::isfinite(x) && std::abs(x)<=16384.0) : (x>=0.0 && x<=1.0); };
     for (int i=0;i<n;i+=stride) {
-        float v[stride];
-        for (int j=0;j<stride;++j) {
-            const double x=p->get_param_array_double(1,i+j);
-            const bool uv=extended && !colored && (j==3 || j==4);
-            if (!std::isfinite(x) || (j<3 ? std::abs(x)>1e6 : uv ? std::abs(x)>16384 : (x<0 || x>1))) return false;
-            v[j]=float(x);
+        const double x=read(1,i), y=read(1,i+1), z=read(1,i+2);
+        if (!ok_pos(x) || !ok_pos(y) || !ok_pos(z)) { out.clear(); return false; }
+        if constexpr (colored) {
+            const double r=read(1,i+3), g=read(1,i+4), b=read(1,i+5), a=read(1,i+6);
+            if (!ok_unit(r) || !ok_unit(g) || !ok_unit(b) || !ok_unit(a)) { out.clear(); return false; }
+            *dst++={float(x),float(y),float(z),float(r),float(g),float(b),float(a)};
+        } else {
+            const double u=read(1,i+3), v=read(1,i+4), a=read(1,i+5);
+            if (!ok_uv(u) || !ok_uv(v) || !ok_unit(a)) { out.clear(); return false; }
+            *dst++={float(x),float(y),float(z),float(u),float(v),float(a)};
         }
-        if constexpr (colored) out.push_back({v[0],v[1],v[2],v[3],v[4],v[5],v[6]});
-        else out.push_back({v[0],v[1],v[2],v[3],v[4],v[5]});
     }
     return true;
 }
@@ -636,23 +644,25 @@ inline bool translated_sprites(SCRIPT_MODULE_PARAM* p,std::vector<Vertex>& out,b
     const int arity=triangles ? 3 : 4, header=arity*stride;
     const int n=p->get_param_array_num(1);
     if (n<=header || n>header+3*(triangles ? 21845 : 4096) || (n-header)%3) return false;
+    const auto read=p->get_param_array_double;
     double face[4][stride];
     for (int i=0;i<header;++i) {
-        const double x=p->get_param_array_double(1,i);
+        const double x=read(1,i);
         const int k=i%stride;
         const bool uv=extended && !color && (k==3 || k==4);
         if (!std::isfinite(x) || (k<3 ? std::abs(x)>2.e6 : uv ? std::abs(x)>16384 : (x<0 || x>1))) return false;
         face[i/stride][k]=x;
     }
-    out.reserve((n-header)/3*arity);
+    out.resize(size_t((n-header)/3)*arity);
+    Vertex* dst=out.data();
     for (int i=header;i<n;i+=3) {
-        const double x=p->get_param_array_double(1,i),y=p->get_param_array_double(1,i+1),z=p->get_param_array_double(1,i+2);
+        const double x=read(1,i),y=read(1,i+1),z=read(1,i+2);
         for (int j=0;j<arity;++j) {
             const auto& f=face[j];
             const double a=x+f[0],b=y+f[1],c=z+f[2];
-            if (!(std::abs(a)<=1.e6 && std::abs(b)<=1.e6 && std::abs(c)<=1.e6)) return false;
-            if constexpr (color) out.push_back({float(a),float(b),float(c),float(f[3]),float(f[4]),float(f[5]),float(f[6])});
-            else out.push_back({float(a),float(b),float(c),float(f[3]),float(f[4]),float(f[5])});
+            if (!(std::abs(a)<=1.e6 && std::abs(b)<=1.e6 && std::abs(c)<=1.e6)) { out.clear(); return false; }
+            if constexpr (color) *dst++={float(a),float(b),float(c),float(f[3]),float(f[4]),float(f[5]),float(f[6])};
+            else *dst++={float(a),float(b),float(c),float(f[3]),float(f[4]),float(f[5])};
         }
     }
     return true;

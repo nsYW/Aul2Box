@@ -459,6 +459,7 @@ private:
     Aul2GpuTimerRing m_gpu_timer;
     Aul2AovMeta      m_last_aov_meta{};
     uint64_t         m_frame_counter = 0;
+    DualQuatPalette  m_dq_scratch{};
 };
 
 extern RenderCommandQueue* g_cmd_queue;

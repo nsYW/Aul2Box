@@ -1053,26 +1053,15 @@ D3D11_RECT GpuRenderer::projected_bounds(float width,float height,
 // the original backdrop, even when the next callback is a mesh.
 static D3D11_RECT save_plane_background(ID3D11DeviceContext* ctx, ID3D11Texture2D* background,
         ID3D11Texture2D* source, D3D11_RECT saved, D3D11_RECT clip, LONG w, LONG h,
-        const D3D11_RECT* prior_bounds=nullptr) {
+        bool standalone=false) {
     if (clip.left>=saved.left && clip.top>=saved.top &&
         clip.right<=saved.right && clip.bottom<=saved.bottom) return saved;
     const bool fresh=saved.right==0;
-    // A small guard band absorbs nearby projected cards and subpixel
-    // motion without scheduling extra copies for each one-pixel change.
-    LONG pad=(std::clamp)((clip.right-clip.left+clip.bottom-clip.top)/2,16L,128L);
-    // Only a size hint. Copy every texel from the CURRENT target, never
-    // reuse the previous frame's color. Include the former fused bounds
-    // so the first draw can also reset their heads. Disregard large jumps.
-    if (fresh && prior_bounds) {
-        const auto& old=*prior_bounds;
-        const D3D11_RECT both{(std::min)(clip.left,old.left),(std::min)(clip.top,old.top),
-                              (std::max)(clip.right,old.right),(std::max)(clip.bottom,old.bottom)};
-        const int64_t area=int64_t(both.right-both.left)*(both.bottom-both.top);
-        if (area*6<=int64_t(w)*h && area<=4LL*(clip.right-clip.left)*(clip.bottom-clip.top)) {
-            clip=both;
-            pad=16;
-        }
-    }
+    // Standalone script batches never append a second plane in the same
+    // run, so copy only the exact projected clip box. Multi-plane runs
+    // keep a modest guard band to absorb small adjacent cards without
+    // needlessly inflating 30%-area scenes into full-frame copies.
+    const LONG pad=standalone ? 0L : (std::clamp)((clip.right-clip.left+clip.bottom-clip.top)/4,16L,64L);
     D3D11_RECT next{(std::max)(0L,clip.left-pad),(std::max)(0L,clip.top-pad),
                     (std::min)(w,clip.right+pad),(std::min)(h,clip.bottom+pad)};
     if (!fresh) {
@@ -1303,12 +1292,12 @@ bool GpuRenderer::draw_sorted_locked(ID3D11DeviceContext* ctx, const GpuModel& m
     bool reset_heads=false;
     if (rectangle && !append && lists.only_fused) {
         const auto& old=lists.plane_union;
-        const auto& saved=pass.saved_region;
+        // Both ps_plane_pair and ps_planes discard non-covered pixels on
+        // the first plane after zeroing mediaHeads/stateIndex, so old
+        // bounds do not need to reside in saved_region.
         dirty={(std::min)(clip.left,old.left),(std::min)(clip.top,old.top),
                (std::max)(clip.right,old.right),(std::max)(clip.bottom,old.bottom)};
-        reset_heads=dirty.left>=saved.left && dirty.top>=saved.top &&
-            dirty.right<=saved.right && dirty.bottom<=saved.bottom &&
-            uint64_t(dirty.right-dirty.left)*(dirty.bottom-dirty.top)*6<=lists.pixels;
+        reset_heads=uint64_t(dirty.right-dirty.left)*(dirty.bottom-dirty.top)*3<=lists.pixels;
     }
     lists.only_fused=false; // Failure or hardware rasterization invalidates the proof.
     if (isolated) m_plane_primed=false;
@@ -1533,7 +1522,8 @@ bool GpuRenderer::draw_sorted_locked(ID3D11DeviceContext* ctx, const GpuModel& m
             ctx->RSSetState(m_rs_cull_none.Get());
             ctx->IASetInputLayout(nullptr);
             ctx->VSSetShader(m_vs_fullscreen.Get(),nullptr,0);
-            ctx->PSSetShader(destination ? (pair ? lists.plane_pair.Get() : lists.planes.Get()) :
+            ctx->PSSetShader(script_target ? lists.script_resolve.Get() :
+                             destination ? (pair ? lists.plane_pair.Get() : lists.planes.Get()) :
                              lists.composite.Get(),nullptr,0);
             if (destination) {
                 ID3D11SamplerState* mediaSamplers[]={m_samp_linear_clamp.Get(),m_samp_media_border.Get()};
@@ -1541,15 +1531,17 @@ bool GpuRenderer::draw_sorted_locked(ID3D11DeviceContext* ctx, const GpuModel& m
                 ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             }
             ctx->OMSetDepthStencilState(m_ds_none.Get(),0);
-            ctx->OMSetBlendState(destination ? m_bs_opaque.Get() : m_bs_premul_alpha.Get(),blend,0xffffffffu);
+            ctx->OMSetBlendState((destination || script_target) ? m_bs_opaque.Get() : m_bs_premul_alpha.Get(),blend,0xffffffffu);
         }
         if (reuse && pair!=m_pair_primed)
             ctx->PSSetShader(pair ? lists.plane_pair.Get() : lists.planes.Get(),nullptr,0);
         if (script_target) {
-            ctx->PSSetShader(lists.script_resolve.Get(),nullptr,0);
+            if (reuse) {
+                ctx->PSSetShader(lists.script_resolve.Get(),nullptr,0);
+                ctx->OMSetBlendState(m_bs_opaque.Get(),blend,0xffffffffu);
+            }
             ctx->PSSetShaderResources(6,1,m_backdrop_srv.GetAddressOf());
             ctx->PSSetShaderResources(0,2,inputs);
-            ctx->OMSetBlendState(m_bs_opaque.Get(),blend,0xffffffffu);
             ctx->OMSetRenderTargets(1,&script_target,nullptr);
             ctx->Draw(3,0);
             ++draws;
@@ -1564,7 +1556,8 @@ bool GpuRenderer::draw_sorted_locked(ID3D11DeviceContext* ctx, const GpuModel& m
             ctx->PSSetShaderResources(6,2,source);
         } else ctx->PSSetShaderResources(0,2,inputs);
         if (!isolated) ctx->PSSetShaderResources(2,2,none);
-        if (destination && m_msaa_samples>1)
+        const bool bind_depth_ms=(destination && !pair && m_msaa_samples>1) || (persistent && !destination);
+        if (destination && !pair && m_msaa_samples>1)
             ctx->PSSetShaderResources(2,1,m_msaa_depth_lin_srv.GetAddressOf());
         if (persistent && !destination) ctx->PSSetShaderResources(m_msaa_samples>1 ? 2 : 3,1,m_msaa_depth_lin_srv.GetAddressOf());
         if (destination) ctx->OMSetRenderTargetsAndUnorderedAccessViews(1,&destination,nullptr,1,2,outputs,nullptr);
@@ -1574,7 +1567,7 @@ bool GpuRenderer::draw_sorted_locked(ID3D11DeviceContext* ctx, const GpuModel& m
         ++draws;
         if (destination) ctx->PSSetShaderResources(6,2,none);
         else ctx->PSSetShaderResources(0,2,none);
-        if (persistent) ctx->PSSetShaderResources(2,2,none);
+        if (bind_depth_ms) ctx->PSSetShaderResources(2,2,none);
         if (sorted) {
             ctx->PSSetShaderResources(4,2,none);
             if (persistent) {
@@ -2576,8 +2569,12 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
                                 const SceneBatch* batch,bool last_model,const Aul2ParticleScene* particles) {
     if (!target_tex) return false;
 
-    LARGE_INTEGER qpc_freq{}, qpc_t0{};
-    QueryPerformanceFrequency(&qpc_freq);
+    static const LARGE_INTEGER qpc_freq = [] {
+        LARGE_INTEGER f{};
+        QueryPerformanceFrequency(&f);
+        return f;
+    }();
+    LARGE_INTEGER qpc_t0{};
     QueryPerformanceCounter(&qpc_t0);
 
     D3D11_TEXTURE2D_DESC target_desc{};
@@ -2590,12 +2587,16 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
     ComPtr<ID3D11Device> dev;
     target_tex->GetDevice(dev.GetAddressOf());
     if (!dev) return false;
-    ComPtr<ID3D11DeviceContext> ctx;
-    dev->GetImmediateContext(ctx.GetAddressOf());
-    if (!ctx) return false;
 
     ++m_edge_serial;
     if (!ensure_device_locked(dev.Get())) return false;
+    ComPtr<ID3D11DeviceContext> ctx_owner;
+    ID3D11DeviceContext* ctx = m_plane_context.Get();
+    if (!ctx) {
+        dev->GetImmediateContext(ctx_owner.GetAddressOf());
+        ctx = ctx_owner.Get();
+        if (!ctx) return false;
+    }
     const bool unlit_card=particles && !host && !batch && (req.media_plane || req.script_batch);
     if (!unlit_card && !ensure_model_pipeline_locked()) return false;
     if (!ensure_render_targets_locked(target_desc.Width, target_desc.Height)) return false;
@@ -2660,71 +2661,78 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
         (!shared || (continue_color && last.direct_planes)))
         m_plane_context->SwapDeviceContextState(m_plane_state.Get(),&plane_scope.saved);
     std::optional<D3D11StateGuard> guard;
-    if (!plane_scope.saved) guard.emplace(ctx.Get());
+    if (!plane_scope.saved) guard.emplace(ctx);
 
-    const bool timer_started = !particles && m_gpu_timer.begin(dev.Get(), ctx.Get());
+    const bool timer_started = !particles && m_gpu_timer.begin(dev.Get(), ctx);
     int total_draws = 0;
 
     // 1. Key Light Direction (also drives Nishita sky sun if no HDRI file is set)
-    float ka = req.key_azim_deg * kDegToRad;
-    float ke = clamp_f(req.key_elev_deg, req.script_mesh ? -89.f : -85.f, 89.0f) * kDegToRad;
-    XMVECTOR key_dir = XMVector3Normalize(XMVectorSet(
-        std::cos(ke) * std::cos(ka),
-        std::sin(ke),
-        std::cos(ke) * std::sin(ka),
-        0.0f));
-    XMFLOAT3 sun_dir_f{};
-    XMStoreFloat3(&sun_dir_f, key_dir);
+    XMVECTOR key_dir = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
+    XMFLOAT3 sun_dir_f{ 0.0f, 1.0f, 0.0f };
+    if (!unlit_card) {
+        float ka = req.key_azim_deg * kDegToRad;
+        float ke = clamp_f(req.key_elev_deg, req.script_mesh ? -89.f : -85.f, 89.0f) * kDegToRad;
+        key_dir = XMVector3Normalize(XMVectorSet(
+            std::cos(ke) * std::cos(ka),
+            std::sin(ke),
+            std::cos(ke) * std::sin(ka),
+            0.0f));
+        XMStoreFloat3(&sun_dir_f, key_dir);
+    }
 
     // A camera card never samples the environment. Building the sky,
     // irradiance and BRDF LUT here used to stall the very first 2D draw.
     // A real particle system starting after cards still needs its own IBL.
     const bool inherit_ibl=particles && shared && last.lit && m_ibl_valid;
-    if (!unlit_card && !inherit_ibl && !ensure_ibl_locked(ctx.Get(), req, sun_dir_f)) {
-        if (timer_started) m_gpu_timer.end(ctx.Get());
+    if (!unlit_card && !inherit_ibl && !ensure_ibl_locked(ctx, req, sun_dir_f)) {
+        if (timer_started) m_gpu_timer.end(ctx);
         return false;
     }
 
     // 3. Load/Cache Model, Optional Ground Plane & Optional VMD Motion
+    static const GpuModel empty_model{};
+    const GpuModel* model_const = nullptr;
     GpuModel* model = nullptr;
-    GpuModel script_model;
+    std::optional<GpuModel> script_model;
     if (particles) {
-        model=&script_model;
+        model_const = &empty_model;
     } else if (req.script_mesh) {
-        if (!upload_model_to_gpu_locked(ctx.Get(),*req.script_mesh,{},script_model)) {
-            if (timer_started) m_gpu_timer.end(ctx.Get());
+        script_model.emplace();
+        if (!upload_model_to_gpu_locked(ctx,*req.script_mesh,{},*script_model)) {
+            if (timer_started) m_gpu_timer.end(ctx);
             return false;
         }
-        script_model.geometry=req.script_mesh;
-        model=&script_model;
+        script_model->geometry=req.script_mesh;
+        model=&*script_model;
     } else if (req.model_type == ProceduralMeshType::External && !req.model_path.empty()) {
-        model = get_or_upload_file_model_locked(ctx.Get(), req.model_path);
+        model = get_or_upload_file_model_locked(ctx, req.model_path);
     }
-    if (!model) {
+    if (!particles && !model) {
         ProceduralMeshType fallback = (req.model_type == ProceduralMeshType::External)
             ? ProceduralMeshType::Sphere
             : req.model_type;
-        model = get_or_upload_procedural_locked(ctx.Get(), fallback);
+        model = get_or_upload_procedural_locked(ctx, fallback);
     }
-    if (!model) {
-        if (timer_started) m_gpu_timer.end(ctx.Get());
+    if (!particles && !model) {
+        if (timer_started) m_gpu_timer.end(ctx);
         return false;
     }
+    if (!model_const) model_const = model;
 
     const bool draw_ground = req.ground_plane || req.shadow_catcher;
     const bool use_shadow_catcher = req.shadow_catcher && (req.shading_mode == 0);
     GpuModel* ground_model = nullptr;
     if (draw_ground) {
-        ground_model = get_or_upload_procedural_locked(ctx.Get(), ProceduralMeshType::GroundPlane);
+        ground_model = get_or_upload_procedural_locked(ctx, ProceduralMeshType::GroundPlane);
     }
 
     std::shared_ptr<VmdMotionData> vmd_motion;
-    if (!req.motion_path.empty()) {
+    if (!particles && !req.motion_path.empty()) {
         vmd_motion = get_or_load_vmd_locked(req.motion_path);
     }
 
     // 4. Evaluate Morph Targets (glTF blendshapes + PMX vertex morphs + VMD morph curves)
-    if (!model->morph_targets.empty()) {
+    if (model && !model->morph_targets.empty()) {
         std::vector<float> mweights;
         evaluate_morph_weights(
             model->skeleton,
@@ -2735,19 +2743,18 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
             req.morph_index,
             req.morph_weight,
             mweights);
-        apply_morph_targets_locked(ctx.Get(), *model, mweights);
+        apply_morph_targets_locked(ctx, *model, mweights);
     }
 
     // 5. Evaluate 512-Bone Dual-Quaternion Skinning Palette (VMD / glTF clips / procedural twist)
-    // A media plane or particle gather never uses skinning. Avoid a
-    // 512-bone palette initialization per incoming image.
+    // A media plane or particle gather never uses skinning. Use member
+    // scratch so render_locked avoids a 16 KiB stack probe on plane draws.
     static const DualQuatPalette identity_palette{};
-    std::optional<DualQuatPalette> palette;
     if (!particles) {
         evaluate_dual_quats(model->skeleton, req.anim_time, req.anim_clip, req.dq_twist,
-                            palette.emplace(), vmd_motion.get());
+                            m_dq_scratch, vmd_motion.get());
     }
-    const auto& dq=palette ? *palette : identity_palette;
+    const auto& dq = particles ? identity_palette : m_dq_scratch;
     const bool use_skinning = (dq.active_bones > 0);
     if (use_skinning) {
         D3D11_MAPPED_SUBRESOURCE bmap{};
@@ -2760,7 +2767,7 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
     const auto cutoff=batch ? batch->mesh_cutoff : continue_color ? last.mesh_cutoff : 0u;
     const bool append_fragments = cutoff || (continue_color && last.transparent);
     const bool scene_transparency = scene && (particles || append_fragments || req.opacity<0.995f ||
-        std::any_of(model->materials.begin(),model->materials.end(),
+        std::any_of(model_const->materials.begin(),model_const->materials.end(),
             [](const auto& mat) { return mat.alpha_mode==AlphaMode::Blend; }));
     const bool weighted=!sorted && !scene_transparency && req.weighted_oit && req.shading_mode==0;
     const bool pooled_oit=weighted && m_msaa_samples==1 &&
@@ -2768,32 +2775,38 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
         reveal_lease.acquire_render(dev.Get(),m_rt_width,m_rt_height,DXGI_FORMAT_R32_FLOAT);
     if (!pooled_oit) accum_lease.reset();
     if ((sorted || scene_transparency) && !ensure_lists_locked(scene_transparency)) {
-        if (timer_started) m_gpu_timer.end(ctx.Get());
+        if (timer_started) m_gpu_timer.end(ctx);
         return false;
     }
 
     // 6. Model & Ground World Matrices
-    XMMATRIX norm_m = XMMatrixIdentity();
-    if (req.auto_normalize && model->radius > 1e-4f) {
-        float inv_r = 1.15f / model->radius;
-        norm_m = XMMatrixTranslation(-model->center[0], -model->center[1], -model->center[2]) *
-                 XMMatrixScaling(inv_r, inv_r, inv_r);
-    }
-    float sc = clamp_f(req.scale, 0.001f, 100.0f);
-    XMMATRIX user_m = XMMatrixScaling(sc, sc, sc) *
-                      XMMatrixRotationRollPitchYaw(req.rx * kDegToRad, req.ry * kDegToRad, req.rz * kDegToRad) *
-                      XMMatrixTranslation(req.tx, req.ty, req.tz);
-    if (req.script_mesh) {
-        // Compose before the host/group transform, including the scene geometry
-        // used for tracing. Keep the ground independent of the model pose.
-        const auto* q=req.script_rotation;
-        const auto* s=req.script_scale;
-        user_m=XMMatrixScaling(s[0],s[1],s[2]) *
-               XMMatrixRotationQuaternion(XMVectorSet(q[0],q[1],q[2],q[3])) * user_m;
-    }
     XMMATRIX group_m = req.has_group_matrix ? XMLoadFloat4x4(&req.group_matrix) : XMMatrixIdentity();
-    XMMATRIX model_world = norm_m * user_m * group_m;
-    XMMATRIX ground_world = XMMatrixTranslation(req.tx, req.ground_y + req.ty, req.tz) * group_m;
+    XMMATRIX norm_m = XMMatrixIdentity();
+    XMMATRIX user_m = XMMatrixIdentity();
+    XMMATRIX model_world = group_m;
+    XMMATRIX ground_world = group_m;
+    float sc = 1.0f;
+    if (!particles) {
+        if (req.auto_normalize && model_const->radius > 1e-4f) {
+            float inv_r = 1.15f / model_const->radius;
+            norm_m = XMMatrixTranslation(-model_const->center[0], -model_const->center[1], -model_const->center[2]) *
+                     XMMatrixScaling(inv_r, inv_r, inv_r);
+        }
+        sc = clamp_f(req.scale, 0.001f, 100.0f);
+        user_m = XMMatrixScaling(sc, sc, sc) *
+                 XMMatrixRotationRollPitchYaw(req.rx * kDegToRad, req.ry * kDegToRad, req.rz * kDegToRad) *
+                 XMMatrixTranslation(req.tx, req.ty, req.tz);
+        if (req.script_mesh) {
+            // Compose before the host/group transform, including the scene geometry
+            // used for tracing. Keep the ground independent of the model pose.
+            const auto* q=req.script_rotation;
+            const auto* s=req.script_scale;
+            user_m=XMMatrixScaling(s[0],s[1],s[2]) *
+                   XMMatrixRotationQuaternion(XMVectorSet(q[0],q[1],q[2],q[3])) * user_m;
+        }
+        model_world = norm_m * user_m * group_m;
+        ground_world = XMMatrixTranslation(req.tx, req.ground_y + req.ty, req.tz) * group_m;
+    }
 
     // 7. Camera Matrices
     XMVECTOR eye{}, target{};
@@ -2853,6 +2866,7 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
     pass.standalone_media=pass.media_only && !req.media_split && (!continue_color || last.standalone_media);
     pass.low=continue_color ? (std::min)(last.low,req.scene_layer) : req.scene_layer;
     pass.high=continue_color ? (std::max)(last.high,req.scene_layer) : req.scene_layer;
+    const float resolved_focal = (scene && focal>0) ? focal : target_desc.Height*.5f/std::tan(.5f*fov_rad);
     Aul2ParticleView particle_view{};
     if (particles) {
         XMFLOAT4X4 m{};
@@ -2865,7 +2879,7 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
         particle_view.width=float(target_desc.Width);
         particle_view.height=float(target_desc.Height);
         particle_view.alpha=req.opacity;
-        particle_view.focal=target_desc.Height*.5f/std::tan(.5f*fov_rad);
+        particle_view.focal=resolved_focal;
         particle_view.specular=m_ibl_spec_srv.Get();
         particle_view.irradiance=m_ibl_irrad_srv.Get();
         particle_view.brdf_lut=m_brdf_lut_ready ? m_brdf_lut_srv.Get() : nullptr;
@@ -2881,14 +2895,15 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
         m_depth_camera=req.scene_camera;
         m_scene_light.struct_size = pass.lit ? sizeof(m_scene_light) : 0;
         XMFLOAT4X4 basis;
-        XMStoreFloat4x4(&basis, XMMatrixTranspose(view));
+        if (particles) std::memcpy(&basis, particle_view.basis, sizeof(particle_view.basis));
+        else XMStoreFloat4x4(&basis, XMMatrixTranspose(view));
         std::memcpy(m_scene_light.camera_to_world, &basis, sizeof(m_scene_light.camera_to_world));
         if (!inherit_ibl) {
             m_scene_light.yaw_rad = req.ibl_rot_deg * kDegToRad;
             m_scene_light.intensity = req.ibl_intensity;
         }
         m_scene_light.max_mip = static_cast<float>(kIblSpecMips - 1);
-        m_scene_light.focal_px = target_desc.Height * .5f / std::tan(.5f * fov_rad);
+        m_scene_light.focal_px = resolved_focal;
         m_scene_light.origin_depth = -basis._34;
         m_scene_light.viewport_height = target_desc.Height;
         XMFLOAT3 eye_f{};
@@ -3003,10 +3018,10 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
                 }
                 m_pending={};
             }
-            pass.saved_region=save_plane_background(ctx.Get(),m_backdrop.Get(),target_tex,
+            pass.saved_region=save_plane_background(ctx,m_backdrop.Get(),target_tex,
                 continue_color ? last.saved_region : D3D11_RECT{},m_plane_clip,LONG(m_rt_width),LONG(m_rt_height),
-                !continue_color && !pass.standalone_batch && m_lists.only_fused ? &m_lists.plane_union : nullptr);
-            if (!draw_sorted_locked(ctx.Get(),*model,model_world,req,false,0,total_draws,
+                pass.standalone_batch);
+            if (!draw_sorted_locked(ctx,*model_const,model_world,req,false,0,total_draws,
                                     append_fragments,pass,particles,particle_view,dst.Get(),plane_scope.saved!=nullptr)) return false;
             m_pending.layer=pass.high;
             publish(0.);
@@ -3016,7 +3031,7 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
 
     if (plane_scope.saved) {
         plane_scope.restore();
-        guard.emplace(ctx.Get());
+        guard.emplace(ctx);
     }
     // A failed direct RTV creation must not leave a partial viewport
     // or bounded allocation in a normal, unscissored hardware gather.
@@ -3031,7 +3046,7 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
     if (!ensure_model_pipeline_locked() || !ensure_model_targets_locked(scene_transparency) ||
         (weighted && !ensure_oit_locked(pooled_oit)) ||
         (req.cast_shadows && !batch && !m_shadow_srv && !create_shadow_map_locked())) {
-        if (timer_started) m_gpu_timer.end(ctx.Get());
+        if (timer_started) m_gpu_timer.end(ctx);
         return false;
     }
     m_empty_plane_aovs=false;
@@ -3166,8 +3181,8 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
     cbf.light_count[1] = use_skinning ? 1u : 0u;
     cbf.light_count[2] = m_ibl_from_hdri ? 1u : 0u;
     cbf.light_count[3] = scene ? 1u : 0u;
-    if (!update_cb_locked(ctx.Get(), m_cb_frame.Get(), &cbf, sizeof(cbf))) {
-        if (timer_started) m_gpu_timer.end(ctx.Get());
+    if (!update_cb_locked(ctx, m_cb_frame.Get(), &cbf, sizeof(cbf))) {
+        if (timer_started) m_gpu_timer.end(ctx);
         return false;
     }
 
@@ -3194,7 +3209,7 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
         ctx->VSSetShader(m_vs_shadow.Get(), nullptr, 0);
         ctx->PSSetShader(nullptr, nullptr, 0);
 
-        total_draws += draw_model_shadow_locked(ctx.Get(), *model, model_world, use_skinning, dq.active_bones);
+        total_draws += draw_model_shadow_locked(ctx, *model_const, model_world, use_skinning, dq.active_bones);
 
         guard->unbind_hazards();
         // Rebind VS bone SRV after unbind_hazards()
@@ -3230,7 +3245,7 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
         ctx->RSSetViewports(1, &vp);
 
         ctx->VSSetShader(m_vs_main.Get(), nullptr, 0);
-        if (batch) m_trace.bind(ctx.Get(),batch->options);
+        if (batch) m_trace.bind(ctx,batch->options);
         ctx->PSSetShader(batch ? m_trace.opaque.Get() : (req.shading_mode==0 ? m_ps_main.Get() : m_ps_wireframe.Get()),nullptr,0);
 
         ID3D11SamplerState* samps[3] = { m_samp_pbr.Get(), m_samp_shadow.Get(), m_samp_linear_clamp.Get() };
@@ -3246,26 +3261,26 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
 
         // Opaque solid floor (if ground_plane is on and NOT Shadow Catcher)
         if (ground_model && !use_shadow_catcher) {
-            total_draws += draw_model_main_locked(ctx.Get(), *ground_model, ground_world, req, true, false, false, 0, false);
+            total_draws += draw_model_main_locked(ctx, *ground_model, ground_world, req, true, false, false, 0, false);
         }
         // Opaque + Alpha-Cutout model submeshes
-        if (!particles) total_draws += draw_model_main_locked(ctx.Get(), *model, model_world, req, false, false, use_skinning, dq.active_bones, false);
+        if (!particles) total_draws += draw_model_main_locked(ctx, *model_const, model_world, req, false, false, use_skinning, dq.active_bones, false);
 
         // Premultiplied Alpha-Blended Pass (Shadow Catcher + transparent submeshes)
         ctx->OMSetBlendState(m_bs_premul_alpha.Get(), bf, 0xFFFFFFFFu);
         ctx->OMSetDepthStencilState(scene ? m_scene_read.Get() : m_ds_blend.Get(), 0);
         if (ground_model && use_shadow_catcher) {
-            total_draws += draw_model_main_locked(ctx.Get(), *ground_model, ground_world, req, true, true, false, 0, true);
+            total_draws += draw_model_main_locked(ctx, *ground_model, ground_world, req, true, true, false, 0, true);
         }
         if (sorted || scene_transparency) {
-            if (!draw_sorted_locked(ctx.Get(),*model,model_world,req,use_skinning,dq.active_bones,total_draws,
+            if (!draw_sorted_locked(ctx,*model_const,model_world,req,use_skinning,dq.active_bones,total_draws,
                                     append_fragments,pass,particles,particle_view)) {
                 guard->unbind_hazards();
-                if (timer_started) m_gpu_timer.end(ctx.Get());
+                if (timer_started) m_gpu_timer.end(ctx);
                 return false;
             }
         } else if (!weighted) {
-            total_draws += draw_model_main_locked(ctx.Get(), *model, model_world, req, false, false, use_skinning, dq.active_bones, true, &view);
+            total_draws += draw_model_main_locked(ctx, *model_const, model_world, req, false, false, use_skinning, dq.active_bones, true, &view);
         } else {
             const float one[4]={1,1,1,1};
             ID3D11RenderTargetView* targets[]={pooled_oit ? accum_lease.rtv() : m_oit.rtv[0].Get(),
@@ -3275,7 +3290,7 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
             ctx->OMSetRenderTargets(2,targets,m_msaa_dsv.Get());
             ctx->OMSetBlendState(m_oit.blend.Get(),bf,0xFFFFFFFFu);
             ctx->PSSetShader(m_oit.accumulate.Get(),nullptr,0);
-            int layers = draw_model_main_locked(ctx.Get(),*model,model_world,req,false,false,use_skinning,dq.active_bones,true);
+            int layers = draw_model_main_locked(ctx,*model_const,model_world,req,false,false,use_skinning,dq.active_bones,true);
             total_draws+=layers;
             if (layers>0) {
                 ctx->OMSetRenderTargets(1,m_msaa_color_rtv.GetAddressOf(),nullptr);
@@ -3303,7 +3318,7 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
     reveal_lease.reset();
     if (!last_model) {
         m_scene_pass=pass;
-        if (timer_started) m_gpu_timer.end(ctx.Get());
+        if (timer_started) m_gpu_timer.end(ctx);
         return true;
     }
 
@@ -3327,7 +3342,7 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
     if (apply_ao || (m_msaa_samples>1 && !direct_fp16 && !plane_resolve)) {
         if (!scratch_locked(color_lease,m_color_fallback,DXGI_FORMAT_R16G16B16A16_FLOAT,color) ||
             (apply_ao && !scratch_locked(ao_lease,m_ao_fallback,DXGI_FORMAT_R16_FLOAT,visibility))) {
-            if (timer_started) m_gpu_timer.end(ctx.Get());
+            if (timer_started) m_gpu_timer.end(ctx);
             return false;
         }
     } else if (m_msaa_samples==1) {
@@ -3342,8 +3357,8 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
         cbr.params[0] = target_desc.Width;
         cbr.params[1] = target_desc.Height;
         cbr.params[2] = m_msaa_samples;
-        if (!update_cb_locked(ctx.Get(),m_cb_resolve.Get(),&cbr,sizeof(cbr))) {
-            if (timer_started) m_gpu_timer.end(ctx.Get());
+        if (!update_cb_locked(ctx,m_cb_resolve.Get(),&cbr,sizeof(cbr))) {
+            if (timer_started) m_gpu_timer.end(ctx);
             return false;
         }
 
@@ -3379,8 +3394,8 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
         cbg.params[1] = clamp_f(radius, 0.05f, 4.0f);
         cbg.params[2] = scene ? 1.f : 0.f;
         cbg.params[3] = static_cast<float>(m_msaa_samples);
-        if (!update_cb_locked(ctx.Get(),m_cb_xegtao.Get(),&cbg,sizeof(cbg))) {
-            if (timer_started) m_gpu_timer.end(ctx.Get());
+        if (!update_cb_locked(ctx,m_cb_xegtao.Get(),&cbg,sizeof(cbg))) {
+            if (timer_started) m_gpu_timer.end(ctx);
             return false;
         }
 
@@ -3427,7 +3442,7 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
         rtvd.ViewDimension = (target_desc.SampleDesc.Count > 1) ? D3D11_RTV_DIMENSION_TEXTURE2DMS : D3D11_RTV_DIMENSION_TEXTURE2D;
         ComPtr<ID3D11RenderTargetView> dst_rtv;
         if (FAILED(m_device->CreateRenderTargetView(target_tex, &rtvd, dst_rtv.GetAddressOf()))) {
-            if (timer_started) m_gpu_timer.end(ctx.Get());
+            if (timer_started) m_gpu_timer.end(ctx);
             return false;
         }
 
@@ -3435,7 +3450,7 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
             if (continue_color || batch) {
                 if (last.direct_planes) {
                     const D3D11_RECT full{0,0,LONG(m_rt_width),LONG(m_rt_height)};
-                    save_plane_background(ctx.Get(),m_backdrop.Get(),target_tex,
+                    save_plane_background(ctx,m_backdrop.Get(),target_tex,
                         last.saved_region,full,full.right,full.bottom);
                 }
             } else if (!(req.script_batch && req.media_blend)) ctx->CopyResource(m_backdrop.Get(),target_tex);
@@ -3471,7 +3486,7 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
                 if (field_depth && field_color && std::isfinite(ratio) &&
                     (m_ps_particle_overlay || SUCCEEDED(dev->CreatePixelShader(g_particle_overlay_dxbc,
                         sizeof(g_particle_overlay_dxbc),nullptr,&m_ps_particle_overlay))) &&
-                    update_cb_locked(ctx.Get(),m_cb_resolve.Get(),params,sizeof(params))) {
+                    update_cb_locked(ctx,m_cb_resolve.Get(),params,sizeof(params))) {
                     ctx->PSSetConstantBuffers(3,1,m_cb_resolve.GetAddressOf());
                     overlay=true;
                 }
@@ -3501,21 +3516,21 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
         ctx->Draw(3, 0);
         ++total_draws;
     } else {
-        if (timer_started) m_gpu_timer.end(ctx.Get());
+        if (timer_started) m_gpu_timer.end(ctx);
         return false;
     }
 
-    const double gpu_ms = timer_started ? m_gpu_timer.end(ctx.Get()) : particles ? 0.0 : m_gpu_timer.last_ms();
+    const double gpu_ms = timer_started ? m_gpu_timer.end(ctx) : particles ? 0.0 : m_gpu_timer.last_ms();
 
     // Submit local vertices. The host applies its own group, camera and editor transforms.
-    if (host && model->geometry) {
+    if (host && model_const->geometry) {
         if (ground_model && ground_model->geometry && req.ground_plane) {
             const auto& floor = *ground_model->geometry;
             host->append(floor, floor.vertices, {}, req,
                          XMMatrixTranslation(req.tx, req.ty + req.ground_y, req.tz), true);
         }
-        const auto& points = model->vb_dynamic ? model->morphed_scratch : model->geometry->vertices;
-        host->append(*model->geometry, points, dq, req, norm_m * user_m, false);
+        const auto& points = model_const->vb_dynamic ? model_const->morphed_scratch : model_const->geometry->vertices;
+        host->append(*model_const->geometry, points, dq, req, norm_m * user_m, false);
     }
 
     // Retain only the contiguous run. A compositing layer or a new camera
@@ -3530,20 +3545,20 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
         }
         if (scene && stamp.valid && m_pending.complete) m_pending.layer=pass.high;
         if (scene && stamp.valid && m_pending.complete && !particles) {
-            if (m_pending.models.size()>=128 || !model->geometry) {
+            if (m_pending.models.size()>=128 || !model_const->geometry) {
                 m_pending.complete=false;
             } else {
                 auto& item=m_pending.models.emplace_back();
                 item.request=req;
                 item.object=priority.second;
-                item.mesh=model->geometry;
-                item.maps.reserve(model->textures.size());
-                for (const auto& tex:model->textures) item.maps.emplace_back(tex.srv);
+                item.mesh=model_const->geometry;
+                item.maps.reserve(model_const->textures.size());
+                for (const auto& tex:model_const->textures) item.maps.emplace_back(tex.srv);
                 if (ground_model && !use_shadow_catcher) item.floor=ground_model->geometry;
                 XMStoreFloat4x4(&item.world,model_world);
                 XMStoreFloat4x4(&item.floor_world,ground_world);
                 if (use_skinning) item.palette=std::make_shared<DualQuatPalette>(dq);
-                if (model->vb_dynamic) item.deformed=model->morphed_scratch;
+                if (model_const->vb_dynamic) item.deformed=model_const->morphed_scratch;
             }
         }
     }

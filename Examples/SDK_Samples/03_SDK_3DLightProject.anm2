@@ -1,0 +1,134 @@
+--information:SDK Sample 03 — Edit/Render-Consistent 3D Light Projection via aul2.scene
+--label:Aul2Box_SDK_Samples
+--select@source_mode:Target Source=0,Aul2Box Light Slot (Fallback XYZ)=0,Manual 3D World XYZ=1
+--track@light_slot:Light Slot (1-8),1,8,1,1
+--track@world_x:World X,-4000,4000,0,1
+--track@world_y:World Y,-4000,4000,-120,1
+--track@world_z:World Z,-4000,4000,200,1
+--track@depth_scale:Perspective Scale (%),0,200,100,1
+--check@hide_behind:Hide Behind Camera,1
+--check@use_light_power:Modulate Alpha by Light Power,1
+
+-- Demonstrates edit-view & render-view consistent 3D-to-2D projection:
+--   * When Aul2Box is installed: `aul2.scene.camera(obj)` automatically aligns
+--     with Mesh3D's right-click edit-view camera (camera_mode == 2) as well as
+--     standard render cameras, reads active 3D lights via `aul2.scene.light`,
+--     and projects via `aul2.scene.project`.
+--   * When Aul2Box is NOT installed: falls back cleanly to vanilla AviUtl2
+--     `obj.getoption("camera_param")` and a pure-Lua pinhole projection.
+
+local math_cos = math.cos
+local math_floor = math.floor
+local math_sin = math.sin
+local math_sqrt = math.sqrt
+local DEG2RAD = math.pi / 180.0
+
+local function load_sdk()
+    local ok, mod = pcall(require, "aul2_sdk")
+    if ok and type(mod) == "table" then return mod end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            local old = package.path
+            package.path = sp .. "\\?.lua;" .. sp .. "\\..\\?.lua;" .. old
+            ok, mod = pcall(require, "aul2_sdk")
+            package.path = old
+            if ok and type(mod) == "table" then return mod end
+        end
+    end
+    return nil
+end
+
+local function safe_clamp(x, lo, hi, def)
+    if type(x) ~= "number" or x ~= x or x <= -1e308 or x >= 1e308 then
+        return def
+    end
+    if x < lo then return lo end
+    if x > hi then return hi end
+    return x
+end
+
+local function norm3(x, y, z)
+    local n = math_sqrt(x * x + y * y + z * z)
+    if n > 1e-10 then
+        local inv = 1.0 / n
+        return x * inv, y * inv, z * inv, n
+    end
+    return nil
+end
+
+local function fallback_project(wx, wy, wz)
+    if type(obj.getoption) ~= "function" then return nil end
+    local ok_p, cam = pcall(obj.getoption, "camera_param")
+    if not ok_p or type(cam) ~= "table" then return nil end
+    local d = safe_clamp(cam.d, 1e-3, 1e7, 1024)
+    local cx, cy, cz = safe_clamp(cam.x, -1e7, 1e7, 0), safe_clamp(cam.y, -1e7, 1e7, 0), safe_clamp(cam.z, -1e7, 1e7, -1024)
+    local tx, ty, tz = safe_clamp(cam.tx, -1e7, 1e7, 0), safe_clamp(cam.ty, -1e7, 1e7, 0), safe_clamp(cam.tz, -1e7, 1e7, 0)
+    local fx, fy, fz = norm3(tx - cx, ty - cy, tz - cz)
+    if not fx then return nil end
+    local vx, vy, vz, dist = norm3(wx - cx, wy - cy, wz - cz)
+    if not vx then return nil end
+    local cos_a = vx * fx + vy * fy + vz * fz
+    if cos_a <= 1e-5 then return nil end
+    local ux, uy, uz = safe_clamp(cam.ux, -10, 10, 0), safe_clamp(cam.uy, -10, 10, -1), safe_clamp(cam.uz, -10, 10, 0)
+    local rx, ry, rz = norm3(fy * uz - fz * uy, fz * ux - fx * uz, fx * uy - fy * ux)
+    if not rx then rx, ry, rz = 1, 0, 0 end
+    local bx, by, bz = fy * rz - fz * ry, fz * rx - fx * rz, fx * ry - fy * rx
+    local dx = (vx * rx + vy * ry + vz * rz) * d / cos_a
+    local dy = (vx * bx + vy * by + vz * bz) * d / cos_a
+    local ang = safe_clamp(cam.rz, -3600, 3600, 0) * DEG2RAD
+    local co, si = math_cos(ang), math_sin(ang)
+    return dx * co - dy * si, dx * si + dy * co, (dist * cos_a) / 256.0
+end
+
+local aul2 = load_sdk()
+
+local mode = math_floor(safe_clamp(source_mode, 0, 1, 0) + 0.5)
+local slot = math_floor(safe_clamp(light_slot, 1, 8, 1) + 0.5)
+local wx = safe_clamp(world_x, -4000, 4000, 0)
+local wy = safe_clamp(world_y, -4000, 4000, -120)
+local wz = safe_clamp(world_z, -4000, 4000, 200)
+local p_scale = safe_clamp(depth_scale, 0, 200, 100) * 0.01
+local do_hide = (hide_behind == 1 or hide_behind == true)
+local mod_power = (use_light_power == 1 or use_light_power == true)
+
+local light_power = 1.0
+if mode == 0 and aul2 and type(aul2.scene) == "table" then
+    local lt = aul2.scene.light(obj, slot)
+    if lt then
+        wx, wy, wz = lt.x, lt.y, lt.z
+        light_power = safe_clamp(lt.power, 0, 4, 1.0)
+    end
+end
+
+local sx, sy, depth_m
+if aul2 and type(aul2.scene) == "table" then
+    local cam = aul2.scene.camera(obj)
+    if cam then
+        sx, sy, depth_m = aul2.scene.project(obj, wx, wy, wz, cam)
+    end
+else
+    sx, sy, depth_m = fallback_project(wx, wy, wz)
+end
+
+if not sx or not sy then
+    if do_hide then
+        obj.alpha = 0.0
+    end
+    return
+end
+
+obj.ox = safe_clamp(obj.ox, -1e6, 1e6, 0) + sx
+obj.oy = safe_clamp(obj.oy, -1e6, 1e6, 0) + sy
+
+-- Distance-attenuated perspective scale (normalized at depth_m == 4.0 -> 1024px)
+if p_scale > 0.001 and depth_m and depth_m > 0.05 then
+    local persp = safe_clamp(4.0 / depth_m, 0.15, 4.0, 1.0)
+    local factor = 1.0 + (persp - 1.0) * p_scale
+    obj.zoom = safe_clamp(obj.zoom, 0.01, 100, 1.0) * factor
+end
+
+if mod_power then
+    local a_mul = safe_clamp(light_power, 0.0, 1.0, 1.0)
+    obj.alpha = safe_clamp(obj.alpha, 0.0, 1.0, 1.0) * a_mul
+end

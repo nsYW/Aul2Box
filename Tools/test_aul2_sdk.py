@@ -1,9 +1,17 @@
-"""Verify the third-party Lua SDK facade in both installed and standalone modes."""
+"""Verify the third-party Lua SDK facade and all Examples/SDK_Samples in both installed and absent modes."""
 from pathlib import Path
 import verify_all as v
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "Script"
+SDK_SAMPLES_DIR = ROOT / "Examples" / "SDK_Samples"
+
+EXPECTED_SAMPLES = [
+    "01_SDK_FastBlurGlow.anm2",
+    "02_SDK_BatchRingCards.anm2",
+    "03_SDK_3DLightProject.anm2",
+    "04_SDK_AudioReactiveMask.anm2",
+]
 
 
 def run_case(lua_body: str, label: str) -> None:
@@ -15,6 +23,124 @@ def run_case(lua_body: str, label: str) -> None:
         print(msg)
     finally:
         vm.close()
+
+
+def _test_sdk_samples(mock_host: str, sdk_src: str, core_src: str) -> None:
+    for fname in EXPECTED_SAMPLES:
+        spath = SDK_SAMPLES_DIR / fname
+        if not spath.is_file():
+            raise FileNotFoundError(f"Missing SDK sample script: {spath}")
+        raw = spath.read_bytes()
+        if raw.startswith(b"\xef\xbb\xbf"):
+            raise AssertionError(f"{fname} must be UTF-8 without BOM")
+        if b"\r\n" in raw:
+            raise AssertionError(f"{fname} must use LF line endings")
+        sample_src = raw.decode("utf-8")
+
+        for sdk_present in (True, False):
+            mode_tag = "sdk_present" if sdk_present else "sdk_absent"
+            # Test default (0), boundary (1), and NaN/Inf fuzz (2) control values
+            for fuzz_mode in (0, 1, 2):
+                inits, _ = v._parse_header_bindings(sample_src, fuzz_mode)
+                bound_body = v._bind_host_controls(sample_src)
+
+                preload_lines = [mock_host]
+                if sdk_present:
+                    preload_lines.append(f'package.preload["aul2box"] = assert(loadstring([====[{core_src}]====]))')
+                    preload_lines.append(f'package.preload["aul2_sdk"] = assert(loadstring([====[{sdk_src}]====]))')
+                else:
+                    preload_lines.append('package.preload["aul2box"] = function() error("not installed") end')
+                    preload_lines.append('package.preload["aul2_sdk"] = function() error("not installed") end')
+
+                harness = r"""
+local _effects, _polys, _copies, _gpu_ops = {}, 0, {}, {}
+obj = __aul2_make_obj(12, 120, 0.4, 2.0, false)
+obj.w, obj.h = 320, 180
+obj.scene_id, obj.frame, obj.frame_s = 0, 12, 0
+obj.effect = function(name, ...)
+    _effects[#_effects + 1] = name
+end
+obj.drawpoly = function(verts, stride, alpha)
+    assert(type(verts) == "table" and stride == 4 and #verts >= 4)
+    _polys = _polys + 1
+end
+obj.copybuffer = function(dst, src)
+    _copies[#_copies + 1] = { dst = dst, src = src }
+    return true
+end
+obj.getinfo = function(k)
+    if k == "rendering_id" then return 7 end
+    if k == "bpm" then return 128 end
+    if k == "script_path" then return "" end
+    return false
+end
+obj.getoption = function(k)
+    if k == "camera_mode" then return 2 end
+    if k == "camera_param" then
+        return { x = 0, y = 0, z = -1024, tx = 0, ty = 0, tz = 0, ux = 0, uy = -1, uz = 0, rz = 0, d = 1024 }
+    end
+    return 0
+end
+obj.module = function(name)
+    if name == "Mesh3D" then
+        return {
+            get_depth_camera = function(sid, of, rid, ref)
+                return { x = 0, y = 0, z = -1024, tx = 0, ty = 0, tz = 0, ux = 0, uy = -1, uz = 0, rz = 0, d = 1024, editing = 1 }
+            end
+        }
+    end
+    return nil
+end
+global = { Aul2Box_flare_1 = "0:12:7:0|0,100,-50,200,0,1,0,1,0.9,0.8,1.5,60,0,0,0" }
+"""
+                if sdk_present:
+                    harness += r"""
+local B = require("aul2box")
+B.opt.gpu_fast = function(op, params)
+    _gpu_ops[#_gpu_ops + 1] = op
+    return true, "perfopt_native"
+end
+B.frame_audio_level = function(o, band) return 0.65 end
+B.media_tempo = function(o) return 128 end
+"""
+
+                # Verify sample behavior on default controls (fuzz_mode == 0)
+                checks = ""
+                if fuzz_mode == 0:
+                    if fname == "01_SDK_FastBlurGlow.anm2":
+                        if sdk_present:
+                            checks = 'assert(#_gpu_ops == 2 and _gpu_ops[1] == "blur" and _gpu_ops[2] == "glow", "expected PerfOpt blur+glow")'
+                        else:
+                            checks = 'assert(#_effects == 2 and _effects[1] == "ぼかし" and _effects[2] == "発光", "expected vanilla blur+glow fallback")'
+                    elif fname == "02_SDK_BatchRingCards.anm2":
+                        checks = 'assert(_polys >= 1, "expected batched drawpoly submission")'
+                    elif fname == "03_SDK_3DLightProject.anm2":
+                        if sdk_present:
+                            # Light slot 1 is at (100, -50, 200) -> projects to non-zero ox, oy
+                            checks = 'assert(math.abs(obj.ox) > 1 and math.abs(obj.oy) > 1 and obj.alpha > 0, "expected projected light position")'
+                        else:
+                            # Fallback manual XYZ is (0, -120, 200) -> projects to non-zero oy
+                            checks = 'assert(math.abs(obj.oy) > 1 and obj.alpha > 0, "expected fallback 3D projection")'
+                    elif fname == "04_SDK_AudioReactiveMask.anm2":
+                        # Also exercise role=1 (read & audio-react) right after role=0 (publish)
+                        checks = """
+assert(#_copies == 1 and _copies[1].dst == "cache:aul2_sdk_audio_mask_1", "expected publish copybuffer")
+role = 1
+assert(loadstring([====[""" + bound_body + """]====]))()
+assert(#_copies == 2 and _copies[2].src == "cache:aul2_sdk_audio_mask_1", "expected read copybuffer")
+assert(obj.zoom > 1.0, "expected audio/BPM zoom modulation")
+"""
+
+                lua_code = "\n".join([
+                    *preload_lines,
+                    harness,
+                    inits,
+                    "local _chunk = assert(loadstring([====[\n" + bound_body + "\n]====], '=" + fname + "'))",
+                    "_chunk()",
+                    checks,
+                    f'return "{fname} [{mode_tag}, fuzz={fuzz_mode}] passed"',
+                ])
+                run_case(lua_code, f"{fname}:{mode_tag}:fuzz{fuzz_mode}")
 
 
 def main() -> None:
@@ -123,6 +249,9 @@ return "aul2_sdk installed mode passed"
 """,
     ])
     run_case(installed, "aul2_sdk_installed")
+
+    # 3. Runnable third-party SDK sample scripts (both SDK-present & SDK-absent fallback + NaN/Inf fuzz)
+    _test_sdk_samples(mock_host, sdk_src, core_src)
 
 
 if __name__ == "__main__":

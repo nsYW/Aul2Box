@@ -95,9 +95,7 @@ function Backup-ExistingFile {
     $rel = $FilePath.Substring($DataRoot.Length).TrimStart('\', '/')
     $dst = Join-Path $BackupRoot $rel
     $dstDir = Split-Path -Parent $dst
-    if (-not (Test-Path -LiteralPath $dstDir)) {
-        New-Item -ItemType Directory -Path $dstDir -Force | Out-Null
-    }
+    [void][IO.Directory]::CreateDirectory($dstDir)
     Copy-Item -LiteralPath $FilePath -Destination $dst -Force
 }
 
@@ -159,6 +157,34 @@ $pending = @{}
 $links = @{}
 $all = Get-TierPlan "Complete"
 $groups = @($all.Plugins | ForEach-Object { "Plugin\$_" }) + @($all.ScriptDirs | ForEach-Object { "Script\$_" })
+# Deployed paths whose repository source lives outside the matching AviUtl2 root
+# (AviUtl2's 8-root layout has no top-level Tools\ folder, so perfopt_cli.py deploys under Plugin\PerfOpt\Tools\).
+$RemappedSources = @{
+    'Plugin\PerfOpt\Tools\perfopt_cli.py' = 'Tools\perfopt_cli.py'
+}
+
+function Resolve-RepoSourceRel([string]$Rel) {
+    if ($RemappedSources.ContainsKey($Rel)) { return $RemappedSources[$Rel] }
+    return $Rel
+}
+
+function New-LiteralJunction {
+    param(
+        [Parameter(Mandatory)][string]$LinkPath,
+        [Parameter(Mandatory)][string]$TargetPath
+    )
+    $parent = Split-Path -Path $LinkPath -Parent
+    $leaf   = Split-Path -Path $LinkPath -Leaf
+    [void][IO.Directory]::CreateDirectory($parent)
+    if ($PSVersionTable.PSVersion.Major -lt 6) {
+        # PowerShell 5.1 New-Item -ItemType Junction expands wildcards like [Aul2Box_Pack] in -Path and -Value.
+        $escapedParent = [WildcardPattern]::Escape($parent)
+        $escapedTarget = [WildcardPattern]::Escape($TargetPath)
+        New-Item -ItemType Junction -Path $escapedParent -Name $leaf -Value $escapedTarget -ErrorAction Stop | Out-Null
+    } else {
+        New-Item -ItemType Junction -Path $LinkPath -Target $TargetPath -ErrorAction Stop | Out-Null
+    }
+}
 
 # Only relative paths below supported component roots. Never traverse junctions.
 function Get-ManagedPath([string]$Rel) {
@@ -237,7 +263,7 @@ if (Test-Path -LiteralPath $ManifestPath) {
             $src = Join-Path $RepoRoot $rel
             if (Test-IsReparsePoint $p) {
                 if ($manifest.dev_link -and $rel -in $groups -and [string](Get-Item -LiteralPath $p -Force).Target -eq $src) {
-                    $owned[$rel] = @{path=$rel; kind='link'; target=$src}
+                    $owned[$rel] = [ordered]@{path=$rel; source=$rel; kind='link'; target=$src}
                 }
                 continue
             }
@@ -247,9 +273,10 @@ if (Test-Path -LiteralPath $ManifestPath) {
                 $candidates = @(Get-ChildItem -LiteralPath $src -File | ForEach-Object { "$rel\$($_.Name)" })
             }
             foreach ($key in $candidates) {
-                $file = Join-Path $RepoRoot $key
+                $srcRel = Resolve-RepoSourceRel $key
+                $file = Join-Path $RepoRoot $srcRel
                 if (Test-Path -LiteralPath $file -PathType Leaf) {
-                    $r = @{path=$key; kind='file'; sha256=(Get-FileDigest $file)}
+                    $r = [ordered]@{path=$key; source=$srcRel; kind='file'; sha256=(Get-FileDigest $file)}
                     if (Test-ManagedEntry $r) { $owned[$key] = $r }
                     else { Write-Warning "Unverified legacy file preserved: $key" }
                 }
@@ -278,7 +305,10 @@ foreach ($plugin in $plan.Plugins) {
     if ($DevLink) { $links[$group] = Join-Path $RepoRoot $group }
     else { $pending[$file] = Join-Path $RepoRoot $file }
 }
-if ($plan.CopyCli -and !$DevLink) { $pending['Plugin\PerfOpt\Tools\perfopt_cli.py'] = Join-Path $RepoRoot 'Tools\perfopt_cli.py' }
+if ($plan.CopyCli -and !$DevLink) {
+    $cliRel = 'Plugin\PerfOpt\Tools\perfopt_cli.py'
+    $pending[$cliRel] = Join-Path $RepoRoot (Resolve-RepoSourceRel $cliRel)
+}
 foreach ($name in $plan.ScriptFiles) { $pending["Script\$name"] = Join-Path $RepoRoot "Script\$name" }
 foreach ($name in $plan.ScriptDirs) {
     $group = "Script\$name"
@@ -319,14 +349,14 @@ try {
                 if ($r.path.StartsWith("$group\", [StringComparison]::OrdinalIgnoreCase)) { Remove-ManagedEntry $r }
             }
             if (Test-Path -LiteralPath $dir) { [IO.Directory]::Delete($dir, $false) }
-            [void][IO.Directory]::CreateDirectory((Split-Path $dir -Parent))
-            New-Item -ItemType Junction -Path $dir -Target $links[$group] -ErrorAction Stop | Out-Null
-            $owned[$group] = @{path=$group; kind='link'; target=$links[$group]}
+            New-LiteralJunction -LinkPath $dir -TargetPath $links[$group]
+            $owned[$group] = [ordered]@{path=$group; source=$group; kind='link'; target=$links[$group]}
         }
     }
     foreach ($rel in $pending.Keys) {
         $dst = Get-ManagedPath $rel
         if (Test-IsReparsePoint $dst) { throw "Unexpected link: $rel" }
+        $srcRel = Resolve-RepoSourceRel $rel
         $digest = Get-FileDigest $pending[$rel]
         [void][IO.Directory]::CreateDirectory((Split-Path $dst -Parent))
         if ([IO.File]::Exists($dst)) {
@@ -335,7 +365,10 @@ try {
                 continue
             }
             # Preserve timestamps and trust records for unchanged managed files.
-            if ($owned.ContainsKey($rel) -and $owned[$rel].sha256 -eq $digest) { continue }
+            if ($owned.ContainsKey($rel) -and $owned[$rel].sha256 -eq $digest) {
+                $owned[$rel] = [ordered]@{path=$rel; source=$srcRel; kind='file'; sha256=$digest}
+                continue
+            }
             if (!$owned.ContainsKey($rel) -and $NoBackup -and (Get-FileDigest $dst) -ne $digest) {
                 throw "Unmanaged file requires backup: $rel"
             }
@@ -348,7 +381,7 @@ try {
             if ([IO.File]::Exists($dst)) { [IO.File]::Replace($tmp, $dst, "$tmp.previous"); [IO.File]::Delete("$tmp.previous") }
             else { [IO.File]::Move($tmp, $dst) }
         } finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
-        $owned[$rel] = @{path=$rel; kind='file'; sha256=$digest}
+        $owned[$rel] = [ordered]@{path=$rel; source=$srcRel; kind='file'; sha256=$digest}
     }
 } finally { Publish-Manifest }
 foreach ($name in $plan.LegacyScriptDirs) {

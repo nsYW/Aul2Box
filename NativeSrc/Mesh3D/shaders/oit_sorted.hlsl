@@ -440,6 +440,12 @@ float4 ps_plane_pair(float4 pos : SV_Position) : SV_Target {
     // A second plane cannot invalidate the previous color where it has
     // no coverage. Still publish the allocation counter at the origin.
     if (second && !coverage && any(xy!=origin)) discard;
+    if (!second && !coverage) {
+        [unroll] for (uint i=0;i<4;++i) mediaHeads[head+i]=0;
+        mediaHeads[stateIndex]=0;
+        if (any(xy!=origin)) discard;
+        return plane_blend(0,planeBackground.Load(int3(xy,0)));
+    }
     uint prior=second ? mediaHeads[head] : 0;
     float4 bg=planeBackground.Load(int3(xy,0));
     if (second && !coverage) {
@@ -512,6 +518,12 @@ float4 ps_planes(float4 pos : SV_Position) : SV_Target {
     // loading the old state or walking any lists. The multiplication by
     // the coverage count is exact for 1, 2 or 4 identical FP16 samples.
     [branch] if (fused && (reserved.x>>9)==1u) {
+        if (!coverage) {
+            [loop] for (uint j=0;j<samples;++j) mediaHeads[head+j]=0;
+            mediaHeads[stateIndex]=0;
+            if (any(xy!=origin)) discard;
+            return plane_blend(0,planeBackground.Load(int3(xy,0)));
+        }
         bool allCovered=coverage==((1u<<samples)-1u);
         bool sharedRoot=allCovered && samples>1;
         if (sharedRoot) mediaNodes[base]=stored;
@@ -521,14 +533,11 @@ float4 ps_planes(float4 pos : SV_Position) : SV_Target {
             if (live && !sharedRoot) mediaNodes[index]=stored;
             mediaHeads[head+j]=live ? index+1 : 0;
         }
-        uint state=sharedRoot ? 12u : (coverage!=0 && !allCovered ? 1u : 0u);
+        uint state=sharedRoot ? 12u : (!allCovered ? 1u : 0u);
         mediaHeads[stateIndex]=state | (cameraOccluder(item.rgba.a) ? 16u : 0u);
-        float4 fg=0;
-        if (coverage) {
-            float4 sampleColor=plane_target_store(item.rgba);
-            fg=plane_color(allCovered ? clamp(sampleColor,-65504.,65504.) :
-                plane_average(sampleColor*float(countbits(coverage)),samples));
-        }
+        float4 sampleColor=plane_target_store(item.rgba);
+        float4 fg=plane_color(allCovered ? clamp(sampleColor,-65504.,65504.) :
+            plane_average(sampleColor*float(countbits(coverage)),samples));
         return plane_blend(fg,planeBackground.Load(int3(xy,0)));
     }
     uint oldState=mediaHeads[stateIndex];

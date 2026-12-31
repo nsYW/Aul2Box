@@ -1,0 +1,84 @@
+--information:SDK Sample 01 — Fast Blur & Glow via aul2.fx (Zero Lock-In)
+--label:Aul2Box_SDK_Samples
+--filter
+--track@blur_radius:Blur Radius,0,400,32,0.5
+--track@blur_aspect:Blur Aspect,-100,100,0,1
+--check@fix_size:Fix Canvas Size,1
+--track@glow_intensity:Glow Intensity,0,300,90,1
+--track@glow_radius:Glow Radius,0,200,24,0.5
+--track@glow_threshold:Glow Threshold,0,100,70,1
+--color@glow_color:Glow Tint,0xffe8c2
+--check@force_gpu:Force GPU Below 16px,0
+
+-- Demonstrates zero-lock-in GPU filter acceleration with `aul2_sdk`:
+--   * When Aul2Box is installed: `aul2.fx.blur` (>= 16 px or force=true) and
+--     `aul2.fx.glow` dispatch directly to PerfOpt.aux2's precompiled D3D11
+--     compute shaders without CPU readback.
+--   * When Aul2Box is NOT installed: gracefully degrades to vanilla AviUtl2
+--     `obj.effect("ぼかし", ...)` and `obj.effect("発光", ...)` with zero errors.
+
+local function load_sdk()
+    local ok, mod = pcall(require, "aul2_sdk")
+    if ok and type(mod) == "table" then return mod end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            local old = package.path
+            package.path = sp .. "\\?.lua;" .. sp .. "\\..\\?.lua;" .. old
+            ok, mod = pcall(require, "aul2_sdk")
+            package.path = old
+            if ok and type(mod) == "table" then return mod end
+        end
+    end
+    return nil
+end
+
+local function safe_clamp(x, lo, hi, def)
+    if type(x) ~= "number" or x ~= x or x <= -1e308 or x >= 1e308 then
+        return def
+    end
+    if x < lo then return lo end
+    if x > hi then return hi end
+    return x
+end
+
+local aul2 = load_sdk()
+local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true)
+
+local r_blur = safe_clamp(blur_radius, 0, 400, 32)
+local asp_pct = safe_clamp(blur_aspect, -100, 100, 0)
+local fixed = is_filter or (fix_size == 1 or fix_size == true)
+local g_int = safe_clamp(glow_intensity, 0, 300, 90) * 0.01
+local g_rad = safe_clamp(glow_radius, 0, 200, 24)
+local g_thr = safe_clamp(glow_threshold, 0, 100, 70) * 0.01
+local g_col = math.floor(safe_clamp(glow_color, 0, 0xffffff, 0xffe8c2))
+local force = (force_gpu == 1 or force_gpu == true)
+
+if aul2 and type(aul2.fx) == "table" then
+    if r_blur > 0.01 then
+        aul2.fx.blur(obj, r_blur, {
+            aspect = asp_pct * 0.01,
+            fix_size = fixed,
+            force = force,
+        })
+    end
+    if g_int > 0.001 and g_rad > 0.01 then
+        aul2.fx.glow(obj, {
+            intensity = g_int,
+            radius = g_rad,
+            threshold = g_thr,
+            color = g_col,
+        })
+    end
+else
+    -- Vanilla AviUtl2 fallback (no Aul2Box dependency required)
+    if r_blur > 0.01 then
+        obj.effect("ぼかし", "範囲", r_blur, "縦横比", asp_pct, "サイズ固定", fixed and 1 or 0)
+    end
+    if g_int > 0.001 and g_rad > 0.01 then
+        local strength = safe_clamp(g_int * 50.0, 0, 500, 45)
+        local diffuse = safe_clamp(g_rad * 4.0, 0, 2000, 96)
+        local thresh = safe_clamp(g_thr * 100.0, 0, 100, 70)
+        obj.effect("発光", "強さ", strength, "拡散", diffuse, "しきい値", thresh)
+    end
+end

@@ -1553,7 +1553,7 @@ local function run_poly_region(w, h)
     local pts = (type(pr_pts) == "table" and #pr_pts >= n * 2) and pr_pts or init_pts
     if prior or pr_send==1 then
         local joined=prior and prior.points or {}
-        for j=1,math_min(192-#joined,n*2) do
+        for j=1,math_min(8192-#joined,n*2) do
             joined[#joined+1]=safe_num(pts[j],-8192,8192,def_pts[j])
         end
         if pr_send==1 then
@@ -1565,7 +1565,8 @@ local function run_poly_region(w, h)
     local coords_local = {}
     local cb_verts = {}
     local cx, cy = 0.0, 0.0
-    for i = 1, 96 do
+    local max_i = math_max(96, n)
+    for i = 1, max_i do
         if i <= n then
             local lx = safe_num(pts[i * 2 - 1], -8192.0, 8192.0, def_pts[i * 2 - 1])
             local ly = safe_num(pts[i * 2],     -8192.0, 8192.0, def_pts[i * 2])
@@ -1573,9 +1574,11 @@ local function run_poly_region(w, h)
             coords_local[i * 2]     = ly
             cx = cx + lx
             cy = cy + ly
-            cb_verts[i * 2 - 1] = lx + hw
-            cb_verts[i * 2]     = ly + hh
-        else
+            if i <= 96 then
+                cb_verts[i * 2 - 1] = lx + hw
+                cb_verts[i * 2]     = ly + hh
+            end
+        elseif i <= 96 then
             cb_verts[i * 2 - 1] = 0.0
             cb_verts[i * 2]     = 0.0
         end
@@ -1609,7 +1612,7 @@ local function run_poly_region(w, h)
     local viby = (math_cos(vt * 2.19 + 0.9) + 0.5 * math_sin(vt * 3.83 + 2.1)) * vamp * 0.65
 
     local cb_args = {
-        w, h, op, n, str, rad, fth, inv,
+        w, h, op, math_min(n, 96), str, rad, fth, inv,
         cr, cg, cb, erase, mx, my, has_luma and 1.0 or 0.0, lch,
         lth, phue, psat, pbri,
         pcnt, vibx, viby, 0.0,
@@ -1708,43 +1711,51 @@ local function run_poly_region(w, h)
         end
     end
 
+    local function draw_batched(verts, arity)
+        local vn = #verts
+        if vn < arity then return end
+        local limit = arity == 4 and 3072 or 3072
+        if vn <= limit then obj.drawpoly(verts, arity, 1.0); return end
+        for s = 1, vn, limit do
+            local e = math_min(vn, s + limit - 1)
+            local chunk = {}
+            for k = s, e do chunk[#chunk + 1] = verts[k] end
+            if #chunk >= arity then obj.drawpoly(chunk, arity, 1.0) end
+        end
+    end
     if is_filter then
         obj.copybuffer("cache:aul2_pr_orig", "object")
         obj.setoption("drawtarget", "tempbuffer", w, h)
         obj.clearbuffer("tempbuffer", w, h)
         if erase < 0.5 then
-            local src_bind = has_luma and { "cache:aul2_pr_orig", cname } or { "cache:aul2_pr_orig", "cache:aul2_pr_orig" }
-            _abpx(obj,"ps_poly_region_fx", "object", src_bind, cb_args, "copy", "clamp")
             obj.draw()
             obj.copybuffer("object", "cache:aul2_pr_orig")
         end
         if fnz <= 0.0 then
-            if bvn >= 3 then obj.drawpoly(back_v, 3, 1.0) end
-            if svn >= 4 then obj.drawpoly(side_v, 4, 1.0) end
-            if fvn >= 3 then obj.drawpoly(front_v, 3, 1.0) end
+            draw_batched(back_v, 3)
+            draw_batched(side_v, 4)
+            draw_batched(front_v, 3)
         else
-            if fvn >= 3 then obj.drawpoly(front_v, 3, 1.0) end
-            if svn >= 4 then obj.drawpoly(side_v, 4, 1.0) end
-            if bvn >= 3 then obj.drawpoly(back_v, 3, 1.0) end
+            draw_batched(front_v, 3)
+            draw_batched(side_v, 4)
+            draw_batched(back_v, 3)
         end
         obj.copybuffer("object", "tempbuffer")
         obj.setoption("drawtarget", "framebuffer")
     else
         if erase < 0.5 then
             obj.copybuffer("cache:aul2_pr_orig", "object")
-            local src_bind = has_luma and { "cache:aul2_pr_orig", cname } or { "cache:aul2_pr_orig", "cache:aul2_pr_orig" }
-            _abpx(obj,"ps_poly_region_fx", "object", src_bind, cb_args, "copy", "clamp")
             obj.draw()
             obj.copybuffer("object", "cache:aul2_pr_orig")
         end
         if fnz <= 0.0 then
-            if bvn >= 3 then obj.drawpoly(back_v, 3, 1.0) end
-            if svn >= 4 then obj.drawpoly(side_v, 4, 1.0) end
-            if fvn >= 3 then obj.drawpoly(front_v, 3, 1.0) end
+            draw_batched(back_v, 3)
+            draw_batched(side_v, 4)
+            draw_batched(front_v, 3)
         else
-            if fvn >= 3 then obj.drawpoly(front_v, 3, 1.0) end
-            if svn >= 4 then obj.drawpoly(side_v, 4, 1.0) end
-            if bvn >= 3 then obj.drawpoly(back_v, 3, 1.0) end
+            draw_batched(front_v, 3)
+            draw_batched(side_v, 4)
+            draw_batched(back_v, 3)
         end
     end
 end
@@ -5072,7 +5083,71 @@ if wt>=5 then
             end
             return indices
         end
+        local function shuffled_pure()
+            local function bxor32(a, b)
+                local r, p = 0, 1
+                while a > 0 or b > 0 do
+                    local aa, bb = a % 2, b % 2
+                    if aa ~= bb then r = r + p end
+                    a, b, p = (a - aa) * 0.5, (b - bb) * 0.5, p * 2
+                end
+                return r
+            end
+            local function shl64(h, l, n)
+                if n == 0 then return h, l end
+                if n >= 32 then
+                    local k = n - 32
+                    local m = 2 ^ (32 - k)
+                    return (l % m) * (2 ^ k), 0
+                end
+                local m = 2 ^ (32 - n)
+                local s = 2 ^ n
+                return (h % m) * s + math_floor(l / m), (l % m) * s
+            end
+            local function shr64(h, l, n)
+                if n == 0 then return h, l end
+                if n >= 32 then return 0, math_floor(h / (2 ^ (n - 32))) end
+                local s = 2 ^ n
+                return math_floor(h / s), math_floor(l / s) + (h % s) * (2 ^ (32 - n))
+            end
+            local function adv(h, l, trim, tap, shift)
+                local r1h, r1l = shr64(h, l, trim)
+                local a1h, a1l = shl64(r1h, r1l, trim + shift)
+                local t1h, t1l = shl64(h, l, tap)
+                local xh, xl = bxor32(t1h, h), bxor32(t1l, l)
+                local b1h, b1l = shr64(xh, xl, 64 - trim - shift)
+                return bxor32(a1h, b1h), bxor32(a1l, b1l)
+            end
+            local x = seed
+            local function initial()
+                x = x * math.pi + 2.718281828459045
+                local m, e = math.frexp(x)
+                local f = (m * 2 - 1) * 1048576
+                local hm = math_floor(f)
+                return (e + 1022) * 1048576 + hm, math_floor((f - hm) * 4294967296)
+            end
+            local ah, al = initial()
+            local bh, bl = initial()
+            local ch, cl = initial()
+            local dh, dl = initial()
+            local indices = {}
+            for k = 1, count + 9 do
+                ah, al = adv(ah, al, 1, 31, 18)
+                bh, bl = adv(bh, bl, 6, 19, 28)
+                ch, cl = adv(ch, cl, 9, 24, 7)
+                dh, dl = adv(dh, dl, 17, 21, 8)
+                if k > 10 then
+                    local xh = bxor32(bxor32(ah, bh), bxor32(ch, dh))
+                    local xl = bxor32(bxor32(al, bl), bxor32(cl, dl))
+                    local f = ((xh % 1048576) * 4294967296 + xl) / 4503599627370496
+                    local i = count + 10 - k
+                    indices[i] = math_floor(f * (i + 1))
+                end
+            end
+            return indices
+        end
         local ok,indices=pcall(shuffled)
+        if not ok then ok,indices=pcall(shuffled_pure) end
         for i=count-1,1,-1 do
             local j=ok and indices[i] or math_floor(noise(i,3)*(i+1))
             seq[i],seq[j]=seq[j],seq[i]
@@ -5894,13 +5969,31 @@ else
                 -- interpolates across that row. A homography is not equivalent
                 -- for a trapezoid or for a concave intermediate keyframe.
                 local div=safe_int(qd_div,1,50,8)
-                local scale=(method%2==1 and math.max(w,h)<=4096) and 2 or 1
+                local max_dim=math.max(w,h)
                 local arity=method<2 and 3 or 4
                 local function render_grid()
                     local _abpoly=_abgpu and _abgpu.render and _abgpu.render.drawpoly
                         or function(o,...) return o.drawpoly(...) end
-                    if obj.setoption("drawtarget","tempbuffer",w*scale,h*scale)==false then return false end
-                    obj.clearbuffer("tempbuffer",w*scale,h*scale)
+                    local scale=1
+                    local tw,th=w,h
+                    if method%2==1 then
+                        local candidates={}
+                        if max_dim<=8192 then candidates[#candidates+1]=2 end
+                        if max_dim>4096 and max_dim<8192 then candidates[#candidates+1]=8192/max_dim end
+                        candidates[#candidates+1]=1
+                        local opened=false
+                        for _,cand in ipairs(candidates) do
+                            local cw,ch=math.max(1,math.floor(w*cand+.5)),math.max(1,math.floor(h*cand+.5))
+                            if obj.setoption("drawtarget","tempbuffer",cw,ch)~=false then
+                                scale,tw,th,opened=cand,cw,ch,true
+                                break
+                            end
+                        end
+                        if not opened then return false end
+                    else
+                        if obj.setoption("drawtarget","tempbuffer",tw,th)==false then return false end
+                    end
+                    obj.clearbuffer("tempbuffer",tw,th)
                     local batch,prev={},{}
                     for j=0,div do
                         local v=j/div
@@ -5911,7 +6004,7 @@ else
                         local row={}
                         for i=0,div do
                             local u=i/div
-                            row[i]={(ax+(bx-ax)*u-.5)*w*scale,(ay+(by-ay)*u-.5)*h*scale,0,u,v}
+                            row[i]={(ax+(bx-ax)*u-.5)*tw,(ay+(by-ay)*u-.5)*th,0,u,v}
                             if i>0 and j>0 then
                                 local n=#batch
                                 batch[n+1],batch[n+2],batch[n+3]=prev[i-1],prev[i],row[i]
@@ -7889,7 +7982,7 @@ local function run_poly_region(w, h)
     local pts = (type(pr_pts) == "table" and #pr_pts >= n * 2) and pr_pts or init_pts
     if prior or pr_send==1 then
         local joined=prior and prior.points or {}
-        for j=1,math_min(192-#joined,n*2) do
+        for j=1,math_min(8192-#joined,n*2) do
             joined[#joined+1]=safe_num(pts[j],-8192,8192,def_pts[j])
         end
         if pr_send==1 then
@@ -7901,7 +7994,8 @@ local function run_poly_region(w, h)
     local coords_local = {}
     local cb_verts = {}
     local cx, cy = 0.0, 0.0
-    for i = 1, 96 do
+    local max_i = math_max(96, n)
+    for i = 1, max_i do
         if i <= n then
             local lx = safe_num(pts[i * 2 - 1], -8192.0, 8192.0, def_pts[i * 2 - 1])
             local ly = safe_num(pts[i * 2],     -8192.0, 8192.0, def_pts[i * 2])
@@ -7909,9 +8003,11 @@ local function run_poly_region(w, h)
             coords_local[i * 2]     = ly
             cx = cx + lx
             cy = cy + ly
-            cb_verts[i * 2 - 1] = lx + hw
-            cb_verts[i * 2]     = ly + hh
-        else
+            if i <= 96 then
+                cb_verts[i * 2 - 1] = lx + hw
+                cb_verts[i * 2]     = ly + hh
+            end
+        elseif i <= 96 then
             cb_verts[i * 2 - 1] = 0.0
             cb_verts[i * 2]     = 0.0
         end
@@ -7945,7 +8041,7 @@ local function run_poly_region(w, h)
     local viby = (math_cos(vt * 2.19 + 0.9) + 0.5 * math_sin(vt * 3.83 + 2.1)) * vamp * 0.65
 
     local cb_args = {
-        w, h, op, n, str, rad, fth, inv,
+        w, h, op, math_min(n, 96), str, rad, fth, inv,
         cr, cg, cb, erase, mx, my, has_luma and 1.0 or 0.0, lch,
         lth, phue, psat, pbri,
         pcnt, vibx, viby, 0.0,
@@ -8044,43 +8140,51 @@ local function run_poly_region(w, h)
         end
     end
 
+    local function draw_batched(verts, arity)
+        local vn = #verts
+        if vn < arity then return end
+        local limit = 3072
+        if vn <= limit then obj.drawpoly(verts, arity, 1.0); return end
+        for s = 1, vn, limit do
+            local e = math_min(vn, s + limit - 1)
+            local chunk = {}
+            for k = s, e do chunk[#chunk + 1] = verts[k] end
+            if #chunk >= arity then obj.drawpoly(chunk, arity, 1.0) end
+        end
+    end
     if is_filter then
         obj.copybuffer("cache:aul2_pr_orig", "object")
         obj.setoption("drawtarget", "tempbuffer", w, h)
         obj.clearbuffer("tempbuffer", w, h)
         if erase < 0.5 then
-            local src_bind = has_luma and { "cache:aul2_pr_orig", cname } or { "cache:aul2_pr_orig", "cache:aul2_pr_orig" }
-            _abpx(obj,"ps_poly_region_fx@ハーフトーン抜@Aul2Box_Mask", "object", src_bind, cb_args, "copy", "clamp")
             obj.draw()
             obj.copybuffer("object", "cache:aul2_pr_orig")
         end
         if fnz <= 0.0 then
-            if bvn >= 3 then obj.drawpoly(back_v, 3, 1.0) end
-            if svn >= 4 then obj.drawpoly(side_v, 4, 1.0) end
-            if fvn >= 3 then obj.drawpoly(front_v, 3, 1.0) end
+            draw_batched(back_v, 3)
+            draw_batched(side_v, 4)
+            draw_batched(front_v, 3)
         else
-            if fvn >= 3 then obj.drawpoly(front_v, 3, 1.0) end
-            if svn >= 4 then obj.drawpoly(side_v, 4, 1.0) end
-            if bvn >= 3 then obj.drawpoly(back_v, 3, 1.0) end
+            draw_batched(front_v, 3)
+            draw_batched(side_v, 4)
+            draw_batched(back_v, 3)
         end
         obj.copybuffer("object", "tempbuffer")
         obj.setoption("drawtarget", "framebuffer")
     else
         if erase < 0.5 then
             obj.copybuffer("cache:aul2_pr_orig", "object")
-            local src_bind = has_luma and { "cache:aul2_pr_orig", cname } or { "cache:aul2_pr_orig", "cache:aul2_pr_orig" }
-            _abpx(obj,"ps_poly_region_fx@ハーフトーン抜@Aul2Box_Mask", "object", src_bind, cb_args, "copy", "clamp")
             obj.draw()
             obj.copybuffer("object", "cache:aul2_pr_orig")
         end
         if fnz <= 0.0 then
-            if bvn >= 3 then obj.drawpoly(back_v, 3, 1.0) end
-            if svn >= 4 then obj.drawpoly(side_v, 4, 1.0) end
-            if fvn >= 3 then obj.drawpoly(front_v, 3, 1.0) end
+            draw_batched(back_v, 3)
+            draw_batched(side_v, 4)
+            draw_batched(front_v, 3)
         else
-            if fvn >= 3 then obj.drawpoly(front_v, 3, 1.0) end
-            if svn >= 4 then obj.drawpoly(side_v, 4, 1.0) end
-            if bvn >= 3 then obj.drawpoly(back_v, 3, 1.0) end
+            draw_batched(front_v, 3)
+            draw_batched(side_v, 4)
+            draw_batched(back_v, 3)
         end
     end
 end
@@ -8306,7 +8410,71 @@ if wt>=5 then
             end
             return indices
         end
+        local function shuffled_pure()
+            local function bxor32(a, b)
+                local r, p = 0, 1
+                while a > 0 or b > 0 do
+                    local aa, bb = a % 2, b % 2
+                    if aa ~= bb then r = r + p end
+                    a, b, p = (a - aa) * 0.5, (b - bb) * 0.5, p * 2
+                end
+                return r
+            end
+            local function shl64(h, l, n)
+                if n == 0 then return h, l end
+                if n >= 32 then
+                    local k = n - 32
+                    local m = 2 ^ (32 - k)
+                    return (l % m) * (2 ^ k), 0
+                end
+                local m = 2 ^ (32 - n)
+                local s = 2 ^ n
+                return (h % m) * s + math_floor(l / m), (l % m) * s
+            end
+            local function shr64(h, l, n)
+                if n == 0 then return h, l end
+                if n >= 32 then return 0, math_floor(h / (2 ^ (n - 32))) end
+                local s = 2 ^ n
+                return math_floor(h / s), math_floor(l / s) + (h % s) * (2 ^ (32 - n))
+            end
+            local function adv(h, l, trim, tap, shift)
+                local r1h, r1l = shr64(h, l, trim)
+                local a1h, a1l = shl64(r1h, r1l, trim + shift)
+                local t1h, t1l = shl64(h, l, tap)
+                local xh, xl = bxor32(t1h, h), bxor32(t1l, l)
+                local b1h, b1l = shr64(xh, xl, 64 - trim - shift)
+                return bxor32(a1h, b1h), bxor32(a1l, b1l)
+            end
+            local x = seed
+            local function initial()
+                x = x * math.pi + 2.718281828459045
+                local m, e = math.frexp(x)
+                local f = (m * 2 - 1) * 1048576
+                local hm = math_floor(f)
+                return (e + 1022) * 1048576 + hm, math_floor((f - hm) * 4294967296)
+            end
+            local ah, al = initial()
+            local bh, bl = initial()
+            local ch, cl = initial()
+            local dh, dl = initial()
+            local indices = {}
+            for k = 1, count + 9 do
+                ah, al = adv(ah, al, 1, 31, 18)
+                bh, bl = adv(bh, bl, 6, 19, 28)
+                ch, cl = adv(ch, cl, 9, 24, 7)
+                dh, dl = adv(dh, dl, 17, 21, 8)
+                if k > 10 then
+                    local xh = bxor32(bxor32(ah, bh), bxor32(ch, dh))
+                    local xl = bxor32(bxor32(al, bl), bxor32(cl, dl))
+                    local f = ((xh % 1048576) * 4294967296 + xl) / 4503599627370496
+                    local i = count + 10 - k
+                    indices[i] = math_floor(f * (i + 1))
+                end
+            end
+            return indices
+        end
         local ok,indices=pcall(shuffled)
+        if not ok then ok,indices=pcall(shuffled_pure) end
         for i=count-1,1,-1 do
             local j=ok and indices[i] or math_floor(noise(i,3)*(i+1))
             seq[i],seq[j]=seq[j],seq[i]
@@ -8591,13 +8759,31 @@ else
                 -- interpolates across that row. A homography is not equivalent
                 -- for a trapezoid or for a concave intermediate keyframe.
                 local div=safe_int(qd_div,1,50,8)
-                local scale=(method%2==1 and math.max(w,h)<=4096) and 2 or 1
+                local max_dim=math.max(w,h)
                 local arity=method<2 and 3 or 4
                 local function render_grid()
                     local _abpoly=_abgpu and _abgpu.render and _abgpu.render.drawpoly
                         or function(o,...) return o.drawpoly(...) end
-                    if obj.setoption("drawtarget","tempbuffer",w*scale,h*scale)==false then return false end
-                    obj.clearbuffer("tempbuffer",w*scale,h*scale)
+                    local scale=1
+                    local tw,th=w,h
+                    if method%2==1 then
+                        local candidates={}
+                        if max_dim<=8192 then candidates[#candidates+1]=2 end
+                        if max_dim>4096 and max_dim<8192 then candidates[#candidates+1]=8192/max_dim end
+                        candidates[#candidates+1]=1
+                        local opened=false
+                        for _,cand in ipairs(candidates) do
+                            local cw,ch=math.max(1,math.floor(w*cand+.5)),math.max(1,math.floor(h*cand+.5))
+                            if obj.setoption("drawtarget","tempbuffer",cw,ch)~=false then
+                                scale,tw,th,opened=cand,cw,ch,true
+                                break
+                            end
+                        end
+                        if not opened then return false end
+                    else
+                        if obj.setoption("drawtarget","tempbuffer",tw,th)==false then return false end
+                    end
+                    obj.clearbuffer("tempbuffer",tw,th)
                     local batch,prev={},{}
                     for j=0,div do
                         local v=j/div
@@ -8608,7 +8794,7 @@ else
                         local row={}
                         for i=0,div do
                             local u=i/div
-                            row[i]={(ax+(bx-ax)*u-.5)*w*scale,(ay+(by-ay)*u-.5)*h*scale,0,u,v}
+                            row[i]={(ax+(bx-ax)*u-.5)*tw,(ay+(by-ay)*u-.5)*th,0,u,v}
                             if i>0 and j>0 then
                                 local n=#batch
                                 batch[n+1],batch[n+2],batch[n+3]=prev[i-1],prev[i],row[i]

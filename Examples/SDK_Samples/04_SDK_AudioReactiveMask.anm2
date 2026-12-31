@@ -1,0 +1,135 @@
+--information:SDK Sample 04 — Audio-Reactive Zero-Copy VRAM Slot via aul2.audio & aul2.mem
+--label:Aul2Box_SDK_Samples
+--select@role:Layer Role=0,Publish Buffer to VRAM Slot=0,Read Slot & Audio-React=1
+--string@slot_name:VRAM Slot Name,audio_mask_1
+--select@audio_band:Audio Band=2,Overall=1,Bass=2,Mid=3,High=4,Beat Pulse=5
+--track@reactivity:Scale Reactivity (%),0,200,35,1
+--track@bpm_pulse:BPM Pulse Amount (%),0,100,20,1
+--track@read_alpha:Slot Opacity (%),0,100,100,1
+--check@bpm_sync:Sync Pulse to Detected BPM,1
+
+-- Demonstrates shared timeline audio analysis + zero-copy VRAM buffer handoff:
+--   * When Aul2Box is installed: `aul2.audio.level` / `aul2.audio.bpm` read
+--     the timeline-wide cached audio bus (zero duplicate FFT work), and
+--     `aul2.mem.publish` / `aul2.mem.read` transfer GPU textures across layers
+--     with zero CPU readback.
+--   * When Aul2Box is NOT installed: falls back cleanly to vanilla AviUtl2
+--     `obj.getaudio` spectrum sampling + `obj.getinfo("bpm")` + direct
+--     `obj.copybuffer("cache:aul2_sdk_<slot>", ...)` handoff.
+
+local math_abs = math.abs
+local math_floor = math.floor
+local math_max = math.max
+local math_min = math.min
+
+local function load_sdk()
+    local ok, mod = pcall(require, "aul2_sdk")
+    if ok and type(mod) == "table" then return mod end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            local old = package.path
+            package.path = sp .. "\\?.lua;" .. sp .. "\\..\\?.lua;" .. old
+            ok, mod = pcall(require, "aul2_sdk")
+            package.path = old
+            if ok and type(mod) == "table" then return mod end
+        end
+    end
+    return nil
+end
+
+local function safe_clamp(x, lo, hi, def)
+    if type(x) ~= "number" or x ~= x or x <= -1e308 or x >= 1e308 then
+        return def
+    end
+    if x < lo then return lo end
+    if x > hi then return hi end
+    return x
+end
+
+local function fallback_audio_level(band)
+    if type(obj.getaudio) ~= "function" then return 0.0 end
+    local buf = {}
+    local ok, cnt = pcall(obj.getaudio, buf, "audiobuffer", "spectrum", 32)
+    if not ok or type(cnt) ~= "number" or cnt <= 0 then return 0.0 end
+    local n = math_min(math_floor(cnt), 32)
+    local lo_i, hi_i = 1, n
+    if band == 2 or band == 5 then
+        lo_i, hi_i = 1, math_max(1, math_floor(n * 0.25))
+    elseif band == 3 then
+        lo_i, hi_i = math_max(1, math_floor(n * 0.25) + 1), math_max(2, math_floor(n * 0.65))
+    elseif band == 4 then
+        lo_i, hi_i = math_max(1, math_floor(n * 0.65) + 1), n
+    end
+    local sum, count = 0.0, 0
+    for i = lo_i, hi_i do
+        local v = buf[i]
+        if type(v) == "number" and v == v then
+            sum = sum + math_abs(v)
+            count = count + 1
+        end
+    end
+    if count <= 0 then return 0.0 end
+    return safe_clamp((sum / count) / 32768.0, 0.0, 1.0, 0.0)
+end
+
+local function fallback_slot_key(raw)
+    local s = tostring(raw or "audio_mask_1")
+    if s == "" then s = "audio_mask_1" end
+    return "cache:aul2_sdk_" .. s:gsub("[^%w_%-]", "_")
+end
+
+local aul2 = load_sdk()
+
+local mode = math_floor(safe_clamp(role, 0, 1, 0) + 0.5)
+local band = math_floor(safe_clamp(audio_band, 1, 5, 2) + 0.5)
+local react = safe_clamp(reactivity, 0, 200, 35) * 0.01
+local pulse_amt = safe_clamp(bpm_pulse, 0, 100, 20) * 0.01
+local out_alpha = safe_clamp(read_alpha, 0, 100, 100) * 0.01
+local use_bpm = (bpm_sync == 1 or bpm_sync == true)
+local slot = (type(slot_name) == "string" and slot_name ~= "") and slot_name or "audio_mask_1"
+local t_sec = safe_clamp(obj.time, 0, 1e6, 0)
+
+-- 1. Read shared audio band energy + optional BPM beat envelope
+local level = 0.0
+local bpm = nil
+if aul2 and type(aul2.audio) == "table" then
+    level = safe_clamp(aul2.audio.level(obj, band), 0.0, 1.0, 0.0)
+    if use_bpm then
+        bpm = aul2.audio.bpm(obj)
+    end
+else
+    level = fallback_audio_level(band)
+    if use_bpm and type(obj.getinfo) == "function" then
+        local ok_b, host_bpm = pcall(obj.getinfo, "bpm")
+        if ok_b and type(host_bpm) == "number" and host_bpm > 10 and host_bpm < 400 then
+            bpm = host_bpm
+        end
+    end
+end
+
+local beat_env = 0.0
+if use_bpm and type(bpm) == "number" and bpm > 10 and bpm < 400 then
+    local phase = (t_sec * (bpm / 60.0)) % 1.0
+    local decay = 1.0 - phase
+    beat_env = decay * decay * decay
+end
+
+local drive = safe_clamp(level + beat_env * pulse_amt, 0.0, 2.0, 0.0)
+
+-- 2. Zero-copy VRAM slot publish / read
+if mode == 0 then
+    if aul2 and type(aul2.mem) == "table" then
+        aul2.mem.publish(obj, slot, "object")
+    elseif type(obj.copybuffer) == "function" then
+        pcall(obj.copybuffer, fallback_slot_key(slot), "object")
+    end
+else
+    if aul2 and type(aul2.mem) == "table" then
+        aul2.mem.read(obj, slot, "object")
+    elseif type(obj.copybuffer) == "function" then
+        pcall(obj.copybuffer, "object", fallback_slot_key(slot))
+    end
+    obj.zoom = safe_clamp(obj.zoom, 0.01, 100, 1.0) * (1.0 + drive * react)
+    obj.alpha = safe_clamp(obj.alpha, 0.0, 1.0, 1.0) * out_alpha
+end

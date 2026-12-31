@@ -741,6 +741,33 @@ do
     meshTests=count-base
     local _,wide,short=single(new,5,1.5,0,false,0)
     assert(wide==w*1.5 and short==h*1.5,"#296 source aspect")
+    -- #296: Verify 4K x 3x (11520 > 8192) uses D3D11 16384 limit + graceful 8192 fallback on rejection.
+    for _,limit in ipairs({16384,8192}) do
+        for _,sq in ipairs({1,0}) do
+            local o=__aul2_make_obj(2,60,2/30,2,false)
+            o.w,o.h,o.screen_w,o.screen_h=3840,2160,3840,2160
+            o.getpixel=function() return 3840,2160 end
+            local tw,th
+            local setopt=o.setoption
+            o.setoption=function(k,v,ww,hh)
+                if k=="drawtarget" and v=="tempbuffer" then
+                    if ww>limit or hh>limit then return false end
+                    tw,th=ww,hh
+                end
+                return setopt(k,v,ww,hh)
+            end
+            o.getpixeldata=function() return pixels,w,h end
+            local env=setmetatable({obj=o},{__index=_G})
+            setfenv(init[296],env)()
+            env.pz_mode,env.pz_source,env.pz_mesh,env.pz_light_zoom,env.pz_square=4,1,5,3,sq
+            setfenv(new[296],env)()
+            if limit==16384 then
+                assert(tw==11520 and th==(sq==1 and 11520 or 6480),"#296 4K x3 canvas")
+            else
+                assert(tw==8192 and th==(sq==1 and 8192 or 6480),"#296 8192 fallback")
+            end
+        end
+    end
     local function lights(variant,frame,div,stagger,angle,invert,test,dense)
         local length=math.max(120,frame+1)
         local o=__aul2_make_obj(frame,length,frame/30,length/30,false)
@@ -2008,22 +2035,96 @@ do
             for axis=0,1 do
                 for _,parts in ipairs({1,5,20,37,256}) do
                     local blur=frame==0 and 0 or (parts==256 and 5000 or 51)
-                    local a,c=scene(781,t,frames,{track0=blur,track1=axis,SC=parts},
-                        {tr_fd_axis=axis,tr_fd_blur=blur,tr_fd_parts=parts})
-                    local extent=axis==0 and a.w or a.h
-                    assert(#a.polys==parts and #c%4==0)
-                    check(c[1],extent,"#781 extent")
-                    check(c[2],axis,"#781 axis")
-                    check(c[3],a.blur[2],"#781 blur")
-                    check(c[4],parts,"#781 segments")
-                    check(c[5],frame==0 and 1 or 0,"#781 first")
-                    check(c[6],frame==frames and 1 or 0,"#781 last")
-                    assert(c[5]+c[6]==#a.clips)
-                    for j,p in ipairs(a.polys) do
-                        check(c[8+j],p[13+axis]/extent,"#781 start UV")
-                        check(c[9+j],p[17+axis]/extent,"#781 end UV")
+                    if blur<=128 and parts<=256 then
+                        local a,c=scene(781,t,frames,{track0=blur,track1=axis,SC=parts},
+                            {tr_fd_axis=axis,tr_fd_blur=blur,tr_fd_parts=parts})
+                        local extent=axis==0 and a.w or a.h
+                        assert(#a.polys==parts and #c%4==0)
+                        check(c[1],extent,"#781 extent")
+                        check(c[2],axis,"#781 axis")
+                        check(c[3],a.blur[2],"#781 blur")
+                        check(c[4],parts,"#781 segments")
+                        check(c[5],frame==0 and 1 or 0,"#781 first")
+                        check(c[6],frame==frames and 1 or 0,"#781 last")
+                        assert(c[5]+c[6]==#a.clips)
+                        for j,p in ipairs(a.polys) do
+                            check(c[8+j],p[13+axis]/extent,"#781 start UV")
+                            check(c[9+j],p[17+axis]/extent,"#781 end UV")
+                        end
+                    else
+                        -- Multi-pass host directional blur + batched strips for >64px radius or >256 segments.
+                        local function mp_fixture(o)
+                            o.w,o.h=641,359
+                            o.screen_w,o.screen_h=641,359
+                            o.totalframe=frames
+                            o.getvalue=function(k) assert(k=="scenechange");return t end
+                            o.copybuffer=function() return true end
+                            o.setoption=function() return true end
+                            o.clearbuffer=function() return true end
+                            o.load=function() end
+                            o.strips={}
+                            o.drawpoly=function(...)
+                                local p={...}
+                                if type(p[1])=="table" then
+                                    for i=1,#p[1],4 do
+                                        o.strips[#o.strips+1]={p[1][i],p[1][i+1],p[1][i+2],p[1][i+3]}
+                                    end
+                                elseif #p==20 then
+                                    o.polys[#o.polys+1]=p
+                                end
+                            end
+                            o.effect=function(name,...)
+                                if name=="方向ブラー" then o.blur={...} end
+                                if name=="斜めクリッピング" then o.clips[#o.clips+1]={...} end
+                            end
+                        end
+                        local a=apply(old,781,7,{track0=blur,track1=axis,SC=parts,fixture=mp_fixture})
+                        local b=apply(new,781,7,{tr_fd_axis=axis,tr_fd_blur=blur,tr_fd_parts=parts,fixture=mp_fixture})
+                        sceneCases[781]=sceneCases[781]+1
+                        local extent=axis==0 and a.w or a.h
+                        assert(not b.shader and b.blur and #b.strips==parts and #a.polys==parts,"#781 multipass strips")
+                        check(b.blur[2],a.blur[2],"#781 multipass blur range")
+                        check(b.blur[4],a.blur[4],"#781 multipass blur angle")
+                        assert(#b.clips==#a.clips,"#781 multipass edge clips")
+                        for j,p in ipairs(a.polys) do
+                            local q=b.strips[j]
+                            check(q[1][4+axis],p[13+axis]/extent,"#781 multipass start UV")
+                            check(q[3][4+axis],p[17+axis]/extent,"#781 multipass end UV")
+                        end
                     end
                 end
+            end
+        end
+    end
+    -- #781: Also verify >256 segments (400 strips) directly against V1.
+    for axis=0,1 do
+        for _,blur in ipairs({51,5000}) do
+            local function mp400(o)
+                o.w,o.h=641,359
+                o.screen_w,o.screen_h=641,359
+                o.totalframe=17
+                o.getvalue=function() return 9/19 end
+                o.copybuffer=function() return true end
+                o.setoption=function() return true end
+                o.clearbuffer=function() return true end
+                o.load=function() end
+                o.strips={}
+                o.drawpoly=function(...)
+                    local p={...}
+                    if type(p[1])=="table" then
+                        for i=1,#p[1],4 do o.strips[#o.strips+1]={p[1][i],p[1][i+1],p[1][i+2],p[1][i+3]} end
+                    elseif #p==20 then o.polys[#o.polys+1]=p end
+                end
+                o.effect=function(name,...) if name=="方向ブラー" then o.blur={...} end end
+            end
+            local a=apply(old,781,7,{track0=blur,track1=axis,SC=400,fixture=mp400})
+            local b=apply(new,781,7,{tr_fd_axis=axis,tr_fd_blur=blur,tr_fd_parts=400,fixture=mp400})
+            sceneCases[781]=sceneCases[781]+1
+            local extent=axis==0 and a.w or a.h
+            assert(#a.polys==400 and #b.strips==400 and b.blur[2]==a.blur[2],"#781 400 strips")
+            for j,p in ipairs(a.polys) do
+                check(b.strips[j][1][4+axis],p[13+axis]/extent,"#781 400 start UV")
+                check(b.strips[j][3][4+axis],p[17+axis]/extent,"#781 400 end UV")
             end
         end
     end

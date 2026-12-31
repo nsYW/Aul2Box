@@ -691,6 +691,61 @@ if old110 then
             for i,v in ipairs(p) do for j=1,5 do close(v[j],q[i][j]) end end
         end
     end end end
+    -- #110: Framebuffer YC query and exact AviUtl1 BT.601 fixed-point rgb2yc fallback.
+    do
+        setup()
+        local fb=ffi.new("uint8_t[?]",40*20*4)
+        local rgb_samples={{0,0,0},{255,0,0},{0,255,0},{0,0,255},{123,77,209},{255,255,255}}
+        for y=0,19 do for x=0,39 do
+            local c=rgb_samples[(x+y)%#rgb_samples+1]
+            local k=(40*y+x)*4
+            fb[k],fb[k+1],fb[k+2],fb[k+3]=c[1],c[2],c[3],255
+        end end
+        -- Case 1: framebuffer map with host YC support reads YC and restores object.
+        obj.w,obj.h,obj.screen_w,obj.screen_h=40,20,40,20
+        obj.x,obj.y,obj.ox,obj.oy,obj.cx,obj.cy=0,0,0,0,0,0
+        local cur="object"
+        obj.copybuffer=function(dst,src)
+            if dst=="object" then cur=src end
+            return true
+        end
+        obj.getpixeldata=function(src) return fb,40,20 end
+        local yc_reads=0
+        obj.getpixel=function(x,y,kind)
+            if not x then return 40,20 end
+            if kind=="yc" then
+                assert(cur=="framebuffer","framebuffer YC must read copied framebuffer")
+                yc_reads=yc_reads+1
+                return 2048,0,0,4096
+            end
+            return 0xffffff,1
+        end
+        local fb_tris={}
+        obj.drawpoly=function(t) for _,v in ipairs(t) do fb_tris[#fb_tris+1]=v end end
+        exec(lens,{ow_mode=9,uv_map_src=2,uv_sub=3,uv_nx=2,uv_ny=2,uv_mesh_z=10,uv_mesh_scale=100})
+        assert(yc_reads==9 and cur~="framebuffer" and #fb_tris==24)
+        for _,v in ipairs(fb_tris) do close(v[3],50) end
+        -- Case 2: No host YC -> exact AviUtl1 BT.601 fixed-point rgb2yc formula.
+        setup()
+        obj.w,obj.h=40,20
+        obj.getpixeldata=function() return fb,40,20 end
+        obj.getpixel=nil
+        local noyc={}
+        obj.drawpoly=function(t) for _,v in ipairs(t) do noyc[#noyc+1]=v end end
+        exec(lens,{ow_mode=9,uv_map_src=3,uv_sub=3,uv_nx=2,uv_ny=2,uv_mesh_z=10,uv_mesh_scale=100})
+        assert(#noyc==24)
+        local function expected_z(ix,iy)
+            local px_x=math.min(39,math.floor(ix/3*40))
+            local px_y=math.min(19,math.floor(iy/3*20))
+            local c=rgb_samples[(px_x+px_y)%#rgb_samples+1]
+            local y12=math.floor((4918*c[1]+354)/1024)+math.floor((9655*c[2]+585)/1024)+math.floor((1875*c[3]+523)/1024)
+            return (y12/4096)*100
+        end
+        close(noyc[1][3],expected_z(0,0))
+        close(noyc[2][3],expected_z(1,0))
+        close(noyc[3][3],expected_z(1,1))
+        close(noyc[6][3],expected_z(0,1))
+    end
 end
 local wave=uv{uv_sub=4,uv_wave_x=10,uv_wave_y=20,uv_wave_mid=1,uv_wave_amp=200}
 assert(#wave==64)
@@ -758,6 +813,20 @@ do
     exec(lens,{ow_mode=9,uv_map_src=3,uv_sub=4,uv_wave_x=100,uv_wave_y=100,uv_wave_amp=231,
         uv_wave_smooth=1,uv_wave_mid=0,uv_wave_audio=0})
     assert(cells==320*220)
+    -- #1016: Verify grids above the old 1,048,576 cap retain full native density (1280x900 = 1,152,000).
+    setup()
+    obj.w,obj.h,obj.zoom=1280,900,1
+    local hd_cells=0
+    local hd_buf=ffi.new("uint8_t[?]",1280*900*4)
+    ffi.fill(hd_buf,1280*900*4,255)
+    obj.getpixeldata=function() return hd_buf,1280,900 end
+    obj.drawpoly=function(batch,n)
+        assert(n==4 and #batch<=4096)
+        hd_cells=hd_cells+#batch/4
+    end
+    exec(lens,{ow_mode=9,uv_map_src=3,uv_sub=4,uv_wave_x=100,uv_wave_y=100,uv_wave_amp=100,
+        uv_wave_smooth=0,uv_wave_mid=0,uv_wave_audio=0})
+    assert(hd_cells==1280*900,"#1016 >1M full density: "..hd_cells)
 end
 if old1018 and old1019 then
     local function sphere_points(code,radius,latitudes,density,phase,vis,jitter,linked,instanced)
@@ -1066,6 +1135,30 @@ if old48 then
         end
     end end
     B.render.pixel=save
+    -- #48: Verify pure-Lua TW223 shuffle fallback (no ffi/bit) matches LuaJIT bit-for-bit.
+    local real_req=require
+    for _,seed in ipairs({0,1,931,2018,99999}) do
+        setup()
+        obj.w,obj.h=1280,720
+        obj.getpixel=function() return obj.w,obj.h end
+        obj.rand=function(lo,hi,sd,i) return math.floor(lo+(hi-lo)*((sd+i*9)%31)*.01) end
+        exec(mask,{family_mode=2,wipe_type=5,wipe_progress=42,wipe_count=15,ring_size=0,
+            ring_seed=seed,ring_order=4,ring_random=35,ring_vary=0,ring_rot=270,wipe_stagger=14})
+        local ref_cb={unpack(cb)}
+        setup()
+        obj.w,obj.h=1280,720
+        obj.getpixel=function() return obj.w,obj.h end
+        obj.rand=function(lo,hi,sd,i) return math.floor(lo+(hi-lo)*((sd+i*9)%31)*.01) end
+        require=function(name)
+            if name=="ffi" or name=="bit" then error("disabled "..name) end
+            return real_req(name)
+        end
+        local ok_p,err_p=pcall(exec,mask,{family_mode=2,wipe_type=5,wipe_progress=42,wipe_count=15,ring_size=0,
+            ring_seed=seed,ring_order=4,ring_random=35,ring_vary=0,ring_rot=270,wipe_stagger=14})
+        require=real_req
+        assert(ok_p,err_p)
+        for j=1,#ref_cb do close(cb[j],ref_cb[j]) end
+    end
     setup()
 end
 obj.getinfo=function(key) return key=="filter" end
@@ -1344,6 +1437,28 @@ if old618 then
             for i,row in ipairs(expected) do for k=1,4 do close(row[k],actual[i][k]) end end
         end
     end end
+    -- #618: Verify 2x supersampling above 4096px up to 8192px + graceful tempbuffer rejection fallback.
+    for _,limit in ipairs({16384,8192,6000}) do
+        for _,entry in ipairs({mask,special_clip}) do
+            setup()
+            obj.w,obj.h=6000,3000
+            obj.getpixel=function() return 6000,3000 end
+            obj.copybuffer=function() return true end
+            local opened_w,opened_h
+            obj.setoption=function(k,v,tw,th)
+                if k=="drawtarget" and v=="tempbuffer" then
+                    if tw>limit or th>limit then return false end
+                    opened_w,opened_h=tw,th
+                end
+                return true
+            end
+            obj.drawpoly=function() return true end
+            exec(entry,{family_mode=3,sp_mode=7,qd_shape=4,qd_fig="円",qd_geom=1,qd_div=4,qd_size=100})
+            if limit==16384 then assert(opened_w==12000 and opened_h==6000,"#618 2x at 6000px")
+            elseif limit==8192 then assert(opened_w==8192 and opened_h==4096,"#618 fractional fallback")
+            else assert(opened_w==6000 and opened_h==3000,"#618 1x fallback") end
+        end
+    end
 end
 local function append(send,n)
     exec(mask,{family_mode=0,hm_preset=2,pr_op=0,pr_send=send,pr_n=n})
@@ -1359,6 +1474,33 @@ append(1,15)
 obj.frame,obj.originframe=obj.frame+1,obj.originframe+1
 append(0,8)
 close(cb[4],8)
+-- #831: Accumulate >96 vertices (120 vertices across 8 segments) into op=6 cookie-cutter.
+do
+    setup()
+    obj.w,obj.h=400,400
+    local total_n=120
+    local tri_verts,quad_verts=0,0
+    obj.drawpoly=function(v,arity)
+        assert(#v%arity==0 and #v<=3072)
+        for _,pt in ipairs(v) do
+            for _,x in ipairs(pt) do assert(x==x and math.abs(x)<1e9) end
+        end
+        if arity==3 then tri_verts=tri_verts+#v elseif arity==4 then quad_verts=quad_verts+#v end
+    end
+    for seg=0,7 do
+        local seg_pts={}
+        for k=1,15 do
+            local idx=seg*15+k-1
+            local a=idx*(2*math.pi/total_n)
+            seg_pts[#seg_pts+1]=math.cos(a)*120
+            seg_pts[#seg_pts+1]=math.sin(a)*120
+        end
+        exec(mask,{family_mode=0,hm_preset=2,pr_op=6,pr_send=seg<7 and 1 or 0,
+            pr_n=15,pr_pts=seg_pts,pr_thick=20,pr_erase=1})
+    end
+    assert(tri_verts==(total_n-2)*3*2,"#831 120-gon front+back tris: "..tri_verts)
+    assert(quad_verts==total_n*4,"#831 120-gon side quads: "..quad_verts)
+end
 if old188 then
     -- Exercise the two original bodies with the same enumeration and
     -- deterministic host RNG. Check both seed inputs at wrap boundaries.
@@ -2360,6 +2502,48 @@ if old959 then
         end
     end end
     flare_test(false,2,1,70,35,800,true)
+    -- #959: Verify filter objects render layered track_flare via tempbuffer (and fall back cleanly if rejected).
+    for _,reject_tb in ipairs({false,true}) do
+        setup()
+        local dims,quads,copied_back={},{},false
+        local target="framebuffer"
+        obj.scene_id,obj.frame_s=18,12
+        _G._AUL2_BUS.trackline={[5]={x=12,y=-21,scene=18,timeline=obj.frame_s+obj.frame}}
+        obj.getinfo=function(k) return k=="filter" end
+        obj.rand=function() return 50 end
+        obj.getvalue=function(key) return key=="zoom" and 100 or 1 end
+        obj.getoption=function(k) return k=="drawtarget" and target or "none" end
+        obj.setoption=function(k,v)
+            if k=="drawtarget" then
+                if reject_tb and v=="tempbuffer" then return false end
+                target=v
+            end
+        end
+        obj.drawpoly=function(...)
+            assert(target=="tempbuffer","filter flare must draw into tempbuffer")
+            quads[#quads+1]={...}
+        end
+        obj.copybuffer=function(dst,src)
+            if dst=="object" and src=="tempbuffer" then copied_back=true; obj.w,obj.h=40,20; return true end
+            if dst=="object" then obj.w,obj.h=unpack(dims[src])
+            else dims[dst]={obj.w,obj.h} end
+            return true
+        end
+        obj.load=function(_,_,_,size) obj.w,obj.h=size,size end
+        obj.effect=function() end
+        B.render.effect=function(_,...) return obj.effect(...) end
+        B.render.procedural=B.render.effect
+        shader=nil
+        exec(flare,{fl_preset=0,of_submode=12,of_path=5,oft_size=300,oft_len=80,oft_density=35,
+            oft_span=600,oft_count=2,oft_height=.2,oft_speed=.2,oft_blink=.2,
+            oft_alpha=.5,oft_color=0x9999ff})
+        assert(target=="framebuffer")
+        if reject_tb then
+            assert(#quads==0 and not copied_back and shader=="ps_optical_lens_flare")
+        else
+            assert(#quads==12 and copied_back and not shader)
+        end
+    end
     B.render.effect,B.render.procedural=fx,field
 end
 if old101 then

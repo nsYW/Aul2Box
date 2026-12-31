@@ -1,0 +1,141 @@
+--information:SDK Sample 02 — High-Count Batched Card Ring via aul2.batch & aul2.math
+--label:Aul2Box_SDK_Samples
+--track@card_count:Card Count,1,512,64,1
+--track@ring_radius:Ring Radius,20,1200,260,1
+--track@card_scale:Card Scale (%),5,200,35,1
+--track@spin_speed:Spin Speed (deg/s),-360,360,45,1
+--track@z_wave:Z Wave Depth,0,600,120,1
+--track@ease_id:Ease Curve ID,1,30,12,1
+--track@progress:Entrance Progress (%),0,100,100,0.5
+--track@batch_alpha:Opacity (%),0,100,100,1
+
+-- Demonstrates high-count zero-GC quad batching + AVX2-backed easing:
+--   * When Aul2Box is installed: `aul2.batch.quads` batches all cards into a
+--     single GfxCore GPU submission, driven by `aul2.math.bezier_lut` (cached
+--     once) and `aul2.math.ease`.
+--   * When Aul2Box is NOT installed: falls back cleanly to deterministic pure
+--     Lua easing + a single batched `obj.drawpoly(verts, 4, alpha)` call.
+
+local math_cos = math.cos
+local math_floor = math.floor
+local math_pi = math.pi
+local math_sin = math.sin
+local DEG2RAD = math_pi / 180.0
+local TWO_PI = math_pi * 2.0
+
+local function load_sdk()
+    local ok, mod = pcall(require, "aul2_sdk")
+    if ok and type(mod) == "table" then return mod end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            local old = package.path
+            package.path = sp .. "\\?.lua;" .. sp .. "\\..\\?.lua;" .. old
+            ok, mod = pcall(require, "aul2_sdk")
+            package.path = old
+            if ok and type(mod) == "table" then return mod end
+        end
+    end
+    return nil
+end
+
+local function safe_clamp(x, lo, hi, def)
+    if type(x) ~= "number" or x ~= x or x <= -1e308 or x >= 1e308 then
+        return def
+    end
+    if x < lo then return lo end
+    if x > hi then return hi end
+    return x
+end
+
+local aul2 = load_sdk()
+
+local count = math_floor(safe_clamp(card_count, 1, 512, 64) + 0.5)
+local base_r = safe_clamp(ring_radius, 20, 1200, 260)
+local scale = safe_clamp(card_scale, 5, 200, 35) * 0.01
+local spin = safe_clamp(spin_speed, -360, 360, 45)
+local z_amp = safe_clamp(z_wave, 0, 600, 120)
+local eid = math_floor(safe_clamp(ease_id, 1, 30, 12) + 0.5)
+local prog = safe_clamp(progress, 0, 100, 100) * 0.01
+local alpha = safe_clamp(batch_alpha, 0, 100, 100) * 0.01
+local t_sec = safe_clamp(obj.time, -1e6, 1e6, 0)
+
+local ow = safe_clamp(obj.w, 1, 16384, 64)
+local oh = safe_clamp(obj.h, 1, 16384, 64)
+local rw = ow * scale
+local rh = oh * scale
+
+if alpha <= 0.0001 or prog <= 0.0001 then
+    return
+end
+
+-- Cache the 64-entry cubic-Bezier LUT across frames for zero GC overhead
+local lut = nil
+if aul2 and type(aul2.math) == "table" then
+    _G._AUL2_SDK_SAMPLE_RING_LUT = _G._AUL2_SDK_SAMPLE_RING_LUT
+        or aul2.math.bezier_lut(0.16, 1.0, 0.30, 1.0, 64)
+    lut = _G._AUL2_SDK_SAMPLE_RING_LUT
+end
+
+local function sample_radial_curve(u)
+    if lut then
+        local idx = math_floor(safe_clamp(u, 0, 1, 0) * 63) + 1
+        return lut[idx] or u
+    end
+    local inv = 1.0 - u
+    return 1.0 - inv * inv * inv
+end
+
+local function eval_ease(u)
+    if aul2 and type(aul2.math) == "table" then
+        return aul2.math.ease(eid, u)
+    end
+    return u * u * (3.0 - 2.0 * u)
+end
+
+local rad_expand = sample_radial_curve(prog)
+local cur_r = base_r * rad_expand
+local spin_rad = t_sec * spin * DEG2RAD
+
+if aul2 and type(aul2.batch) == "table" then
+    local q = aul2.batch.quads(obj, count)
+    for i = 1, count do
+        local frac = (i - 1) / count
+        local local_t = safe_clamp((prog - frac * 0.35) / 0.65, 0, 1, 1)
+        local pop = eval_ease(local_t)
+        local ang = frac * TWO_PI + spin_rad
+        local cx = math_cos(ang) * cur_r
+        local cy = math_sin(ang) * cur_r
+        local cz = math_sin(ang * 3.0 + t_sec * 2.0) * z_amp * rad_expand
+        local rot_deg = (ang / DEG2RAD) + 90.0
+        q:add_rect(cx, cy, cz, rw * pop, rh * pop, rot_deg)
+    end
+    q:flush(alpha)
+else
+    -- Vanilla AviUtl2 single-call batched drawpoly fallback
+    local verts = {}
+    local idx = 0
+    for i = 1, count do
+        local frac = (i - 1) / count
+        local local_t = safe_clamp((prog - frac * 0.35) / 0.65, 0, 1, 1)
+        local pop = eval_ease(local_t)
+        local ang = frac * TWO_PI + spin_rad
+        local cx = math_cos(ang) * cur_r
+        local cy = math_sin(ang) * cur_r
+        local cz = math_sin(ang * 3.0 + t_sec * 2.0) * z_amp * rad_expand
+        local rot = ang + math_pi * 0.5
+        local c, s = math_cos(rot), math_sin(rot)
+        local hw = rw * pop * 0.5
+        local hh = rh * pop * 0.5
+        local rx, ry = hw * c, hw * s
+        local ux, uy = -hh * s, hh * c
+        verts[idx + 1] = { cx - rx - ux, cy - ry - uy, cz, 0, 0 }
+        verts[idx + 2] = { cx + rx - ux, cy + ry - uy, cz, ow, 0 }
+        verts[idx + 3] = { cx + rx + ux, cy + ry + uy, cz, ow, oh }
+        verts[idx + 4] = { cx - rx + ux, cy - ry + uy, cz, 0, oh }
+        idx = idx + 4
+    end
+    if idx > 0 and type(obj.drawpoly) == "function" then
+        obj.drawpoly(verts, 4, alpha)
+    end
+end

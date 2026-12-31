@@ -269,6 +269,7 @@ private:
         Microsoft::WRL::ComPtr<ID3D11InputLayout> sprite_layout[2];
         Microsoft::WRL::ComPtr<ID3D11BlendState> sprite_over[6];
         Microsoft::WRL::ComPtr<ID3D11Buffer> sprite_vb,sprite_ib;
+        UINT sprite_vb_cursor=0;
         Microsoft::WRL::ComPtr<ID3D11ComputeShader> blur;
         Microsoft::WRL::ComPtr<ID3D11RasterizerState> raster,backface;
         Microsoft::WRL::ComPtr<ID3D11SamplerState> samplers[6];

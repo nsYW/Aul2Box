@@ -4570,7 +4570,7 @@ local function builtin_source(o,ctx,particle)
         local seq=math_max(0,p.id-1)
         local key=10*math_floor(seq/C.burst_n)+55*(seq%C.burst_n)+seed
         local radius=math_max(0,t1)*.5
-        local count=math_min(4096,math_floor(math_max(0,t3))+o.rand(0,math_floor(safe_clamp(ctx.values[1],0,4096,0)),key,0))
+        local count=math_min(16384,math_floor(math_max(0,t3))+o.rand(0,math_floor(safe_clamp(ctx.values[1],0,16384,0)),key,0))
         local start=o.rand(0,359,key,1)*DEG2RAD
         local r,g,b=hex_rgb01(ctx.colors[1])
         local verts={}
@@ -4591,6 +4591,7 @@ local function builtin_source(o,ctx,particle)
             vertex(length*c,length*s)
             vertex(-radius*.15*s,radius*.15*c)
             vertex(radius*.15*s,-radius*.15*c)
+            if #verts>=12288 then B.render.drawpoly(o,verts,3,1); verts={} end
         end
         o.load("figure","円",ctx.colors[1],radius*.6)
         if #verts>0 then B.render.drawpoly(o,verts,3,1) end
@@ -7160,17 +7161,45 @@ if mode_id==0 and px_classic==1 and px_pat<=1 then
     local grow=safe_clamp(px_grow,-1000,1000,0)*.001
     local vx,vy,vz=safe_clamp(px_vx,-500,500,0),safe_clamp(px_vy,-500,500,0),safe_clamp(px_vz,-500,500,0)
     -- Count the part of the grid that can emit, not the full source area.
-    -- Keep this pre-pass bounded even for extremely tall, narrow objects.
+    -- Use analytic bounds for linear splits and inner circles so dense grids
+    -- with small active regions are never prematurely downsampled.
     local function exceeds_budget()
-        if cols*math_floor(rows)<=32768 then return false end
-        if uniform or cols*math_floor(rows)>131072 then return true end
-        local n=0
+        local nr=math_floor(rows)
+        local nc=math_floor(cols)
+        if nc*nr<=32768 then return false end
+        if uniform then return true end
         local dx,dy=w/cols,h/rows
-        for i=1,cols do
+        if not circle then
+            local active_n
+            if vertical then
+                local cut=rows*ratio
+                local rows_on=side>0 and math_max(0,nr-math_floor(cut)) or math_min(nr,math_max(0,math_ceil(cut)-1))
+                active_n=rows_on*nc
+            else
+                local cut=cols*ratio
+                local cols_on=side>0 and math_max(0,nc-math_floor(cut)) or math_min(nc,math_max(0,math_ceil(cut)-1))
+                active_n=cols_on*nr
+            end
+            return active_n>32768
+        end
+        local i0,i1,j0,j1=1,nc,1,nr
+        if side<0 then
+            if edge<=0 then return false end
+            local hw,hh=cols*dx*.5,rows*dy*.5
+            i0=math_max(1,math_floor((cx-edge+hw)/dx)+1)
+            i1=math_min(nc,math_ceil((cx+edge+hw)/dx))
+            j0=math_max(1,math_floor((cy-edge+hh)/dy)+1)
+            j1=math_min(nr,math_ceil((cy+edge+hh)/dy))
+            if i1<i0 or j1<j0 then return false end
+            if (i1-i0+1)*(j1-j0+1)<=32768 then return false end
+        elseif nc*nr>131072 then
+            return true
+        end
+        local n=0
+        for i=i0,i1 do
             local x=i*dx-dx*.5-cols*dx*.5-cx
-            for j=1,rows do
-                local d=circle and math_sqrt(x*x+(j*dy-dy*.5-rows*dy*.5-cy)^2)-edge
-                    or (vertical and j-rows*ratio or i-cols*ratio)
+            for j=j0,j1 do
+                local d=math_sqrt(x*x+(j*dy-dy*.5-rows*dy*.5-cy)^2)-edge
                 if d*side>0 then
                     n=n+1
                     if n>32768 then return true end
@@ -7179,14 +7208,34 @@ if mode_id==0 and px_classic==1 and px_pat<=1 then
         end
         return false
     end
+    -- Prefer a one-shot RGBA snapshot via getpixeldata when available so exact
+    -- spacing does not depend on cache buffer swaps or fail on cache rejection.
+    local snap,snap_w,snap_h
+    if raw_type(obj.getpixeldata)=="function" then
+        local ok_f,ffi_p=pcall(require,"ffi")
+        if ok_f and ffi_p then
+            local ok_p,raw,pw,ph=pcall(obj.getpixeldata,"object","rgba")
+            if ok_p and (raw_type(raw)=="cdata" or raw_type(raw)=="userdata")
+                and pw and ph and pw>=1 and ph>=1 and pw<=16384 and ph<=16384 then
+                local src_ptr=ffi_p.cast("const uint8_t*",raw)
+                if src_ptr~=nil then
+                    local ok_b,buf=pcall(ffi_p.new,"uint8_t[?]",pw*ph*4)
+                    if ok_b and buf then
+                        ffi_p.copy(buf,src_ptr,pw*ph*4)
+                        snap,snap_w,snap_h=buf,pw,ph
+                    end
+                end
+            end
+        end
+    end
     -- obj.load replaces the sampled source. Keep an unmasked copy only
-    -- when exact spacing actually requires multiple batches.
+    -- when exact spacing requires multiple batches without an RGBA snapshot.
     local saved
-    if px_fixed==1 and cols*math_floor(rows)>32768 then
+    if not snap and px_fixed==1 and cols*math_floor(rows)>32768 then
         local cache="cache:aul2_px_burst_"..tostring(obj.id or 0)
         if obj.copybuffer(cache,"object")~=false then saved=cache end
     end
-    if not saved and exceeds_budget() then
+    if not (snap and px_fixed==1) and not saved and exceeds_budget() then
         local cell=math_sqrt(w*h/32768)
         cols,rows=w/cell,h/cell
     end
@@ -7222,7 +7271,8 @@ if mode_id==0 and px_classic==1 and px_pat<=1 then
         end
         if more then
             points={}
-            return obj.copybuffer("object",saved)~=false
+            if saved then return obj.copybuffer("object",saved)~=false end
+            return true
         end
     end
     for i=1,math_floor(cols) do
@@ -7231,7 +7281,18 @@ if mode_id==0 and px_classic==1 and px_pat<=1 then
             local dist=circle and math_sqrt((x-cx)^2+(y-cy)^2)-edge
                 or (vertical and j-rows*ratio or i-cols*ratio)
             if uniform or dist*side>0 then
-                local col,a=obj.getpixel(math_floor((i-1)*dx+dx*.5),math_floor((j-1)*dy+dy*.5),"col")
+                local sx=math_floor((i-1)*dx+dx*.5)
+                local sy=math_floor((j-1)*dy+dy*.5)
+                local col,a
+                if snap then
+                    if sx>=0 and sx<snap_w and sy>=0 and sy<snap_h then
+                        local k=4*(sy*snap_w+sx)
+                        col=snap[k]*65536+snap[k+1]*256+snap[k+2]
+                        a=snap[k+3]/255
+                    end
+                else
+                    col,a=obj.getpixel(sx,sy,"col")
+                end
                 if col and a and a>0 then
                     local fade=uniform and amount or sat01(math_abs(dist)/math_max(.0001,circle and width or cols*soft))
                     local k=uniform and spread or (circle and dist/pitch or (inverse_even and -1 or 1)*math_abs(dist)^power)
@@ -7245,7 +7306,7 @@ if mode_id==0 and px_classic==1 and px_pat<=1 then
                         local pz=obj.rand(-100,100,key,3)*mul*zoom+vz*k
                         px,py,pz=quat_rot(qw,qx,qy,qz,px,py,pz)
                         points[#points+1]={px,py,pz,math_min(10000,sc),a*fade,col}
-                        if saved and #points>=8192 and not flush(true) then return end
+                        if (saved or (snap and px_fixed==1)) and #points>=8192 and not flush(true) then return end
                     end
                 end
             end
@@ -10707,7 +10768,7 @@ local function builtin_source(o,ctx,particle)
         local seq=math_max(0,p.id-1)
         local key=10*math_floor(seq/C.burst_n)+55*(seq%C.burst_n)+seed
         local radius=math_max(0,t1)*.5
-        local count=math_min(4096,math_floor(math_max(0,t3))+o.rand(0,math_floor(safe_clamp(ctx.values[1],0,4096,0)),key,0))
+        local count=math_min(16384,math_floor(math_max(0,t3))+o.rand(0,math_floor(safe_clamp(ctx.values[1],0,16384,0)),key,0))
         local start=o.rand(0,359,key,1)*DEG2RAD
         local r,g,b=hex_rgb01(ctx.colors[1])
         local verts={}
@@ -10728,6 +10789,7 @@ local function builtin_source(o,ctx,particle)
             vertex(length*c,length*s)
             vertex(-radius*.15*s,radius*.15*c)
             vertex(radius*.15*s,-radius*.15*c)
+            if #verts>=12288 then B.render.drawpoly(o,verts,3,1); verts={} end
         end
         o.load("figure","円",ctx.colors[1],radius*.6)
         if #verts>0 then B.render.drawpoly(o,verts,3,1) end

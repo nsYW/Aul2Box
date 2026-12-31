@@ -305,12 +305,13 @@ if gc_reflect==1 then
             local f=t-left
             local a=obj.rand(-100000,100000,seed,left+k)*.001
             local b=obj.rand(-100000,100000,seed,left+1+k)*.001
+            local c=obj.rand(-100000,100000,seed,left+2+k)*.001
             if type(obj.interpolation)=="function" then
-                local c=obj.rand(-100000,100000,seed,left+2+k)*.001
                 local ok,v=pcall(obj.interpolation,f,a,a,a,a,b,b,b,b,c,c,c,c)
                 if ok and type(v)=="number" and v>=-1e10 and v<=1e10 then return v end
             end
-            return a+(b-a)*f*f*(3-2*f)
+            local f2=f*f
+            return .5*(2*a+(b-a)*f+(-3*a+4*b-c)*f2+(2*a-3*b+c)*f2*f)
         end
         local fx,fy=axis(gc_freq,1),axis(gc_freq,2)
         local tx,ty=tm*axis(gc_rate,1),tm*axis(gc_rate,2)
@@ -353,7 +354,8 @@ if gc_reflect==1 then
                 local v=j/ny
                 local ix,iy=math_floor((pw-1)/nx*i),math_floor((ph-1)/(ny+1)*j)
                 local r,g,b,a=sample_pixel_rgba(ptr,pw,ph,ix,iy)
-                local lum=.299*r+.587*g+.114*b
+                local R8,G8,B8=math_floor(r*255+.5),math_floor(g*255+.5),math_floor(b*255+.5)
+                local lum=(math_floor((4918*R8+354)/1024)+math_floor((9655*G8+585)/1024)+math_floor((1875*B8+523)/1024))/4096
                 -- Reflection uses both Y and alpha at the legacy 4096 scale.
                 if yc then
                     local ok,Y,cb,cr,alpha=pcall(obj.getpixel,ix,iy,"yc")
@@ -2367,7 +2369,7 @@ if settings.depth then
             g=g+(math_floor(col/256)%256/255-g)*amt
             b=b+(col%256/255-b)*amt
         end
-        return r,g,b,settings.dalpha and a*(1-f) or a,f*settings.blur
+        return r,g,b,settings.dalpha and a*(1-f) or a,f*settings.blur,d<0 and -1 or 1
     end
 end
 
@@ -2434,9 +2436,9 @@ for gy = 0, rows - 1 do
                 local rx,ry,rz,cr,cg,cb,ca,zoom = transform(id,gx,gy,u_uv,v_uv,r,g,b,a,vx,vy,z)
                 local psc = persp / math_max(120.0, persp + rz)
                 local fog_f = (fog_d > 1.0 and rz > 0.0) and sat01(1.0 - rz / fog_d) or 1.0
-                local blur=0
-                if depth_plane then cr,cg,cb,ca,blur=depth_plane(rx,ry,rz,cr,cg,cb,ca) end
-                local node = { x = rx * psc, y = ry * psc, z = rz, wx = rx, wy = ry, wz = rz, psc = psc * zoom, r = cr, g = cg, b = cb, a = sat01(ca * fog_f), blur=blur, ord = id / last_id }
+                local blur,dsign=0,1
+                if depth_plane then cr,cg,cb,ca,blur,dsign=depth_plane(rx,ry,rz,cr,cg,cb,ca) end
+                local node = { x = rx * psc, y = ry * psc, z = rz, wx = rx, wy = ry, wz = rz, psc = psc * zoom, r = cr, g = cg, b = cb, a = sat01(ca * fog_f), blur=blur, dsign=dsign, ord = id / last_id }
                 grid[id + 1] = node
                 an = an + 1
                 active[an] = node
@@ -2563,17 +2565,96 @@ if style == 0 or style == 2 or style == 3 then
         emit(x+h,y+h,0,r,g,b,alpha)
         emit(x-h,y+h,0,r,g,b,alpha)
     end
-    for i = 1, an do
-        local nd = active[i]
-        local rr = nd.psc>0 and math_max(0.7, dot_r * nd.psc) or 0
-        if nd.blur>0 and rr>0 then
-            -- Four area-normalized box footprints give a smooth point spread.
-            for j=4,1,-1 do
-                local h=rr+nd.blur*j*.25
-                dot(nd,h,nd.a*.25*(rr/h)^2)
+    local max_blur = 0.0
+    if settings.depth and settings.blur >= 0.5 then
+        for i = 1, an do
+            local b = active[i].blur
+            if b > max_blur then max_blur = b end
+        end
+    end
+    local can_band_blur = max_blur >= 0.5
+        and B and B.render and raw_type(B.render.effect) == "function"
+        and raw_type(obj.copybuffer) == "function"
+        and raw_type(obj.clearbuffer) == "function"
+        and raw_type(obj.draw) == "function"
+    if can_band_blur then
+        -- Render depth-of-field vertices in signed far/near optical bands using
+        -- host blur, matching GEN-VERTEX's per-vertex blur kernel without per-point
+        -- filter overhead.
+        local has_edges = (style == 0 or style == 3) and l_prog > 1e-4
+        local bands, bsum, bcnt = {}, {}, {}
+        for i = 1, an do
+            local nd = active[i]
+            local rr = nd.psc > 0 and math_max(0.7, dot_r * nd.psc) or 0
+            local bid = 0
+            if nd.blur >= 0.5 and rr > 0 then
+                local mag = math_min(8, math_max(1, math_floor(nd.blur / max_blur * 8 + 0.5)))
+                bid = (nd.dsign or 1) < 0 and -mag or mag
             end
-        else
-            dot(nd,rr,nd.a)
+            local list = bands[bid]
+            if not list then list = {}; bands[bid] = list; bsum[bid] = 0; bcnt[bid] = 0 end
+            list[#list + 1] = nd
+            bsum[bid] = bsum[bid] + nd.blur
+            bcnt[bid] = bcnt[bid] + 1
+        end
+        local has_accum = has_edges
+        if has_edges then flush() end
+        local function render_band(bid)
+            local list = bands[bid]
+            if not list or #list == 0 then return true end
+            local save_key = "cache:aul2_gv_dof_" .. tostring(obj.effect_id or obj.layer or 0)
+            if has_accum then
+                if obj.copybuffer(save_key, "tempbuffer") == false then return false end
+                obj.clearbuffer("tempbuffer", tw, th)
+            end
+            for k = 1, #list do
+                local nd = list[k]
+                local rr = nd.psc > 0 and math_max(0.7, dot_r * nd.psc) or 0
+                dot(nd, rr, nd.a)
+            end
+            flush()
+            if obj.copybuffer("object", "tempbuffer") == false then
+                if has_accum then obj.copybuffer("tempbuffer", save_key) end
+                return false
+            end
+            local radius = bsum[bid] / bcnt[bid]
+            local ok_fx, res_fx = pcall(B.render.effect, obj, "ぼかし", "範囲", radius, "サイズ固定", 1)
+            obj.setoption("drawtarget", "tempbuffer", tw, th)
+            if has_accum then
+                obj.copybuffer("tempbuffer", save_key)
+                obj.draw(0, 0, 0, 1, 1)
+            else
+                obj.clearbuffer("tempbuffer", tw, th)
+                obj.draw(0, 0, 0, 1, 1)
+            end
+            has_accum = true
+            return ok_fx and res_fx ~= false
+        end
+        for bid = 8, 1, -1 do render_band(bid) end
+        local sharp = bands[0]
+        if sharp then
+            for k = 1, #sharp do
+                local nd = sharp[k]
+                local rr = nd.psc > 0 and math_max(0.7, dot_r * nd.psc) or 0
+                dot(nd, rr, nd.a)
+            end
+            flush()
+            has_accum = true
+        end
+        for bid = -1, -8, -1 do render_band(bid) end
+    else
+        local gw = { 0.44, 0.30, 0.17, 0.09 }
+        for i = 1, an do
+            local nd = active[i]
+            local rr = nd.psc>0 and math_max(0.7, dot_r * nd.psc) or 0
+            if nd.blur>0 and rr>0 then
+                for j=4,1,-1 do
+                    local h=rr+nd.blur*j*.25
+                    dot(nd,h,nd.a*gw[j]*(rr/h)^2)
+                end
+            else
+                dot(nd,rr,nd.a)
+            end
         end
     end
 end
@@ -3208,10 +3289,10 @@ if ok and B.getcolor then B.getcolor.collect(obj,"poly",{opacity=gc_p_opacity,di
     seed=gc_p_seed,fit=gc_p_fit}) end
 
 @画素3D展開
---information:Aul2Box 点・線・面パーティクル (GetColor・Plexus・粒子力場・ボクセル・破片・押し出し)
+--information:Aul2Box 画素3D展開 (ボクセル展開・3D破片散乱・レトロ2.5D立体・多層立体押出・旧GetColor互換)
 --label:Aul2Box\取色点群
 --require:2003500
---select@p3_preset:方式=4,GetColor=4,ボクセル展開=0,3D破片散乱=1,レトロ2.5D立体=2,多層立体押出=3
+--select@p3_preset:方式=0,ボクセル展開=0,3D破片散乱=1,レトロ2.5D立体=2,多層立体押出=3,GetColor=4
 --select@gc_source:粒子の生成元=0,画像サンプル=0,独立粒子=1,立体サンプル=2,画像から飛散=3
 --hide@gc_source:p3_preset~=4
 --group@grp_p3_base:展開基本,true

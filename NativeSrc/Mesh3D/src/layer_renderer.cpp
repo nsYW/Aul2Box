@@ -446,15 +446,29 @@ bool camera_has_media_shadow(FILTER_PROC_VIDEO& v,OBJECT_HANDLE camera,bool& cut
         cutout=memo.cutout;
         return memo.shadow;
     }
-    const auto lens=e.find_effect(camera,L"カメラ制御");
-    const int first=e.get_object_layer_frame(camera).layer+1;
-    if (!lens || first<1 || first>o.layer) return false;
-    const auto count=e.get_effect_item_value(lens,L"対象レイヤー数");
-    int layers=0;
-    if (count) {
-        const auto end=count+std::strlen(count);
-        auto parsed=std::from_chars(count,end,layers);
-        if (parsed.ec!=std::errc{} || parsed.ptr!=end || layers<0) layers=0;
+    const auto epoch=scene_output::output_generation();
+    int first=0, layers=0;
+    struct CamRange {
+        uint64_t epoch;
+        int64_t camera;
+        int scene, first, layers;
+    };
+    static thread_local CamRange cam_memo{};
+    if (epoch && id && cam_memo.epoch==epoch && cam_memo.camera==id && cam_memo.scene==s.id) {
+        first=cam_memo.first;
+        layers=cam_memo.layers;
+        if (first<1 || first>o.layer) return false;
+    } else {
+        const auto lens=e.find_effect(camera,L"カメラ制御");
+        first=e.get_object_layer_frame(camera).layer+1;
+        if (!lens || first<1 || first>o.layer) return false;
+        const auto count=e.get_effect_item_value(lens,L"対象レイヤー数");
+        if (count) {
+            const auto end=count+std::strlen(count);
+            auto parsed=std::from_chars(count,end,layers);
+            if (parsed.ec!=std::errc{} || parsed.ptr!=end || layers<0) layers=0;
+        }
+        if (epoch && id) cam_memo={epoch,id,s.id,first,layers};
     }
     const bool bounded=e.info && e.info->scene_id==s.id && e.info->layer_max>=o.layer;
     int last=layers && layers<=65536-first ? first+layers-1 :
@@ -462,13 +476,59 @@ bool camera_has_media_shadow(FILTER_PROC_VIDEO& v,OBJECT_HANDLE camera,bool& cut
     if (bounded) last=(std::min)(last,int(e.info->layer_max));
     bool shadow=false;
     OBJECT_HANDLE pair[2]{};
+    int64_t pair_ids[2]{};
     unsigned media_count=0;
+
+    // Static per-object flags, drop-shadow presence, and media eligibility
+    // cannot change during a locked export. Cache only integer IDs and flags.
+    struct ObjMeta {
+        uint64_t epoch;
+        int64_t id;
+        int scene;
+        uint8_t flags; // bit0=cam, bit1=grp, bit2=clip_any, bit3=sep_shadow, bit4=elig_checked, bit5=elig_ok
+        int8_t blend;
+    };
+    static thread_local ObjMeta obj_cache[64]{};
+    auto get_meta=[&](OBJECT_HANDLE h, int64_t oid) -> ObjMeta* {
+        if (!epoch || !oid) return nullptr;
+        auto& slot=obj_cache[uint64_t(oid) & 63u];
+        if (slot.epoch==epoch && slot.id==oid && slot.scene==s.id) return &slot;
+        const bool cam=e.get_object_flag(h,OBJECT_FLAG_TYPE::ENABLE_CAMERA);
+        uint8_t fl=cam ? 1u : 0u;
+        if (cam) {
+            if (e.get_object_flag(h,OBJECT_FLAG_TYPE::ENABLE_GROUP)) fl|=2u;
+            if (e.get_object_flag(h,OBJECT_FLAG_TYPE::CLIPPING_OBJECT) ||
+                e.get_object_flag(h,OBJECT_FLAG_TYPE::CLIPPING_UPPER_OBJECT)) fl|=4u;
+            if (e.find_effect(h,L"ドロップシャドウ")) {
+                EFFECT_HANDLE effects[128];
+                const int n=e.get_effect_list(h,effects,128);
+                for (int j=0;j<n && j<128;++j) {
+                    auto fx=effects[j];
+                    const auto name=e.get_effect_name(fx);
+                    if (!name || std::wstring_view(name)!=L"ドロップシャドウ" || !e.get_effect_enable(fx)) continue;
+                    const auto value=e.get_effect_item_value(fx,L"影を別オブジェクトで描画");
+                    if (value && !std::strcmp(value,"1")) { fl|=8u; break; }
+                }
+            }
+        }
+        slot={epoch,oid,s.id,fl,-1};
+        return &slot;
+    };
 
     for (int i=first;i<=last && !shadow;++i) {
         if (bounded && e.get_layer_enable && !e.get_layer_enable(i)) continue;
         auto h=v.get_image_object(i,0);
-        if (!h || !e.get_object_flag(h,OBJECT_FLAG_TYPE::ENABLE_CAMERA)) continue;
-        if (media_count<2) pair[media_count]=h;
+        if (!h) continue;
+        const int64_t oid=epoch ? e.get_object_id(h) : 0;
+        if (auto* m=get_meta(h,oid)) {
+            if (!(m->flags&1u)) continue;
+            if (media_count<2) { pair[media_count]=h; pair_ids[media_count]=oid; }
+            ++media_count;
+            if (m->flags&8u) { shadow=true; break; }
+            continue;
+        }
+        if (!e.get_object_flag(h,OBJECT_FLAG_TYPE::ENABLE_CAMERA)) continue;
+        if (media_count<2) { pair[media_count]=h; pair_ids[media_count]=oid; }
         ++media_count;
         if (!e.find_effect(h,L"ドロップシャドウ")) continue;
         EFFECT_HANDLE effects[128];
@@ -489,6 +549,19 @@ bool camera_has_media_shadow(FILTER_PROC_VIDEO& v,OBJECT_HANDLE camera,bool& cut
         OBJECT_IMAGE_PARAM p[2]{};
         int blends[2]{};
         auto eligible=[&](int i) {
+            if (auto* m=get_meta(pair[i],pair_ids[i])) {
+                if (!(m->flags&2u) || (m->flags&4u)) return false;
+                if (!(m->flags&16u)) {
+                    int b=-1;
+                    const bool ok=scene_output::eligible_media(e,pair[i],b) && b>=0 && b<=12;
+                    m->flags|=16u|(ok ? 32u : 0u);
+                    m->blend=int8_t(ok ? b : -1);
+                }
+                if (!(m->flags&32u)) return false;
+                blends[i]=m->blend;
+                return v.get_output_image_param(pair[i],0,&p[i],sizeof(p[i])) && !p[i].cz &&
+                       std::isfinite(p[i].z) && std::isfinite(p[i].rx) && std::isfinite(p[i].ry);
+            }
             return e.get_object_flag(pair[i],OBJECT_FLAG_TYPE::ENABLE_GROUP) &&
                 !e.get_object_flag(pair[i],OBJECT_FLAG_TYPE::CLIPPING_OBJECT) &&
                 !e.get_object_flag(pair[i],OBJECT_FLAG_TYPE::CLIPPING_UPPER_OBJECT) &&
@@ -1219,8 +1292,12 @@ bool GpuRenderer::draw_layer(ID3D11Texture2D* src,ID3D11Texture2D* dst,
         device->GetImmediateContext(&fallback);
         ctx=fallback.Get();
     }
+    if (!ctx) return false;
+    const bool needs_source_srv = !(projected && projected->script_batch && projected->script_batch->color);
     ComPtr<ID3D11ShaderResourceView> srv;
-    if (!ctx || FAILED(device->CreateShaderResourceView(src,nullptr,&srv))) return false;
+    auto ensure_source_srv = [&]() -> bool {
+        return !needs_source_srv || srv || SUCCEEDED(device->CreateShaderResourceView(src,nullptr,&srv));
+    };
     D3D11_TEXTURE2D_DESC out{};
     if (!camera) {
         if (!dst || dst==src) return false;
@@ -1358,7 +1435,7 @@ bool GpuRenderer::draw_layer(ID3D11Texture2D* src,ID3D11Texture2D* dst,
                     cb.maskY={camera->width,camera->height,0,0};
                 }
             }
-            if (!upload()) return false;
+            if (!ensure_source_srv() || !upload()) return false;
             if (projected->media_blend) ctx->PSSetShaderResources(2,1,m_backdrop_srv.GetAddressOf());
             const bool ok=pipe.script.draw(device.Get(),ctx,batch,active_cb,srv.Get(),pipe.raster.Get(),
                                            nullptr,!primitive_order && (projected->media_blend || ordered_script_batch(batch)) ?
@@ -1395,7 +1472,7 @@ bool GpuRenderer::draw_layer(ID3D11Texture2D* src,ID3D11Texture2D* dst,
         // Screen-aligned rectangles use their direct translation in both passes.
         if (!cb.view._13 && !cb.view._23)
             cb.depth_eq={0.f,0.f,1.f,cb.view._43};
-        if (!upload_plane(plane)) return false;
+        if (!ensure_source_srv() || !upload_plane(plane)) return false;
         draw(nullptr,nullptr);
         return true;
     }
@@ -1408,8 +1485,6 @@ bool GpuRenderer::draw_layer(ID3D11Texture2D* src,ID3D11Texture2D* dst,
                           out.Format==DXGI_FORMAT_A8_UNORM;
     if (device!=other || (!alpha_only && out.Format!=input.Format) || out.SampleDesc.Count!=1 ||
         out.ArraySize!=1 || !(out.BindFlags&D3D11_BIND_RENDER_TARGET)) return false;
-    ComPtr<ID3D11RenderTargetView> rtv;
-    if (FAILED(device->CreateRenderTargetView(dst,nullptr,&rtv))) return false;
 
     ComPtr<ID3D11ShaderResourceView> coverage;
     if (mask) {
@@ -1434,6 +1509,8 @@ bool GpuRenderer::draw_layer(ID3D11Texture2D* src,ID3D11Texture2D* dst,
             XMVector4IsNaN(XMLoadFloat4(&cb.maskY)) || XMVector4IsInfinite(XMLoadFloat4(&cb.maskY))) return false;
     }
     const float w=float(out.Width),h=float(out.Height);
+    bool has_custom_bounds=false;
+    D3D11_RECT custom_bounds{};
     if (projected) {
         // A backdrop-dependent operator must execute in the order supplied
         // by the host. Use the live camera, including the editor's orbit,
@@ -1474,7 +1551,8 @@ bool GpuRenderer::draw_layer(ID3D11Texture2D* src,ID3D11Texture2D* dst,
             // primitives in submission order. Varying depths still need
             // the sorted gather unless the projections are disjoint.
             if (req.media_blend) {
-                if (!disjoint_script_faces(*custom,cb.view,cb.projection,out.Width,out.Height)) return false;
+                if (!disjoint_script_faces(*custom,cb.view,cb.projection,out.Width,out.Height,&custom_bounds)) return false;
+                has_custom_bounds=true;
             } else if (!cb.depth_eq.w && custom->count>(custom->triangles ? 3u : 4u) &&
                        (cb.view._13!=0 || cb.view._23!=0) && !ordered_cards(*custom)) return false;
             needs_backdrop=true;
@@ -1529,6 +1607,9 @@ bool GpuRenderer::draw_layer(ID3D11Texture2D* src,ID3D11Texture2D* dst,
             std::min(std::abs(p.sx),std::abs(p.sy))<focus) cb.blend|=0x80000000u;
         cb.alpha=p.alpha;
     }
+    if (!ensure_source_srv()) return false;
+    ComPtr<ID3D11RenderTargetView> rtv;
+    if (FAILED(device->CreateRenderTargetView(dst,nullptr,&rtv))) return false;
     // Nonlinear blend modes need the unmodified destination. Never bind a
     // host resource as both an RTV and an SRV, even when the host permits it.
     aul2box::SurfaceLease saved;
@@ -1550,13 +1631,16 @@ bool GpuRenderer::draw_layer(ID3D11Texture2D* src,ID3D11Texture2D* dst,
     }
     // Without a valid supporting plane retain the snapped-triangle
     // interpolation used by the original gather (e.g. billboards).
+    bool has_plane_bounds=false;
+    D3D11_RECT plane_bounds{};
     if (!custom && blend_depth && !cb.depth_eq.w && projected->media_group_projection && !projected->media_split) {
-        const auto b=projected_bounds(cb.width,cb.height,cb.view,cb.projection,out.Width,out.Height);
+        plane_bounds=projected_bounds(cb.width,cb.height,cb.view,cb.projection,out.Width,out.Height);
+        has_plane_bounds=true;
         ProjectedPlane plane{};
-        if (project_plane(plane,cb.view,cb.projection,cb.width,cb.height,w,h,b,Aul2ParticleView{},*projected)) {
+        if (project_plane(plane,cb.view,cb.projection,cb.width,cb.height,w,h,plane_bounds,Aul2ParticleView{},*projected)) {
             cb.blend|=0x08000000u;
-            plane.u.w=float(b.left);
-            plane.v.w=float(b.top);
+            plane.u.w=float(plane_bounds.left);
+            plane.v.w=float(plane_bounds.top);
             if (!upload_plane(plane)) return false;
         }
     }
@@ -1564,13 +1648,13 @@ bool GpuRenderer::draw_layer(ID3D11Texture2D* src,ID3D11Texture2D* dst,
     bool committed=true;
     auto composite=[&]() noexcept {
         if (custom) {
-            const auto b=script_bounds(*custom,cb.view,cb.projection,out.Width,out.Height);
+            const auto b=has_custom_bounds ? custom_bounds : script_bounds(*custom,cb.view,cb.projection,out.Width,out.Height);
             const D3D11_BOX box{UINT(b.left),UINT(b.top),0,UINT(b.right),UINT(b.bottom),1};
             ctx->CopySubresourceRegion(scratch.Get(),0,box.left,box.top,0,dst,0,&box);
         } else if (needs_backdrop) {
             // host_layer_blend reads only Load(SV_Position). Leave the
             // rest of the pooled backdrop untouched on small moving sprites.
-            const auto b=projected_bounds(cb.width,cb.height,cb.view,cb.projection,out.Width,out.Height);
+            const auto b=has_plane_bounds ? plane_bounds : projected_bounds(cb.width,cb.height,cb.view,cb.projection,out.Width,out.Height);
             const D3D11_BOX box{UINT(b.left),UINT(b.top),0,UINT(b.right),UINT(b.bottom),1};
             ctx->CopySubresourceRegion(scratch.Get(),0,box.left,box.top,0,dst,0,&box);
         }

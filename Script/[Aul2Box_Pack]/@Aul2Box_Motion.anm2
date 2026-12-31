@@ -9492,7 +9492,7 @@ if pz_mode == 3 or pz_mode == 4 then
                 -- The V1 preset uses width for both dimensions, even for
                 -- portrait sources. New instances retain the source aspect.
                 local expand=math_max(1,factor)
-                sw,sh=math_min(8192,math.ceil(w*expand)),math_min(8192,math.ceil(h*expand))
+                sw,sh=math_min(16384,math.ceil(w*expand)),math_min(16384,math.ceil(h*expand))
                 if pz_square==1 then sh=sw end
             end
             local exact=not single and (pz_light_exact==1 or pz_light_exact==true)
@@ -9620,7 +9620,19 @@ if pz_mode == 3 or pz_mode == 4 then
             local oldTarget=obj.getoption("drawtarget") or "framebuffer"
             if oldTarget=="tempbuffer" then return end
             if not single then obj.load("figure",pz_light_shape or "円",pz_light_col,d) end
-            obj.setoption("drawtarget","tempbuffer",sw,sh)
+            if obj.setoption("drawtarget","tempbuffer",sw,sh)==false then
+                if single and (sw>8192 or sh>8192) then
+                    sw,sh=math_min(8192,sw),math_min(8192,sh)
+                    if pz_square==1 then sh=sw end
+                    if obj.setoption("drawtarget","tempbuffer",sw,sh)==false then
+                        obj.setoption("drawtarget",oldTarget)
+                        return
+                    end
+                else
+                    obj.setoption("drawtarget",oldTarget)
+                    return
+                end
+            end
             local function render_grid()
                 obj.clearbuffer("tempbuffer",sw,sh)
                 obj.setoption("blend","alpha_add")

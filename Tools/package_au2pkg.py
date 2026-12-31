@@ -330,8 +330,22 @@ def _copy_script_dir(repo_root: Path, stage: Path, subdir: str) -> None:
     dst_dir = stage / "Script" / subdir
     dst_dir.mkdir(parents=True, exist_ok=True)
     for f in sorted(src_dir.iterdir()):
-        if f.is_file() and f.suffix.lower() not in FORBIDDEN_EXTS:
+        if f.is_file() and f.suffix.lower() not in FORBIDDEN_EXTS and f.name.lower() not in FORBIDDEN_NAMES:
             shutil.copy2(f, dst_dir / f.name)
+
+
+def _copy_sdk_samples(repo_root: Path, stage: Path) -> int:
+    src_dir = repo_root / "Examples" / "SDK_Samples"
+    if not src_dir.is_dir():
+        return 0
+    dst_dir = stage / "Plugin" / "GfxCore" / "SDK_Samples"
+    copied = 0
+    for f in sorted(src_dir.iterdir()):
+        if f.is_file() and f.suffix.lower() not in FORBIDDEN_EXTS and f.name.lower() not in FORBIDDEN_NAMES:
+            dst_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, dst_dir / f.name)
+            copied += 1
+    return copied
 
 
 def build_tier(
@@ -377,7 +391,7 @@ def build_tier(
                 f"- Plugin/PerfOpt/PerfOpt.aux2: Zero-copy DXBC fast-path GPU filters ({perfopt_dxbc} DXBC), "
                 f"1.2KB GPU stats reduction, Dockable Live Performance Monitor, Timeline Auditor & VRAM Governor\n"
                 f"- Plugin/PerfOpt/Tools/perfopt_cli.py: Offline Script2/HLSL/PE hardening auditor CLI\n"
-                f"- Script/aul2box.lua + Script/[PerfOpt]/PerfOpt_ProfilerHUD.anm2\n"
+                f"- Script/aul2box.lua + Script/aul2_sdk.lua + Script/[PerfOpt]/PerfOpt_ProfilerHUD.anm2\n"
                 f"- Language/{{Default,English,简体中文,한국어}}.PerfOpt.aul2\n"
             )
 
@@ -405,7 +419,7 @@ def build_tier(
                 f"Aul2Box Core {version} — Unified Script2 & Native Core Distribution\n"
                 f"================================================================\n"
                 f"Repository: {REPO_URL}\n"
-                f"- Script/aul2box.lua + Script/aul2box_core.mod2 + Script/@Aul2Box_Shader.anm2 "
+                f"- Script/aul2box.lua + Script/aul2_sdk.lua + Script/aul2box_core.mod2 + Script/@Aul2Box_Shader.anm2 "
                 f"({stats.shader_hub_count} HLSL 5.0 shaders)\n"
                 f"- Plugin/GfxCore/GfxCore.aux2 ({gfxcore_dxbc} precompiled DXBC shaders, zero-copy HDR D3D11 engine)\n"
                 f"- Script/[Aul2Box_Pack]/*: All {stats.pack_bundles} @Aul2Box_* unified suites "
@@ -429,12 +443,13 @@ def build_tier(
             _copy_required(script_dir / audio, stage / "Script" / audio)
             for sub in ("[GfxCore]", "[PerfOpt]", "[Mesh3D]", "[SmartFX]", "[ParticleFX]", "[CompKit]", "[ColorIO]", "[TextVec]"):
                 _copy_script_dir(repo_root, stage, sub)
+            sdk_sample_cnt = _copy_sdk_samples(repo_root, stage)
             _copy_langs(repo_root, stage, ("GfxCore", "PerfOpt", "Aul2Box_Plugins", "Aul2Box_Pack"))
 
             pkg_name = f"Aul2Box Studio {version} — All {aux_count} Native .aux2 Hubs & Core Engine"
             pkg_info = (
                 f"Aul2Box Studio {version} — All {aux_count} CFG+CET hardened x64 .aux2 hubs "
-                f"({stats.total_dxbc} DXBC) + aul2box_core.mod2 + aul2box.lua + @Aul2Box_Shader.anm2 "
+                f"({stats.total_dxbc} DXBC) + aul2box_core.mod2 + aul2box.lua + aul2_sdk.lua + @Aul2Box_Shader.anm2 "
                 f"({stats.shader_hub_count} HLSL) + {stats.companion_scripts} companion scripts + 4-lang .aul2"
             )
             pkg_txt = (
@@ -444,12 +459,13 @@ def build_tier(
                 f"- All {aux_count} x64 .aux2 plugins ({stats.total_dxbc} precompiled DXBC shaders, "
                 f"100% official SDK, 0 hooks):\n"
                 f"  GfxCore, PerfOpt, AudioKit, Mesh3D, SmartFX, ParticleFX, CompKit, ColorIO, TextVec\n"
-                f"- Unified Core: Script/aul2box.lua, Script/aul2box_core.mod2, Script/@Aul2Box_Shader.anm2 "
-                f"({stats.shader_hub_count} HLSL 5.0 shaders)\n"
+                f"- Unified Core & Public SDK: Script/aul2box.lua, Script/aul2_sdk.lua, Script/aul2box_core.mod2, "
+                f"Script/@Aul2Box_Shader.anm2 ({stats.shader_hub_count} HLSL 5.0 shaders)\n"
                 f"- All {stats.companion_scripts} companion scripts: "
                 f"[GfxCore], [PerfOpt], [Mesh3D], [SmartFX], [ParticleFX], [CompKit], [ColorIO], [TextVec]\n"
                 f"- AudioKit panel: Script/[Aul2Box_Pack]/@Aul2Box_Audio.anm2\n"
-                f"- Language/{{Default,English,简体中文,한국어}}.{{GfxCore,PerfOpt,Aul2Box_Plugins,Aul2Box_Pack}}.aul2\n"
+                + (f"- Third-party SDK samples ({sdk_sample_cnt} files): Plugin/GfxCore/SDK_Samples/\n" if sdk_sample_cnt else "")
+                + f"- Language/{{Default,English,简体中文,한국어}}.{{GfxCore,PerfOpt,Aul2Box_Plugins,Aul2Box_Pack}}.aul2\n"
             )
 
         elif tier == "Complete":
@@ -475,17 +491,18 @@ def build_tier(
                 if ep.is_file():
                     _copy_required(ep, docs_dst / ep.name)
 
-            # Copy all Script/ files cleanly (skipping forbidden extensions)
+            # Copy all Script/ files cleanly (skipping forbidden extensions/names)
             for sp in sorted(script_dir.rglob("*")):
-                if sp.is_file() and sp.suffix.lower() not in FORBIDDEN_EXTS:
+                if sp.is_file() and sp.suffix.lower() not in FORBIDDEN_EXTS and sp.name.lower() not in FORBIDDEN_NAMES:
                     _copy_required(sp, stage / "Script" / sp.relative_to(script_dir))
 
+            sdk_sample_cnt = _copy_sdk_samples(repo_root, stage)
             _copy_langs(repo_root, stage, ("Aul2Box_Pack", "Aul2Box_Plugins", "GfxCore", "PerfOpt", "ExEdit_Plus"))
 
             pkg_name = f"Aul2Box Complete {version} — All-in-One Studio Plugins, Scripts & 4-Language Localization"
             pkg_info = (
                 f"Aul2Box Complete {version} — {aux_count} x64 .aux2 hubs ({stats.total_dxbc} DXBC) + "
-                f"aul2box_core.mod2 + aul2box.lua + @Aul2Box_Shader.anm2 ({stats.shader_hub_count} HLSL) + "
+                f"aul2box_core.mod2 + aul2box.lua + aul2_sdk.lua + @Aul2Box_Shader.anm2 ({stats.shader_hub_count} HLSL) + "
                 f"all {stats.user_script_files} user scripts ({stats.user_sections} items, "
                 f"{stats.total_embedded_hlsl} HLSL) + {stats.aul2_count} 4-lang .aul2 packs + CLI & docs"
             )
@@ -496,14 +513,16 @@ def build_tier(
                 f"Everything in one drag-and-drop installer (strict AviUtl2 8-root compliant):\n"
                 f"1. All {aux_count} x64 .aux2 native plugins ({stats.total_dxbc} precompiled DXBC) + "
                 f"Script/aul2box_core.mod2\n"
-                f"2. Unified Script/aul2box.lua + Script/@Aul2Box_Shader.anm2 ({stats.shader_hub_count} HLSL 5.0 shaders)\n"
+                f"2. Unified Script/aul2box.lua + Public Script/aul2_sdk.lua + "
+                f"Script/@Aul2Box_Shader.anm2 ({stats.shader_hub_count} HLSL 5.0 shaders)\n"
                 f"3. All {stats.user_script_files} user scripts ({stats.user_sections} selectable items): "
                 f"{stats.pack_bundles} [Aul2Box_Pack] ({stats.pack_sections} @) + "
                 f"{stats.exedit_files} [ExEdit_Plus] ({stats.exedit_sections} hidden) + "
                 f"{stats.companion_scripts} plugin companions "
                 f"({stats.total_embedded_hlsl} embedded HLSL 5.0 shaders total)\n"
                 f"4. All {stats.aul2_count} .aul2 language packs (Default / English / 简体中文 / 한국어)\n"
-                f"5. Offline CLI at Plugin/PerfOpt/Tools/perfopt_cli.py & 4-language docs at Plugin/GfxCore/Docs/\n"
+                f"5. Offline CLI at Plugin/PerfOpt/Tools/perfopt_cli.py, docs at Plugin/GfxCore/Docs/"
+                + (f", and {sdk_sample_cnt} SDK samples at Plugin/GfxCore/SDK_Samples/\n" if sdk_sample_cnt else "\n")
             )
         else:
             raise ValueError(f"Unknown tier: {tier}")

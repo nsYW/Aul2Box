@@ -3273,7 +3273,7 @@ local function locate_flare(w, h, sx, sy, slot)
     if ok and done then return target end
 end
 
-local function track_flare(x,y)
+local function track_flare(x,y,is_filter,fw,fh)
     if not (_abgpu and _abgpu.render and _abgpu.render.effect and obj.load and obj.drawpoly) then return false end
     local size=safe_num(oft_size,10,1000,300)
     local opacity=math_max(0,safe_num(obj.getvalue("alpha"),0,1,1)*1.5-.5)
@@ -3312,6 +3312,16 @@ local function track_flare(x,y)
     end)
     if not obj.copybuffer("object",original) then return true end
     if not ok or not ready then return false end
+    local old_target
+    if is_filter then
+        if type(obj.setoption)~="function" or type(obj.clearbuffer)~="function" then return false end
+        old_target=(type(obj.getoption)=="function" and obj.getoption("drawtarget")) or "framebuffer"
+        if obj.setoption("drawtarget","tempbuffer",fw,fh)==false then
+            obj.setoption("drawtarget",old_target)
+            return false
+        end
+        obj.clearbuffer("tempbuffer",fw,fh)
+    end
     local function quad(a,b,c,d,alpha)
         obj.drawpoly(x-a-c,y-b-d,0,x+a-c,y+b-d,0,x+a+c,y+b+d,0,x-a+c,y-b+d,0,
             0,0,obj.w,0,obj.w,obj.h,0,obj.h,alpha)
@@ -3342,6 +3352,15 @@ local function track_flare(x,y)
         end
     end
     obj.setoption("blend",blend)
+    if is_filter then
+        local copied=obj.copybuffer("object","tempbuffer")
+        obj.setoption("drawtarget",old_target)
+        if not copied then
+            obj.copybuffer("object",original)
+            return false
+        end
+        return true
+    end
     obj.copybuffer("object",original)
     return true
 end
@@ -3422,7 +3441,7 @@ local function run_optical_flare(w, h, preset)
 
     local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
     if sub==12 then
-        if not is_filter and track_flare(sx,sy) then return end
+        if track_flare(sx,sy,is_filter,w,h) then return end
         mode=9
         cr,cg,cb=hex_to_rgb(oft_color)
         sc_v=safe_num(oft_size,10,1000,300)/300

@@ -66,7 +66,9 @@ float cameraVisibility(Varyings i,out float4 front,out float4 back) {
     if (blendMode&0x08000000u) {
         float3 q=float3(i.position.xy-float2(gatherU.w,gatherV.w),1);
         float3 coeff=dot(gatherU.xyz+gatherV.xyz,q)<0 ? gatherZ2.xyz : gatherZ.xyz;
-        z=rcp(dot(coeff,q));
+        precise float invZ=dot(coeff,q);
+        precise float pz=1.0/invZ;
+        z=pz;
     }
     [loop] for (uint k=0; id && k<uint(maskX.w); ++k) {
         Node f=cameraNodes[id-1];
@@ -105,7 +107,9 @@ float4 script_layer(float4 p, float4 dst, float2 pos, float z, uint mode) {
     z=media_view_z(depthEquation,pos,z);
     if (blendMode&0x08000000u) {
         float3 q=float3(pos-float2(gatherU.w,gatherV.w),1);
-        z=rcp(dot(dot(gatherU.xyz+gatherV.xyz,q)<0 ? gatherZ2.xyz : gatherZ.xyz,q));
+        precise float invZ=dot(dot(gatherU.xyz+gatherV.xyz,q)<0 ? gatherZ2.xyz : gatherZ.xyz,q);
+        precise float pz=1.0/invZ;
+        z=pz;
     }
     [loop] for (uint k=0; id && k<uint(maskX.w); ++k) {
         Node f=cameraNodes[id-1];

@@ -3459,7 +3459,7 @@ obj.draw()
 --track@tr_fd_blur:スライドブラー量,0,5000,50,1
 --hide@tr_fd_blur:family_mode~=7
 --hide@tr_fd_blur:tr_fd_fx~=6
---track@tr_fd_parts:スライド分割数,1,256,20,1
+--track@tr_fd_parts:スライド分割数,1,1000,20,1
 --hide@tr_fd_parts:family_mode~=7
 --hide@tr_fd_parts:tr_fd_fx~=6
 
@@ -3495,9 +3495,9 @@ float4 scn_classic_slide(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
     uint k = (uint)min(floor(u),parts-1.f);
     float center = lerp(atKnot(k),atKnot(k+1u),u-(float)k);
     float4 outC = halfScene(uv,center);
-    // Blur the split image before the moving strip samples it. Keep a
-    // fixed upper bound per pixel, even at the original 5000 px maximum.
-    int count = min(32,(int)ceil(radius));
+    // Blur the split image before the moving strip samples it. For radii up to
+    // 64 px (blur <= 128), sample at exact 1-pixel spacing (up to 129 taps).
+    int count = min(64,(int)ceil(radius));
     float delta = radius / (max(extent,1.f)*max(1,count));
     [loop] for (int i=1; i<=count; ++i) {
         outC += halfScene(uv,center-delta*i) + halfScene(uv,center+delta*i);
@@ -3558,7 +3558,8 @@ if family_mode == 7 then
             local frames=math.max(1,obj.totalframe)
             local n=(frames+2)*.5
             local step=math.floor(t*(frames+2)-.5)
-            local parts=math.min(256,math.max(1,math.floor(tr_fd_parts+.5)))
+            local parts=math.min(4096,math.max(1,math.floor(tr_fd_parts+.5)))
+            local range=tr_fd_blur*.5
             local function phase(x)
                 if n<=2 then return x/n end
                 local mirror=x>n*.5
@@ -3567,11 +3568,85 @@ if family_mode == 7 then
                 if q>.5 then v=.25+(math.sqrt((8*q-4)*(n-2)+1)-1)/(8*(n-2)) end
                 return mirror and 1-v or v
             end
-            local u={tr_fd_axis==0 and w or h,tr_fd_axis,tr_fd_blur*.5,parts,
-                step==0 and 1 or 0,step==frames and 1 or 0,0,0}
-            for j=0,parts do u[9+j]=phase(step*.5+j*(1/parts)) end
-            while #u%4~=0 do u[#u+1]=0 end
-            B.render.pixel(obj,"scn_classic_slide","object",{"object","framebuffer"},u,"copy","clamp")
+            local multipass=false
+            if (parts>256 or range>64) and type(obj.copybuffer)=="function"
+                and type(obj.drawpoly)=="function" and type(obj.setoption)=="function"
+                and B and B.render and type(B.render.effect)=="function" then
+                local src_key="cache:__aul2_slide_src"
+                local saved_ok=(step~=0) or obj.copybuffer(src_key,"object")~=false
+                if saved_ok and obj.setoption("drawtarget","tempbuffer",w,h)~=false then
+                    local ok_mp,done_mp=pcall(function()
+                        if type(obj.clearbuffer)=="function" then obj.clearbuffer("tempbuffer",w,h) end
+                        local hw,hh=w*.5,h*.5
+                        if tr_fd_axis==0 then
+                            obj.drawpoly(-hw,-hh,0, 0,-hh,0, 0,hh,0, -hw,hh,0, 0,0, w,0, w,h, 0,h)
+                            if obj.copybuffer("object","framebuffer")==false then return false end
+                            obj.drawpoly(0,-hh,0, hw,-hh,0, hw,hh,0, 0,hh,0, 0,0, w,0, w,h, 0,h)
+                        else
+                            obj.drawpoly(-hw,-hh,0, hw,-hh,0, hw,0,0, -hw,0,0, 0,0, w,0, w,h, 0,h)
+                            if obj.copybuffer("object","framebuffer")==false then return false end
+                            obj.drawpoly(-hw,0,0, hw,0,0, hw,hh,0, -hw,hh,0, 0,0, w,0, w,h, 0,h)
+                        end
+                        if obj.copybuffer("object","tempbuffer")==false then return false end
+                        if B.render.effect(obj,"方向ブラー","範囲",range,"角度",tr_fd_axis==0 and -90 or 0,"サイズ固定",1)==false then
+                            return false
+                        end
+                        if type(obj.clearbuffer)=="function" then obj.clearbuffer("tempbuffer",w,h) end
+                        obj.setoption("antialias",0)
+                        local verts={}
+                        local ds=1/parts
+                        if tr_fd_axis==0 then
+                            local dw=w*ds
+                            for j=0,parts-1 do
+                                local s0=step*.5+j*ds
+                                local u0,u1=phase(s0),phase(s0+ds)
+                                local x0=-hw+j*dw
+                                local x1=x0+dw
+                                local k=#verts
+                                verts[k+1],verts[k+2]={x0,-hh,0,u0,0},{x1,-hh,0,u1,0}
+                                verts[k+3],verts[k+4]={x1,hh,0,u1,1},{x0,hh,0,u0,1}
+                                if k+4>=4096 then obj.drawpoly(verts,4,1); verts={} end
+                            end
+                        else
+                            local dh=h*ds
+                            for j=0,parts-1 do
+                                local s0=step*.5+j*ds
+                                local v0,v1=phase(s0),phase(s0+ds)
+                                local y0=-hh+j*dh
+                                local y1=y0+dh
+                                local k=#verts
+                                verts[k+1],verts[k+2]={-hw,y0,0,0,v0},{hw,y0,0,1,v0}
+                                verts[k+3],verts[k+4]={hw,y1,0,1,v1},{-hw,y1,0,0,v1}
+                                if k+4>=4096 then obj.drawpoly(verts,4,1); verts={} end
+                            end
+                        end
+                        if #verts>0 then obj.drawpoly(verts,4,1) end
+                        obj.setoption("antialias",1)
+                        local extent=tr_fd_axis==0 and w or h
+                        if step==0 and obj.copybuffer("object",src_key)~=false then
+                            obj.effect("斜めクリッピング","角度",tr_fd_axis==0 and -90 or 0,"ぼかし",extent/3,tr_fd_axis==0 and "中心X" or "中心Y",-extent/6)
+                            obj.draw()
+                        end
+                        if step==frames then
+                            obj.load("framebuffer")
+                            obj.effect("斜めクリッピング","角度",tr_fd_axis==0 and 90 or 180,"ぼかし",extent/3,tr_fd_axis==0 and "中心X" or "中心Y",extent/6)
+                            obj.draw()
+                        end
+                        return obj.copybuffer("object","tempbuffer")~=false
+                    end)
+                    obj.setoption("drawtarget","framebuffer")
+                    multipass=ok_mp and done_mp
+                    if not multipass and step==0 then obj.copybuffer("object",src_key) end
+                end
+            end
+            if not multipass then
+                local sparts=math.min(256,parts)
+                local u={tr_fd_axis==0 and w or h,tr_fd_axis,range,sparts,
+                    step==0 and 1 or 0,step==frames and 1 or 0,0,0}
+                for j=0,sparts do u[9+j]=phase(step*.5+j*(1/sparts)) end
+                while #u%4~=0 do u[#u+1]=0 end
+                B.render.pixel(obj,"scn_classic_slide","object",{"object","framebuffer"},u,"copy","clamp")
+            end
         end
         obj.draw()
         return
