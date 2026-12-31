@@ -576,7 +576,6 @@ end
 obj.setoption("blend", "none")
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
-
 @共有バッファ
 --information:Aul2Box レイヤ間バッファ保存・読込・合成・PiP・連番環緩録画・複製リンク
 --label:Aul2Box\レイヤ連携
@@ -1434,7 +1433,6 @@ end
 if bvn >= 4 then obj.drawpoly(border_verts, 4) end
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
-
 @ボーンIK
 --hidemenu
 --information:Aul2Box 2D/3Dボーンチェーン・FABRIK逆運動学追従
@@ -1711,7 +1709,6 @@ if role == 0 then
     obj.copybuffer("object", "tempbuffer")
     obj.setoption("drawtarget", "framebuffer")
 end
-
 @疑似グループ
 --hidemenu
 --information:Aul2Box 疑似グループ変換バス (親送信・個別index選択・子遅延追従・円形/乱数子複製)
@@ -1753,7 +1750,6 @@ end
 
 return require("aul2box").bus.virtual_group(obj, pg_role, pg_slot, pg_hide_parent, pg_obj_idx, pg_delay, pg_mult, pg_pos, pg_rot,
         pg_zoom, pg_alpha, pg_child_layout, pg_cl_cnt, pg_cl_rad, pg_cl_seed)
-
 @視差配置
 --hidemenu
 --information:Aul2Box 深度連動マルチプレーン視差配置・個別乱数深度・3Dカメラ軸投影
@@ -1776,7 +1772,6 @@ return require("aul2box").bus.virtual_group(obj, pg_role, pg_slot, pg_hide_paren
 
 return require("aul2box").bus.parallax(obj, px_depth, px_rand_on, px_dmin, px_seed, px_str, px_cx, px_cy, px_auto,
         px_cam_basis, px_camd, px_fog)
-
 @前フレーム差
 --hidemenu
 --information:Aul2Box 前後フレーム動き差分抽出・動きグロー (PrevFrameDiff)
@@ -2079,7 +2074,6 @@ if has_ps then
         slot.accum = nil
     end
 end
-
 @個別遅延
 --hidemenu
 --information:Aul2Box 個別オブジェクト全軸10DOF遅延＋時間補正＋物理バネ追従 (Delay個別・DelayMove上位互換)
@@ -2121,7 +2115,6 @@ return B.individual_delay(obj, {
     dm_mscale = dm_mscale, dm_rscale = dm_rscale, dm_spr = dm_spr, dm_parent_slot = dm_parent_slot,
     dm_grprot = dm_grprot,
 })
-
 @レイヤ連結線
 --information:Aul2Box クロスレイヤ＆個別オブジェクト2D/3D連結線・ベジェ曲線・円弧・星座網
 --label:Aul2Box\レイヤ連携
@@ -2624,7 +2617,6 @@ if vlabel and raw_type(obj.setfont) == "function" and raw_type(obj.load) == "fun
     end
     obj.copybuffer("object", "cache:aul2_ll_orig")
 end
-
 @2D投影追従
 --information:Aul2Box 3D→2Dカメラ透視投影HUD追従バス・カメラ視線目標同期
 --label:Aul2Box\レイヤ連携
@@ -2835,7 +2827,6 @@ else
         obj.rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0) + safe_clamp(cam.rz, -1e5, 1e5, 0.0) * aff
     end
 end
-
 @範囲変化
 --information:Aul2Box クロスレイヤ＆個別オブジェクト放射近接フィールド変化 (反発/吸引/手動)
 --label:Aul2Box\レイヤ連携
@@ -3043,7 +3034,6 @@ if role == 2 and vis_on and not ((raw_type(obj.getinfo) == "function") and (obj.
     obj.draw()
     draw_ring_guide(fx - safe_clamp(obj.ox, -1e5, 1e5, 0.0), fy - safe_clamp(obj.oy, -1e5, 1e5, 0.0), f_rad, 0.22, 0.74, 0.97, 0.7)
 end
-
 @バス追従配置
 --hidemenu
 --information:Aul2Box バス追従配置 (テーブルセル自動入格・ジグザグ筆跡先端追従)
@@ -3084,7 +3074,6 @@ end
 
 return require("aul2box").bus.follow_layout(obj, bf_mode, bf_tslot, bf_row, bf_col, bf_seq, bf_fit, bf_pad, bf_tip_lyr, bf_frot,
         bf_rot_off, bf_tip_hide, bf_ox, bf_oy, bf_aff)
-
 @レイヤ連動駆動
 --information:Aul2Box レイヤ連動駆動 (運動量記録・目標パラメータ駆動・音帯域駆動・鏡像親子)
 --label:Aul2Box\レイヤ連携
@@ -4343,7 +4332,6 @@ else
         obj.alpha = sat01(cal + (p.alpha - cal) * m_aff)
     end
 end
-
 @座標レイアウト槽
 --hidemenu
 --information:Aul2Box 座標レイアウト槽 (個別座標格納・再配置モーフ・パラメータ送受信)
@@ -4400,7 +4388,6 @@ end
 return require("aul2box").bus.layout_slot(obj, cl_mode, cl_slot, cl_inc_base, cl_append, cl_hide_src, cl_aff, cl_swap, cl_seed,
         cl_shift, cl_mx, cl_my, cl_mz, cl_irot, cl_izm, cl_ialp, cl_w_pos, cl_w_rot,
         cl_w_scl, cl_w_alp, cl_abs_pos)
-
 @トラッキングバス
 --information:Aul2Box トラッキングバス (レイヤ変換/輝点自動追尾/4点平面アンカー/重心・フロー追尾を TrackBus Slot 1〜16 へ配信) v1.0
 --label:Aul2Box\レイヤ連携

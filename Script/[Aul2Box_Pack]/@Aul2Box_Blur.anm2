@@ -323,7 +323,6 @@ if _em_on then
         final_write = true
     })
 end
-
 @CAS鮮鋭化
 --information:Aul2Box Blur: AMD FidelityFX CAS 適応コントラスト鮮鋭化 v3.0
 --label:Aul2Box\ぼかし
@@ -465,7 +464,6 @@ end
 if mix_v > 0.001 then
     _ablast(obj,"mix_orig_b1", "object", { "object", "cache:aul2_b1_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
 end
-
 @光条星芒
 --information:Aul2Box Blur: 多光条回折スターグリント (分光色収差フリンジ) v3.0
 --label:Aul2Box\ぼかし
@@ -636,7 +634,6 @@ write(obj,"glint_local_ps", "object", "object", {
 if mix_v > 0.001 then
     _ablast(obj,"mix_orig_b2", "object", { "object", "cache:aul2_b2_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
 end
-
 @レンズボケ
 --information:Aul2Box Blur: ガウス＆統合レンズボケ (多角形絞り・口径食・色収差・ガウスぼかし・チルトシフト・3DカメラDOF・深度マップ・カスタム画像核・マップぼかし) v4.4
 --label:Aul2Box\ぼかし
@@ -716,9 +713,9 @@ end
 --hide@df_curve:lb_preset~=1
 --track@df_blur:ボケ強度,0,120,22,0.5
 --hide@df_blur:lb_preset~=1
---select@df_blades:絞り形=6,円形=0,五角=5,六角=6,七角=7,八角=8,九角=9
+--select@df_blades:3D絞り形=6,円形=0,五角=5,六角=6,七角=7,八角=8,九角=9
 --hide@df_blades:lb_preset~=1
---track@df_boost:玉強調,0,4,1.2,0.05
+--track@df_boost:3D玉強調,0,4,1.2,0.05
 --hide@df_boost:lb_preset~=1
 --group@grp_df_fog:透過と霧,false
 --hide@grp_df_fog:lb_preset~=1
@@ -741,17 +738,17 @@ end
 --hide@dof_y:lb_preset~=2
 --track@dof_angle:傾き,-90,90,0,0.5
 --hide@dof_angle:lb_preset~=2
---track@dof_band:合焦幅,1,100,22,0.5
+--track@dof_band:帯域合焦幅,1,100,22,0.5
 --hide@dof_band:lb_preset~=2
 --track@dof_max_coc:最大ボケ,1,80,18,0.5
 --hide@dof_max_coc:lb_preset~=2
 --track@dof_boost:DOF強,0,4,1.2,0.05
 --hide@dof_boost:lb_preset~=2
---select@ts_blades:絞り形=6,円形=0,五角=5,六角=6,七角=7,八角=8,九角=9
+--select@ts_blades:チルト絞り形=6,円形=0,五角=5,六角=6,七角=7,八角=8,九角=9
 --hide@ts_blades:lb_preset~=2
---track@ts_catseye:口径食,0,100,0,0.5
+--track@ts_catseye:チルト口径食,0,100,0,0.5
 --hide@ts_catseye:lb_preset~=2
---track@ts_fringe:色収差,0,100,0,0.5
+--track@ts_fringe:チルト色収差,0,100,0,0.5
 --hide@ts_fringe:lb_preset~=2
 --group@grp_dm:深度マップ,true
 --hide@grp_dm:lb_preset~=3
@@ -768,27 +765,27 @@ end
 --hide@dm_file_layer:dm_source~=4
 --track@dm_focus:合焦深度,0,100,50,0.5
 --hide@dm_focus:lb_preset~=3
---track@dm_band:合焦幅,0,100,15,0.5
+--track@dm_band:マップ合焦幅,0,100,15,0.5
 --hide@dm_band:lb_preset~=3
---track@dm_fstop:絞りF値,1.0,22.0,2.8,0.1
+--track@dm_fstop:マップ絞りF値,1.0,22.0,2.8,0.1
 --hide@dm_fstop:lb_preset~=3
---track@dm_max_coc:最大ボケ,1,100,24,0.5
+--track@dm_max_coc:マップ最大ボケ,1,100,24,0.5
 --hide@dm_max_coc:lb_preset~=3
---track@dm_near:手前倍率,0,400,100,1
+--track@dm_near:マップ手前倍率,0,400,100,1
 --hide@dm_near:lb_preset~=3
 --track@dm_far:奥倍率,0,400,100,1
 --hide@dm_far:lb_preset~=3
---select@dm_blades:絞り形=6,円形=0,五角=5,六角=6,七角=7,八角=8,九角=9
+--select@dm_blades:マップ絞り形=6,円形=0,五角=5,六角=6,七角=7,八角=8,九角=9
 --hide@dm_blades:lb_preset~=3
---track@dm_boost:玉強調,0,4,1.2,0.05
+--track@dm_boost:マップ玉強調,0,4,1.2,0.05
 --hide@dm_boost:lb_preset~=3
 --check@dm_inv:深度反転,0
 --hide@dm_inv:lb_preset~=3
---track@dm_fog:霧色強,0,100,0,0.5
+--track@dm_fog:マップ霧色強,0,100,0,0.5
 --hide@dm_fog:lb_preset~=3
---color@dm_fcol:奥フォグ,0x1d86ae
+--color@dm_fcol:マップ奥フォグ,0x1d86ae
 --hide@dm_fcol:lb_preset~=3
---color@dm_ncol:手前色,0xf9344c
+--color@dm_ncol:マップ手前色,0xf9344c
 --hide@dm_ncol:lb_preset~=3
 --group@grp_fig:カスタム画像核,true
 --hide@grp_fig:lb_preset~=4
@@ -2114,7 +2111,6 @@ if did_proc and _em_on then
         final_write = true
     })
 end
-
 @動感ブラー
 --information:Aul2Box Blur: 統合動感ブラー (方向・放射・回転・渦巻・ギザ歯硬ブラー・自動速度追従・片側コメット) v4.1
 --label:Aul2Box\ぼかし
@@ -3115,7 +3111,6 @@ if did_proc and mix_v > 0.001 then
     draw(obj,"mix_orig_b4", "object", { "object", "cache:aul2_b4_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
 end
 if guide then guide() end
-
 @エッジ保持
 --information:Aul2Box Blur: 双辺・導引・中値・乱数散乱(中心XY/独立拡散XY)・Kuwahara油絵・保辺鮮鋭化・平均値シフト v4.2
 --label:Aul2Box\ぼかし
@@ -3729,7 +3724,6 @@ end
 if mix_v > 0.001 then
     _ablast(obj,"mix_orig_b5", "object", { "object", "cache:aul2_b5_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
 end
-
 @畳み込み核
 --information:Aul2Box Blur: ボックスぼかし (独立XY矩形/非正規化加算) & カスタム3x3・5x5畳み込みカーネル v3.3
 --label:Aul2Box\ぼかし
@@ -3744,7 +3738,7 @@ end
 --track@kb_by:箱高Y,1,300,12,1
 --hide@kb_by:kb_preset~=8
 --check@kb_symmetric:旧対称サンプル,0
---hide@kb_symmetric:kb_preset~=8
+--hide@kb_symmetric
 --check@kb_unnorm:非正規化加算,0
 --hide@kb_unnorm:kb_preset~=8
 --track@kb_angle:角度,-180,180,0,0.5
@@ -4056,7 +4050,6 @@ end
 if mix_v > 0.001 then
     _ablast(obj,"mix_orig_b6", "object", { "object", "cache:aul2_b6_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
 end
-
 @領域内処理
 --information:Aul2Box Blur: α輪郭厳密維持 領域内ぼかし/モザイク & 4頂点アンカー透視モザイク/局所ぼかし v4.0
 --label:Aul2Box\ぼかし

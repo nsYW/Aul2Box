@@ -283,7 +283,6 @@ else
     })
 end
 if G and G.render and G.render.present then G.render.present(obj) end
-
 @体積光線
 --information:Aul2Box 体積光線 (体積ゴッドレイ光芒 ＋ 水面波動コースティクス)
 --label:Aul2Box\光とGI
@@ -436,7 +435,6 @@ else
     })
 end
 if G and G.render and G.render.present then G.render.present(obj) end
-
 @光刃
 --information:Aul2Box 光刃・エネルギー輪郭 (文字・輝度・円弧・折れ線)
 --label:Aul2Box\光とGI
@@ -1459,7 +1457,6 @@ if dst~="object" then obj.clearbuffer(dst,w,h) end
 _abpx(obj,"energy_shade",dst,src,constants,"copy","dot")
 if dst~="object" then obj.copybuffer("object",dst) end
 if _abgpu and _abgpu.render and _abgpu.render.present then _abgpu.render.present(obj) end
-
 @プラズマ弧
 --hidemenu
 --information:Aul2Box プラズマ弧 (自動輪郭プラズマ・2点電撃アーク・プラズマリング)
@@ -2033,7 +2030,6 @@ else
         gB, 0.0, 0.0, 0.0
     }, "copy", "clamp")
 end
-
 @光学フレア
 --information:Aul2Box 光とGI: 統合光学レンズフレア・アナモフィック光条・2.5D法線PBR再照明・グロー再照明・鏡面SSR v4.1
 --label:Aul2Box\光とGI
@@ -2296,14 +2292,14 @@ end
 --hide@grp_pbr_lit:fl_preset~=2
 --select@pbr_ltype:光源種=0,点光源=0,平行光=1
 --hide@pbr_ltype:fl_preset~=2
---track@pbr_lx:光源X,-2000,2000,240,1
+--track@pbr_lx:PBR光源X,-2000,2000,240,1
 --hide@pbr_lx:fl_preset~=2
---track@pbr_ly:光源Y,-2000,2000,-180,1
+--track@pbr_ly:PBR光源Y,-2000,2000,-180,1
 --hide@pbr_ly:fl_preset~=2
 --track@pbr_lz:光源Z,10,2000,450,5
 --hide@pbr_lz:fl_preset~=2
 --trackgroup@pbr_lx,pbr_ly,pbr_lz:光源座標
---check@pbr_anc:アンカー,1
+--check@pbr_anc:PBRアンカー,1
 --hide@pbr_anc:fl_preset~=2
 --color@pbr_lcol:光源色,0xfff2e2
 --hide@pbr_lcol:fl_preset~=2
@@ -2335,7 +2331,7 @@ end
 --hide@pbr_rim:fl_preset~=2
 --track@pbr_exp:露出,0.1,4,1.05,0.02
 --hide@pbr_exp:fl_preset~=2
---check@pbr_agx:AgX調,1
+--check@pbr_agx:PBR_AgX調,1
 --hide@pbr_agx:fl_preset~=2
 --group@grp_pbr_fx:体積・光学追加,false
 --hide@grp_pbr_fx:fl_preset~=2
@@ -3679,7 +3675,6 @@ elseif preset == 3 then
 else
     run_optical_flare(w, h, preset)
 end
-
 @3D光源
 --information:Aul2Box 光とGI: 共有バス(_G._AUL2_BUS.lights3d) 3D多灯光源配信 (点・平行・体積スポット・多光条スポット・目標自動照準) v4.1
 --label:Aul2Box\光とGI
@@ -4371,7 +4366,6 @@ if l3_vis and l3_vis ~= 0 then
 elseif hide_s then
     obj.alpha = 0.0
 end
-
 @3D材質光
 --information:Aul2Box 光とGI: 共有3D光源バス連動 Blinn-Phong/GGX鏡面照明・3D硝子屈折・シャドウ着色 v4.0
 --label:Aul2Box\光とGI

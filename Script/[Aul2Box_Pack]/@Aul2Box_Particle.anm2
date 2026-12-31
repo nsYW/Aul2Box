@@ -6213,7 +6213,6 @@ end)({
     ease_x2 = ease_x2,
     ease_y2 = ease_y2,
 })
-
 @発生パス
 --hidemenu
 --information:Aul2Box 粒子発生パス修飾 (グリッド/球面/リング/ライン/螺旋/ハート/PathBus/MaskBus)
@@ -6343,7 +6342,6 @@ pipe.path = {
     wps        = wps,
     spd_mult   = safe_clamp(ep_vmult, 0.0, 400.0, 100.0) * 0.01
 }
-
 @寿命と表裏
 --hidemenu
 --information:Aul2Box 粒子寿命スケール・フェード・前後表裏反転修飾
@@ -6399,7 +6397,6 @@ pipe.life_mod = {
     rev_order = (safe_clamp(ls_rev_ord, 0, 1, 0) >= 0.5),
     rev_time  = (safe_clamp(ls_rev_time, 0, 1, 0) >= 0.5)
 }
-
 @回転と向
 --hidemenu
 --information:Aul2Box 粒子3D回転・ビルボード・進行方向整列・揺れ・角加速修飾
@@ -6449,7 +6446,6 @@ pipe.orient = {
     sway_amp  = safe_clamp(ro_sway_amp, 0.0, 180.0, 0.0) * DEG2RAD,
     acc       = safe_clamp(ro_acc, -720.0, 720.0, 0.0) * DEG2RAD
 }
-
 @風と乱流
 --hidemenu
 --information:Aul2Box 粒子重力・風力・3D Curl乱流・渦巻・空気抵抗修飾
@@ -6494,7 +6490,6 @@ pipe.forces = {
     fluid_slot = math.floor(safe_clamp(wf_fluid_slot, 0, 8, 0)),
     fluid_gain = safe_clamp(wf_fluid_gain, 0.0, 400.0, 100.0) * 0.01
 }
-
 @集結と引力
 --hidemenu
 --information:Aul2Box 粒子アンカー吸引反発・ファンネル集結修飾
@@ -6575,7 +6570,6 @@ pipe.attractor = {
     stop_arr = (safe_clamp(at_stop, 0, 1, 0) >= 0.5),
     cap_rad  = safe_clamp(at_cap, 4.0, 300.0, 28.0)
 }
-
 @衝突バウンド
 --hidemenu
 --information:Aul2Box 粒子床面・側壁・球体バウンド衝突修飾
@@ -6637,7 +6631,6 @@ pipe.collide = {
     layer_slot = math_floor(safe_clamp(co_layer_slot, 0, 16, 0)),
     guide_on   = (safe_clamp(co_guide, 0, 1, 0) >= 0.5)
 }
-
 @変色と音
 --hidemenu
 --information:Aul2Box 粒子Oklab変色・多色列・衝突変色・寿命ぼかし発光・音声連動修飾
@@ -6784,7 +6777,6 @@ pipe.color = {
     mod_lvl     = mod_lvl,
     mod_amt     = mod_amt
 }
-
 @軌跡と線
 --hidemenu
 --information:Aul2Box 粒子リボン・点列軌跡・軌跡重力・近傍プレクサス連結線修飾
@@ -6862,7 +6854,6 @@ pipe.trail = {
     mesh_alpha = safe_clamp(tl_malp, 0.0, 100.0, 32.0) * 0.01,
     mr = mr, mg = mg, mb = mb
 }
-
 @粒子化崩解
 --information:Aul2Box ピクセル爆散(TA対応)・Voronoi硝子砕散・MLS-MPM4材質連続体崩解
 --label:Aul2Box\粒子
@@ -7855,7 +7846,6 @@ if vn >= 4 then
 end
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
-
 @格子粒子
 --information:Aul2Box 格子マスク粒子溶解・出現アニメーション
 --label:Aul2Box\粒子
@@ -8137,7 +8127,6 @@ end
 if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
-
 @粒子出力
 --hidemenu
 --information:Aul2Box 粒子パイプライン統合レンダラ (18種全子アニメ・動画/切抜/立体・カスタムHook・一括描画)
@@ -12313,7 +12302,6 @@ if C.out_tgt == 0 then
 end
 bus[pid] = nil
 
-
 @粒子分裂
 --hidemenu
 --information:Aul2Box 粒子空中分裂・衝突分裂・円周球面公転・揺らぎ跳躍修飾
@@ -12388,7 +12376,6 @@ pipe.split_mod = {
     freq        = safe_clamp(ps_freq, 0.2, 20.0, 3.5),
     keep_parent = (safe_clamp(ps_keep, 0, 1, 0) >= 0.5)
 }
-
 @粒子素材
 --hidemenu
 --information:Aul2Box 粒子マルチ素材供給 (文字列/行分解・フォルダ連番64・格子切抜形・正多面体/花弁蝶/押出・硝子水滴・動画素材)
@@ -12647,7 +12634,6 @@ pipe.source_mod = {
     vkr = vkr, vkg = vkg, vkb = vkb,
     vktol     = safe_clamp(pm_vktol, 1.0, 100.0, 28.0) * 0.01
 }
-
 @粒子衛星
 --hidemenu
 --information:Aul2Box 粒子衛星ファンネル・同心惑星環・螺旋周回修飾
@@ -12716,7 +12702,6 @@ pipe.sat_mod = {
     tether_w    = safe_clamp(sat_tw, 0.4, 8.0, 1.2),
     tr = tr, tg = tg, tb = tb
 }
-
 @粒子時間場
 --hidemenu
 --information:Aul2Box 粒子LFO時間伸縮・速度/拡散/回転/拡大変調・加減速曲線・凍結窓修飾

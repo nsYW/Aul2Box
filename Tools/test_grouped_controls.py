@@ -227,6 +227,24 @@ return "Grouped controls, localization and fragment geometry passed"
         vm.close()
 
 
+def check_unique_control_labels():
+    """Guard against duplicate raw control labels within any section (causes AviUtl2 --hide@ leakage)."""
+    for path in sorted(PACK.glob("@Aul2Box_*")):
+        for section, body in verify.split_bundle(path.read_text(encoding="utf-8"), path.stem):
+            labels = []
+            for line in body.splitlines():
+                if line.startswith("--[[") or (line.strip() and not line.startswith("--")):
+                    break
+                hit = re.match(r"^--(track|check|select|color|colorlist|file|folder|font|figure|text|string|value)@(\w+):(.+)$", line)
+                if hit:
+                    kind, _, spec = hit.groups()
+                    lbl = spec.split(",", 1)[0].split("=", 1)[0] if kind == "select" else spec.split(",", 1)[0]
+                    labels.append(lbl)
+            dups = {k: c for k, c in Counter(labels).items() if c > 1}
+            assert not dups, f"Duplicate control labels in {section}@{path.stem}: {dups}"
+
+
 if __name__ == "__main__":
     check_panels()
+    check_unique_control_labels()
     check_shards()

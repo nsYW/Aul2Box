@@ -1745,7 +1745,6 @@ if em_on then
         final_write = true
     })
 end
-
 @グラデ地図
 --information:Aul2Box Color: 多点Oklabグラデマップ・空間多色リスト/共有槽・8点空間・行LUT・12科学色図・円形虹色 v4.2
 --label:Aul2Box\色調補正
@@ -1991,7 +1990,7 @@ end
 --hide@grp_sci:g_mode~=11
 --select@gr2_cmap:配色図=0,AUTUMN=0,BONE=1,JET=2,WINTER=3,RAINBOW=4,OCEAN=5,SUMMER=6,SPRING=7,COOL=8,HSV=9,PINK=10,HOT=11
 --hide@gr2_cmap:g_mode~=11
---check@gr2_cmap_inv:反転,0
+--check@gr2_cmap_inv:配色反転,0
 --hide@gr2_cmap_inv:g_mode~=11
 --group@grp_gbus:グラデ共有槽,false
 --hide@grp_gbus:g_mode>9
@@ -3209,7 +3208,6 @@ else
     end
     _ablast(obj,"spatial_grad_oklab", "object", "object", cb, "copy", "dot")
 end
-
 @3DLUT
 --information:Aul2Box Color: 3D .cube 四面体LUT & Wasserstein色彩転写 v3.0
 --label:Aul2Box\色調補正
@@ -3430,7 +3428,6 @@ if not applied then
         17.0, str, preset_id, 0.0
     }, "copy", "dot")
 end
-
 @減色と形態
 --information:Aul2Box Color: Oklab減色・K-Means++ & モルフォロジー・RGB別膨張収縮・適応二値化 v3.2
 --label:Aul2Box\色調補正
@@ -4024,7 +4021,6 @@ else
         }, "copy", "dot")
     end
 end
-
 @ディザ二値
 --information:Aul2Box Color: CS Otsu/Kittler自動閾値・4核誤差拡散・RGBA個別閾値/TRUNC/TOZERO・ディザグラデ v4.3
 --label:Aul2Box\色調補正
@@ -5396,7 +5392,6 @@ if not done_nat then
         px_sc, 0.0, 0.0, 0.0
     }, "copy", "dot")
 end
-
 @ハレーション
 --information:Aul2Box Color: デュアル層物理フィルムハレーション v3.0
 --label:Aul2Box\色調補正
@@ -5565,7 +5560,6 @@ local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 _ablast(obj,"halation_local_ps", "object", "object", {
     w, h, th, kn, hi, ri, ro, tm, rw, gw, lin and 1.0 or 0.0, 0.0
 }, "copy", "clamp")
-
 @階調カーブ
 --information:Aul2Box Color: 5点単調スプライン曲線・調色パネル連動・画像曲線・拡張対比・数値ガンマ・メタル反転・放物ネオン v4.1
 --label:Aul2Box\色調補正
@@ -6371,7 +6365,6 @@ for i = 1, 64 do
     cb[#cb + 1] = lut[i]
 end
 _ablast(obj,"ps_tone_curve_suite", "object", { "object", ref_buf }, cb, "copy", "clamp")
-
 @色域ミキサ
 --information:Aul2Box Color: 3x4 RGB行列・6軸白黒・特定色域変換・CH入替・帯域閾値・基準色変換・ビット循環 v4.2
 --label:Aul2Box\色調補正
@@ -6489,7 +6482,7 @@ _ablast(obj,"ps_tone_curve_suite", "object", { "object", ref_buf }, cb, "copy", 
 --hide@cm_rfof:cm_mode~=5
 --group@grp_bs:ビット循環,true
 --hide@grp_bs:cm_mode~=6
---select@bs_type:方式=0,CH別8bit=0,24bit連結=1
+--select@bs_type:ビット方式=0,CH別8bit=0,24bit連結=1
 --hide@bs_type:cm_mode~=6
 --track@bs_r:赤シフト,-7,7,1,1
 --hide@bs_r:cm_mode~=6
@@ -6809,7 +6802,6 @@ _ablast(obj,"ps_color_domain_mixer", "object", "object", {
     safe_int(cm_chr, 0, 12, 2), safe_int(cm_chg, 0, 12, 1),
     safe_int(cm_chb, 0, 12, 0), safe_int(cm_cha, 0, 12, 3)
 }, "copy", "dot")
-
 @自動補正
 --information:Aul2Box Color: CS 256階調CDF均等化・空間マスク明暗復元・照明均一化・3種粒状化 v4.1
 --label:Aul2Box\色調補正
@@ -7510,7 +7502,6 @@ else
         0.0, 0.0
     }, "copy", "dot")
 end
-
 @環境馴染み
 --information:Aul2Box Color: 背景フレーム自動色馴染み・Oklab環境同化 & 自動逆光ライトラップ v4.0
 --label:Aul2Box\色調補正

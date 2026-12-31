@@ -1221,7 +1221,6 @@ else
         mr, mg, mb, str_m, keep_l, hue_r, inv_l, 0.0
     }, "copy", "clamp")
 end
-
 @油絵筆致
 --hidemenu
 --information:Aul2Box Stylize: 異方性Kuwahara油絵・解析カケアミ・3D GGX点描 v3.0
@@ -1866,7 +1865,6 @@ else
         0.0, 0.0, 0.0
     }, "copy", "clamp")
 end
-
 @線画スケッチ
 --hidemenu
 --information:Aul2Box Stylize: DoG/Scharr線画・DomainTransform鉛筆・ドライブラシ v3.0
@@ -2486,7 +2484,6 @@ else
         safe_int(dry_seed, 0, 9999, 1)
     }, "copy", "clamp")
 end
-
 @ピクセル整列
 --hidemenu
 --information:Aul2Box Stylize: Oklab高速ピクセル整列・結晶モザイク・蜂の巣ベベル v3.0
@@ -2966,7 +2963,6 @@ else
         0.0
     }, "copy", "clamp")
 end
-
 @デジタル崩壊
 --hidemenu
 --information:Aul2Box Stylize: PCGグリッチ・走査線Modulator・CrushJPG DCT劣化 v3.0
@@ -3937,7 +3933,6 @@ else
         w, h, inten, sc, fb, safe_num(dig_quality, 1.0, 100.0, 15.0), sd, shp
     }, "copy", "clamp")
 end
-
 @VHSテープ
 --hidemenu
 --information:Aul2Box Stylize: 物理NTSC YIQ VHSアナログ劣化 & LED/CRTドット低解像度 & カラー砂嵐 v3.1
@@ -4465,7 +4460,6 @@ else
         0.0, 0.0, 0.0
     }, "copy", "clamp")
 end
-
 @クラフト加工
 --hidemenu
 --information:Aul2Box Stylize: エンボス・水彩滲み・切り絵・擦り硝子・セル調 v3.0
@@ -4716,7 +4710,6 @@ _ablast(obj,"npr_craft_gallery", "object", "object", {
     cr, cg, cb,
     safe_int(cr_seed, 0, 9999, 1)
 }, "copy", "clamp")
-
 @ペン版画調
 --hidemenu
 --information:Aul2Box Stylize: GPU 5種版画・スケッチ群 (ペン画・ノート紙・木炭画・石膏塗・8方向ラフ画線) v4.0
@@ -5113,7 +5106,6 @@ _ablast(obj,"ps_pen_print_5", "object", { "object", aux_buf }, {
     dr, dg, db, 0.0,
     lr, lg, lb, 0.0
 }, "copy", "clamp")
-
 @引き延ばし
 --information:Aul2Box Stylize: 3帯中央伸縮・手動/自動方向ピクセル引伸し・端クランプ引伸し v4.0
 --label:Aul2Box\スタイル
@@ -5397,7 +5389,6 @@ if expand then
     obj.cy = obj.cy + (top - bottom) * 0.5
 end
 if _abgpu and _abgpu.render and _abgpu.render.present then _abgpu.render.present(obj) end
-
 @等高線
 --information:Aul2Box Stylize: 勾配正規化アンチエイリアス等高線・段彩地形図・3D Z積層テラス v4.0
 --label:Aul2Box\スタイル
@@ -5659,7 +5650,6 @@ else
         h, hsv_rad, mos_px, 0.0
     }, "copy", "clamp")
 end
-
 @質感トゥーン
 --hidemenu
 --information:Aul2Box Stylize: 網点＆漫画トゥーン (漫画スクリーントーン・CMYK/RGB/特色/新聞印刷網点・単色ハーフトーン・文字網点・透過図形置換) v4.2
@@ -5837,7 +5827,7 @@ end
 --hide@ht_rep_fig:tt_mode~=4
 --track@ht_rep_rot:図形回転,-360,360,0,0.5
 --hide@ht_rep_rot:tt_mode<3
---check@ht_keep_col:元色保持,0
+--check@ht_keep_col:網点元色保持,0
 --hide@ht_keep_col:tt_mode<3
 --check@ht_inv:明暗α反転,0
 --hide@ht_inv:tt_mode<3
@@ -6717,7 +6707,6 @@ else
         obj.copybuffer("object", "tempbuffer")
     end
 end
-
 @低ポリ幾何
 --information:Aul2Box Stylize: ドロネー低ポリ三角分割・段差タイルモザイク・多軸色ずれ詳細・多段再標本モザイク・エンボスタイル v4.1
 --label:Aul2Box\スタイル
@@ -7584,7 +7573,6 @@ else
         0.0
     }, "copy", "clamp")
 end
-
 @信号グリッチ
 --information:Aul2Box 信号グリッチ
 --label:Aul2Box\スタイル
@@ -8432,7 +8420,6 @@ else
 end
     end)()
 end
-
 @アートスタイル
 --information:Aul2Box アートスタイル
 --label:Aul2Box\スタイル
@@ -9684,7 +9671,6 @@ else
 end
     end)(tt_mode,tt_bands,tt_pat,tt_count,tt_fit,tt_blend,tt_src1,tt_img1,tt_layer1,tt_src2,tt_img2,tt_layer2)
 end
-
 @前フレーム差
 --information:Aul2Box 前後フレーム動き差分抽出・動きグロー (PrevFrameDiff)
 --label:Aul2Box\スタイル

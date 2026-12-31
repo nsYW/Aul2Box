@@ -175,7 +175,6 @@ else
     }, "copy", "clamp")
 end
 obj.draw()
-
 @網点ディザ切
 --hidemenu
 --information:Aul2Box 網点ディザ切 (ハーフトーン網点・8x8 Bayer・Floyd-Steinberg誤差拡散ワイプ・輝度非均一ディゾルブ)
@@ -559,7 +558,6 @@ else
     }, "copy", "clamp")
 end
 obj.draw()
-
 @シャッター切
 --hidemenu
 --information:Aul2Box シャッター切 (機械式多羽根シャッター・アイリス開閉・斜めブラインド切替)
@@ -825,7 +823,6 @@ else
     }, "copy", "clamp")
 end
 obj.draw()
-
 @3D回転切替
 --hidemenu
 --information:Aul2Box 3D回転切替 (立方体・深度入替・円筒・N角柱回転・格子立方体反転・分割スライド・スリットロール2)
@@ -1343,7 +1340,6 @@ else
     }, "copy", "clamp")
 end
 obj.draw()
-
 @モザイク切替
 --hidemenu
 --information:Aul2Box モザイク切替 (モザイクT・グリッド矩形タイル・分割スライド・乱数ライン・山形帯)
@@ -1394,11 +1390,11 @@ obj.draw()
 --hide@grp_rln:sub_mode~=5
 --track@rln_count:分割数,2,300,40,1
 --hide@rln_count:sub_mode~=5
---check@rln_vert:縦分割,0
+--check@rln_vert:縦方向線,0
 --hide@rln_vert:sub_mode~=5
 --track@rln_jitter:幅乱数,0,80,40,1
 --hide@rln_jitter:sub_mode~=5
---track@rln_seed:乱数種,1,9999,123,1
+--track@rln_seed:線乱数種,1,9999,123,1
 --hide@rln_seed:sub_mode~=5
 
 --group@grp_chv:山形帯設定,true
@@ -1836,7 +1832,6 @@ else
     }, "copy", "clamp")
 end
 obj.draw()
-
 @波紋と閃光切
 --hidemenu
 --information:Aul2Box 波紋と閃光切 (有機リップル・ウィップパン・HDR閃光・水玉虹彩・多中心同心水波紋)
@@ -2582,7 +2577,6 @@ else
     }, "copy", "clamp")
 end
 obj.draw()
-
 @レンズスライド
 --hidemenu
 --information:Aul2Box レンズスライド（平行移動・高速パン・ズーム・回転・渦巻き・タイル・RGB分離）
@@ -2900,7 +2894,6 @@ _abpx(obj,"scn_lens_slide", "object", {a, b}, {
     offset, dx, dy, stretchScale
 }, "copy", "clamp")
 obj.draw()
-
 @複合トランジション
 --information:Aul2Box 複合トランジション
 --label:Aul2Box\切替演出

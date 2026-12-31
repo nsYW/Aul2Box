@@ -107,7 +107,7 @@
 --track@km_fd_ang:ブラー角,-360,360,0,0.1
 --hide@km_fd_ang:km_type~=6
 --hide@km_fd_ang:km_fd_fx~=0
---track@km_fd_zm:拡大差%,-100,1000,250,1
+--track@km_fd_zm:フェード拡大差%,-100,1000,250,1
 --hide@km_fd_zm:km_type~=6
 --hide@km_fd_zm:km_fd_fx~=1
 --color@km_fd_col:単色色,0x000000
@@ -283,7 +283,6 @@ return B.classic_entry(obj, {
     km_fd_fx = km_fd_fx, km_fd_fr = km_fd_fr, km_fd_pct = km_fd_pct, km_fd_str = km_fd_str,
     km_fd_ang = km_fd_ang, km_fd_zm = km_fd_zm, km_fd_col = km_fd_col,
 })
-
 @入場と分割
 --information:Aul2Box 入場と分割（進行度・時間差・往復・フェード）
 --label:Aul2Box\動き演出
@@ -1693,7 +1692,6 @@ return B.classic_entry(obj, {
     km_fd_fx = km_fd_fx, km_fd_fr = km_fd_fr, km_fd_pct = km_fd_pct, km_fd_str = km_fd_str,
     km_fd_ang = km_fd_ang, km_fd_zm = km_fd_zm, km_fd_col = km_fd_col,
 })
-
 @カード折紙
 --information:Aul2Box カード表裏・3Dカメラ表裏・折り畳み陰影・スライド切・Twitch・3Dページめくり・虹彩シャッター
 --label:Aul2Box\動き演出
@@ -2753,7 +2751,6 @@ else
         }, "copy", "clamp")
     end
 end
-
 @展開と立方
 --information:Aul2Box 直方体展開・ルービックキューブ・消失点空間(3点アンカー)・2画切替ツイスター
 --label:Aul2Box\動き演出
@@ -3446,7 +3443,6 @@ else
     end
     obj.copybuffer("object", "cache:aul2_tw_orig")
 end
-
 @複製配列
 --information:Aul2Box 複製配列 (直線/放射/格子/3D螺旋/伸縮/波形/3Dリピート/Z軸ループ/六角千鳥・明滅＆順次フェード)
 --label:Aul2Box\動き演出
@@ -3772,7 +3768,6 @@ for i = 1,n,10 do
 end
 table_sort(items, sort_desc_z)
 for i = 1, #items do obj.drawpoly(items[i].v, 4, items[i].a) end
-
 @枠と輪郭
 --information:Aul2Box 領域枠(8形状・背景)・GPU SDF輪郭・連結輪郭追跡(3D押出)・6辺枠棒アニメ
 --label:Aul2Box\動き演出
@@ -4790,7 +4785,6 @@ else
     if rvn >= 4 then obj.drawpoly(rib_v, 4, 1.0) end
     if vn >= 4 then obj.setoption("blend", "add"); obj.drawpoly(verts, 4, 1.0); obj.setoption("blend", "none") end
 end
-
 @塗りと焦げ
 --hidemenu
 --information:Aul2Box ジグザグ塗り・スプリット・注ぎT・オーラ放出・フィルム焦げ
@@ -5225,7 +5219,6 @@ require("aul2box").paint_motion(obj,
     cb_c1, cb_c2, cb_ox, cb_oy, cb_keep, cb_seed, cb_wave2,
     cb_wave2_col, cb_body_a, ease_mode, ease_id, ease_slot, ease_x1, ease_y1,
     ease_x2, ease_y2)
-
 @塗りと分割
 --information:Aul2Box ジグザグ塗り・スプリット・注ぎT・オーラ放出
 --label:Aul2Box\動き演出
@@ -5580,7 +5573,6 @@ B.paint_motion(obj,
     cb_c1, cb_c2, cb_ox, cb_oy, cb_keep, cb_seed, cb_wave2,
     cb_wave2_col, cb_body_a, ease_mode, ease_id, ease_slot, ease_x1, ease_y1,
     ease_x2, ease_y2)
-
 @硝子と斜影
 --information:Aul2Box 背景透過Aeroすり硝子・自画すり硝子・斜線ハッチ影・背景窓切抜(フレームバッファ切抜変換)
 --label:Aul2Box\動き演出
@@ -6045,7 +6037,6 @@ else
     local keep_sh = (keep_f > 0.5) and (full_frame and 2.0 or 1.0) or 0.0
     _ablast(obj,"ps_mot_aeroshad", "object", "object", { w, h, 1.0, math_max(sz, 3.0), math_max(10.0, math_min(90.0, soft_v + 26.0)), ang_r, ox, oy, glow_v, keep_sh, c1r, c1g, c1b, c2r, c2g, c2b }, "copy", "clamp")
 end
-
 @形状分割
 --information:Aul2Box 形状分割
 --label:Aul2Box\動き演出
@@ -6913,7 +6904,6 @@ end
 local ok_mo, err_mo = pcall(o.multiobject, n_pieces, run_child)
 restore_state()
 if not ok_mo then error(err_mo, 0) end
-
 @分割登場
 --hidemenu
 --information:Aul2Box 分割登場 (帯・正方形・3D回転・四角散開・明滅)
@@ -7003,7 +6993,6 @@ return B.split_entry(obj, {
     sp_dist = sp_dist, sp_rot = sp_rot, sp_ang = sp_ang, sp_scat = sp_scat,
     sp_z = sp_z, sp_asp = sp_asp, sp_fade = sp_fade, sp_seed = sp_seed,
 })
-
 @スライド切替
 --information:Aul2Box 多層時差カラー＆画像ワイプ切替 (直線帯/円多角/扇幕/斜め楔/棒滑走)
 --label:Aul2Box\動き演出
@@ -7422,7 +7411,6 @@ for si = 1, 8 do
 end
 
 _ablast(obj,"ps_mot_slidecut", "object", { "object", pat_buf }, cb, "copy", "clamp")
-
 @動的グリッド
 --information:Aul2Box 再帰2D BSPモンドリアン/弁当グリッド・1D伸縮フレックス自動配置
 --label:Aul2Box\動き演出
@@ -7870,7 +7858,6 @@ else
         }, 4, 1.0)
     end
 end
-
 @巻物と渦3D
 --information:Aul2Box 3Dアルキメデス螺旋巻物(360°角度)・両開き3D扉・3D渦漏斗・3Dブラインド(裏面画像対応)
 --label:Aul2Box\動き演出
@@ -8637,7 +8624,6 @@ else
     end
     if shaded then obj.copybuffer("object", "cache:aul2_sv_orig") end
 end
-
 @周回と軌道
 --information:Aul2Box 円移動・複数回転・CRランダム軌道・層間同期多層振動・9スライスパス変形・3D軌跡帯貼付
 --label:Aul2Box\動き演出
@@ -9502,7 +9488,6 @@ else
         obj.drawpoly(bv, 4, 1.0)
     end
 end
-
 @パズル組替
 --information:Aul2Box 15パズル＆10種格子組替・フラット図形バースト・多層幾何ダイヤ切替
 --label:Aul2Box\動き演出
@@ -10380,7 +10365,6 @@ else
     end
     _ablast(obj,"ps_mot_diamcut", "object", { "object", dst_buf }, cb_dc, "copy", "clamp")
 end
-
 @弾幕と追向
 --information:Aul2Box 放射壁反射弾幕・多波リング弾幕・BPM格子明滅・移動ベクトル自動進行方向向き
 --label:Aul2Box\動き演出
@@ -10863,7 +10847,6 @@ else
         obj.rx = safe_clamp(obj.rx, -1e5, 1e5, 0.0) - math_atan2(dz, math_sqrt(spd2)) * RAD2DEG
     end
 end
-
 @Trackingライン適用
 --information:Aul2Box Trackingライン適用 (Easy軌跡線・ライン上追従バス・異層レイヤ軌跡配置)
 --label:Aul2Box\動き演出
@@ -11412,7 +11395,6 @@ else
         if drawn == 0 then obj.alpha = 0.0 end
     end
 end
-
 @時間置換
 --information:Aul2Box Time Displacement
 --label:Aul2Box\動き演出
@@ -11686,7 +11668,6 @@ end
 if obj.copybuffer(src,"object")==false then return end
 local ok,done=pcall(render)
 if not ok or not done then obj.copybuffer("object",src) end
-
 @残像遅延
 --information:Aul2Box 残像と個別遅延
 --label:Aul2Box\動き演出
@@ -12239,7 +12220,6 @@ end
 obj.setoption("blend", "none")
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
-
 @モジュレータバス
 --information:Aul2Box モジュレータバス (LFO・滑らかウィグル・音声包絡・イージング・バネ追従)
 --label:Aul2Box\動き演出

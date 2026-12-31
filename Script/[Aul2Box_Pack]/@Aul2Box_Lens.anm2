@@ -8,7 +8,7 @@
 --track@pp_stiff:剛性重み,10,300,100,1
 --check@pp_zsort:深度重畳,0
 --check@pp_inverse:旧版の逆変形,0
---hide@pp_inverse:pp_zsort~=0
+--hide@pp_inverse
 --track@pp_zsep:深度差,0,100,20,0.5
 --hide@pp_zsep:pp_zsort==0
 --check@pp_lock_edge:境界固定,0
@@ -886,7 +886,6 @@ end
 if ik_on and ik_guide then
     overlay_ik_guide_on_object(w, h)
 end
-
 @液化ブラシ
 --information:Aul2Box Liquify Brush
 --label:Aul2Box\変形
@@ -1055,7 +1054,6 @@ params[4],params[16]=count,1/count
 for k=17+4*count,400 do params[k]=0 end
 local edge=({"clamp","mirror","clip"})[1+math.floor(num(lq_edge,0,2,0))]
 B.render.pixel(obj,"aul2_liquify_brush","object",{"object",map},params,"copy",edge)
-
 @レンズ歪み
 --information:Aul2Box Lens: Brown-Conrady・魚眼・光学補償・極座標・7波長色収差・ビネット v3.0
 --label:Aul2Box\変形
@@ -1541,7 +1539,6 @@ if extra_pass then
         safe_num(ca_focus, -100.0, 100.0, 0.0) * 0.01
     }, "copy", smp_str)
 end
-
 @四点透視
 --information:Aul2Box Lens: DLTホモグラフィ四点透視ピン補正・各辺伸縮 v3.1
 --label:Aul2Box\変形
@@ -1982,7 +1979,6 @@ _ablast(obj,"dlt_homography", "object", "object", {
     H[5], H[6], H[7], H[8],
     H[9], 0.0, 0.0, 0.0
 }, "copy", smp_str)
-
 @等角変形
 --information:Aul2Box Lens: 解析SampleGrad メビウス変換・Droste渦巻・ポアンカレ双曲円板 v3.1
 --label:Aul2Box\変形
@@ -2241,7 +2237,6 @@ else
         w, h, 2.0, 0.5, 0.5, pp, qq, zm, rt * DEG2RAD, px, py, 0.0, 0, 1, 0, 0
     }, "copy", "loop")
 end
-
 @タイル配置
 --information:Aul2Box Lens: AEモーションタイル & 4方向シームレスミラー v3.0
 --label:Aul2Box\変形
@@ -2435,7 +2430,6 @@ _ablast(obj,"motion_tile_hdr", "object", "cache:aul2_mt_src", {
     mcx, mcy, mtw, mth,
     mmir, mph, mhp, smp_i
 }, "copy", "clamp")
-
 @光学波紋
 --information:Aul2Box Lens: 猫目ボケ・慣性揺れ・UV変位(配置/適合/拡張)・硝子球(ベベル/光芒)・3D曲面散乱・幾何渦・乱流ワープ v3.5
 --label:Aul2Box\変形
@@ -2757,7 +2751,7 @@ _ablast(obj,"motion_tile_hdr", "object", "cache:aul2_mt_src", {
 --track@tw_scale:規模,0.1,12,1.6,0.05
 --hide@tw_scale:ow_mode~=10
 --hide@tw_scale:tw_mode>3
---track@tw_strength:強度,-200,200,32,0.5
+--track@tw_strength:乱流強度,-200,200,32,0.5
 --hide@tw_strength:ow_mode~=10
 --hide@tw_strength:tw_mode==1
 --hide@tw_strength:tw_mode==2
@@ -2768,7 +2762,7 @@ _ablast(obj,"motion_tile_hdr", "object", "cache:aul2_mt_src", {
 --track@tw_speed:速度,-4,4,0.8,0.02
 --hide@tw_speed:ow_mode~=10
 --hide@tw_speed:tw_mode==9
---track@tw_seed:シード,0,9999,101,1
+--track@tw_seed:乱流シード,0,9999,101,1
 --hide@tw_seed:ow_mode~=10
 --hide@tw_seed:tw_mode>3
 --group@grp_tw_n:乱流詳細,true
@@ -2778,7 +2772,7 @@ _ablast(obj,"motion_tile_hdr", "object", "cache:aul2_mt_src", {
 --hide@tw_sub:ow_mode~=10
 --hide@tw_sub:tw_mode>4
 --hide@tw_sub:tw_mode==0
---track@tw_oct:層数,1,7,4,1
+--track@tw_oct:乱流層数,1,7,4,1
 --hide@tw_oct:ow_mode~=10
 --hide@tw_oct:tw_mode>2
 --track@tw_wlv:重歪段,1,3,2,1
@@ -4175,7 +4169,6 @@ elseif om == 10 and B then
     end
 end
 
-
 @伸縮と変形
 --information:Aul2Box Lens: 各辺伸縮・回転万華鏡(GPU)・3D蝶羽ばたき・音多角形変形・360度方位ミラー(GPU) v3.2
 --label:Aul2Box\変形
@@ -4749,7 +4742,6 @@ else
         tr, tg, tb, orig_h, floor_m, 0.0
     }, "copy", "clamp")
 end
-
 @風揺れ布
 --information:Aul2Box Lens: 振り子風揺れ＋横反復・4辺固定3D Simplex-fBm旗なびき(法線照明)・格子揺らぎ(GPU) v3.2
 --label:Aul2Box\変形
@@ -5594,7 +5586,6 @@ if contrast>0 then
     _abpx(obj,"cloth_folds","object",{"object","tempbuffer"},{},"copy","clamp")
 end
 obj.drawpoly(verts,3,1.0)
-
 @画像モーフ
 --information:Aul2Box Lens: 双方向MLS2D画像モーフ・多角網3D変形・多角境界弾性ぷるん(GPU) v3.2
 --label:Aul2Box\変形
@@ -6669,7 +6660,6 @@ else
     for i = 1, 24 do cb[#cb + 1] = pv[i] end
     _ablast(obj,"ps_elastic_jiggle_hdr", "object", "object", cb, "copy", "clamp")
 end
-
 @輝度伸縮光
 --information:Aul2Box Lens: GPU HLSL 輝度駆動放射伸縮押出 ＋ 体積光の壁投影 (輝度マップ連動) v3.2
 --label:Aul2Box\変形
@@ -7012,7 +7002,6 @@ if not done then
         lr, lg, lb, 0.0
     }, "copy", "clamp")
 end
-
 @流体反応
 --information:Aul2Box Lens: 2D MacCormack Navier-Stokes 流体インク煙霧 & Gray-Scott 反応拡散フィルタ v3.3
 --label:Aul2Box\変形
@@ -7503,7 +7492,6 @@ if type(obj.pixelshader) == "function" then
 else
     obj.copybuffer("object", (vmode == 1) and vel_a or dye_a)
 end
-
 @ボーンIK
 --hidemenu
 --information:Aul2Box 2D/3Dボーンチェーン・FABRIK逆運動学追従
@@ -7780,7 +7768,6 @@ if role == 0 then
     obj.copybuffer("object", "tempbuffer")
     obj.setoption("drawtarget", "framebuffer")
 end
-
 @ワープ統合出力
 --information:Aul2Box 無損ワープ統合出力 (STMap/UV場チェーン蓄積・CR5/Lanczos3/EWA単発高画質リサンプル・MaskBus/FluidBus/TrackBus連動) v1.0
 --label:Aul2Box\変形
@@ -8460,7 +8447,6 @@ else
         }, "copy", "clamp")
     end
 end
-
 @流体力場バス
 --information:Aul2Box 流体・力場バス (Curl乱流/fBm風/渦巻/放射/GfxCore 2D流体MacCormack を GPU+Lua統一バス Slot 1〜8 へ配信) v1.0
 --label:Aul2Box\変形

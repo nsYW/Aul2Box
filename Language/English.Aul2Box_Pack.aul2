@@ -494,6 +494,21 @@ S字=S curve
 なし=None
 マスク強度=Mask Opacity
 マスク反転=Invert Mask
+3D絞り形=3D Aperture Shape
+チルト絞り形=Tilt Aperture Shape
+マップ絞り形=Map Aperture Shape
+3D玉強調=3D Bokeh Boost
+マップ玉強調=Map Bokeh Boost
+チルト口径食=Tilt Cat's Eye
+チルト色収差=Tilt Chromatic Fringe
+マップ絞りF値=Map F-Stop
+帯域合焦幅=Band Focus Width
+マップ合焦幅=Map Focus Width
+マップ手前倍率=Map Near Multiplier
+マップ霧色強=Map Fog Strength
+マップ奥フォグ=Map Far Fog Color
+マップ手前色=Map Near Fog Color
+マップ最大ボケ=Map Max Bokeh
 
 [Tips.レンズボケ@Aul2Box_Blur]
 effect.name=Unified optical blur engine combining Gaussian blur, polygonal thin-lens bokeh, 3D camera DOF, tilt-shift, depth map, custom kernel, and map-driven Compound Blur.
@@ -565,6 +580,21 @@ DOF強=Adjusts DOF Bokeh for Lens Bokeh (range: 0 to 4, default: 1.2).
 焦点値=Map value (%) that remains sharp: 0% keeps black sharp and blurs white; 50% keeps mid-gray sharp and blurs both near and far.
 マップ反転=Inverts the map values to swap sharp and blurred regions.
 境界にじみ防止=Rejects taps from sharper foreground pixels so crisp edges do not bleed halos into blurred regions.
+3D絞り形=Select Iris Shape for Lens Bokeh: Circle / Pentagon / Hexagon / Heptagon / Octagon / Nonagon.
+チルト絞り形=Select Iris Shape for Lens Bokeh: Circle / Pentagon / Hexagon / Heptagon / Octagon / Nonagon.
+マップ絞り形=Select Iris Shape for Lens Bokeh: Circle / Pentagon / Hexagon / Heptagon / Octagon / Nonagon.
+3D玉強調=Boosts bright highlight specular energy inside circular/polygonal bokeh discs (range: 0 to 5, default: 1.5).
+マップ玉強調=Boosts bright highlight specular energy inside circular/polygonal bokeh discs (range: 0 to 5, default: 1.5).
+チルト口径食=Optical cat's-eye vignetting clipping peripheral bokeh highlights into lemon shapes (range: 0 to 100, default: 0).
+チルト色収差=Longitudinal chromatic aberration fringing along out-of-focus bokeh edges (range: 0 to 100, default: 0).
+マップ絞りF値=Virtual lens aperture f-number; lower f-stops yield shallower depth of field and stronger blur (range: 1.0 to 22.0, default: 2.8).
+帯域合焦幅=Adjusts Focus Band for Lens Bokeh (range: 1 to 100, default: 22).
+マップ合焦幅=Adjusts Focus Band for Lens Bokeh (range: 1 to 100, default: 22).
+マップ手前倍率=Adjusts Near Mult for Lens Bokeh (range: 0 to 400, default: 100).
+マップ霧色強=Adjusts Fog Amt for Lens Bokeh (range: 0 to 100, default: 0).
+マップ奥フォグ=Sets the Far Fog used by Lens Bokeh.
+マップ手前色=Sets the Near Fog used by Lens Bokeh.
+マップ最大ボケ=Adjusts Max Bokeh for Lens Bokeh (range: 1 to 80, default: 18).
 
 [動感ブラー@Aul2Box_Blur]
 音声同期ブラー=Audio-driven directional blur
@@ -1933,6 +1963,7 @@ LUT画像のレイヤー=Layer number
 色点の両端固定=Lock end stops
 色位置シフト%=Gradient shift %
 配色点座標=Gradient handles
+配色反転=Invert Colormap
 
 [Tips.グラデ地図@Aul2Box_Color]
 配色の送信先（0で無効）=Store this gradient output directly in a shared image slot. Use the horizontal gradient for a lookup image.
@@ -2017,6 +2048,7 @@ LUT画像のレイヤー=Use the raw layer at the current frame, before added ef
 色点の両端固定=Keep the first and last stops on the edges.
 色位置シフト%=Cycle the gradient. 100 shifts by one full turn.
 配色点座標=Store the position and opacity of each stop.
+配色反転=Toggles Invert on or off for Gradient Map.
 
 [3DLUT@Aul2Box_Color]
 3DLUT@Aul2Box_Color=3D LUT & Match
@@ -2607,6 +2639,7 @@ CH別8bit=Per-CH 8-Bit
 緑シフト=Green Shift
 青シフト=Blue Shift
 24bitシフト=24-Bit Shift
+ビット方式=Bit Shift Mode
 
 [Tips.色域ミキサ@Aul2Box_Color]
 effect.name=Color gamut mixer with 3x4 RGB matrix, 6-axis B&W, selective hue remap, channel swap, range key, and reference tint.
@@ -2664,6 +2697,7 @@ effect.name=Color gamut mixer with 3x4 RGB matrix, 6-axis B&W, selective hue rem
 緑シフト=Adjusts Green Shift for Channel & Hue (range: -7 to 7, default: 2).
 青シフト=Adjusts Blue Shift for Channel & Hue (range: -7 to 7, default: 3).
 24bitシフト=Adjusts 24-Bit Shift for Channel & Hue (range: -23 to 23, default: 4).
+ビット方式=Select Mode for Channel & Hue: RGB Matrix / 6-Axis B&W / Hue Remap / Chan Swap / Band Key / Ref Remap.
 
 [自動補正@Aul2Box_Color]
 自動補正@Aul2Box_Color=Auto Tone/Grain
@@ -3229,6 +3263,7 @@ effect.name=Switches between stepped posterized frame holding and real-time Audi
 時間と進行度=Clock and progress
 時間だけ=Internal clock only
 進行度だけ=Progress only
+球体重力=Sphere Gravity
 
 [Tips.ガラス破砕@Aul2Box_Fracture]
 effect.name=Unifies Voronoi radial physics shattering and impact-centered cracked glass refraction with specular bevels.
@@ -3283,6 +3318,7 @@ effect.name=Unifies Voronoi radial physics shattering and impact-centered cracke
 緩急Y2=X sets time. Y sets progress and may overshoot the 0–1 range.
 曲線プリセット=Numbers match the existing preset IDs. Preview in the Bézier curve editor.
 緩急の対象=Choose clock only for an already eased progress track. Choose progress only to keep the clock at normal speed. Both is the legacy default.
+球体重力=Adjusts Gravity for Glass Shatter (range: -2000 to 2000, default: 680).
 
 [斬撃カット@Aul2Box_Fracture]
 斬撃カット@Aul2Box_Fracture=Slash Cut
@@ -9099,6 +9135,9 @@ EWA=EWA Filter
 波面の線幅=Wave stroke width
 UV保存槽（0で名前）=UV slot (0 uses name)
 変位源だけに後続効果=Apply following effects to displacement only
+乱流強度=Turbulence Strength
+乱流層数=Turbulence Octaves
+乱流シード=Turbulence Seed
 
 [Tips.光学波紋@Aul2Box_Lens]
 effect.name=Unifies pinch, wobble, ripple, curve, scroll, optical camo, refractive glass sphere, cat-eye bokeh, inertial shake, UV displace, and 9-mode Turbulence Warp (Curl/Simplex/Worley/Gabor/Liquify/MLS/POM/Page Curl).
@@ -9230,6 +9269,9 @@ SDF障害=Toggles SDF Obstacle on or off for Optics & Ripple.
 波面の線幅=Wave stroke width
 UV保存槽（0で名前）=UV slot (0 uses name)
 変位源だけに後続効果=Apply following effects to displacement only
+乱流強度=Adjusts Strength for Optics & Ripple (range: -200 to 200, default: 60).
+乱流層数=Adjusts Layers for Optics & Ripple (range: 1 to 5, default: 3).
+乱流シード=Adjusts Seed for Optics & Ripple (range: 0 to 9999, default: 42).
 
 [伸縮と変形@Aul2Box_Lens]
 伸縮と変形@Aul2Box_Lens=Stretch & Kaleid
@@ -10994,6 +11036,10 @@ Track 13=Track 13
 Track 14=Track 14
 Track 15=Track 15
 Track 16=Track 16
+PBR光源X=PBR Light X
+PBR光源Y=PBR Light Y
+PBRアンカー=PBR Light Anchor
+PBR_AgX調=PBR AgX Tone
 
 [Tips.光学フレア@Aul2Box_Light]
 effect.name=Unified lighting stack combining HDR optical lens flare, anamorphic streaks, prism halo, 2.5D normal PBR relighting (with GTAO, SSR, god rays & caustics), and glow/planar mirror relighting.
@@ -11116,10 +11162,14 @@ SSR反射=Toggles SSR Reflect on or off for Optical Flare.
 横光条の本数=Multiple streaks are evenly spaced by angle.
 光芒の色=Color of the halo, rays and streaks.
 追尾バス槽(TrackBus)=Links the flare light source to a live TrackBus slot (1-16), snapping/adding tracked coordinates (0 = off with zero overhead).
+PBR光源X=Adjusts Light X for Optical Flare (range: -2000 to 2000, default: -180).
+PBR光源Y=Adjusts Light Y for Optical Flare (range: -2000 to 2000, default: -110).
+PBRアンカー=Enables draggable interactive anchor handles on the preview canvas.
+PBR_AgX調=Toggles AgX Tone on or off for Optical Flare.
 
 [3D光源@Aul2Box_Light]
 向け先レイヤー（0で槽）=Aim at layer (0 uses slot)
-3D光源@Aul2Box_Light=3D Light Bus
+3D光源@Aul2Box_Light=3D Light Source (Layer)
 光源種=Light Type
 点光源=Point Light
 平行光=Directional
@@ -11536,6 +11586,11 @@ effect.name=Saves the current layer's luma, RGB channel, or alpha into zero-copy
 49 Bézier In=49 Gradual start
 50 Bézier Out=50 Gradual stop
 後の多角形に頂点を追加=Append vertices to next polygon
+透過ランダム化=Alpha Randomize
+透過乱数種=Alpha Seed
+透過シフトX=Alpha Shift X
+透過シフトY=Alpha Shift Y
+透過段ずれ=Alpha Row Offset
 
 [Tips.ハーフトーン抜@Aul2Box_Mask]
 effect.name=Unifies analytic 8-shape halftone alpha cutout, polygonal mosaic tile reveal masks, and 3-to-16 vertex polygonal region FX (10 modes including mosaic, blur, cut-move, and 3D extrude).
@@ -11617,6 +11672,11 @@ effect.name=Unifies analytic 8-shape halftone alpha cutout, polygonal mosaic til
 多角形マップ画像のレイヤー=Use the raw layer at the current frame, before added effects. Layers start at 1. Self-references are ignored.
 曲線プリセット=Numbers match the existing preset IDs. Preview in the Bézier curve editor.
 後の多角形に頂点を追加=Append vertices to next polygon
+透過ランダム化=Mixes per-cell randomization into any driver or reveal order mode (0-100%).
+透過乱数種=Random seed used when Randomize > 0%, Random mode, or Dual Grid is active.
+透過シフトX=Shifts pattern phase horizontally (-100 to 100%).
+透過シフトY=Shifts pattern phase vertically (-100 to 100%).
+透過段ずれ=Brick-stagger row offset (0 to 100%).
 
 [図形マスク@Aul2Box_Mask]
 図形マスク@Aul2Box_Mask=Shape Mask
@@ -13616,6 +13676,7 @@ TV開閉=TV On/Off
 タイル移動XYZ=Tile offset XYZ
 タイル回転XYZ=Tile rotation XYZ
 タイル縦横比=Tile aspect ratio
+フェード拡大差%=Fade Zoom Delta %
 
 [Tips.定番登場@Aul2Box_Motion]
 effect.name=5 staple motion-graphics intro/outro animations: CRT TV on/off, elastic pop, stretch reveal, split slide, and stepped motion.
@@ -13662,6 +13723,7 @@ effect.name=5 staple motion-graphics intro/outro animations: CRT TV on/off, elas
 タイル回転Y=Starting rotation in degrees around each tile’s local Y axis.
 タイル移動Z=Extra starting offset on the Z axis in pixels.
 タイル縦横比=At the start, positive values reduce width and negative values reduce height.
+フェード拡大差%=Adjusts Scale Diff % for Classic Intro (range: -100 to 800, default: 50).
 
 [カード折紙@Aul2Box_Motion]
 カード折紙@Aul2Box_Motion=Card & Origami
@@ -22363,6 +22425,7 @@ Y網角度=Y Dot Angle
 トーン4レイヤー=Region 4 layer
 トーン回転=Texture rotation
 CMY3版=CMY (three plates)
+網点元色保持=Halftone Keep Color
 
 [Tips.質感トゥーン@Aul2Box_Stylize]
 effect.name=Unifies manga screentone cel-shading with ink outlines, multi-plate CMYK/RGB/spot-color/newsprint print halftones, and monochrome dot/line halftone screens.
@@ -22436,6 +22499,7 @@ Y網角度=Adjusts Y Dot Angle for Halftone Toon (range: -180 to 180, default: 0
 トーン4画像=Select Manga textures. Assign up to four images or layers, darkest to lightest. Tile or fit the frame. Transparent areas stay clear.
 トーン4レイヤー=Use the raw layer at the current frame, before added effects. Layers start at 1. Self-references are ignored.
 トーン回転=Select Manga textures. Assign up to four images or layers, darkest to lightest. Tile or fit the frame. Transparent areas stay clear.
+網点元色保持=Use source colors for character and shape halftones. Turn off to use Ink Color.
 
 [低ポリ幾何@Aul2Box_Stylize]
 低ポリ幾何@Aul2Box_Stylize=Low-Poly & Tile
@@ -22821,6 +22885,9 @@ XY交互=XY Alternate
 統一右=All Right
 統一左=All Left
 拡大連動=Link Scale
+拡張同時終了=Ext Sync End
+移動フェード有効=Trail Fade Enable
+片軸フェード有効=Axis Fade Enable
 
 [Tips.TA定番演出@Aul2Box_Text]
 effect.name=All-in-one text animator uniting 27 classic kinetic presets (including 2nd-order spring custom ease & typewriter), 10 extended FX (split, yin-yang, jelly, chain, trail, line reveal), and 6 free/arc layouts.
@@ -22977,6 +23044,9 @@ XY交互=Toggles XY Alternate on or off for Classic Text FX.
 順初回転=Grouped Seq Init Rot parameters for Classic Text FX.
 スクロ方向=Select Scroll Dir for Classic Text FX: Alternate / All Right / All Left.
 拡大連動=Toggles Link Scale on or off for Classic Text FX.
+拡張同時終了=Toggles Sync End on or off for Classic Text FX.
+移動フェード有効=Toggles Enable Fade on or off for Classic Text FX.
+片軸フェード有効=Toggles Enable Fade on or off for Classic Text FX.
 
 [文字グリッチ@Aul2Box_Text]
 Shift JIS変換=Shift JIS decoder
@@ -24921,6 +24991,8 @@ X反転=Flip X
 48 Critical damping=48 Settle without overshoot
 49 Bézier In=49 Gradual start
 50 Bézier Out=50 Gradual stop
+縦方向線=Vertical Lines
+線乱数種=Line Seed
 
 [Tips.モザイク切替@Aul2Box_Transition]
 effect.name=Scene transition uniting pixel-block mosaic ramps, sequenced flipping tile grids, and staggered split slides.
@@ -24959,6 +25031,8 @@ effect.name=Scene transition uniting pixel-block mosaic ramps, sequenced flippin
 緩急X2=X sets time. Y sets progress and may overshoot the 0–1 range.
 緩急Y2=X sets time. Y sets progress and may overshoot the 0–1 range.
 曲線プリセット=Numbers match the existing preset IDs. Preview in the Bézier curve editor.
+縦方向線=Adjusts Div Y for Mosaic Trans (range: 2 to 64, default: 8).
+線乱数種=Adjusts Random Seed for Mosaic Trans (range: 1 to 9999, default: 77).
 
 [波紋と閃光切@Aul2Box_Transition]
 波紋と閃光切@Aul2Box_Transition=Ripple & Whip
@@ -33920,7 +33994,7 @@ UI基本図形@Aul2Box_GFX=UI Primitives
 光刃@Aul2Box_Light=Energy Stroke
 プラズマ弧@Aul2Box_Light=Plasma Arc
 光学フレア@Aul2Box_Light=Optical Flare
-3D光源@Aul2Box_Light=3D Light Bus
+3D光源@Aul2Box_Light=3D Light Source (Layer)
 3D材質光@Aul2Box_Light=3D Material Lit
 輝度マップ保存@Aul2Box_Mask=Save Luma Map
 ハーフトーン抜@Aul2Box_Mask=Halftone Mask
@@ -34055,7 +34129,7 @@ Aul2Box\マスク=Aul2Box\Mask
 流体力場バス@Aul2Box_Lens=Field & Fluid Bus
 トラッキングバス@Aul2Box_LayerBus=TrackBus Publisher
 モジュレータバス@Aul2Box_Motion=Modulator Bus
-3D空間光源@Aul2Box_GFX=3D Spatial Light
+3D空間光源@Aul2Box_GFX=3D Spatial Light (Object)
 
 [旧画像処理@Aul2Box_Classic]
 MeanShift=Mean Shift
@@ -34650,7 +34724,7 @@ LFO波形種=Waveform shape used in LFO mode.
 出力反転=Inverts the normalized [0, 1] and bipolar [-1, +1] outputs.
 HUDメーター表示=Overlays a live HUD meter bar and bipolar needle preview at the top-left corner.
 [3D空間光源@Aul2Box_GFX]
-3D空間光源@Aul2Box_GFX=3D Spatial Light
+3D空間光源@Aul2Box_GFX=3D Spatial Light (Object)
 光源スロット=Light Slot
 光源種=Light Type
 点光源=Point Light

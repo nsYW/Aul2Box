@@ -679,7 +679,6 @@ if role == 1 then
     obj.copybuffer("object", "tempbuffer")
     obj.setoption("drawtarget", "framebuffer")
 end
-
 @点群変形
 --information:Aul2Box 粒子モーフィング (画像・立体形状・登録点群)
 --label:Aul2Box\取色点群
@@ -1368,7 +1367,6 @@ elseif vn >= 3 then
 end
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
-
 @3D点群
 --information:Aul2Box 3D頂点点群・ModelMorph・Pushapart・多灯受光面・星座k-NN線 (GEN-VERTEX)
 --label:Aul2Box\取色点群
@@ -2665,7 +2663,6 @@ obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
 end
 return render()
-
 @モザイク画
 --information:Aul2Box プロシージャル・写真フォルダ照合・Perlin多重モザイクアート
 --label:Aul2Box\取色点群
@@ -3182,7 +3179,6 @@ if raw_type(obj.pixelshader) == "function" then
     }, "copy", "clamp")
 end
 
-
 @Draw(Mein)
 --hidemenu
 --information:Aul2Box GetColor | Draw(Mein)
@@ -3208,7 +3204,6 @@ end
 if ok and B.getcolor then B.getcolor.collect(obj,"main",{size=gc_m_size,sx=gc_m_sx,sy=gc_m_sy,form=gc_m_form,
     cols=gc_m_cols,rows=gc_m_rows,figure=gc_m_figure,binary=gc_m_binary,
     pad=gc_m_pad}) end
-
 @DrawLine
 --hidemenu
 --information:Aul2Box GetColor | DrawLine
@@ -3244,7 +3239,6 @@ end
 if ok and B.getcolor then B.getcolor.collect(obj,"line",{width=gc_l_width,dist=gc_l_dist,opacity=gc_l_opacity,progress=gc_l_progress,
     mode=gc_l_mode,fade=gc_l_fade,gradient=gc_l_gradient,limit=gc_l_limit,
     shuffle=gc_l_shuffle,radius=gc_l_radius,network=gc_l_network,fit=gc_fit}) end
-
 @DrawPolygon
 --hidemenu
 --information:Aul2Box GetColor | DrawPolygon
@@ -3289,7 +3283,6 @@ if ok and B.getcolor then B.getcolor.collect(obj,"poly",{opacity=gc_p_opacity,di
     amount=gc_p_amount,rough=gc_p_rough,angle=gc_p_angle,tri=gc_p_tri,
     texture=gc_p_texture,dist=gc_p_dist,fade=gc_p_fade,random=gc_p_random,
     seed=gc_p_seed,fit=gc_p_fit}) end
-
 @画素3D展開
 --information:Aul2Box 画素3D展開 (ボクセル展開・3D破片散乱・レトロ2.5D立体・多層立体押出・旧GetColor互換)
 --label:Aul2Box\取色点群
@@ -3804,7 +3797,7 @@ if ok and B.getcolor then B.getcolor.collect(obj,"poly",{opacity=gc_p_opacity,di
 --track@sh_cell:破片幅,6,96,20,1
 --hide@sh_cell:p3_preset~=1
 --check@sh_legacy:旧版の分割制限,0
---hide@sh_legacy:p3_preset~=1
+--hide@sh_legacy
 --track@sh_force:爆風力,0,1500,180,1
 --hide@sh_force:p3_preset~=1
 --track@sh_grav:重力,-800,800,90,1

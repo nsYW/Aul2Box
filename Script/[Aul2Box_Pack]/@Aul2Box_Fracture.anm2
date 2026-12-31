@@ -53,7 +53,7 @@
 --hide@sh_sph_delay:gl_mode~=2
 --track@sh_sph_vr:円周速度,-1000,1000,140,1
 --hide@sh_sph_vr:gl_mode~=2
---track@sh_sph_grav:重力,-2000,2000,520,1
+--track@sh_sph_grav:球体重力,-2000,2000,520,1
 --hide@sh_sph_grav:gl_mode~=2
 --track@sh_sph_spin:破片回転,0,1000,260,1
 --hide@sh_sph_spin:gl_mode~=2
@@ -750,7 +750,6 @@ end
 if vn >= 3 then
     obj.drawpoly(verts, 3, (sh_fade ~= 0) and (1.0 - prog * prog) or 1.0)
 end
-
 @斬撃カット
 --hidemenu
 --information:Aul2Box 斬撃カット (一刀両断・平行・放射・乱角・同心円輪・多軸乱格子・3D厚み＆縁リム光)
@@ -1439,7 +1438,6 @@ for i = 1, pn do
 end
 if svn >= 4 then obj.drawpoly(side_v, 4, 1.0) end
 if fvn >= 3 then obj.drawpoly(front_v, 3, 1.0) end
-
 @ジグソー
 --hidemenu
 --information:Aul2Box 高精細ジグソー破砕 (4段ベジェ曲線タブ・面取溝・3D紙厚・方向時差飛散)
@@ -2012,7 +2010,6 @@ if (svn >= 4 or bvn >= 3) and has_ps and raw_type(obj.copybuffer) == "function" 
     obj.copybuffer("object", "cache:aul2_jig_front")
 end
 if vn >= 3 then obj.drawpoly(front_verts, 3, 1.0) end
-
 @ドミノ倒壊
 --hidemenu
 --information:Aul2Box ドミノ倒壊 (直線/放射/格子配置・停止区間・3軸飛散回転・6面3Dブロック厚み押出)
@@ -2339,7 +2336,6 @@ end
 
 if svn >= 4 then obj.drawpoly(side_v, 4, 1.0) end
 if tvn >= 3 then obj.drawpoly(tex_v, 3, 1.0) end
-
 @燃焼と溶解
 --information:Aul2Box 燃焼と溶解 (黒体放射HDR燃焼＋流体ドリップ溶解＋連通領域自動分割)
 --label:Aul2Box\破壊分割
@@ -3068,7 +3064,6 @@ else
     end
     _G._AUL2_PIX_PIN = nil
 end
-
 @破片と崩壊
 --information:Aul2Box 破片と崩壊
 --label:Aul2Box\破壊分割

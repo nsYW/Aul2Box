@@ -185,7 +185,7 @@
 --hide@tx_ord:tx_mode==5
 --hide@tx_ord:tx_mode==6
 --hide@tx_ord:tx_mode==7
---check@tx_sync:同時終了,0
+--check@tx_sync:拡張同時終了,0
 --hide@tx_sync:ta_cat~=1
 --hide@tx_sync:tx_mode==5
 --hide@tx_sync:tx_mode==6
@@ -333,7 +333,7 @@
 --track@tx_cu_pw:曲線べき,0.5,5,2.0,0.1
 --hide@tx_cu_pw:ta_cat~=1
 --hide@tx_cu_pw:tx_mode~=7
---check@tx_cu_fade:フェード有効,1
+--check@tx_cu_fade:移動フェード有効,1
 --hide@tx_cu_fade:ta_cat~=1
 --hide@tx_cu_fade:tx_mode~=7
 --group@grp_tx8:行演出設定,true
@@ -377,7 +377,7 @@
 --track@tx_ax_ang:飛来角度,-360,360,0,0.1
 --hide@tx_ax_ang:ta_cat~=1
 --hide@tx_ax_ang:tx_mode~=9
---check@tx_ax_fade:フェード有効,1
+--check@tx_ax_fade:片軸フェード有効,1
 --hide@tx_ax_fade:ta_cat~=1
 --hide@tx_ax_fade:tx_mode~=9
 --group@grp_fl_com:配置基本,true
@@ -775,7 +775,6 @@ return B.text_anim(obj, {
     fl_vc = fl_vc, fl_gsc = fl_gsc, fl_isc = fl_isc, fl_irz = fl_irz,
     fl_rad = fl_rad, fl_span = fl_span, fl_ang0 = fl_ang0, fl_tan = fl_tan,
 })
-
 @文字アニメーション
 --information:Aul2Box 文字アニメーション（登場・配置・93影響場・ビート・グリッチ）
 --label:Aul2Box\文字演出
@@ -2091,7 +2090,6 @@ if tf_enable ~= 0 and ta_cat <= 3 then
         fl_prog = fl_prog, fl_del = fl_del, fl_ord = fl_ord, fl_seed = fl_seed,
     })
 end
-
 @文字グリッチ
 --information:Aul2Box 文字グリッチ・暗号復号・文字化け・変換風
 --label:Aul2Box\文字演出
@@ -2338,7 +2336,6 @@ return B.text_glitch(obj, {
     wave_w = wave_w, rgb_split = rgb_split, jitter = jitter, line_col = line_col,
     ta_seed = ta_seed,
 })
-
 @文字ビート
 --information:Aul2Box 文字ビート連動 (CQT音高解析＋二階バネ弾性＋発光フラッシュ)
 --label:Aul2Box\文字演出
@@ -2408,7 +2405,6 @@ local result = B.text_beat(obj, {
 })
 if B and B.render and B.render.present then B.render.present(obj) end
 return result
-
 @文字組版
 --information:Aul2Box 文字組版 (カラオケ掃引/エンドロール/自動背景枠/波・円・螺旋/字間整列)
 --label:Aul2Box\文字演出
@@ -3007,7 +3003,6 @@ else
     obj.ox = obj.ox + (col_i - col_center) * tx_k * e_u + (u0 - 0.5) * 2.0 * jitt * e_u
     obj.oy = obj.oy + (row_i - row_center) * ly_k * e_u + (u1 - 0.5) * 2.0 * jitt * e_u
 end
-
 @TA空間場
 --information:Aul2Box TA空間場 (3D空間場5種・文字別Oklab着色4種・空間＋着色1パス複合)
 --label:Aul2Box\文字演出
@@ -4393,7 +4388,6 @@ if (cat==1 or cat==2) and tc_mode==2 and (tc_info==1 or tc_info==true) and
     obj.setoption("drawtarget",target)
     if not ok then obj.copybuffer("object",saved); error(err) end
 end
-
 @切抜枠文字
 --information:Aul2Box 切抜枠文字 (脅迫切抜風・5種図形枠・吊り糸・折れ帯枠・帯ループ)
 --label:Aul2Box\文字演出
@@ -4824,7 +4818,6 @@ else
         }, "copy", "loop")
     end
 end
-
 @文字統合
 --information:Aul2Box 文字統合 (統合描画・中点連動・文字立方体・音ボクセル)
 --label:Aul2Box\文字演出

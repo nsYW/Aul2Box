@@ -46,7 +46,6 @@ if hide_src and hide_src ~= 0 then
         obj.alpha = 0
     end
 end
-
 @ハーフトーン抜
 --hidemenu
 --information:Aul2Box Mask: 統合ハーフトーン抜・多角モザイク抜・多角部分効果 (全方式ランダム化・Rikkyモザイクマスク完全上位・保存輝度t1) v4.2
@@ -131,13 +130,13 @@ end
 --track@pm_dir:進行方向角,-360,360,0,0.5
 --hide@pm_dir:hm_preset~=1
 --hide@pm_dir:pm_order~=0
---track@pm_brick:段ずれ,0,100,0,0.5
+--track@pm_brick:透過段ずれ,0,100,0,0.5
 --hide@pm_brick:hm_preset~=1
 --hide@pm_brick:pm_shape==1
 --hide@pm_brick:pm_shape==2
---track@pm_sx:シフトX,-100,100,0,0.5
+--track@pm_sx:透過シフトX,-100,100,0,0.5
 --hide@pm_sx:hm_preset~=1
---track@pm_sy:シフトY,-100,100,0,0.5
+--track@pm_sy:透過シフトY,-100,100,0,0.5
 --hide@pm_sy:hm_preset~=1
 --trackgroup@pm_sx,pm_sy:シフト位置
 --group@grp_pm_prog:ランダム・時差・輝度,true
@@ -146,10 +145,10 @@ end
 --hide@pm_stagger:hm_preset~=1
 --track@pm_soft:境界柔,0,100,0,0.2
 --hide@pm_soft:hm_preset~=1
---track@pm_rand:ランダム化,0,100,0,0.5
+--track@pm_rand:透過ランダム化,0,100,0,0.5
 --hide@pm_rand:hm_preset~=1
 --hide@pm_rand:pm_order==2
---track@pm_seed:乱数種,0,9999,1,1
+--track@pm_seed:透過乱数種,0,9999,1,1
 --hide@pm_seed:hm_preset~=1
 --track@pm_indv:個別ズレ,0,100,0,0.5
 --hide@pm_indv:hm_preset~=1
@@ -1771,7 +1770,6 @@ elseif preset == 2 then
 else
     run_halftone(w, h)
 end
-
 @図形マスク
 --hidemenu
 --information:Aul2Box Mask: 角丸(中抜き枠)・格子・モザイク・斜め帯・多角星・波形・動的ノイズ・保存輝度(位置/倍率/拡張/適用度)マスク v3.2
@@ -2173,7 +2171,6 @@ if not done then
         ring_w, nvx, nvy, nvt, mx, my, msc, mdil, mamt, 0.0, 0.0, 0.0
     }, "copy", "clamp")
 end
-
 @高度合成
 --information:Aul2Box Mask: HDR Oklab/Linear 48種高度ブレンド・透過バケツ塗り(BFS)・色抽出・市松透過・α加工 v3.4
 --label:Aul2Box\マスク合成
@@ -3021,7 +3018,6 @@ else
         }, "copy", "dot")
     end
 end
-
 @多帯域融合
 --information:Aul2Box Mask: Burt-Adelson ラプラシアン多帯域ピラミッド & Screened Poisson シームレス融合 v3.0
 --label:Aul2Box\マスク合成
@@ -3285,7 +3281,6 @@ local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 _ablast(obj,"multiband_fallback_ps", "object", { "object", bg_buf }, {
     w, h, msh, prog, fth, ang * DEG2RAD, 0.0, 0.0
 }, "copy", "clamp")
-
 @影とリム光
 --information:Aul2Box Mask: 長投影・面光源影・真内側影・2Dリム光・JFA精密SDF縁・ニューモフ・異層抜出縁・拡大縁 v3.2
 --label:Aul2Box\マスク合成
@@ -4666,7 +4661,6 @@ else
         w, h, scl, blr, op, only_f, cr, cg, cb, 0.0, 0.0, 0.0
     }, "copy", "clamp")
 end
-
 @解析ワイプ
 --hidemenu
 --information:Aul2Box Mask: 解析ワイプ(開始/終了角・逆回り・AF-2窓)・放射ブラインド(小数分割/扇開き)・対角線/二角度X/時間差斜め帯 v3.3
@@ -5244,7 +5238,6 @@ _ablast(obj,"analytic_wipe_hdr", "object", "object", {
     (wipe_cross2 and wipe_cross2 ~= 0) and 1.0 or 0.0,
     safe_num(wipe_stagger, 0.0, 95.0, 0.0) * 0.01
 }, "copy", "dot")
-
 
 @特殊クリップ
 --hidemenu
@@ -6047,7 +6040,6 @@ _ablast(obj,"ps_special_clip_hdr", "object", "object", {
     H[5], H[6], H[7], H[8],
     H[9], fth, sd, 0.0
 }, "copy", "dot")
-
 @筆跡マスク
 --information:Aul2Box Mask: 最大16点スプライン筆跡ブラシマスク (進行描画・可変太さ・ぼかし・反転/軌跡塗) v3.2
 --label:Aul2Box\マスク合成
@@ -6345,7 +6337,6 @@ end
 
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 _ablast(obj,"ps_brush_stroke_mask", "object", "object", cb_args, "copy", "dot")
-
 @背景差分抜
 --information:Aul2Box Mask: GPU HLSL 背景差分クロマ/輝度キーイング (初F自動取得・共有槽・スピル抑制・マスク出力) v3.2
 --label:Aul2Box\マスク合成
@@ -6579,7 +6570,6 @@ local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 _ablast(obj,"ps_bg_diff_key", "object", { "object", bg_buf }, {
     met_m, th, sft, spl, om, use_rect, 0.0, 0.0, u0, v0, du, dv
 }, "copy", "clamp")
-
 @滑らか縁取
 --information:Aul2Box Mask: GPU解析SDF 滑らかメタボール3層縁取り・連続元画α/縁α・内外発光 v3.4
 --label:Aul2Box\マスク合成
@@ -7024,7 +7014,6 @@ _ablast(obj,"ps_so_compose", "object", { cur_dst, orig_c }, {
     c4r, c4g, c4b, pos_m,
     iso_off, 0.0, 0.0, 0.0
 }, "copy", "clamp")
-
 @マスクと切り抜き
 --information:Aul2Box マスクと切り抜き
 --label:Aul2Box\マスク合成
@@ -8892,7 +8881,6 @@ _ablast(obj,"ps_special_clip_hdr@特殊クリップ@Aul2Box_Mask", "object", "ob
 }, "copy", "dot")
     end)(p3_ease_mode,p3_ease_pick,p3_ease_id,p3_ease_slot,p3_ease_x1,p3_ease_y1,p3_ease_x2,p3_ease_y2,sp_mode,eb_top,eb_bot,eb_left,eb_right)
 end
-
 @マスクバス発行
 --information:Aul2Box Mask: Mask & SDF Bus (Slot 1..16 / ブール演算 / JFA-SDF拡張・ぼかし / 汎用効果マスク) v1.0
 --label:Aul2Box\マスク合成
@@ -9283,7 +9271,6 @@ elseif apply_self then
         rec.h or h, 0.0, 0.0, 0.0
     }, "copy", "clamp")
 end
-
 @ベクター図形
 --information:Aul2Box Mask: Vector Shape Engine (角丸・楕円・多角形・星・超楕円・自由曲線 / Offset・Trim Paths / PathBus・MaskBus発行) v1.0
 --label:Aul2Box\マスク合成
