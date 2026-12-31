@@ -8882,6 +8882,7 @@ _ablast(obj,"ps_special_clip_hdr@特殊クリップ@Aul2Box_Mask", "object", "ob
     end)(p3_ease_mode,p3_ease_pick,p3_ease_id,p3_ease_slot,p3_ease_x1,p3_ease_y1,p3_ease_x2,p3_ease_y2,sp_mode,eb_top,eb_bot,eb_left,eb_right)
 end
 @マスクバス発行
+--hidemenu
 --information:Aul2Box Mask: Mask & SDF Bus (Slot 1..16 / ブール演算 / JFA-SDF拡張・ぼかし / 汎用効果マスク) v1.0
 --label:Aul2Box\マスク合成
 --require:2003500
@@ -9272,6 +9273,7 @@ elseif apply_self then
     }, "copy", "clamp")
 end
 @ベクター図形
+--hidemenu
 --information:Aul2Box Mask: Vector Shape Engine (角丸・楕円・多角形・星・超楕円・自由曲線 / Offset・Trim Paths / PathBus・MaskBus発行) v1.0
 --label:Aul2Box\マスク合成
 --require:2003500

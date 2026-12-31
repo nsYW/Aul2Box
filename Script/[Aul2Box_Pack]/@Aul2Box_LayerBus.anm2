@@ -4389,6 +4389,7 @@ return require("aul2box").bus.layout_slot(obj, cl_mode, cl_slot, cl_inc_base, cl
         cl_shift, cl_mx, cl_my, cl_mz, cl_irot, cl_izm, cl_ialp, cl_w_pos, cl_w_rot,
         cl_w_scl, cl_w_alp, cl_abs_pos)
 @トラッキングバス
+--hidemenu
 --information:Aul2Box トラッキングバス (レイヤ変換/輝点自動追尾/4点平面アンカー/重心・フロー追尾を TrackBus Slot 1〜16 へ配信) v1.0
 --label:Aul2Box\レイヤ連携
 --require:2003500

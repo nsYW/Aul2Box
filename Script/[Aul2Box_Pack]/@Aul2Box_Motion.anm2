@@ -740,11 +740,15 @@ return B.classic_entry(obj, {
 --hide@ad_stroked:km_type>14
 --hide@ad_stroked:km_type<12
 --hide@ad_stroked:km_type>13
+--select@ad_fan_mode:扇の描画方式=0,元画像を扇形マスク=0,単色扇形図形(互換)=1
+--hide@ad_fan_mode:km_type<7
+--hide@ad_fan_mode:km_type>14
+--hide@ad_fan_mode:km_type~=13
 --track@ad_angle:扇の中心角,0,360,360,0.01
 --hide@ad_angle:km_type<7
 --hide@ad_angle:km_type>14
 --hide@ad_angle:km_type~=13
---track@ad_angled:扇の中心角の変化量,-360,360,0,0.01
+--track@ad_angled:扇の中心角の変化量,-360,360,-360,0.01
 --hide@ad_angled:km_type<7
 --hide@ad_angled:km_type>14
 --hide@ad_angled:km_type~=13
@@ -1063,7 +1067,7 @@ if type(B) ~= "table" then
     end
     B = ok and type(mod)=="table" and mod or nil
 end
-local obj = B and B.bind and B.bind(obj) or obj
+obj = B and B.bind and B.bind(obj) or obj
 local motion = ease_mode ~= 0 and B and B.motion_ease and function(u)
     return B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
 end
@@ -1143,9 +1147,9 @@ if km_type==15 then
     })
 end
 if km_type>=7 and km_type<=14 then
-    local function on(v) return v==true or v==1 end
-    local function clamp(u) return math.max(0,math.min(1,u)) end
     if km_type==14 then return (function()
+        local function on(v) return v==true or v==1 end
+        local function clamp(u) return math.max(0,math.min(1,u)) end
         -- Uniformly spaced quadratic triplets, blended in the interior.
         local n=math.min(16,math.max(1,math.floor(ad_n)))+1
         local points=type(ad_pts)=="table" and ad_pts or {}
@@ -1301,6 +1305,9 @@ if km_type>=7 and km_type<=14 then
         end
     end)() end
     if ad_time==0 then return end
+    return (function()
+    local function on(v) return v==true or v==1 end
+    local function clamp(u) return math.max(0,math.min(1,u)) end
     -- Preserve ADC's operation order. Rearranging to 1-age/duration
     -- can move a sector radius across an integer before floor().
     local remain=ad_time-obj.time
@@ -1335,24 +1342,66 @@ if km_type>=7 and km_type<=14 then
     elseif km_type==12 then
         obj.load("figure",ad_figure or "円",ad_color,pos(ad_diam,ad_diamd),pos(ad_stroke,ad_stroked))
     else
-        return (function()
+        local fan_mode = tonumber(ad_fan_mode) or 0
+        if fan_mode == 1 then
             local half=math.floor(pos(ad_diam,ad_diamd)*.5)
             local arc=val(ad_angle,ad_angled)*.5
             obj.load("figure","円",ad_color,half*2,pos(ad_stroke,ad_stroked))
             obj.effect("斜めクリッピング","角度",180-arc)
             obj.effect("ミラー","境目調整",-half)
             obj.rz=-arc-90
-        end)()
+            return
+        end
+        -- Mode 0: Radial fan mask wipe on the original video/image (clipped ray-box triangle fan)
+        local w,h=obj.w or 0,obj.h or 0
+        if w<1 or h<1 then return end
+        local deg=math.max(0,math.min(360,val(ad_angle,ad_angled)))
+        if deg>=359.99 then return end
+        if deg<=0.01 then obj.alpha=0; return end
+        local hw,hh=w*0.5,h*0.5
+        local function ray_edge(ang_rad)
+            local dx,dy=math.cos(ang_rad),math.sin(ang_rad)
+            local tx=(math.abs(dx)>1e-7) and (hw/math.abs(dx)) or 1e9
+            local ty=(math.abs(dy)>1e-7) and (hh/math.abs(dy)) or 1e9
+            local t=math.min(tx,ty)
+            local x,y=dx*t,dy*t
+            return x,y,math.max(0,math.min(1,0.5+x/w)),math.max(0,math.min(1,0.5+y/h))
+        end
+        local a0=-math.pi*0.5
+        local a1=a0+deg*(math.pi/180)
+        local segs=math.max(12,math.ceil(deg/5))
+        local angles={}
+        for i=0,segs do angles[#angles+1]=a0+(a1-a0)*(i/segs) end
+        local corners={
+            math.atan2(-hh,hw), math.atan2(hh,hw),
+            math.atan2(hh,-hw), math.atan2(-hh,-hw)
+        }
+        for _,ca in ipairs(corners) do
+            while ca<a0 do ca=ca+math.pi*2 end
+            if ca>a0+1e-5 and ca<a1-1e-5 then angles[#angles+1]=ca end
+        end
+        table.sort(angles)
+        local tris={}
+        local px,py,pu,pv=ray_edge(angles[1])
+        for i=2,#angles do
+            local nx,ny,nu,nv=ray_edge(angles[i])
+            local k=#tris
+            tris[k+1]={0,0,0,0.5,0.5}
+            tris[k+2]={px,py,0,pu,pv}
+            tris[k+3]={nx,ny,0,nu,nv}
+            px,py,pu,pv=nx,ny,nu,nv
+        end
+        if #tris>=3 then obj.drawpoly(tris,3,1.0) end
     end
-    return
+    end)()
 end
 if km_type == 3 then
-    local function active(v) return v == true or v == 1 end
-    local move, scale, turn = active(sp_move), active(sp_scale), active(sp_turn)
-    if active(sp_oblique) then
+    if sp_oblique == true or sp_oblique == 1 then
         -- Intersect the original rectangle with each strip. No padded frame
         -- or repeated whole-image effect calls are required for diagonal cuts.
         return (function()
+            local function active(v) return v == true or v == 1 end
+            local move, scale, turn = active(sp_move), active(sp_scale), active(sp_turn)
             local w,h=obj.w,obj.h
             if w<1 or h<1 then return end
             local u=km_prog*.01
@@ -1673,11 +1722,11 @@ if km_type == 3 then
         ease_parameters = motion and {ease_mode,ease_id,ease_slot,ease_x1,ease_y1,ease_x2,ease_y2},
         ease = motion, progress = km_prog, auto = km_auto, duration = km_dur, dir = km_dir,
         cols = sp_cols, rows = sp_rows, span = sp_span, order = sp_ord, seed = sp_seed,
-        x = move and km_tile_x or 0, y = move and km_tile_y or 0, z = move and km_tile_z or 0,
-        spread = move and sp_dist or 0, angle = sp_ang, cone = sp_scat,
-        scale = scale and km_tile_zoom or 100, aspect = scale and km_tile_asp or 0,
-        rx = turn and km_tile_rx or 0, ry = turn and km_tile_ry or 0, rz = turn and km_tile_rot or 0,
-        transparency = active(sp_fade) and sp_alpha or 0,
+        x = (sp_move==true or sp_move==1) and km_tile_x or 0, y = (sp_move==true or sp_move==1) and km_tile_y or 0, z = (sp_move==true or sp_move==1) and km_tile_z or 0,
+        spread = (sp_move==true or sp_move==1) and sp_dist or 0, angle = sp_ang, cone = sp_scat,
+        scale = (sp_scale==true or sp_scale==1) and km_tile_zoom or 100, aspect = (sp_scale==true or sp_scale==1) and km_tile_asp or 0,
+        rx = (sp_turn==true or sp_turn==1) and km_tile_rx or 0, ry = (sp_turn==true or sp_turn==1) and km_tile_ry or 0, rz = (sp_turn==true or sp_turn==1) and km_tile_rot or 0,
+        transparency = (sp_fade==true or sp_fade==1) and sp_alpha or 0,
     })
 end
 return B.classic_entry(obj, {
@@ -6112,6 +6161,8 @@ end
 --hide@cd_freq:cd_mode>5
 --track@cd_phase:位相 (度),-360,360,0,0.1
 --hide@cd_phase:cd_mode~=1
+--track@cd_bpm:拍速BPM(0:自動),0,300,0,0.5
+--hide@cd_bpm:cd_mode~=7
 --track@cd_delay:全体の時差 (秒),-10,10,0,0.01
 --hide@cd_delay:cd_mode==0
 --track@cd_ramp:立上り (秒),0,10,0,0.01
@@ -6290,15 +6341,26 @@ if d_mode ~= 0 and d_amount ~= 0 then
                 if ok_af and raw_type(af) == "string" and af ~= "" and af ~= vf then sources[#sources + 1] = af end
             end
             if raw_type(o.getaudio) ~= "function" then return 0.0, 0.0, 0.0, 0.0 end
+            local function fetch_buf(src_a, kind, sz)
+                local ok_1, n1, _, b1 = pcall(o.getaudio, nil, src_a, kind, sz)
+                if ok_1 and raw_type(n1) == "number" and n1 >= 1 and raw_type(b1) == "table" and #b1 >= 1 then
+                    return math_min(sz, math_floor(n1), #b1), b1
+                end
+                local tbuf = {}
+                local ok_2, n2 = pcall(o.getaudio, tbuf, src_a, kind, sz)
+                if ok_2 and raw_type(n2) == "number" and n2 >= 1 and #tbuf >= 1 then
+                    return math_min(sz, math_floor(n2), #tbuf), tbuf
+                end
+                return 0, nil
+            end
             for si = 1, #sources do
                 local src_a = sources[si]
                 local lo, mid, hi, prms = 0.0, 0.0, 0.0, 0.0
-                local ok_s, ns, _, sbuf = pcall(o.getaudio, nil, src_a, "spectrum", 32)
-                if ok_s and raw_type(ns) == "number" and ns >= 1 and raw_type(sbuf) == "table" then
-                    local n_use = math_min(32, math_floor(ns))
+                local n_s, sbuf = fetch_buf(src_a, "spectrum", 32)
+                if n_s >= 1 and sbuf then
                     local c_lo, c_mid, c_hi = 0, 0, 0
-                    for bi = 1, n_use do
-                        local v = (tonumber(sbuf[bi]) or 0.0) * 0.0025
+                    for bi = 1, n_s do
+                        local v = math_abs(tonumber(sbuf[bi]) or 0.0) * 0.0025
                         if v > 0.0 then
                             if bi <= 6 then lo = lo + v; c_lo = c_lo + 1
                             elseif bi <= 18 then mid = mid + v; c_mid = c_mid + 1
@@ -6309,16 +6371,15 @@ if d_mode ~= 0 and d_amount ~= 0 then
                     if c_mid > 0 then mid = clamp_safe(mid / c_mid, 0.0, 1.0) end
                     if c_hi > 0 then hi = clamp_safe(hi / c_hi, 0.0, 1.0) end
                 end
-                local ok_p, np, _, pbuf = pcall(o.getaudio, nil, src_a, "pcm", 1024)
-                if ok_p and raw_type(np) == "number" and np >= 1 and raw_type(pbuf) == "table" then
-                    local n_use = math_min(1024, math_floor(np))
+                local n_p, pbuf = fetch_buf(src_a, "pcm", 1024)
+                if n_p >= 1 and pbuf then
                     local acc2 = 0.0
-                    for pi = 1, n_use do
+                    for pi = 1, n_p do
                         local pv = tonumber(pbuf[pi]) or 0.0
                         if math_abs(pv) > 1.5 then pv = pv * (1.0 / 32768.0) end
                         acc2 = acc2 + pv * pv
                     end
-                    prms = clamp_safe(math_sqrt(acc2 / n_use) * 3.5, 0.0, 1.0)
+                    prms = clamp_safe(math_sqrt(acc2 / n_p) * 3.8, 0.0, 1.0)
                 end
                 if lo > 1e-4 or mid > 1e-4 or hi > 1e-4 or prms > 1e-4 then
                     return lo, mid, hi, prms
@@ -6346,23 +6407,36 @@ if d_mode ~= 0 and d_amount ~= 0 then
                 band3 = math_max(hi, prms * 0.35)
             end
         elseif d_mode == 7 then
+            local manual_bpm = clamp_safe(finite(cd_bpm, 0.0), 0.0, 300.0)
+            local fps = math_max(1.0, finite(o.framerate, 60.0))
+            local fs_val = finite(o.frame_s, nil)
+            if fs_val == nil and raw_type(o.getpoint) == "function" then
+                local ok_fs, gfs = pcall(o.getpoint, "frame_s")
+                if ok_fs and raw_type(gfs) == "number" then fs_val = gfs end
+            end
+            beat_scene_t = ((fs_val or 0.0) + finite(o.frame, cur_time * fps)) / fps
+
             local raw_beat = finite(B.frame_audio_level(o, 5, 0), 0.0)
             local ma = (raw_type(B.media_audio) == "function") and B.media_audio(o, 0) or nil
             if raw_type(ma) == "table" then
                 raw_beat = math_max(raw_beat, finite(ma.beat, 0.0))
             end
             local mp, mb
-            if raw_type(B.media_tempo) == "function" then
+            if manual_bpm <= 0.0 and raw_type(B.media_tempo) == "function" then
                 mp, mb = B.media_tempo(o, 0)
             end
-            if raw_type(mp) == "number" and raw_type(mb) == "number" and mb > 0 then
+            if manual_bpm > 0.0 then
+                beat_grid_bpm = manual_bpm
+                beat_grid_off = 0.0
+                local gfrac = (beat_scene_t * manual_bpm / 60.0) % 1.0
+                band1 = math_max(raw_beat, (1.0 - gfrac) ^ 1.8)
+            elseif raw_type(mp) == "number" and raw_type(mb) == "number" and mb > 0 then
                 beat_pos, beat_bpm = mp, mb
                 local frac = mp % 1.0
                 band1 = math_max(raw_beat, (1.0 - frac) ^ 1.8)
-            elseif raw_beat > 0.0 then
+            elseif raw_beat > 0.08 then
                 band1 = raw_beat
             else
-                -- Unmetered clip or non-beat frame: combine AudioKit MIR, AudioBus, live mix, direct clip audio, and project BPM grid
                 local kick  = finite(B.frame_audio_level(o, 6, 0), 0.0)
                 local onset = finite(B.frame_audio_level(o, 9, 0), 0.0)
                 local bass  = finite(B.frame_audio_level(o, 2, 0), 0.0)
@@ -6381,18 +6455,7 @@ if d_mode ~= 0 and d_amount ~= 0 then
                         end
                     end
                 end
-                beat_live = math_max(kick, onset, clamp_safe(bass * 1.45, 0.0, 1.0), clamp_safe(rms * 1.25, 0.0, 1.0))
-                if beat_live <= 1e-3 then
-                    local lo, mid, _, prms = read_direct_audio_bands()
-                    beat_live = math_max(beat_live, clamp_safe(lo * 1.35, 0.0, 1.0), clamp_safe(prms * 1.25, 0.0, 1.0), clamp_safe(mid * 0.85, 0.0, 1.0))
-                end
-                local fps = math_max(1.0, finite(o.framerate, 60.0))
-                local fs_val = finite(o.frame_s, nil)
-                if fs_val == nil and raw_type(o.getpoint) == "function" then
-                    local ok_fs, gfs = pcall(o.getpoint, "frame_s")
-                    if ok_fs and raw_type(gfs) == "number" then fs_val = gfs end
-                end
-                beat_scene_t = ((fs_val or 0.0) + finite(o.frame, cur_time * fps)) / fps
+                beat_live = math_max(raw_beat, kick, onset, clamp_safe(bass * 1.45, 0.0, 1.0), clamp_safe(rms * 1.25, 0.0, 1.0))
                 if raw_type(o.getinfo) == "function" then
                     local ok_b, bpm, _, off = pcall(o.getinfo, "bpm")
                     if ok_b and raw_type(bpm) == "number" and bpm > 0.0 then
@@ -6415,12 +6478,22 @@ if d_mode ~= 0 and d_amount ~= 0 then
                         end
                     end
                 end
+                if beat_live <= 0.02 and beat_grid_bpm <= 0.0 then
+                    local lo, mid, _, prms = read_direct_audio_bands()
+                    beat_live = math_max(beat_live, clamp_safe(lo * 1.45, 0.0, 1.0), clamp_safe(prms * 1.35, 0.0, 1.0), clamp_safe(mid * 0.90, 0.0, 1.0))
+                end
                 local grid_env = 0.0
                 if beat_grid_bpm > 0.0 then
                     local gfrac = ((beat_scene_t - beat_grid_off) * beat_grid_bpm / 60.0) % 1.0
                     grid_env = (1.0 - gfrac) ^ 1.8
                 else
                     grid_env = finite(B.frame_audio_level(o, 5, 1), 0.0)
+                end
+                if beat_live <= 0.02 and grid_env <= 1e-4 then
+                    beat_grid_bpm = 120.0
+                    beat_grid_off = 0.0
+                    local gfrac = (beat_scene_t * 2.0) % 1.0
+                    grid_env = (1.0 - gfrac) ^ 1.8
                 end
                 band1 = math_max(beat_live, grid_env)
             end
@@ -11403,7 +11476,7 @@ end
 --select@td_dir:時間方向=0,過去から未来=0,過去から現在=1,現在から未来=2
 --track@td_step:標本間隔（フレーム）,1,32,1,1
 --select@td_filter:フレーム補間=1,最近傍=0,線形=1
---select@td_blend:出力方式=0,標準スリット置換=0,残像トレイル合成=1,RGB時間色収差=2
+--select@td_blend:出力方式=1,標準スリット置換=0,残像トレイル合成=1,RGB時間色収差=2
 --track@td_decay:残像減衰,10,95,68,1
 --hide@td_decay:td_blend~=1
 --track@td_rgb_off:RGB時間差,1,40,8,1
@@ -11558,59 +11631,88 @@ local function render()
     if not ok_f then file = nil end
     local t = tonumber(obj.time) or obj.frame/fps
     local finish = math.max(0,(obj.totalframe-1)/fps)
+    local cur_f = math.floor((tonumber(obj.frame) or (t * fps)) + 0.5)
+    local hkey = string.format("td:s%d_l%d_e%d",
+        int(obj.scene_id,0,10000,0), int(obj.layer,0,10000,0), int(obj.effect_id,0,2147483647,0))
+    local TD = package and package.loaded and package.loaded.aul2_time_delay
+    if type(TD) ~= "table" then
+        local ok_td, m_td = pcall(require, "aul2_time_delay")
+        if not ok_td and package and package.path then
+            local old_p = package.path
+            local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+            if dir ~= "" then package.path = old_p .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua" end
+            ok_td, m_td = pcall(require, "aul2_time_delay")
+            package.path = old_p
+        end
+        TD = ok_td and type(m_td) == "table" and m_td or nil
+    end
+    local td_core = TD and TD.TimeDelayCore or nil
+    local has_vram_ring = (td_core ~= nil and td_core.has_gpu_ring(obj))
+    if has_vram_ring then
+        td_core.push_frame(obj, hkey, cur_f, 64, "object")
+    end
     local fetch
     if type(file)=="string" and file~="" then
-        -- Resolve the movie position on the object's own playback curve, including reverse playback.
-        -- The zero offset keeps the incoming image. Other offsets decode the original video.
+        local ok_t0, sec_now = pcall(obj.getvalue, "動画ファイル", "再生位置", t, 0)
+        sec_now = (ok_t0 and type(sec_now) == "number" and sec_now >= 0 and sec_now < 1e8) and sec_now or nil
+        local speed_mul = 1.0
+        local ok_sp, sp_v = pcall(obj.getvalue, "動画ファイル", "再生速度", t, 0)
+        if ok_sp and type(sp_v) == "number" and math.abs(sp_v) <= 10000 then speed_mul = sp_v * 0.01 end
+        local max_f = math.max(0, (tonumber(obj.totalframe) or 1) - 1)
         fetch = function(i,save)
             if i==0 or i>last then return src end
-            local when=math.min(finish,math.max(0,t+i*span/(n*fps)))
+            local dt_f = i * span / n
+            local when=math.min(finish,math.max(0,t+dt_f/fps))
             if math.abs(when-t)<1e-8 then return src end
+            local tf = math.max(0, math.min(max_f, math.floor(cur_f + dt_f + 0.5)))
+            if has_vram_ring and td_core.has_frame(obj, hkey, tf) then
+                local dst = save and pair or "object"
+                local got = td_core.fetch_frame(obj, hkey, tf, dst, { skip_movie = true })
+                if got then return got end
+            end
             local seconds=tonumber((obj.getvalue("動画ファイル","再生位置",when,0)))
-            if not seconds or not (seconds>=0 and seconds<1e8) then return nil end
+            if seconds and sec_now and math.abs(seconds - sec_now) < 1e-6 and math.abs(when - t) > 1e-5 then
+                seconds = math.max(0.0, sec_now + (when - t) * speed_mul)
+            end
+            if not seconds or not (seconds>=0 and seconds<1e8) then
+                return has_vram_ring and src or nil
+            end
             local duration=obj.load("movie",file,seconds)
+            if (not duration or duration==0 or obj.w<1 or obj.h<1) and has_vram_ring then
+                if seconds > 1.0 / fps then
+                    duration = obj.load("movie", file, math.max(0.0, seconds - 1.0 / fps))
+                end
+                if not duration or duration==0 or obj.w<1 or obj.h<1 then
+                    return src
+                end
+            end
             if not duration or duration==0 or obj.w<1 or obj.h<1 then return nil end
             if not save then return "object" end
             if obj.copybuffer(pair,"object")==false then return nil end
             return pair
         end
     else
-        -- Non-video fallback: TimeDelayCore (GfxCore GPU VRAM ring -> GPU cache: ring) + transform-motion synthesis
         local RING = 32
-        local cur_f = math.floor((tonumber(obj.frame) or (t * fps)) + 0.5)
-        local hkey = string.format("td:s%d_l%d_e%d",
-            int(obj.scene_id,0,10000,0), int(obj.layer,0,10000,0), int(obj.effect_id,0,2147483647,0))
-        local TD = package and package.loaded and package.loaded.aul2_time_delay
-        if type(TD) ~= "table" then
-            local ok_td, m_td = pcall(require, "aul2_time_delay")
-            if not ok_td and package and package.path then
-                local old_p = package.path
-                local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
-                if dir ~= "" then package.path = old_p .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua" end
-                ok_td, m_td = pcall(require, "aul2_time_delay")
-                package.path = old_p
-            end
-            TD = ok_td and type(m_td) == "table" and m_td or nil
-        end
-        local td_core = TD and TD.TimeDelayCore or nil
         local st = nil
-        if td_core then
-            td_core.push_frame(obj, hkey, cur_f, RING, "object")
-        else
-            _G._AUL2_TD_HIST = _G._AUL2_TD_HIST or {}
-            local hmap = _G._AUL2_TD_HIST
-            local hc = 0
-            for _ in pairs(hmap) do hc = hc + 1; if hc > 32 then break end end
-            if hc > 32 then hmap = {}; _G._AUL2_TD_HIST = hmap end
-            st = hmap[hkey]
-            if not st or st.w ~= w or st.h ~= h then
-                st = { w = w, h = h, frames = {} }
-                hmap[hkey] = st
-            end
-            local cur_slot = cur_f % RING
-            local cur_buf = "cache:__aul2_td_h_" .. hkey .. "_" .. cur_slot
-            if obj.copybuffer(cur_buf, src) ~= false then
-                st.frames[cur_slot] = cur_f
+        if not has_vram_ring then
+            if td_core then
+                td_core.push_frame(obj, hkey, cur_f, RING, "object")
+            else
+                _G._AUL2_TD_HIST = _G._AUL2_TD_HIST or {}
+                local hmap = _G._AUL2_TD_HIST
+                local hc = 0
+                for _ in pairs(hmap) do hc = hc + 1; if hc > 32 then break end end
+                if hc > 32 then hmap = {}; _G._AUL2_TD_HIST = hmap end
+                st = hmap[hkey]
+                if not st or st.w ~= w or st.h ~= h then
+                    st = { w = w, h = h, frames = {} }
+                    hmap[hkey] = st
+                end
+                local cur_slot = cur_f % RING
+                local cur_buf = "cache:__aul2_td_h_" .. hkey .. "_" .. cur_slot
+                if obj.copybuffer(cur_buf, src) ~= false then
+                    st.frames[cur_slot] = cur_f
+                end
             end
         end
         local function safe_gv(k, when, def)
@@ -12220,7 +12322,54 @@ end
 obj.setoption("blend", "none")
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
+@独立遅延
+--information:Aul2Box 個別オブジェクト独立化遅延 (文字・物件分割＋向け全軸遅延＋時間補正＋物理バネ追従)
+--label:Aul2Box\動き演出
+--require:2003500
+--select@id_span:遅延の単位=0,隣同士の間隔=0,先頭から最後まで=1
+--track@id_total:全体の時間差秒,-10,10,0.6,0.01
+--hide@id_total:id_span==0
+--track@id_delay:遅延時間,-500,500,60,0.1
+--hide@id_delay:id_span==1
+--select@id_order:順序=0,先頭順=0,末尾順=1,中央から=2,両端から=3,ランダム=4,交互=5,左から右=6,上から下=7,中央列から=8,中央行から=9,中心から放射=10,左上から=11,重複なしでシャッフル=12,番号を無視=13
+--check@id_rev:逆順,0
+--check@id_comp:時間補正,1
+--check@id_preview:順序を濃淡で確認,0
+--group@grp_id_wob:揺らぎ,false
+--track@id_rand:乱数遅延,0,200,0,0.1
+--track@id_wob:時間ブレ,0,200,0,0.1
+--track@id_wper:ブレ周期,0.1,10,1.2,0.01
+--track@id_seed:個別乱数種,0,9999,1,1
+--group@grp_id_resp:応答倍率,false
+--track@id_mscale:移動倍率,0,300,100,1
+--track@id_rscale:回転倍率,0,300,100,1
+--track@id_spr:バネ追従,0,100,0,1
+--track@id_parent:親スロット(0:自身),0,16,0,1
+--check@id_grprot:グループ回転,0
+
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local dir = obj and type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""
+        if dir ~= "" then package.path = old .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua" end
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod) == "table" and mod or nil
+end
+if B and type(B.individual_delay) == "function" then
+    return B.individual_delay(obj, {
+        dm_span = id_span, dm_total = id_total, dm_delay = id_delay,
+        dm_order = id_order, dm_rev = id_rev, dm_comp = id_comp, dm_preview = id_preview,
+        dm_rand = id_rand, dm_wob = id_wob, dm_wper = id_wper, dm_seed = id_seed,
+        dm_mscale = id_mscale, dm_rscale = id_rscale, dm_spr = id_spr,
+        dm_parent_slot = id_parent, dm_grprot = id_grprot,
+    })
+end
 @モジュレータバス
+--hidemenu
 --information:Aul2Box モジュレータバス (LFO・滑らかウィグル・音声包絡・イージング・バネ追従)
 --label:Aul2Box\動き演出
 --require:2003500

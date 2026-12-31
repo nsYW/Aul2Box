@@ -1010,7 +1010,7 @@ return draw_layout()
 --information:Aul2Box 3D軌道と曲面配置（螺旋・曲線・円・UV）
 --label:Aul2Box\3D配置
 --require:2003500
---select@orb_mode:軌道種別=0,PGA螺旋=0,RMF曲線=1,等弧螺旋=2,単層円軌道=3,多角柱UV=4,円筒UV=5,球面UV=6
+--select@orb_mode:軌道種別=0,PGA螺旋=0,RMF曲線=1,等弧螺旋=2,単層円軌道=3,多角柱UV=4,円筒UV=5,球面UV=6,多角柱スタック=7
 --track@count:配置数,2,300,24,1
 --hide@count:orb_mode>2
 --group@grp_pga:PGA設定,true
@@ -1090,46 +1090,133 @@ return draw_layout()
 
 --group@grp_circle:円軌道と回転,true
 --hide@grp_circle:orb_mode<3
+--hide@grp_circle:orb_mode>6
 --select@co_axis:軌道軸=1,X軸=0,Y軸=1,Z軸=2
 --hide@co_axis:orb_mode<3
+--hide@co_axis:orb_mode>6
 --select@co_face:向き=1,回転なし=0,外向き=1,内向き=2,接線向=3
 --hide@co_face:orb_mode<3
+--hide@co_face:orb_mode>6
 --hide@co_face:orb_mode~=3
 --track@co_rad:半径,-4000,4000,260,1
 --hide@co_rad:orb_mode<3
+--hide@co_rad:orb_mode>6
 --track@co_ang:角度,-3600,3600,0,0.1
 --hide@co_ang:orb_mode<3
+--hide@co_ang:orb_mode>6
 --track@co_spd:自動角速,-720,720,0,0.1
 --hide@co_spd:orb_mode<3
+--hide@co_spd:orb_mode>6
 --track@co_arc:展開角,10,360,360,0.1
 --hide@co_arc:orb_mode<3
+--hide@co_arc:orb_mode>6
 --track@co_pitch:軸進み,-2000,2000,0,1
 --hide@co_pitch:orb_mode<3
+--hide@co_pitch:orb_mode>6
 --hide@co_pitch:orb_mode~=3
 --group@grp_wrap:曲面への配置,true
 --hide@grp_wrap:orb_mode<3
 --hide@grp_wrap:orb_mode==3
+--hide@grp_wrap:orb_mode>6
 --track@co_sides:分割数,3,72,12,1
 --hide@co_sides:orb_mode<3
 --hide@co_sides:orb_mode==3
+--hide@co_sides:orb_mode>6
 --track@co_rings:縦分割,1,48,8,1
 --hide@co_rings:orb_mode<3
 --hide@co_rings:orb_mode==3
+--hide@co_rings:orb_mode>6
 --track@co_bend:屈曲率%,0,500,100,0.1
 --hide@co_bend:orb_mode<3
 --hide@co_bend:orb_mode==3
 --hide@co_bend:orb_mode==4
+--hide@co_bend:orb_mode>6
 --track@co_twist:捻り角,-720,720,0,0.1
 --hide@co_twist:orb_mode<3
 --hide@co_twist:orb_mode==3
 --hide@co_twist:orb_mode==6
+--hide@co_twist:orb_mode>6
 --track@co_gap:隙間,-200,200,0,0.1
 --hide@co_gap:orb_mode<3
 --hide@co_gap:orb_mode==3
+--hide@co_gap:orb_mode>6
 --hide@co_gap:orb_mode~=4
 --check@co_inward:内面貼付,0
 --hide@co_inward:orb_mode<3
 --hide@co_inward:orb_mode==3
+--hide@co_inward:orb_mode>6
+--group@grp_pstack:多角柱スタック設定,true
+--hide@grp_pstack:orb_mode~=7
+--select@ps_src:面の割当=1,各面に同じ画像=1,連続レイヤー=2,フォルダの画像=3,全周に巻き付ける=0
+--hide@ps_src:orb_mode~=7
+--track@ps_sides:角柱の角数,3,64,8,1
+--hide@ps_sides:orb_mode~=7
+--track@ps_disp:表示面数,0,64,0,1
+--hide@ps_disp:orb_mode~=7
+--track@ps_levels:積み重ね段数,1,32,3,1
+--hide@ps_levels:orb_mode~=7
+--hide@ps_levels:ps_src==0
+--track@ps_cuts:輪切り数,1,32,4,1
+--hide@ps_cuts:orb_mode~=7
+--hide@ps_cuts:ps_src~=0
+--track@ps_zoom:各面の倍率%,1,400,28,0.1
+--hide@ps_zoom:orb_mode~=7
+--hide@ps_zoom:ps_src==0
+--track@ps_rad_adj:半径調整,-2000,2000,0,1
+--hide@ps_rad_adj:orb_mode~=7
+--track@ps_gap:段の隙間,-500,500,12,0.1
+--hide@ps_gap:orb_mode~=7
+--track@ps_rot:角柱の回転,-3600,3600,0,0.1
+--hide@ps_rot:orb_mode~=7
+--track@ps_step_rot:段ごとの回転角,-720,720,15,0.1
+--hide@ps_step_rot:orb_mode~=7
+--track@ps_step_x:段ごとの移動X,-4096,4096,0,0.1
+--hide@ps_step_x:orb_mode~=7
+--track@ps_step_y:段ごとの移動Y,-4096,4096,0,0.1
+--hide@ps_step_y:orb_mode~=7
+--hide@ps_step_y:ps_src==0
+--track@ps_step_z:段ごとの移動Z,-4096,4096,0,0.1
+--hide@ps_step_z:orb_mode~=7
+--trackgroup@ps_step_x,ps_step_y,ps_step_z:段の移動量
+--track@ps_step_r:段ごとの半径差,-2048,2048,0,0.1
+--hide@ps_step_r:orb_mode~=7
+--select@ps_fixed:固定する段=1,最初の段=0,中央の段=1,最後の段=2
+--hide@ps_fixed:orb_mode~=7
+--check@ps_horiz:横配置,0
+--hide@ps_horiz:orb_mode~=7
+--track@ps_prog:角柱展開進行,0,100,100,0.1
+--hide@ps_prog:orb_mode~=7
+--track@ps_rx:角柱全体RX,-3600,3600,0,0.1
+--hide@ps_rx:orb_mode~=7
+--track@ps_ry:角柱全体RY,-3600,3600,0,0.1
+--hide@ps_ry:orb_mode~=7
+--track@ps_rz:角柱全体RZ,-3600,3600,0,0.1
+--hide@ps_rz:orb_mode~=7
+--trackgroup@ps_rx,ps_ry,ps_rz:角柱全体回転
+--track@ps_layer:先頭レイヤー,1,10000,1,1
+--hide@ps_layer:orb_mode~=7
+--hide@ps_layer:ps_src~=2
+--track@ps_layer_count:参照レイヤー数,1,128,4,1
+--hide@ps_layer_count:orb_mode~=7
+--hide@ps_layer_count:ps_src~=2
+--folder@ps_dir:面の画像フォルダ
+--hide@ps_dir:orb_mode~=7
+--hide@ps_dir:ps_src~=3
+--select@ps_order:素材の順番=0,面ごとに送る=0,各段で繰り返す=1,段ごとに送る=2
+--hide@ps_order:orb_mode~=7
+--hide@ps_order:ps_src<2
+--track@ps_step_src:段ごとの素材送り,-2048,2048,0,1
+--hide@ps_step_src:orb_mode~=7
+--hide@ps_step_src:ps_src<2
+--track@ps_start:素材開始位置,1,2048,1,1
+--hide@ps_start:orb_mode~=7
+--hide@ps_start:ps_src<2
+--check@ps_fit:素材の縦横比を維持,1
+--hide@ps_fit:orb_mode~=7
+--hide@ps_fit:ps_src<2
+--text@ps_rows:段別補正,
+--hide@ps_rows:orb_mode~=7
+--hide@ps_rows:ps_src==0
 --group@grp_easing:動きの緩急,false
 --hide@grp_easing:orb_mode>2
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
@@ -1188,7 +1275,7 @@ if orb_mode >= 3 then
     local function load_aul2box()
         local cached = package and package.loaded and package.loaded.aul2box
         if type(cached) == "table" then return cached end
-local ok, mod = pcall(require, "aul2box")
+        local ok, mod = pcall(require, "aul2box")
         if ok and type(mod) == "table" then return mod end
         local dir = obj.getinfo("script_path") or ""
         local saved = package.path
@@ -1198,6 +1285,236 @@ local ok, mod = pcall(require, "aul2box")
         if ok and type(mod) == "table" then return mod end
     end
     local B = load_aul2box()
+    if orb_mode == 7 then
+        return (function()
+            local w, h = obj.w, obj.h
+            if not w or not h then w, h = obj.getpixel() end
+            if not w or w <= 0 or not h or h <= 0 then return end
+            local mfloor, mmin, mmax, msin, mcos, mpi = math.floor, math.min, math.max, math.sin, math.cos, math.pi
+            local d2r = mpi / 180.0
+            local function cl(v, lo, hi, def)
+                local x = tonumber(v)
+                if not x or x ~= x or x == math.huge or x == -math.huge then return def end
+                return x < lo and lo or (x > hi and hi or x)
+            end
+            local function q_euler(rx, ry, rz)
+                if B and type(B.quat_from_euler_zyx_deg) == "function" then return B.quat_from_euler_zyx_deg(rx, ry, rz) end
+                local hx, hy, hz = rx * d2r * 0.5, ry * d2r * 0.5, rz * d2r * 0.5
+                local cx, sx, cy, sy, cz, sz = mcos(hx), msin(hx), mcos(hy), msin(hy), mcos(hz), msin(hz)
+                return cx*cy*cz + sx*sy*sz, sx*cy*cz - cx*sy*sz, cx*sy*cz + sx*cy*sz, cx*cy*sz - sx*sy*cz
+            end
+            local function q_rot(qw, qx, qy, qz, vx, vy, vz)
+                local tx = 2.0 * (qy * vz - qz * vy)
+                local ty = 2.0 * (qz * vx - qx * vz)
+                local tz = 2.0 * (qx * vy - qy * vx)
+                return vx + qw * tx + (qy * tz - qz * ty),
+                       vy + qw * ty + (qz * tx - qx * tz),
+                       vz + qw * tz + (qx * ty - qy * tx)
+            end
+            local qw, qx, qy, qz = q_euler(cl(ps_rx, -3600, 3600, 0), cl(ps_ry, -3600, 3600, 0), cl(ps_rz, -3600, 3600, 0))
+            local sides = mfloor(cl(ps_sides, 3, 64, 8))
+            local disp = mfloor(cl(ps_disp, 0, 64, 0))
+            if not (disp >= 1 and disp <= sides) then disp = sides end
+            local is_horiz = (ps_horiz == 1 or ps_horiz == true)
+            local prog = cl(ps_prog, 0, 100, 100) * 0.01
+            local rot_shift = cl(ps_rot, -3600, 3600, 0)
+            local rad_adj = cl(ps_rad_adj, -2000, 2000, 0)
+            local gap = cl(ps_gap, -500, 500, 12)
+            local material = mfloor(cl(ps_src, 0, 3, 1))
+            local function submit_p(spec)
+                if not (B and B.render and B.render.quads) then return false end
+                spec.qw, spec.qx, spec.qy, spec.qz = qw, qx, qy, qz
+                spec.sides, spec.faces, spec.horizontal = sides, disp, is_horiz and 1 or 0
+                spec.progress, spec.phase, spec.gap = prog, rot_shift, gap
+                return B.render.quads(obj, 4, spec, w, h, 3)
+            end
+            if material == 0 then
+                local cuts = mfloor(cl(ps_cuts, 1, 32, 4))
+                local base_w = (is_horiz and h or w) / sides
+                local base_h = (is_horiz and w or h) / cuts
+                local hw_s, hh_s = base_w * 0.5, base_h * 0.5
+                local r_geom = base_w * math.tan(mpi * (sides - 2) / (2.0 * sides)) * 0.5 + rad_adj
+                local origin_sl = mfloor(cl(ps_fixed, 0, 2, 1)) * (cuts - 1) * 0.5
+                local sl_dx, sl_dz, sl_dr, twist = cl(ps_step_x, -500, 500, 0), cl(ps_step_z, -500, 500, 0), cl(ps_step_r, -500, 500, 0), cl(ps_step_rot, -720, 720, 15)
+                if submit_p({ stack = 0, scale = 1, radius = r_geom, origin = origin_sl, rows = cuts, dx = sl_dx, dz = sl_dz, dr = sl_dr, twist = twist }) then return end
+                local half_h = (is_horiz and w or h) * 0.5 + origin_sl * gap
+                local verts, vn, du, dv = {}, 0, 1.0 / sides, 1.0 / cuts
+                for ci = 0, cuts - 1 do
+                    local c_rel = ci - origin_sl
+                    local cy = -half_h + base_h * (0.5 + ci) + gap * ci
+                    local y0, y1 = cy - hh_s, cy + hh_s
+                    local r_sl = r_geom + sl_dr * c_rel
+                    local ox_s, oz_s, sp_c = sl_dx * c_rel, sl_dz * c_rel, twist * c_rel
+                    local v0, v1 = ci * dv, (ci + 1) * dv
+                    for si = 0, disp - 1 do
+                        local rad = (rot_shift + sp_c + (si + 0.5) * (360.0 / sides) * prog) * d2r
+                        local sY, cY = msin(rad), mcos(rad)
+                        local cx, cz, tx, tz = -r_sl * sY + ox_s, -r_sl * cY + oz_s, hw_s * cY, -hw_s * sY
+                        local u0, u1 = si * du, (si + 1) * du
+                        local pts = {
+                            { cx - tx, y0, cz - tz, u0, v0 }, { cx + tx, y0, cz + tz, u1, v0 },
+                            { cx + tx, y1, cz + tz, u1, v1 }, { cx - tx, y1, cz - tz, u0, v1 }
+                        }
+                        for k = 1, 4 do
+                            local vx, vy, vz, tu, tv = pts[k][1], pts[k][2], pts[k][3], pts[k][4], pts[k][5]
+                            if is_horiz then vx, vy = vy, -vx; tu, tv = tv, 1.0 - tu end
+                            vx, vy, vz = q_rot(qw, qx, qy, qz, vx, vy, vz)
+                            vn = vn + 1; verts[vn] = { vx, vy, vz, tu, tv }
+                        end
+                    end
+                end
+                if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
+                return
+            end
+            local zoom = cl(ps_zoom, 1, 400, 28) * 0.01
+            local fw, fh = (is_horiz and h or w) * zoom, (is_horiz and w or h) * zoom
+            local levels = mfloor(cl(ps_levels, 1, 32, 3))
+            local origin = mfloor(cl(ps_fixed, 0, 2, 1)) * (levels - 1) * 0.5
+            local dx, dy, dz = cl(ps_step_x, -4096, 4096, 0), cl(ps_step_y, -4096, 4096, 0), cl(ps_step_z, -4096, 4096, 0)
+            local dr, da = cl(ps_step_r, -2048, 2048, 0), cl(ps_step_rot, -720, 720, 15)
+            local radius = 0.5 * fw / math.tan(mpi / sides) + rad_adj
+            local corrections, has_corr = {}, false
+            if type(ps_rows) == "string" and ps_rows ~= "" then
+                for line in ps_rows:gsub("，", ","):gsub("；", ";"):gmatch("[^;\r\n]+") do
+                    local fields = {}
+                    for token in (line .. ","):gmatch("(.-),") do
+                        fields[#fields + 1] = cl(tonumber(token), -16384, 16384, 0)
+                        if #fields == 7 then break end
+                    end
+                    if fields[1] and fields[1] >= 1 and fields[1] <= levels then
+                        corrections[mfloor(fields[1])] = fields
+                        has_corr = true
+                    end
+                end
+            end
+            local order = mfloor(cl(ps_order, 0, 2, 0))
+            local first = mfloor(cl(ps_start, 1, 2048, 1)) - 1
+            local advance = mfloor(cl(ps_step_src, -2048, 2048, 0))
+            local sources = {}
+            if material == 2 then
+                local st_l = mfloor(cl(ps_layer, 1, 10000, 1))
+                for i = 0, mmin(10000 - st_l, mfloor(cl(ps_layer_count, 1, 128, 4)) - 1) do
+                    sources[#sources + 1] = st_l + i
+                end
+            elseif material == 3 and type(ps_dir) == "string" and ps_dir ~= "" then
+                local nat = B and B.core and B.core()
+                if nat and type(nat.dir_list) == "function" then
+                    local ok_d, list = pcall(nat.dir_list, ps_dir)
+                    if ok_d and type(list) == "table" then
+                        local fmts = { png=true, jpg=true, jpeg=true, bmp=true, webp=true, gif=true, tiff=true, tif=true }
+                        for _, f in ipairs(list) do
+                            if type(f) == "string" and fmts[f:lower():match("%.([a-z]+)$")] then
+                                sources[#sources + 1] = f
+                                if #sources == 2048 then break end
+                            end
+                        end
+                    end
+                end
+            end
+            local depth = B and B.focus_plane and B.focus_plane(obj, true, 0)
+            if #sources == 0 then
+                local nx, ny, nz = 0, 0, 1
+                if depth then
+                    local d = depth(0, 0, 0)
+                    nx, ny, nz = (depth(65536, 0, 0) - d) / 65536, (depth(0, 65536, 0) - d) / 65536, (depth(0, 0, 65536) - d) / 65536
+                end
+                local spec = { stack = 1, scale = zoom, radius = radius, origin = origin, rows = levels,
+                    dx = dx, dy = dy, dz = dz, dr = dr, twist = da, depthX = nx, depthY = ny, depthZ = nz }
+                if has_corr then
+                    spec.customRows = 1
+                    for lv, row in pairs(corrections) do
+                        local pfx = "row" .. lv .. "_"
+                        for i = 2, 6 do spec[pfx .. i] = row[i] or 0 end
+                    end
+                end
+                if submit_p(spec) then return end
+            end
+            local faces, empty = {}, {}
+            local spacing = (360.0 / sides) * prog
+            for level = 0, levels - 1 do
+                local row = corrections[level + 1] or empty
+                local base = first + level * advance + mfloor(row[7] or 0)
+                if order == 0 then base = base + level * sides elseif order == 2 then base = base + level end
+                local k = level - origin
+                local ring = radius + dr * k + (row[6] or 0)
+                local phase = rot_shift + da * k + (row[5] or 0)
+                local px, py, pz = dx * k + (row[2] or 0), dy * k + (row[3] or 0), dz * k + (row[4] or 0)
+                if is_horiz then px = px + (fh + gap) * k else py = py - (fh + gap) * k end
+                for face = 0, disp - 1 do
+                    local angle = (phase + face * spacing) * d2r
+                    local sn, cs = msin(angle), mcos(angle)
+                    local x, y, z = -ring * sn, 0, -ring * cs
+                    if is_horiz then x, y = y, -x end
+                    local cx, cy, cz = q_rot(qw, qx, qy, qz, x + px, y + py, z + pz)
+                    local idx = base + (order == 2 and 0 or face)
+                    faces[#faces + 1] = { x = cx, y = cy, z = cz, sn = sn, cs = cs, depth = depth and depth(cx, cy, cz) or cz,
+                        source = #sources > 0 and sources[idx % #sources + 1], ordinal = #faces + 1 }
+                end
+            end
+            table.sort(faces, function(a, b) if a.depth == b.depth then return a.ordinal < b.ordinal end return a.depth > b.depth end)
+            local yx, yy, yz = q_rot(qw, qx, qy, qz, is_horiz and 1 or 0, is_horiz and 0 or 1, 0)
+            local fit_img = material > 1 and (ps_fit == 1 or ps_fit == true)
+            local function append(verts, f, tw, th)
+                local ww, hh = fw, fh
+                if fit_img and tw > 0 and th > 0 then
+                    local fit = mmin(w * zoom / tw, h * zoom / th)
+                    ww, hh = (is_horiz and th or tw) * fit, (is_horiz and tw or th) * fit
+                end
+                local xx, xy, xz = q_rot(qw, qx, qy, qz, is_horiz and 0 or f.cs, is_horiz and -f.cs or 0, -f.sn)
+                for corner = 0, 3 do
+                    local u = (corner == 1 or corner == 2) and 1 or 0
+                    local v = corner >= 2 and 1 or 0
+                    local tx, ty = (u - 0.5) * ww, (v - 0.5) * hh
+                    if is_horiz then u, v = v, 1 - u end
+                    verts[#verts + 1] = { f.x + xx * tx + yx * ty, f.y + xy * tx + yy * ty, f.z + xz * tx + yz * ty, u, v }
+                end
+            end
+            if #sources == 0 or not (B and B.load_material and obj.copybuffer) then
+                local verts = {}
+                for _, f in ipairs(faces) do append(verts, f, w, h) end
+                obj.drawpoly(verts, 4, 1)
+                return
+            end
+            local runs, last = {}, nil
+            for _, f in ipairs(faces) do
+                if last ~= f.source then last = f.source; runs[last] = (runs[last] or 0) + 1 end
+            end
+            local nest = B._prism_depth or 0
+            local pfx = "cache:aul2_pstack_" .. nest .. "_"
+            local orig = pfx .. "orig"
+            if obj.copybuffer(orig, "object") == false then return end
+            B._prism_depth = nest + 1
+            local ok_s, err_s = pcall(function()
+                local saved, slots, budget = {}, 0, 8 * 1024 * 1024
+                local function sel(s)
+                    local c = saved[s]
+                    if c and obj.copybuffer("object", c) ~= false then return end
+                    if not B.load_material(obj, s) then
+                        saved[s] = orig
+                        obj.copybuffer("object", orig)
+                        return
+                    end
+                    local px_n = (obj.w or w) * (obj.h or h)
+                    if runs[s] > 1 and px_n > 0 and px_n <= budget and slots < 8 then
+                        local k = pfx .. (slots + 1)
+                        if obj.copybuffer(k, "object") then saved[s] = k; slots, budget = slots + 1, budget - px_n end
+                    end
+                end
+                local active, verts = nil, {}
+                for _, f in ipairs(faces) do
+                    if active ~= f.source then
+                        if #verts > 0 then obj.drawpoly(verts, 4, 1); verts = {} end
+                        active = f.source; sel(active)
+                    end
+                    append(verts, f, obj.w or w, obj.h or h)
+                end
+                if #verts > 0 then obj.drawpoly(verts, 4, 1) end
+            end)
+            B._prism_depth = nest
+            obj.copybuffer("object", orig)
+            if not ok_s then error(err_s, 0) end
+        end)()
+    end
     return B.circular_layout(obj, {
         co_mode = orb_mode - 3, co_axis = co_axis, co_face = co_face, co_rad = co_rad,
         co_ang = co_ang, co_spd = co_spd, co_pitch = co_pitch, co_sides = co_sides,
@@ -3735,7 +4052,7 @@ return B.circular_layout(obj, {
 --hide@cl_phase:cl_layout==6
 --select@cl_plane:基準面=0,XY面=0,XZ面=1,YZ面=2
 --hide@cl_plane:cl_layout~=2
---track@cl_path_slot:PathBusスロット,0,32,0,1
+--select@cl_path_slot:PathBusスロット=0,内蔵アンカー=0,Slot 1=1,Slot 2=2,Slot 3=3,Slot 4=4,Slot 5=5,Slot 6=6,Slot 7=7,Slot 8=8,Slot 9=9,Slot 10=10,Slot 11=11,Slot 12=12,Slot 13=13,Slot 14=14,Slot 15=15,Slot 16=16
 --hide@cl_path_slot:cl_layout~=5
 --track@cl_path_n:内蔵経路点数,2,8,4,1
 --hide@cl_path_n:cl_layout~=5

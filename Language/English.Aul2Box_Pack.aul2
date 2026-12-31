@@ -7581,6 +7581,48 @@ Z間隔=Adjusts Z Spacing for 3D Array Layout (range: 0 to 1000, default: 140).
 入格倍率%=Cell scale %
 
 [3D螺旋軌道@Aul2Box_Layout3D]
+多角柱スタック=Stacked Prism
+多角柱スタック設定=Stacked Prism Settings
+面の割当=Face Source
+各面に同じ画像=Same Image per Face
+連続レイヤー=Sequential Layers
+フォルダの画像=Folder Images
+全周に巻き付ける=Wrap Full Image
+角柱の角数=Prism Sides
+表示面数=Visible Faces
+積み重ね段数=Stack Levels
+輪切り数=Vertical Slices
+各面の倍率%=Face Scale %
+半径調整=Radius Offset
+段の隙間=Level Gap
+角柱の回転=Prism Rotation
+段ごとの回転角=Per-Level Twist
+段ごとの移動X=Level Step X
+段ごとの移動Y=Level Step Y
+段ごとの移動Z=Level Step Z
+段の移動量=Level Step XYZ
+段ごとの半径差=Level Radius Step
+固定する段=Anchor Level
+最初の段=First Level
+中央の段=Center Level
+最後の段=Last Level
+横配置=Horizontal
+角柱展開進行=Prism Progress
+角柱全体RX=Prism Global RX
+角柱全体RY=Prism Global RY
+角柱全体RZ=Prism Global RZ
+角柱全体回転=Prism Global Rotation
+先頭レイヤー=Start Layer
+参照レイヤー数=Layer Count
+面の画像フォルダ=Face Image Folder
+素材の順番=Source Order
+面ごとに送る=Advance by Face
+各段で繰り返す=Repeat per Level
+段ごとに送る=Advance by Level
+段ごとの素材送り=Level Source Step
+素材開始位置=Start Index
+素材の縦横比を維持=Keep Aspect Ratio
+段別補正=Per-Level Override
 3D螺旋軌道@Aul2Box_Layout3D=3D Helix & Prism Surface
 軌道種別=Path Type
 PGA螺旋=PGA Helix
@@ -7717,6 +7759,36 @@ Z軸=Z Axis
 50 Bézier Out=50 Gradual stop
 
 [Tips.3D螺旋軌道@Aul2Box_Layout3D]
+面の割当=Select how source images are assigned across stacked prism faces.
+角柱の角数=Number of prism sides around the circumference.
+表示面数=Number of visible faces (0 displays all sides).
+積み重ね段数=Number of stacked prism tiers.
+輪切り数=Vertical slices when wrapping a single image.
+各面の倍率%=Per-face scale percentage in stacked mode.
+半径調整=Radius offset added to the prism geometry.
+段の隙間=Spacing gap between stacked tiers.
+角柱の回転=Base rotation angle around the prism axis.
+段ごとの回転角=Incremental twist angle per stacked tier.
+段ごとの移動X=Incremental X offset per tier.
+段ごとの移動Y=Incremental Y offset per tier.
+段ごとの移動Z=Incremental Z offset per tier.
+段の移動量=Incremental XYZ offset per tier.
+段ごとの半径差=Incremental radius change per tier.
+固定する段=Anchor tier that remains centered.
+横配置=Orient the prism horizontally.
+角柱展開進行=Angular unfurl progress (%) of prism faces.
+角柱全体RX=Global X rotation of the prism.
+角柱全体RY=Global Y rotation of the prism.
+角柱全体RZ=Global Z rotation of the prism.
+角柱全体回転=Global XYZ rotation of the prism.
+先頭レイヤー=First layer index for sequential layer faces.
+参照レイヤー数=Number of sequential layers to sample.
+面の画像フォルダ=Folder containing face textures.
+素材の順番=Ordering rule for assigning multiple textures.
+段ごとの素材送り=Source index advance per tier.
+素材開始位置=Starting source index.
+素材の縦横比を維持=Preserve source aspect ratio inside each face.
+段別補正=Per-tier override rows (tier,X,Y,Z,rot,radius,sourceOffset).
 effect.name=Duplicate along helices or curves. A single ring arranges existing individual objects. UV modes wrap the image onto a surface.
 軌道種別=Duplicate along helices or curves. A single ring arranges existing individual objects. UV modes wrap the image onto a surface.
 配置数=Adjusts Item Count for 3D Paths and Surfaces (range: 2 to 300, default: 24).
@@ -14594,6 +14666,7 @@ effect.name=Switches between background frosted-glass panel, self-frosted glass,
 窓回転=Adjusts Window Rot for Glass & Hatch (range: -360 to 360, default: 0).
 
 [形状分割@Aul2Box_Motion]
+拍速BPM(0:自動)=Tempo BPM (0:Auto)
 形状分割@Aul2Box_Motion=Object Split+
 分割形状=Piece shape
 格子=Grid
@@ -14674,6 +14747,7 @@ RGBをXYZに割り当て=RGB drives XYZ
 不透明度の低下 (%)=Opacity loss (%)
 
 [Tips.形状分割@Aul2Box_Motion]
+拍速BPM(0:自動)=Manual tempo BPM for Beat Pulse mode (0 uses automatic audio / project BPM detection).
 effect.name=Adjust gap and angle in Tessellation. Apply to a media object for independent pieces. Filter objects produce a composite.
 分割形状=Adjust gap and angle in Tessellation. Apply to a media object for independent pieces. Filter objects produce a composite.
 横分割数=Columns
@@ -27174,6 +27248,9 @@ effect.name=Publishes a CSV list of midpoint indices to ignore and an interpolat
 Penner番号=Adjusts Penner ID for Midpoint Ignore Config (range: 1 to 41, default: 12).
 
 [入場と分割@Aul2Box_Motion]
+扇の描画方式=Fan Mode
+元画像を扇形マスク=Radial Mask Source
+単色扇形図形(互換)=Solid Fan Figure (Legacy)
 切片の合成=Slice composite
 通常描画=Normal draw
 旧版の直接描画=Classic direct draw
@@ -27501,6 +27578,7 @@ Z・縦横比 終点=Z or aspect end
 カメラの方向を向く=Face camera
 
 [Tips.入場と分割@Aul2Box_Motion]
+扇の描画方式=Choose between radial fan mask reveal on the source image or legacy solid circle sector.
 切片の合成=Classic direct draw multiplies opacity by 1.7 for diagonal spacing. Full screen compositing of oblique strips includes position, scale and rotation.
 旧版の帯で切り抜く=Subtract alpha along the original quadrilateral strips. Turn off for smooth edges.
 背景イン秒=Seconds for the solid background to fade out at the start. Set to zero to disable.
@@ -33872,6 +33950,7 @@ Z変調=Adjusts Mod Z for Audio React (range: -500 to 500, default: 0).
 追加値2=Extra value 2
 
 [Effect]
+独立遅延@Aul2Box_Motion=Individual Delay
 液化ブラシ@Aul2Box_Lens=Liquify Brush
 時間置換@Aul2Box_Motion=Time Displacement
 GfxCore=GfxCore
@@ -34232,6 +34311,7 @@ AviUtlアイコン=AviUtl icon
 [剥ぎコラ@Aul2Box_Classic]
 剥ぎコラ@Aul2Box_Classic=April Fools message
 [統一クローン配列@Aul2Box_Layout3D]
+内蔵アンカー=Built-in Anchors
 統一クローン配列@Aul2Box_Layout3D=Unified Cloner & Path Array
 配置種別=Layout Mode
 線形=Linear
@@ -34764,3 +34844,42 @@ effect.name=Standalone 3D spatial light custom object. Publishes live 3D positio
 
 [Tips.マスクバス発行@Aul2Box_Mask]
 マスク確認=Selects mask preview visualization. Defaults to Ruby Overlay for immediate visual feedback; switch to Off (Publish Only) once dialed in.
+[独立遅延@Aul2Box_Motion]
+独立遅延@Aul2Box_Motion=Individual Delay
+遅延の単位=Delay Unit
+隣同士の間隔=Per-Item Step (ms)
+先頭から最後まで=Total Span (s)
+全体の時間差秒=Total Span (s)
+遅延時間=Delay Step (ms)
+順序=Order
+先頭順=First to Last
+末尾順=Last to First
+中央から=Center Out
+両端から=Ends In
+ランダム=Random
+交互=Alternate
+左から右=Left to Right
+上から下=Top to Bottom
+中央列から=Center Column Out
+中央行から=Center Row Out
+中心から放射=Radial Out
+左上から=Top-Left Diagonal
+重複なしでシャッフル=Unique Shuffle
+番号を無視=Uniform
+逆順=Reverse Order
+時間補正=Time Compensation
+順序を濃淡で確認=Preview Order Shading
+揺らぎ=Jitter
+乱数遅延=Random Delay
+時間ブレ=Time Wobble
+ブレ周期=Wobble Period
+個別乱数種=Random Seed
+応答倍率=Response Scale
+移動倍率=Move Scale
+回転倍率=Rotate Scale
+バネ追従=Spring Follow
+親スロット(0:自身)=Parent Slot (0:Self)
+グループ回転=Group Orbit
+
+[Tips.独立遅延@Aul2Box_Motion]
+effect.name=Per-character and split-piece time delay with spring follow. Stack freely with Echo Trails in any order.

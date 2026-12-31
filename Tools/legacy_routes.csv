@@ -577,7 +577,7 @@ id,legacy_file,legacy_section,relation,current_file,current_section,controls
 564,[さつき]/@加減速.anm,ADC_放射ブラー,partial,[Aul2Box_Pack]/@Aul2Box_Blur.anm2,動感ブラー,mb_preset=1;blur_angle=0;adc_time=1;adc_delta=40
 565,[さつき]/@加減速.anm,ADC_色ずれ,partial,[Aul2Box_Pack]/@Aul2Box_Motion.anm2,入場と分割,km_type=11
 566,[さつき]/@加減速.anm,ADC_図形,partial,[Aul2Box_Pack]/@Aul2Box_Motion.anm2,入場と分割,km_type=12
-567,[さつき]/@加減速.anm,ADC_扇状,partial,[Aul2Box_Pack]/@Aul2Box_Motion.anm2,入場と分割,km_type=13
+567,[さつき]/@加減速.anm,ADC_扇状,partial,[Aul2Box_Pack]/@Aul2Box_Motion.anm2,入場と分割,km_type=13;ad_fan_mode=1
 568,[さつき]/@加減速.anm,加減速エディタ_座標,partial,[Aul2Box_Pack]/@Aul2Box_Motion.anm2,入場と分割,km_type=14;ad_prop=0;ad_canvas=100;ad_preview=1;ad_line=5;ad_color_line=16776960
 569,[さつき]/@加減速.anm,加減速エディタ_回転,partial,[Aul2Box_Pack]/@Aul2Box_Motion.anm2,入場と分割,km_type=14;ad_prop=1;ad_canvas=100;ad_preview=1;ad_line=5;ad_color_line=16776960
 570,[さつき]/@加減速.anm,加減速エディタ_その他,partial,[Aul2Box_Pack]/@Aul2Box_Motion.anm2,入場と分割,km_type=14;ad_prop=2;ad_v1a=100;ad_v1b=150;ad_canvas=100;ad_preview=1;ad_line=5;ad_color_line=16776960

@@ -7769,6 +7769,7 @@ if role == 0 then
     obj.setoption("drawtarget", "framebuffer")
 end
 @ワープ統合出力
+--hidemenu
 --information:Aul2Box 無損ワープ統合出力 (STMap/UV場チェーン蓄積・CR5/Lanczos3/EWA単発高画質リサンプル・MaskBus/FluidBus/TrackBus連動) v1.0
 --label:Aul2Box\変形
 --require:2003500
@@ -8448,6 +8449,7 @@ else
     end
 end
 @流体力場バス
+--hidemenu
 --information:Aul2Box 流体・力場バス (Curl乱流/fBm風/渦巻/放射/GfxCore 2D流体MacCormack を GPU+Lua統一バス Slot 1〜8 へ配信) v1.0
 --label:Aul2Box\変形
 --require:2003500

@@ -1248,10 +1248,11 @@ if target_path then
 end
 
 @間引と素数
---information:Aul2Box コマ落とし定格(Posterize Time)・残像混合・旧素数表示互換
+--information:Aul2Box コマ落とし定格(Posterize Time)・残像混合
 --label:Aul2Box\便利機能
 --require:2003500
 --select@sp_sub:機能=0,ストロボ間引=0,素数表示=1
+--hide@sp_sub:sp_sub==0
 --select@sp_rate_mode:間引方式=0,間隔フレーム=0,目標FPS=1
 --hide@sp_rate_mode:sp_sub~=0
 --track@sp_step:更新間隔,1,120,4,1
@@ -1511,56 +1512,67 @@ if sub5 == 0 then
         end
     end
 
-    -- Tier 1: Deterministic video frame decode at quantized playback position (100% scrub/reverse/multi-thread safe)
-    local movie_handled = false
-    if raw_type(obj.getvalue) == "function" and raw_type(obj.load) == "function" then
+    -- Resolve accurate movie seek position (supports both keyframed range and static start offset + playback speed)
+    local function try_movie_seek(target_t, cur_time_ref)
+        if raw_type(obj.getvalue) ~= "function" or raw_type(obj.load) ~= "function" then return false end
         local ok_f, mfile = pcall(obj.getvalue, "動画ファイル", "ファイル")
-        if ok_f and raw_type(mfile) == "string" and mfile ~= "" then
-            if q_frame ~= cur_f then
-                local ok_s, sec = pcall(obj.getvalue, "動画ファイル", "再生位置", q_time, 0)
-                if ok_s and raw_type(sec) == "number" and sec >= 0.0 and sec < 1e8 then
-                    if ghost > 1e-3 and has_ps then
-                        local cur_buf = "cache:aul2_hold_cur_" .. tostring(obj.effect_id or obj.layer or 0)
-                        if obj.copybuffer(cur_buf, "object") ~= false then
-                            local ok_l, dur = pcall(obj.load, "movie", mfile, sec)
-                            if ok_l and dur and dur ~= 0 then
-                                _ablast(obj, "ps_utl_strobe", "object", { cur_buf, "object" }, { 1.0 - ghost, 0.0, 0.0, 0.0 }, "copy", "clamp")
-                                movie_handled = true
-                            else
-                                obj.copybuffer("object", cur_buf)
-                            end
-                        end
-                    else
-                        local ok_l, dur = pcall(obj.load, "movie", mfile, sec)
-                        if ok_l and dur and dur ~= 0 then
-                            movie_handled = true
-                        end
-                    end
-                end
-            else
-                movie_handled = true
+        if not ok_f or raw_type(mfile) ~= "string" or mfile == "" then return false end
+        local ok_sq, sec_q = pcall(obj.getvalue, "動画ファイル", "再生位置", target_t, 0)
+        if not ok_sq or raw_type(sec_q) ~= "number" or not (sec_q >= 0.0 and sec_q < 1e8) then return false end
+        local ok_sc, sec_c = pcall(obj.getvalue, "動画ファイル", "再生位置", cur_time_ref, 0)
+        if ok_sc and raw_type(sec_c) == "number" and math_abs(sec_q - sec_c) < 1e-6 and math_abs(target_t - cur_time_ref) > 1e-5 then
+            local ok_sp, spd = pcall(obj.getvalue, "動画ファイル", "再生速度", target_t, 0)
+            local speed_mul = (ok_sp and raw_type(spd) == "number" and math_abs(spd) <= 10000) and (spd * 0.01) or 1.0
+            sec_q = math_max(0.0, sec_c + (target_t - cur_time_ref) * speed_mul)
+        end
+        local ok_l, dur = pcall(obj.load, "movie", mfile, sec_q)
+        if ok_l and raw_type(dur) == "number" and dur > 0.0 then
+            local nw, nh = obj.getpixel()
+            if nw == w and nh == h then
+                return true
             end
         end
+        return false
     end
-    if movie_handled then return end
 
-    -- Tier 3: Non-video dynamic pixel hold via persistent FFI RGBA snapshot (with cache fallback)
     local slot_id = tostring(obj.scene_id or 0) .. "_" .. tostring(obj.layer or 0) .. "_" .. tostring(obj.effect_id or 0)
+    local hold_key = "hold:" .. slot_id
     local cname = "cache:aul2_hold_" .. slot_id
+    local cur_buf = "cache:aul2_hold_cur_" .. slot_id
+    local is_ref = (raw_type(obj.getinfo) == "function") and (obj.getinfo("reference_frame") == true)
+
+    local TD = package and package.loaded and package.loaded.aul2_time_delay
+    if raw_type(TD) ~= "table" then
+        local ok_td, m_td = pcall(require, "aul2_time_delay")
+        if not ok_td and package and package.path then
+            local old_p = package.path
+            local dir = obj and raw_type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""
+            if dir ~= "" then package.path = old_p .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua" end
+            ok_td, m_td = pcall(require, "aul2_time_delay")
+            package.path = old_p
+        end
+        TD = ok_td and raw_type(m_td) == "table" and m_td or nil
+    end
+    local td_core = TD and TD.TimeDelayCore or nil
+    local use_gpu_ring = (td_core ~= nil and td_core.has_gpu_ring(obj))
+
     local ok_ffi, ffi = pcall(require, "ffi")
     if not ok_ffi or raw_type(ffi) ~= "table" then ffi = nil end
     local can_ffi = ffi and raw_type(obj.getpixeldata) == "function" and raw_type(obj.putpixeldata) == "function"
     _G._AU2_HOLD_META = _G._AU2_HOLD_META or {}
     local meta = _G._AU2_HOLD_META[slot_id]
-    local need_capture = (not meta or meta.q ~= q_frame or meta.w ~= w or meta.h ~= h)
-    if need_capture then
+
+    local function store_snapshot(frame_key)
+        if use_gpu_ring and not is_ref then
+            td_core.push_frame(obj, hold_key, frame_key, 8, "object")
+        end
         if not meta then
             local hcnt, hk0 = 0, nil
             for hk in pairs(_G._AU2_HOLD_META) do hcnt = hcnt + 1; if not hk0 then hk0 = hk end end
             if hcnt >= 16 and hk0 then _G._AU2_HOLD_META[hk0] = nil end
         end
         local snap_buf = nil
-        if can_ffi and (w * h * 4) <= 33554432 then
+        if not use_gpu_ring and can_ffi and (w * h * 4) <= 33554432 then
             local ok_g, pix, pw, ph = pcall(obj.getpixeldata, "object", "rgba")
             if ok_g and pix and pw == w and ph == h then
                 local nb = w * h * 4
@@ -1571,34 +1583,67 @@ if sub5 == 0 then
             end
         end
         obj.copybuffer(cname, "object")
-        _G._AU2_HOLD_META[slot_id] = { q = q_frame, w = w, h = h, snap = snap_buf, nbytes = w * h * 4 }
-    else
-        local restored = false
-        if meta.snap and can_ffi and raw_type(obj.clearbuffer) == "function" then
-            if ghost > 1e-3 and has_ps then
-                obj.clearbuffer(cname, w, h)
-                local ok_g, dst, dw, dh = pcall(obj.getpixeldata, cname, "rgba")
-                if ok_g and dst and dw == w and dh == h and pcall(ffi.copy, dst, meta.snap, meta.nbytes)
-                   and pcall(obj.putpixeldata, cname, dst, dw, dh, "rgba") then
-                    _ablast(obj, "ps_utl_strobe", "object", { "object", cname }, { 1.0 - ghost, 0.0, 0.0, 0.0 }, "copy", "clamp")
-                    restored = true
-                end
-            else
-                local ok_g, dst, dw, dh = pcall(obj.getpixeldata, "object", "rgba")
-                if ok_g and dst and dw == w and dh == h and pcall(ffi.copy, dst, meta.snap, meta.nbytes)
-                   and pcall(obj.putpixeldata, "object", dst, dw, dh, "rgba") then
-                    restored = true
+        meta = { q = frame_key, w = w, h = h, snap = snap_buf, nbytes = w * h * 4 }
+        _G._AU2_HOLD_META[slot_id] = meta
+    end
+
+    -- Case A: Exact step anchor frame (cur_f == q_frame) -> capture current frame (preserving all upstream effects!) and output cleanly
+    if q_frame == cur_f then
+        store_snapshot(q_frame)
+        return
+    end
+
+    -- Case B: Hold frame (cur_f ~= q_frame) -> Priority 1: zero-flicker GfxCore GPU VRAM Ring
+    if use_gpu_ring and td_core.has_frame(obj, hold_key, q_frame) then
+        if ghost > 1e-3 and has_ps then
+            if obj.copybuffer(cur_buf, "object") ~= false then
+                if td_core.fetch_frame(obj, hold_key, q_frame, "object", { skip_movie = true }) then
+                    _ablast(obj, "ps_utl_strobe", "object", { cur_buf, "object" }, { 1.0 - ghost, 0.0, 0.0, 0.0 }, "copy", "clamp")
+                    return
+                else
+                    obj.copybuffer("object", cur_buf)
                 end
             end
-        end
-        if not restored then
-            if ghost > 1e-3 and has_ps then
-                _ablast(obj, "ps_utl_strobe", "object", { "object", cname }, { 1.0 - ghost, 0.0, 0.0, 0.0 }, "copy", "clamp")
-            else
-                obj.copybuffer("object", cname)
+        else
+            if td_core.fetch_frame(obj, hold_key, q_frame, "object", { skip_movie = true }) then
+                return
             end
         end
     end
+
+    -- Priority 2: Persistent FFI RGBA snapshot (when GfxCore GPU ring is unavailable)
+    if meta and meta.q == q_frame and meta.w == w and meta.h == h and meta.snap and can_ffi then
+        if ghost > 1e-3 and has_ps and raw_type(obj.clearbuffer) == "function" then
+            obj.clearbuffer(cname, w, h)
+            local ok_g, dst, dw, dh = pcall(obj.getpixeldata, cname, "rgba")
+            if ok_g and dst and dw == w and dh == h and pcall(ffi.copy, dst, meta.snap, meta.nbytes)
+               and pcall(obj.putpixeldata, cname, dst, dw, dh, "rgba") then
+                _ablast(obj, "ps_utl_strobe", "object", { "object", cname }, { 1.0 - ghost, 0.0, 0.0, 0.0 }, "copy", "clamp")
+                return
+            end
+        else
+            local ok_g, dst, dw, dh = pcall(obj.getpixeldata, "object", "rgba")
+            if ok_g and dst and dw == w and dh == h and pcall(ffi.copy, dst, meta.snap, meta.nbytes)
+               and pcall(obj.putpixeldata, "object", dst, dw, dh, "rgba") then
+                return
+            end
+        end
+    end
+
+    -- Priority 3: Random-scrub cache miss -> safely try video decode with guaranteed backup/restore (NEVER clears object to black!)
+    if obj.copybuffer(cur_buf, "object") ~= false then
+        if try_movie_seek(q_time, cur_t) then
+            store_snapshot(q_frame)
+            if ghost > 1e-3 and has_ps then
+                _ablast(obj, "ps_utl_strobe", "object", { cur_buf, "object" }, { 1.0 - ghost, 0.0, 0.0, 0.0 }, "copy", "clamp")
+            end
+            return
+        end
+        obj.copybuffer("object", cur_buf)
+    end
+
+    -- Priority 4: Still missed (e.g. non-video jumped mid-step) -> capture this frame as the anchor for q_frame so subsequent frames hold steadily without flicker
+    store_snapshot(q_frame)
     return
 end
 
