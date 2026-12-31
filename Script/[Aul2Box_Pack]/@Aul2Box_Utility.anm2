@@ -1248,14 +1248,22 @@ if target_path then
 end
 
 @間引と素数
---information:Aul2Box ストロボ間引きホールド・素数篩バッジ表示 (prime_sieve)
+--information:Aul2Box コマ落とし定格(Posterize Time)・残像混合・旧素数表示互換
 --label:Aul2Box\便利機能
 --require:2003500
 --select@sp_sub:機能=0,ストロボ間引=0,素数表示=1
+--select@sp_rate_mode:間引方式=0,間隔フレーム=0,目標FPS=1
+--hide@sp_rate_mode:sp_sub~=0
 --track@sp_step:更新間隔,1,120,4,1
 --hide@sp_step:sp_sub~=0
+--hide@sp_step:sp_rate_mode~=0
+--track@sp_fps:目標FPS,1,60,12,0.1
+--hide@sp_fps:sp_sub~=0
+--hide@sp_fps:sp_rate_mode~=1
 --track@sp_ghost:残像混合,0,100,0,1
 --hide@sp_ghost:sp_sub~=0
+--check@sp_motion:動きも間引,1
+--hide@sp_motion:sp_sub~=0
 --track@sp_lim:素数上限,10,4000000,10000,10
 --hide@sp_lim:sp_sub~=1
 --track@sp_idx:開始番目,1,300000,1,1
@@ -1449,29 +1457,146 @@ if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 81
 local has_ps = (raw_type(obj.pixelshader) == "function")
 local nat    = B and B.core() or nil
 local sub5   = math_floor(safe_clamp(sp_sub, 0, 1, 0) + 0.5)
+local rate_m = math_floor(safe_clamp(sp_rate_mode, 0, 1, 0) + 0.5)
 local step_n = math_floor(safe_clamp(sp_step, 1, 120, 4) + 0.5)
+local tgt_fps = safe_clamp(sp_fps, 1.0, 60.0, 12.0)
 
 if sub5 == 0 then
-    local cur_f = math_floor(safe_clamp(obj.frame, 0, 10000000, 0) + 0.5)
-    local ghost = safe_clamp(sp_ghost, 0.0, 100.0, 0.0) * 0.01
-    local slot_id = tostring(obj.scene_id or 0) .. "_" .. tostring(obj.effect_id or obj.layer or 0)
+    local fps    = math_max(1.0, safe_clamp(tonumber(obj.framerate), 1.0, 240.0, 30.0))
+    local cur_f  = math_floor(safe_clamp(obj.frame, 0, 10000000, 0) + 0.5)
+    local cur_t  = safe_clamp(tonumber(obj.time), 0.0, 1e7, cur_f / fps)
+    local tot_f  = math_max(1, math_floor(safe_clamp(tonumber(obj.totalframe), 1, 10000000, cur_f + 1) + 0.5))
+    local tot_t  = math_max(0.0, (tot_f - 1) / fps)
+    local ghost  = safe_clamp(sp_ghost, 0.0, 100.0, 0.0) * 0.01
+    local do_mot = (sp_motion == nil or (sp_motion ~= 0 and sp_motion ~= false))
+
+    local q_frame, q_time
+    if rate_m == 1 then
+        if tgt_fps >= fps - 1e-4 then
+            q_frame, q_time = cur_f, cur_t
+        else
+            q_time  = math_floor(cur_t * tgt_fps + 1e-6) / tgt_fps
+            if q_time < 0.0 then q_time = 0.0 elseif q_time > tot_t then q_time = tot_t end
+            q_frame = math_floor(q_time * fps + 0.5)
+        end
+    else
+        q_frame = math_floor(cur_f / step_n) * step_n
+        q_time  = math_min(tot_t, q_frame / fps)
+    end
+
+    -- Tier 2: Deterministic transform Posterize Time (works for moving text, shapes, images, and video keyframes)
+    if do_mot and math_abs(q_time - cur_t) > 1e-6 and raw_type(obj.getvalue) == "function" then
+        local function qval(name, t)
+            local ok_v, v = pcall(obj.getvalue, name, t, 0)
+            if ok_v and raw_type(v) == "number" and v >= -1e300 and v <= 1e300 then return v end
+            return nil
+        end
+        local function delta_add(prop_name, field_name)
+            local v0, vq = qval(prop_name, cur_t), qval(prop_name, q_time)
+            if v0 and vq and math_abs(vq - v0) > 1e-6 and raw_type(obj[field_name]) == "number" then
+                obj[field_name] = obj[field_name] + (vq - v0)
+            end
+        end
+        delta_add("X", "ox"); delta_add("Y", "oy"); delta_add("Z", "oz")
+        delta_add("X軸回転", "rx"); delta_add("Y軸回転", "ry"); delta_add("Z軸回転", "rz")
+        local z0, zq = qval("拡大率", cur_t), qval("拡大率", q_time)
+        if z0 and zq and z0 > 1e-4 and math_abs(zq - z0) > 1e-6 and raw_type(obj.zoom) == "number" then
+            obj.zoom = obj.zoom * math_max(0.0, zq / z0)
+        end
+        local a0, aq = qval("透明度", cur_t), qval("透明度", q_time)
+        if a0 and aq and math_abs(aq - a0) > 1e-6 and raw_type(obj.alpha) == "number" then
+            local o0 = math_max(1e-4, 1.0 - a0 * 0.01)
+            local oq = math_max(0.0, math_min(1.0, 1.0 - aq * 0.01))
+            obj.alpha = math_max(0.0, math_min(1.0, obj.alpha * (oq / o0)))
+        end
+    end
+
+    -- Tier 1: Deterministic video frame decode at quantized playback position (100% scrub/reverse/multi-thread safe)
+    local movie_handled = false
+    if raw_type(obj.getvalue) == "function" and raw_type(obj.load) == "function" then
+        local ok_f, mfile = pcall(obj.getvalue, "動画ファイル", "ファイル")
+        if ok_f and raw_type(mfile) == "string" and mfile ~= "" then
+            if q_frame ~= cur_f then
+                local ok_s, sec = pcall(obj.getvalue, "動画ファイル", "再生位置", q_time, 0)
+                if ok_s and raw_type(sec) == "number" and sec >= 0.0 and sec < 1e8 then
+                    if ghost > 1e-3 and has_ps then
+                        local cur_buf = "cache:aul2_hold_cur_" .. tostring(obj.effect_id or obj.layer or 0)
+                        if obj.copybuffer(cur_buf, "object") ~= false then
+                            local ok_l, dur = pcall(obj.load, "movie", mfile, sec)
+                            if ok_l and dur and dur ~= 0 then
+                                _ablast(obj, "ps_utl_strobe", "object", { cur_buf, "object" }, { 1.0 - ghost, 0.0, 0.0, 0.0 }, "copy", "clamp")
+                                movie_handled = true
+                            else
+                                obj.copybuffer("object", cur_buf)
+                            end
+                        end
+                    else
+                        local ok_l, dur = pcall(obj.load, "movie", mfile, sec)
+                        if ok_l and dur and dur ~= 0 then
+                            movie_handled = true
+                        end
+                    end
+                end
+            else
+                movie_handled = true
+            end
+        end
+    end
+    if movie_handled then return end
+
+    -- Tier 3: Non-video dynamic pixel hold via persistent FFI RGBA snapshot (with cache fallback)
+    local slot_id = tostring(obj.scene_id or 0) .. "_" .. tostring(obj.layer or 0) .. "_" .. tostring(obj.effect_id or 0)
     local cname = "cache:aul2_hold_" .. slot_id
+    local ok_ffi, ffi = pcall(require, "ffi")
+    if not ok_ffi or raw_type(ffi) ~= "table" then ffi = nil end
+    local can_ffi = ffi and raw_type(obj.getpixeldata) == "function" and raw_type(obj.putpixeldata) == "function"
     _G._AU2_HOLD_META = _G._AU2_HOLD_META or {}
     local meta = _G._AU2_HOLD_META[slot_id]
-    local q_frame = math_floor(cur_f / step_n) * step_n
-    if not meta or meta.q ~= q_frame or meta.w ~= w or meta.h ~= h then
+    local need_capture = (not meta or meta.q ~= q_frame or meta.w ~= w or meta.h ~= h)
+    if need_capture then
         if not meta then
             local hcnt, hk0 = 0, nil
             for hk in pairs(_G._AU2_HOLD_META) do hcnt = hcnt + 1; if not hk0 then hk0 = hk end end
-            if hcnt >= 32 and hk0 then _G._AU2_HOLD_META[hk0] = nil end
+            if hcnt >= 16 and hk0 then _G._AU2_HOLD_META[hk0] = nil end
+        end
+        local snap_buf = nil
+        if can_ffi and (w * h * 4) <= 33554432 then
+            local ok_g, pix, pw, ph = pcall(obj.getpixeldata, "object", "rgba")
+            if ok_g and pix and pw == w and ph == h then
+                local nb = w * h * 4
+                local ok_n, copy_b = pcall(ffi.new, "uint8_t[?]", nb)
+                if ok_n and copy_b and pcall(ffi.copy, copy_b, pix, nb) then
+                    snap_buf = copy_b
+                end
+            end
         end
         obj.copybuffer(cname, "object")
-        _G._AU2_HOLD_META[slot_id] = { q = q_frame, w = w, h = h }
+        _G._AU2_HOLD_META[slot_id] = { q = q_frame, w = w, h = h, snap = snap_buf, nbytes = w * h * 4 }
     else
-        if ghost > 1e-3 and has_ps then
-            _ablast(obj,"ps_utl_strobe", "object", { "object", cname }, { 1.0 - ghost, 0.0, 0.0, 0.0 }, "copy", "clamp")
-        else
-            obj.copybuffer("object", cname)
+        local restored = false
+        if meta.snap and can_ffi and raw_type(obj.clearbuffer) == "function" then
+            if ghost > 1e-3 and has_ps then
+                obj.clearbuffer(cname, w, h)
+                local ok_g, dst, dw, dh = pcall(obj.getpixeldata, cname, "rgba")
+                if ok_g and dst and dw == w and dh == h and pcall(ffi.copy, dst, meta.snap, meta.nbytes)
+                   and pcall(obj.putpixeldata, cname, dst, dw, dh, "rgba") then
+                    _ablast(obj, "ps_utl_strobe", "object", { "object", cname }, { 1.0 - ghost, 0.0, 0.0, 0.0 }, "copy", "clamp")
+                    restored = true
+                end
+            else
+                local ok_g, dst, dw, dh = pcall(obj.getpixeldata, "object", "rgba")
+                if ok_g and dst and dw == w and dh == h and pcall(ffi.copy, dst, meta.snap, meta.nbytes)
+                   and pcall(obj.putpixeldata, "object", dst, dw, dh, "rgba") then
+                    restored = true
+                end
+            end
+        end
+        if not restored then
+            if ghost > 1e-3 and has_ps then
+                _ablast(obj, "ps_utl_strobe", "object", { "object", cname }, { 1.0 - ghost, 0.0, 0.0, 0.0 }, "copy", "clamp")
+            else
+                obj.copybuffer("object", cname)
+            end
         end
     end
     return

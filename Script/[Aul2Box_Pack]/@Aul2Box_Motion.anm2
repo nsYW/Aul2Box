@@ -5856,6 +5856,7 @@ end
 --hide@pc_aa:pc_shape<3
 --track@pc_dist:間隔倍率,0,300,105,0.1
 --hide@pc_dist:pc_shape==13
+--track@pc_scale:全体拡大率,0,500,100,0.1
 --track@pc_seed:シード,0,9999,1,1
 --hide@pc_seed:pc_shape<4
 --hide@pc_seed:pc_shape>5
@@ -5958,6 +5959,7 @@ local nx      = clamp_safe(math_floor(finite(pc_x, 6)), 1, 20)
 local ny      = clamp_safe(math_floor(finite(pc_y, 4)), 1, 20)
 local seed    = clamp_safe(math_floor(finite(pc_seed, 1)), 0, 9999)
 local spacing = (kind == 13) and 1.0 or (clamp_safe(finite(pc_dist, 105), 0, 300) * 0.01)
+local whole_scale = clamp_safe(finite(pc_scale, 100), 0, 500) * 0.01
 local quality = clamp_safe(math_floor(finite(pc_aa, 1)), 0, 2)
 local isolate = (pc_isolate == 1 or pc_isolate == true)
 
@@ -6052,12 +6054,77 @@ if d_mode ~= 0 and d_amount ~= 0 then
         local cur_time = finite(o.time, 0.0)
         local band1, band2, band3 = 0.0, 0.0, 0.0
         local beat_pos, beat_bpm, beat_live, beat_grid_bpm, beat_grid_off, beat_scene_t = nil, nil, 0.0, 0.0, 0.0, cur_time
+
+        local function read_direct_audio_bands()
+            local sources = { "audiobuffer" }
+            if raw_type(o.getvalue) == "function" then
+                local ok_vf, vf = pcall(o.getvalue, "動画ファイル", "ファイル")
+                if ok_vf and raw_type(vf) == "string" and vf ~= "" then sources[#sources + 1] = vf end
+                local ok_af, af = pcall(o.getvalue, "音声ファイル", "ファイル")
+                if ok_af and raw_type(af) == "string" and af ~= "" and af ~= vf then sources[#sources + 1] = af end
+            end
+            if raw_type(o.getaudio) ~= "function" then return 0.0, 0.0, 0.0, 0.0 end
+            for si = 1, #sources do
+                local src_a = sources[si]
+                local lo, mid, hi, prms = 0.0, 0.0, 0.0, 0.0
+                local ok_s, ns, _, sbuf = pcall(o.getaudio, nil, src_a, "spectrum", 32)
+                if ok_s and raw_type(ns) == "number" and ns >= 1 and raw_type(sbuf) == "table" then
+                    local n_use = math_min(32, math_floor(ns))
+                    local c_lo, c_mid, c_hi = 0, 0, 0
+                    for bi = 1, n_use do
+                        local v = (tonumber(sbuf[bi]) or 0.0) * 0.0025
+                        if v > 0.0 then
+                            if bi <= 6 then lo = lo + v; c_lo = c_lo + 1
+                            elseif bi <= 18 then mid = mid + v; c_mid = c_mid + 1
+                            else hi = hi + v; c_hi = c_hi + 1 end
+                        end
+                    end
+                    if c_lo > 0 then lo = clamp_safe(lo / c_lo, 0.0, 1.0) end
+                    if c_mid > 0 then mid = clamp_safe(mid / c_mid, 0.0, 1.0) end
+                    if c_hi > 0 then hi = clamp_safe(hi / c_hi, 0.0, 1.0) end
+                end
+                local ok_p, np, _, pbuf = pcall(o.getaudio, nil, src_a, "pcm", 1024)
+                if ok_p and raw_type(np) == "number" and np >= 1 and raw_type(pbuf) == "table" then
+                    local n_use = math_min(1024, math_floor(np))
+                    local acc2 = 0.0
+                    for pi = 1, n_use do
+                        local pv = tonumber(pbuf[pi]) or 0.0
+                        if math_abs(pv) > 1.5 then pv = pv * (1.0 / 32768.0) end
+                        acc2 = acc2 + pv * pv
+                    end
+                    prms = clamp_safe(math_sqrt(acc2 / n_use) * 3.5, 0.0, 1.0)
+                end
+                if lo > 1e-4 or mid > 1e-4 or hi > 1e-4 or prms > 1e-4 then
+                    return lo, mid, hi, prms
+                end
+            end
+            return 0.0, 0.0, 0.0, 0.0
+        end
+
         if d_mode == 6 then
             band1 = finite(B.frame_audio_level(o, 2, 0), 0.0)
             band2 = finite(B.frame_audio_level(o, 3, 0), 0.0)
             band3 = finite(B.frame_audio_level(o, 4, 0), 0.0)
+            if band1 <= 1e-4 and band2 <= 1e-4 and band3 <= 1e-4 then
+                local ma = (raw_type(B.media_audio) == "function") and B.media_audio(o, 0) or nil
+                if raw_type(ma) == "table" then
+                    band1 = clamp_safe(finite(ma.bass, 0.0) * 2.2, 0.0, 1.0)
+                    band2 = clamp_safe(finite(ma.mid, 0.0) * 2.2, 0.0, 1.0)
+                    band3 = clamp_safe(finite(ma.treble, 0.0) * 2.2, 0.0, 1.0)
+                end
+            end
+            if band1 <= 1e-4 and band2 <= 1e-4 and band3 <= 1e-4 then
+                local lo, mid, hi, prms = read_direct_audio_bands()
+                band1 = math_max(lo, prms * 0.7)
+                band2 = math_max(mid, prms * 0.5)
+                band3 = math_max(hi, prms * 0.35)
+            end
         elseif d_mode == 7 then
             local raw_beat = finite(B.frame_audio_level(o, 5, 0), 0.0)
+            local ma = (raw_type(B.media_audio) == "function") and B.media_audio(o, 0) or nil
+            if raw_type(ma) == "table" then
+                raw_beat = math_max(raw_beat, finite(ma.beat, 0.0))
+            end
             local mp, mb
             if raw_type(B.media_tempo) == "function" then
                 mp, mb = B.media_tempo(o, 0)
@@ -6069,28 +6136,37 @@ if d_mode ~= 0 and d_amount ~= 0 then
             elseif raw_beat > 0.0 then
                 band1 = raw_beat
             else
-                -- Unmetered clip or non-beat frame: combine live transients/bass with smooth project BPM envelope.
+                -- Unmetered clip or non-beat frame: combine AudioKit MIR, AudioBus, live mix, direct clip audio, and project BPM grid
                 local kick  = finite(B.frame_audio_level(o, 6, 0), 0.0)
                 local onset = finite(B.frame_audio_level(o, 9, 0), 0.0)
                 local bass  = finite(B.frame_audio_level(o, 2, 0), 0.0)
                 local rms   = finite(B.frame_audio_level(o, 1, 0), 0.0)
-                beat_live = math_max(kick, onset, clamp_safe(bass * 1.35, 0.0, 1.0), clamp_safe(rms * 1.15, 0.0, 1.0))
-                if beat_live == 0.0 and raw_type(o.getaudio) == "function" then
-                    local ok_sp, n_sp, _, sp_tbl = pcall(o.getaudio, nil, "audiobuffer", "spectrum", 16)
-                    if ok_sp and raw_type(n_sp) == "number" and n_sp >= 1 and raw_type(sp_tbl) == "table" then
-                        local lim = math_min(4, math_floor(n_sp))
-                        local acc = 0.0
-                        for bi = 1, lim do
-                            local v = tonumber(sp_tbl[bi]) or 0.0
-                            if v > 0.0 then acc = acc + v end
-                        end
-                        if acc > 0.0 then
-                            beat_live = clamp_safe((acc / lim) / 12000.0, 0.0, 1.0)
+                if raw_type(ma) == "table" then
+                    kick  = math_max(kick, finite(ma.kick, 0.0))
+                    onset = math_max(onset, finite(ma.onset, 0.0))
+                    bass  = math_max(bass, clamp_safe(finite(ma.bass, 0.0) * 2.2, 0.0, 1.0))
+                    rms   = math_max(rms, clamp_safe(finite(ma.rms, 0.0) * 2.0, 0.0, 1.0))
+                end
+                if raw_type(_G._AU2_AUDIO_BUS) == "table" then
+                    for _, bv in pairs(_G._AU2_AUDIO_BUS) do
+                        if raw_type(bv) == "table" then
+                            kick = math_max(kick, clamp_safe(finite(bv.beat, 0.0), 0.0, 1.0))
+                            bass = math_max(bass, clamp_safe(finite(bv.bass, 0.0), 0.0, 1.0))
                         end
                     end
                 end
+                beat_live = math_max(kick, onset, clamp_safe(bass * 1.45, 0.0, 1.0), clamp_safe(rms * 1.25, 0.0, 1.0))
+                if beat_live <= 1e-3 then
+                    local lo, mid, _, prms = read_direct_audio_bands()
+                    beat_live = math_max(beat_live, clamp_safe(lo * 1.35, 0.0, 1.0), clamp_safe(prms * 1.25, 0.0, 1.0), clamp_safe(mid * 0.85, 0.0, 1.0))
+                end
                 local fps = math_max(1.0, finite(o.framerate, 60.0))
-                beat_scene_t = (finite(o.frame_s, 0.0) + finite(o.frame, 0.0)) / fps
+                local fs_val = finite(o.frame_s, nil)
+                if fs_val == nil and raw_type(o.getpoint) == "function" then
+                    local ok_fs, gfs = pcall(o.getpoint, "frame_s")
+                    if ok_fs and raw_type(gfs) == "number" then fs_val = gfs end
+                end
+                beat_scene_t = ((fs_val or 0.0) + finite(o.frame, cur_time * fps)) / fps
                 if raw_type(o.getinfo) == "function" then
                     local ok_b, bpm, _, off = pcall(o.getinfo, "bpm")
                     if ok_b and raw_type(bpm) == "number" and bpm > 0.0 then
@@ -6336,11 +6412,11 @@ if d_mode ~= 0 and d_amount ~= 0 then
     end
 end
 
-if not has_dance and n_pieces == 1 and kind < 7 then return end
+if not has_dance and n_pieces == 1 and kind < 7 and math_abs(whole_scale - 1.0) <= 1e-6 then return end
 
 local factor = (kind >= 3) and ((quality == 2) and 4 or ((quality == 1) and 2 or 1)) or 1
 local solid = (kind < 7 and spacing == 1.0) or (kind == 13 and split_opts.gap == 0)
-if solid and not has_dance then factor = 1 end
+if solid and not has_dance and math_abs(whole_scale - 1.0) <= 1e-6 then factor = 1 end
 
 local function render_cut(verts, width, height)
     local n = factor
@@ -6451,9 +6527,9 @@ if is_filter then
         local card_ox, card_oy, card_depth, order = {}, {}, {}, {}
         for i = 1, n_pieces do
             local p = pieces[i]
-            local cox = (p.x + p.dx) * spacing + dx[i]
-            local coy = (p.y + p.dy) * spacing + dy[i]
-            local coz = dz[i]
+            local cox = ((p.x + p.dx) * spacing + dx[i]) * whole_scale
+            local coy = ((p.y + p.dy) * spacing + dy[i]) * whole_scale
+            local coz = dz[i] * whole_scale
             card_ox[i] = cox
             card_oy[i] = coy
             card_depth[i] = cox * lx + coy * ly + coz * lz
@@ -6478,8 +6554,8 @@ if is_filter then
         for k = 1, n_pieces do
             local idx = order[k]
             local al = dalpha[idx]
-            local sc = dscale[idx]
-            local coz = dz[idx]
+            local sc = dscale[idx] * whole_scale
+            local coz = dz[idx] * whole_scale
             if al > 0.0 and sc > 0.0 and coz > -1020.0 then
                 o.drawpoly(build_card_verts(pieces[idx], card_ox[idx], card_oy[idx], coz, drx[idx], dry[idx], drz[idx], sc), 3, al)
             end
@@ -6490,7 +6566,7 @@ if is_filter then
         return
     end
 
-    if solid then return end
+    if solid and math_abs(whole_scale - 1.0) <= 1e-6 then return end
     local batch, bn = {}, 0
     for i = 1, n_pieces do
         local p = pieces[i]
@@ -6500,7 +6576,7 @@ if is_filter then
         for k = 1, #pverts do
             local v = pverts[k]
             bn = bn + 1
-            batch[bn] = { v[1] + px, v[2] + py, 0, v[4], v[5] }
+            batch[bn] = { (v[1] + px) * whole_scale, (v[2] + py) * whole_scale, 0, v[4], v[5] }
         end
     end
     render_cut(batch, w, h)
@@ -6539,19 +6615,19 @@ local function render_piece(idx)
     local p = pieces[idx]
     o.copybuffer("object", src)
     render_cut(p.verts, p.w, p.h)
-    local px = ox + (p.x + p.dx - cx) * spacing
-    local py = oy + (p.y + p.dy - cy) * spacing
+    local px = ox + (p.x + p.dx - cx) * spacing * whole_scale
+    local py = oy + (p.y + p.dy - cy) * spacing * whole_scale
     o.cx = p.dx
     o.cy = p.dy
     if has_cz then o.cz = 0.0 end
     if has_dance then
-        o.ox    = px + dx[idx]
-        o.oy    = py + dy[idx]
-        o.oz    = (oz - cz) + dz[idx]
+        o.ox    = px + dx[idx] * whole_scale
+        o.oy    = py + dy[idx] * whole_scale
+        o.oz    = (oz - cz) + dz[idx] * whole_scale
         o.rx    = rx + drx[idx]
         o.ry    = ry + dry[idx]
         o.rz    = rz + drz[idx]
-        o.zoom  = zoom * dscale[idx]
+        o.zoom  = zoom * whole_scale * dscale[idx]
         o.alpha = alpha * dalpha[idx]
     else
         o.ox    = px
@@ -6560,7 +6636,7 @@ local function render_piece(idx)
         o.rx    = rx
         o.ry    = ry
         o.rz    = rz
-        o.zoom  = zoom
+        o.zoom  = zoom * whole_scale
         o.alpha = alpha
     end
 end
