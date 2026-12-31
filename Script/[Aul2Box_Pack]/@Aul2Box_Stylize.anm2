@@ -3815,6 +3815,14 @@ end
 --hide@vhs_scan:vh_mode~=0
 --track@vhs_speed:再生速度,0,4,1.0,0.05
 --hide@vhs_speed:vh_mode~=0
+--select@vhs_roll_dir:ロール方向=0,下→上=0,上→下=1,双方向ランダム=2
+--hide@vhs_roll_dir:vh_mode~=0
+--track@vhs_roll_amt:ロール凸起,-100,100,28,0.5
+--hide@vhs_roll_amt:vh_mode~=0
+--track@vhs_roll_spd:ロール速度,0.05,4.0,0.55,0.05
+--hide@vhs_roll_spd:vh_mode~=0
+--track@vhs_roll_w:ロール幅,2,60,14,0.5
+--hide@vhs_roll_w:vh_mode~=0
 --group@grp_led:LED設定,true
 --hide@grp_led:vh_mode~=1
 --track@led_size:ドット幅,2,120,12,0.5
@@ -3875,6 +3883,10 @@ cbuffer constant0 : register(b0) {
     float headSw;
     float trackN;
     float scanAmt;
+    float rollAmt;
+    float rollDir;
+    float rollSpeed;
+    float rollWidth;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -3953,10 +3965,51 @@ float4 npr_vhs_local(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     float hs = clamp(headSw, 0.0f, 2.0f);
     float tr = clamp(trackN, 0.0f, 2.0f);
     float sc = clamp(scanAmt, 0.0f, 1.0f);
+    float rAmt = clamp(rollAmt, -1.0f, 1.0f);
+    float absRoll = abs(rAmt);
+    float rDir = clamp(rollDir, 0.0f, 2.0f);
+    float rSpd = clamp(rollSpeed, 0.05f, 4.0f);
+    float rWid = clamp(rollWidth, 0.02f, 0.60f);
 
     float bandPos = frac(timeSec * 0.095f + 0.14f * sin(timeSec * 0.31f));
     float bandDist = abs(frac(uv.y - bandPos + 0.5f) - 0.5f);
     float trackBand = smoothstep(0.055f + 0.025f * tr, 0.0f, bandDist);
+
+    float rollShift = 0.0f;
+    float rollEnv = 0.0f;
+    if (absRoll > 1e-4f) {
+        float rawPhase = timeSec * rSpd * 0.48f;
+        float passIdx = floor(rawPhase);
+        float p = frac(rawPhase);
+        float bw = rWid;
+        float travelDir = -1.0f;
+        float sideSign = (rAmt >= 0.0f) ? 1.0f : -1.0f;
+        float passGain = 1.0f;
+        if (rDir >= 1.5f) {
+            float rh0 = hash12_v(float2(passIdx, 71.3f));
+            float rh1 = hash12_v(float2(passIdx, 137.9f));
+            float rh2 = hash12_v(float2(passIdx, 211.7f));
+            travelDir = (rh0 < 0.5f) ? -1.0f : 1.0f;
+            sideSign = (rh1 < 0.5f) ? 1.0f : -1.0f;
+            bw = clamp(rWid * (0.72f + 0.58f * rh2), 0.02f, 0.65f);
+            passGain = 0.68f + 0.42f * rh2;
+        } else if (rDir >= 0.5f) {
+            travelDir = 1.0f;
+        }
+        float margin = bw * 1.25f;
+        float span = 1.0f + 2.0f * margin;
+        float cy = (travelDir < 0.0f) ? (1.0f + margin - p * span) : (-margin + p * span);
+        float qY = (fLine + 0.5f) / fieldLines;
+        float dy = (qY - cy) / max(bw, 0.02f);
+        float s = dy * travelDir;
+        float mainLobe = (s >= 0.0f) ? exp(-2.7f * s * s) : exp(-1.55f * s * s);
+        float pllRebound = -0.22f * exp(-1.15f * (s + 1.05f) * (s + 1.05f));
+        float bulgeProfile = mainLobe + pllRebound;
+        rollEnv = exp(-1.65f * dy * dy);
+        float lineTeeth = (hash12_v(float2(fLine * 1.37f, tField + 53.0f)) - 0.5f) * 0.24f * rollEnv;
+        float peakAmp = 0.125f * absRoll * passGain;
+        rollShift = -(sideSign * bulgeProfile + lineTeeth) * peakAmp;
+    }
 
     float wow = (sin(uv.y * 4.2f + timeSec * 1.6f) * 0.00075f + sin(uv.y * 11.7f - timeSec * 2.9f) * 0.00035f) * hs;
     float tbcWobble = (vnoise1_v(uv.y * fieldLines * 0.42f, tField * 1.37f) - 0.5f) * 0.0022f * hs;
@@ -3971,7 +4024,7 @@ float4 npr_vhs_local(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     float hsSeam = saturate(1.0f - abs(uv.y - hsEdge) * fieldLines * 0.65f) * min(hs, 1.2f);
 
     float yBob = (fieldParity - 0.5f) * (0.28f / frameLines) * sc;
-    float2 baseUv = float2(saturate(uv.x + wow + tbcWobble + lineJit + trackTear + hsShift), saturate(uv.y + yBob));
+    float2 baseUv = float2(saturate(uv.x + wow + tbcWobble + lineJit + trackTear + hsShift + rollShift), saturate(uv.y + yBob));
 
     float oa = 0.0f;
     float3 yiq0 = sample_yiq_v(baseUv, oa);
@@ -4013,10 +4066,12 @@ float4 npr_vhs_local(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     float Q = accQ / max(wSum, 1e-5f);
 
     float cWave = vnoise1_v(uv.y * 16.0f + timeSec * 1.3f, tFrame * 0.73f) - 0.5f;
-    float phi = cWave * (0.05f + 0.12f * tr + 0.07f * xt);
+    float phi = cWave * (0.05f + 0.12f * tr + 0.07f * xt)
+              + rollEnv * absRoll * 0.35f * (hash12_v(float2(fLine, tField + 67.0f)) - 0.5f);
     float cp = cos(phi), sp = sin(phi);
     float2 iqRot = float2(I * cp - Q * sp, I * sp + Q * cp);
-    float cMute = (1.0f - trackBand * min(tr, 1.0f) * 0.55f) * (0.91f + 0.09f * cWave);
+    float cMute = (1.0f - saturate(trackBand * min(tr, 1.0f) * 0.55f + rollEnv * absRoll * 0.32f))
+                * (0.91f + 0.09f * cWave);
     I = iqRot.x * cMute;
     Q = iqRot.y * cMute;
 
@@ -4027,11 +4082,12 @@ float4 npr_vhs_local(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     I += cos(subPhase) * xt * 0.075f * hfDetail;
     Q += sin(subPhase) * xt * 0.055f * hfDetail;
 
-    float probA = saturate(tr * (0.022f + 0.18f * trackBand) + hsSeam * 0.35f);
-    float probB = saturate(tr * (0.008f + 0.24f * trackBand * trackBand) + hsSeam * 0.45f);
+    float rollSparkProb = rollEnv * rollEnv * absRoll * (0.14f + 0.26f * min(tr, 1.0f));
+    float probA = saturate(tr * (0.022f + 0.18f * trackBand) + hsSeam * 0.35f + rollSparkProb);
+    float probB = saturate(tr * (0.008f + 0.24f * trackBand * trackBand) + hsSeam * 0.45f + rollSparkProb * 1.25f);
     float dropA = dropout_layer_v(uv.x, fLine, tField, 6.5f, probA, 13.7f);
     float dropB = dropout_layer_v(uv.x, fLine, tField, 3.2f, probB, 59.3f);
-    float dropout = (dropA + dropB * 0.85f) * (0.55f + 0.45f * min(tr + hsSeam, 1.5f));
+    float dropout = (dropA + dropB * 0.85f) * (0.55f + 0.45f * min(tr + hsSeam + rollEnv * absRoll, 1.5f));
     float seamSpark = hsSeam * (vnoise1_v(uv.x * 160.0f, tField + 41.0f) - 0.35f) * 0.45f;
 
     float hissY = (vnoise1_v(uv.x * 220.0f, fLine * 1.13f + tField * 5.3f) - 0.5f)
@@ -4226,17 +4282,23 @@ if vm == 0 then
     local hs = safe_num(vhs_hsw, 0.0, 2.0, 0.55)
     local tr = safe_num(vhs_track, 0.0, 2.0, 0.35)
     local sc = safe_num(vhs_scan, 0.0, 1.0, 0.3)
+    local r_amt = safe_num(vhs_roll_amt, -100.0, 100.0, 28.0) * 0.01
+    local r_dir = safe_int(vhs_roll_dir, 0, 2, 0)
+    local r_spd = safe_num(vhs_roll_spd, 0.05, 4.0, 0.55)
+    local r_wid = safe_num(vhs_roll_w, 2.0, 60.0, 14.0) * 0.01
     local B = safe_require("aul2box")
     if B and type(B.ntsc_vhs_yiq) == "function" then
         local ok = pcall(B.ntsc_vhs_yiq, "object", "object", {
             w = w, h = h, time = t,
             chroma_blur = cb, crosstalk = xt, head_switch = hs,
-            tracking_noise = tr, scanlines = sc
+            tracking_noise = tr, scanlines = sc,
+            roll_amount = r_amt, roll_dir = r_dir,
+            roll_speed = r_spd, roll_width = r_wid
         })
         if ok then return end
     end
     _ablast(obj,"npr_vhs_local", "object", "object", {
-        w, h, t, cb, xt, hs, tr, sc
+        w, h, t, cb, xt, hs, tr, sc, r_amt, r_dir, r_spd, r_wid
     }, "copy", "clamp")
 elseif vm == 1 then
     local cr, cg, cb = unpack_rgb01(led_col)
@@ -7720,6 +7782,18 @@ end
 --track@vhs_speed:再生速度,0,4,1.0,0.01
 --hide@vhs_speed:family_mode~=1
 --hide@vhs_speed:vh_mode~=0
+--select@vhs_roll_dir:ロール方向=0,下→上=0,上→下=1,双方向ランダム=2
+--hide@vhs_roll_dir:family_mode~=1
+--hide@vhs_roll_dir:vh_mode~=0
+--track@vhs_roll_amt:ロール凸起,-100,100,28,0.5
+--hide@vhs_roll_amt:family_mode~=1
+--hide@vhs_roll_amt:vh_mode~=0
+--track@vhs_roll_spd:ロール速度,0.05,4.0,0.55,0.05
+--hide@vhs_roll_spd:family_mode~=1
+--hide@vhs_roll_spd:vh_mode~=0
+--track@vhs_roll_w:ロール幅,2,60,14,0.5
+--hide@vhs_roll_w:family_mode~=1
+--hide@vhs_roll_w:vh_mode~=0
 --group@grp_led:LED設定,true
 --hide@grp_led:family_mode~=1
 --hide@grp_led:vh_mode~=1
@@ -8058,17 +8132,23 @@ if vm == 0 then
     local hs = safe_num(vhs_hsw, 0.0, 2.0, 0.55)
     local tr = safe_num(vhs_track, 0.0, 2.0, 0.35)
     local sc = safe_num(vhs_scan, 0.0, 1.0, 0.3)
+    local r_amt = safe_num(vhs_roll_amt, -100.0, 100.0, 28.0) * 0.01
+    local r_dir = safe_int(vhs_roll_dir, 0, 2, 0)
+    local r_spd = safe_num(vhs_roll_spd, 0.05, 4.0, 0.55)
+    local r_wid = safe_num(vhs_roll_w, 2.0, 60.0, 14.0) * 0.01
     local B = safe_require("aul2box")
     if B and type(B.ntsc_vhs_yiq) == "function" then
         local ok = pcall(B.ntsc_vhs_yiq, "object", "object", {
             w = w, h = h, time = t,
             chroma_blur = cb, crosstalk = xt, head_switch = hs,
-            tracking_noise = tr, scanlines = sc
+            tracking_noise = tr, scanlines = sc,
+            roll_amount = r_amt, roll_dir = r_dir,
+            roll_speed = r_spd, roll_width = r_wid
         })
         if ok then return end
     end
     _ablast(obj,"npr_vhs_local@VHSテープ@Aul2Box_Stylize", "object", "object", {
-        w, h, t, cb, xt, hs, tr, sc
+        w, h, t, cb, xt, hs, tr, sc, r_amt, r_dir, r_spd, r_wid
     }, "copy", "clamp")
 elseif vm == 1 then
     local cr, cg, cb = unpack_rgb01(led_col)

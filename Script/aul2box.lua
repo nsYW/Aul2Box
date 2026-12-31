@@ -6323,7 +6323,11 @@ do
             clamp(safe_num(opts.crosstalk, 0.45), 0.0, 2.0),
             clamp(safe_num(opts.head_switch, 0.55), 0.0, 2.0),
             clamp(safe_num(opts.tracking_noise, 0.35), 0.0, 2.0),
-            clamp(safe_num(opts.scanlines, 0.3), 0.0, 1.0)
+            clamp(safe_num(opts.scanlines, 0.3), 0.0, 1.0),
+            clamp(safe_num(opts.roll_amount, 0.0), -1.0, 1.0),
+            clamp(safe_num(opts.roll_dir, 0.0), 0.0, 2.0),
+            clamp(safe_num(opts.roll_speed, 0.55), 0.05, 4.0),
+            clamp(safe_num(opts.roll_width, 0.14), 0.02, 0.60)
         }, "copy", "clamp")
         return true
     end

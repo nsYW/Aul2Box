@@ -5285,6 +5285,10 @@ cbuffer constant0 : register(b0) {
     float headSwitch;
     float trackNoise;
     float scanlines;
+    float rollAmt;
+    float rollDir;
+    float rollSpeed;
+    float rollWidth;
 };
 
 float vhs_safe(float x, float lo, float hi) {
@@ -5365,11 +5369,53 @@ float4 ntsc_vhs_yiq(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
     float hs = clamp(headSwitch, 0.0f, 2.0f);
     float tr = clamp(trackNoise, 0.0f, 2.0f);
     float sc = clamp(scanlines, 0.0f, 1.0f);
+    float rAmt = clamp(rollAmt, -1.0f, 1.0f);
+    float absRoll = abs(rAmt);
+    float rDir = clamp(rollDir, 0.0f, 2.0f);
+    float rSpd = clamp(rollSpeed, 0.05f, 4.0f);
+    float rWid = clamp(rollWidth, 0.02f, 0.60f);
 
     // 1. Rolling tracking error band & analog tape-transport horizontal distortion
     float bandPos = frac(time * 0.095f + 0.14f * sin(time * 0.31f));
     float bandDist = abs(frac(uv.y - bandPos + 0.5f) - 0.5f);
     float trackBand = smoothstep(0.055f + 0.025f * tr, 0.0f, bandDist);
+
+    // 1b. Rolling bottom->top / top->bottom horizontal bulge skew wave (VCR AFC/PLL tracking bend)
+    float rollShift = 0.0f;
+    float rollEnv = 0.0f;
+    if (absRoll > 1e-4f) {
+        float rawPhase = time * rSpd * 0.48f;
+        float passIdx = floor(rawPhase);
+        float p = frac(rawPhase);
+        float bw = rWid;
+        float travelDir = -1.0f;
+        float sideSign = (rAmt >= 0.0f) ? 1.0f : -1.0f;
+        float passGain = 1.0f;
+        if (rDir >= 1.5f) {
+            float rh0 = vhs_hash(float2(passIdx, 71.3f));
+            float rh1 = vhs_hash(float2(passIdx, 137.9f));
+            float rh2 = vhs_hash(float2(passIdx, 211.7f));
+            travelDir = (rh0 < 0.5f) ? -1.0f : 1.0f;
+            sideSign = (rh1 < 0.5f) ? 1.0f : -1.0f;
+            bw = clamp(rWid * (0.72f + 0.58f * rh2), 0.02f, 0.65f);
+            passGain = 0.68f + 0.42f * rh2;
+        } else if (rDir >= 0.5f) {
+            travelDir = 1.0f;
+        }
+        float margin = bw * 1.25f;
+        float span = 1.0f + 2.0f * margin;
+        float cy = (travelDir < 0.0f) ? (1.0f + margin - p * span) : (-margin + p * span);
+        float qY = (fLine + 0.5f) / fieldLines;
+        float dy = (qY - cy) / max(bw, 0.02f);
+        float s = dy * travelDir;
+        float mainLobe = (s >= 0.0f) ? exp(-2.7f * s * s) : exp(-1.55f * s * s);
+        float pllRebound = -0.22f * exp(-1.15f * (s + 1.05f) * (s + 1.05f));
+        float bulgeProfile = mainLobe + pllRebound;
+        rollEnv = exp(-1.65f * dy * dy);
+        float lineTeeth = (vhs_hash(float2(fLine * 1.37f, tField + 53.0f)) - 0.5f) * 0.24f * rollEnv;
+        float peakAmp = 0.125f * absRoll * passGain;
+        rollShift = -(sideSign * bulgeProfile + lineTeeth) * peakAmp;
+    }
 
     // Slow tape wow/flutter + correlated TBC horizontal sync wobble + fine line jitter
     float wow = (sin(uv.y * 4.2f + time * 1.6f) * 0.00075f + sin(uv.y * 11.7f - time * 2.9f) * 0.00035f) * hs;
@@ -5386,7 +5432,7 @@ float4 ntsc_vhs_yiq(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
     float hsSeam = saturate(1.0f - abs(uv.y - hsEdge) * fieldLines * 0.65f) * min(hs, 1.2f);
 
     float yBob = (fieldParity - 0.5f) * (0.28f / frameLines) * sc;
-    float2 baseUv = float2(saturate(uv.x + wow + tbcWobble + lineJit + trackTear + hsShift), saturate(uv.y + yBob));
+    float2 baseUv = float2(saturate(uv.x + wow + tbcWobble + lineJit + trackTear + hsShift + rollShift), saturate(uv.y + yBob));
 
     float oa = 0.0f;
     float3 yiq0 = vhs_sample_yiq(baseUv, oa);
@@ -5432,10 +5478,12 @@ float4 ntsc_vhs_yiq(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
 
     // Subtle per-band chroma phase & saturation breathing + tracking chroma mute
     float cWave = vhs_vnoise1(uv.y * 16.0f + time * 1.3f, tFrame * 0.73f) - 0.5f;
-    float phi = cWave * (0.05f + 0.12f * tr + 0.07f * xt);
+    float phi = cWave * (0.05f + 0.12f * tr + 0.07f * xt)
+              + rollEnv * absRoll * 0.35f * (vhs_hash(float2(fLine, tField + 67.0f)) - 0.5f);
     float cp = cos(phi), sp = sin(phi);
     float2 iqRot = float2(I * cp - Q * sp, I * sp + Q * cp);
-    float cMute = (1.0f - trackBand * min(tr, 1.0f) * 0.55f) * (0.91f + 0.09f * cWave);
+    float cMute = (1.0f - saturate(trackBand * min(tr, 1.0f) * 0.55f + rollEnv * absRoll * 0.32f))
+                * (0.91f + 0.09f * cWave);
     I = iqRot.x * cMute;
     Q = iqRot.y * cMute;
 
@@ -5448,11 +5496,12 @@ float4 ntsc_vhs_yiq(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
     Q += sin(subPhase) * xt * 0.055f * hfDetail;
 
     // 5. Physical FM comet-tail dropouts & rolling tracking static streaks (quantized to NTSC lines)
-    float probA = saturate(tr * (0.022f + 0.18f * trackBand) + hsSeam * 0.35f);
-    float probB = saturate(tr * (0.008f + 0.24f * trackBand * trackBand) + hsSeam * 0.45f);
+    float rollSparkProb = rollEnv * rollEnv * absRoll * (0.14f + 0.26f * min(tr, 1.0f));
+    float probA = saturate(tr * (0.022f + 0.18f * trackBand) + hsSeam * 0.35f + rollSparkProb);
+    float probB = saturate(tr * (0.008f + 0.24f * trackBand * trackBand) + hsSeam * 0.45f + rollSparkProb * 1.25f);
     float dropA = vhs_dropout_layer(uv.x, fLine, tField, 6.5f, probA, 13.7f);
     float dropB = vhs_dropout_layer(uv.x, fLine, tField, 3.2f, probB, 59.3f);
-    float dropout = (dropA + dropB * 0.85f) * (0.55f + 0.45f * min(tr + hsSeam, 1.5f));
+    float dropout = (dropA + dropB * 0.85f) * (0.55f + 0.45f * min(tr + hsSeam + rollEnv * absRoll, 1.5f));
     float seamSpark = hsSeam * (vhs_vnoise1(uv.x * 160.0f, tField + 41.0f) - 0.35f) * 0.45f;
 
     // 6. Anisotropic magnetic tape hiss (horizontally stretched luma grain + wide shadow chroma blotches)
