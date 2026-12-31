@@ -15,11 +15,7 @@ CACHE_HANDLE*      g_cache      = nullptr;
 HMODULE            g_dll_module = nullptr;
 static EDIT_HANDLE* g_edit_handle = nullptr;
 
-// Live settings (reloaded hot via Aul2Box_PluginControl)
-std::atomic<bool> g_cfg_enabled{ true };
-std::atomic<int>  g_cfg_glyph_cache_max{ 2048 };
-std::atomic<int>  g_cfg_stroke_precision{ 1 };
-std::atomic<int>  g_cfg_mtsdf_size{ 1 };
+// Live settings (inline atomics in common_textvec.hpp, reloaded hot via Aul2Box_PluginControl)
 
 static void reload_settings() noexcept {
     g_cfg_enabled.store(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginTextVec, 0) != 0, std::memory_order_relaxed);

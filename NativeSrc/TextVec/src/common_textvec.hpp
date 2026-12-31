@@ -66,10 +66,10 @@ extern CONFIG_HANDLE*     g_config;
 extern CACHE_HANDLE*      g_cache;
 extern HMODULE            g_dll_module;
 
-extern std::atomic<bool>  g_cfg_enabled;
-extern std::atomic<int>   g_cfg_glyph_cache_max;
-extern std::atomic<int>   g_cfg_stroke_precision;
-extern std::atomic<int>   g_cfg_mtsdf_size;
+inline std::atomic<bool>  g_cfg_enabled{ true };
+inline std::atomic<int>   g_cfg_glyph_cache_max{ 2048 };
+inline std::atomic<int>   g_cfg_stroke_precision{ 1 };
+inline std::atomic<int>   g_cfg_mtsdf_size{ 1 };
 
 inline uint32_t active_mtsdf_tile_size() noexcept {
     static constexpr uint32_t kSizes[3] = { 32u, 48u, 64u };
