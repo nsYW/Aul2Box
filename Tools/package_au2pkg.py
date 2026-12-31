@@ -399,6 +399,8 @@ def build_tier(
             _copy_required(plugin_dir / "GfxCore" / "GfxCore.aux2", stage / "Plugin" / "GfxCore" / "GfxCore.aux2")
             _copy_required(script_dir / "aul2box.lua", stage / "Script" / "aul2box.lua")
             _copy_required(script_dir / "aul2_sdk.lua", stage / "Script" / "aul2_sdk.lua")
+            for eng_mod in ("aul2_path_cloner.lua", "aul2_mask_vector.lua", "aul2_warp_field.lua", "aul2_time_delay.lua"):
+                _copy_required(script_dir / eng_mod, stage / "Script" / eng_mod)
             _copy_required(script_dir / "aul2box_core.mod2", stage / "Script" / "aul2box_core.mod2")
             _copy_required(script_dir / "@Aul2Box_Shader.anm2", stage / "Script" / "@Aul2Box_Shader.anm2")
             for sub in ("[Aul2Box_Pack]", "[ExEdit_Plus]", "[GfxCore]"):
@@ -437,6 +439,8 @@ def build_tier(
                 _copy_required(aux, stage / "Plugin" / rel)
             _copy_required(script_dir / "aul2box.lua", stage / "Script" / "aul2box.lua")
             _copy_required(script_dir / "aul2_sdk.lua", stage / "Script" / "aul2_sdk.lua")
+            for eng_mod in ("aul2_path_cloner.lua", "aul2_mask_vector.lua", "aul2_warp_field.lua", "aul2_time_delay.lua"):
+                _copy_required(script_dir / eng_mod, stage / "Script" / eng_mod)
             _copy_required(script_dir / "aul2box_core.mod2", stage / "Script" / "aul2box_core.mod2")
             _copy_required(script_dir / "@Aul2Box_Shader.anm2", stage / "Script" / "@Aul2Box_Shader.anm2")
             audio = Path("[Aul2Box_Pack]") / "@Aul2Box_Audio.anm2"

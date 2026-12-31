@@ -8891,3 +8891,583 @@ _ablast(obj,"ps_special_clip_hdr@特殊クリップ@Aul2Box_Mask", "object", "ob
 }, "copy", "dot")
     end)(p3_ease_mode,p3_ease_pick,p3_ease_id,p3_ease_slot,p3_ease_x1,p3_ease_y1,p3_ease_x2,p3_ease_y2,sp_mode,eb_top,eb_bot,eb_left,eb_right)
 end
+
+@マスクバス発行
+--information:Aul2Box Mask: Mask & SDF Bus (Slot 1..16 / ブール演算 / JFA-SDF拡張・ぼかし / 汎用効果マスク) v1.0
+--label:Aul2Box\マスク
+--require:2003500
+--filter
+--select@mb_slot:発行スロット=1,Mask 1=1,Mask 2=2,Mask 3=3,Mask 4=4,Mask 5=5,Mask 6=6,Mask 7=7,Mask 8=8,Mask 9=9,Mask 10=10,Mask 11=11,Mask 12=12,Mask 13=13,Mask 14=14,Mask 15=15,Mask 16=16
+--select@mb_source:マスク抽出元=0,現在アルファ=0,現在輝度=1,色キー抽出=2,AIマット(SmartFX)=3,参照レイヤー=4,画像ファイル=5
+--select@mb_bool:ブール演算=0,上書き(Replace)=0,和集合(Union)=1,積集合(Intersect)=2,差集合(Subtract)=3,排他的論理和(XOR)=4
+--group@grp_mb_src:抽出詳細,true
+--color@mb_key_col:キー色,0x00ff00
+--hide@mb_key_col:mb_source~=2
+--track@mb_key_tol:キー許容,0,100,25,0.5
+--hide@mb_key_tol:mb_source~=2
+--track@mb_key_soft:キー境界柔,0,100,15,0.5
+--hide@mb_key_soft:mb_source~=2
+--track@mb_ref_layer:参照レイヤー,1,10000,1,1
+--hide@mb_ref_layer:mb_source~=4
+--file@mb_file:マスク画像ファイル
+--hide@mb_file:mb_source~=5
+--select@mb_ref_ch:参照抽出=0,アルファ=0,輝度=1
+--hide@mb_ref_ch:mb_source<4
+--group@grp_mb_sdf:SDF形態・境界,true
+--track@mb_expand:拡張・収縮px,-200,200,0,0.5
+--track@mb_feather:ぼかしpx,0,200,0,0.5
+--check@mb_invert:マスク反転,0
+--group@grp_mb_out:出力・プレビュー,true
+--select@mb_preview:マスク確認=0,オフ=0,白黒マット=1,赤オーバーレイ=2
+--check@mb_apply_self:元画像に適用,0
+--track@mb_opacity:適用強度,0,100,100,0.5
+--hide@mb_opacity:mb_apply_self==0
+--[[pixelshader@ps_maskbus_prep:
+Texture2D srcTex : register(t0);
+Texture2D auxTex : register(t1);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float stage;
+    float srcMode;
+    float boolOp;
+    float hasPrev;
+    float expandPx;
+    float featherPx;
+    float invertMask;
+    float keyR;
+    float keyG;
+    float keyB;
+    float keyTol;
+    float keySoft;
+    float auxB;
+    float opacity;
+};
+
+float mb_safe(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_maskbus_prep(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    // Stage 3: Pure-GPU 2-color linear gradient + hardware-AA edge swatch for VectorShape
+    if (stage > 2.5f) {
+        float3 col1 = saturate(float3(keyR, keyG, keyB));
+        float3 col2 = saturate(float3(keyTol, keySoft, auxB));
+        float3 rgb = lerp(col1, col2, saturate(uv.x));
+        float a = saturate(opacity);
+        if (srcMode > 0.5f) {
+            float e = min(uv.y, 1.0f - uv.y);
+            a *= smoothstep(0.0625f, 0.22f, e);
+        }
+        float3 pre = rgb * a;
+        return float4(mb_safe(pre.r, 0.0f, 1.0f), mb_safe(pre.g, 0.0f, 1.0f), mb_safe(pre.b, 0.0f, 1.0f), mb_safe(a, 0.0f, 1.0f));
+    }
+
+    float W = max(width, 1.0f);
+    float H = max(height, 1.0f);
+    float m = 0.0f;
+
+    if (stage < 0.5f) {
+        // Stage 0: Extract Alpha / Luma / ColorKey matte + Boolean Combine
+        float4 sc = srcTex.SampleLevel(smp, uv, 0.0f);
+        float sa = mb_safe(sc.a, 0.0f, 1.0f);
+        float3 st = (sa > 1e-5f) ? saturate(sc.rgb / max(sa, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+        uint sm = (uint)clamp(round(srcMode), 0.0f, 2.0f);
+        float cur = sa;
+        if (sm == 1u) {
+            cur = saturate(dot(st, float3(0.2126f, 0.7152f, 0.0722f))) * sa;
+        } else if (sm == 2u) {
+            float3 diff = st - float3(keyR, keyG, keyB);
+            float dist = length(diff);
+            float tol = max(keyTol, 0.001f);
+            float sft = max(keySoft, 0.005f);
+            cur = saturate(smoothstep(tol, tol + sft, dist) * sa);
+        }
+
+        float prev = (hasPrev > 0.5f) ? mb_safe(auxTex.SampleLevel(smp, uv, 0.0f).a, 0.0f, 1.0f) : 0.0f;
+        uint op = (uint)clamp(round(boolOp), 0.0f, 4.0f);
+        m = cur;
+        if (op == 1u) {
+            m = max(prev, cur);
+        } else if (op == 2u) {
+            m = min(prev, cur);
+        } else if (op == 3u) {
+            m = prev * (1.0f - cur);
+        } else if (op == 4u) {
+            m = abs(prev - cur);
+        }
+    } else if (stage > 1.5f) {
+        // Stage 2: Exact JFA Euclidean SDF Expand/Shrink + Feather
+        float rawA = mb_safe(srcTex.SampleLevel(smp, uv, 0.0f).a, 0.0f, 1.0f);
+        float sdRaw = mb_safe(auxTex.SampleLevel(smp, uv, 0.0f).r, -65000.0f, 65000.0f);
+        float maxDiag = length(float2(W, H)) * 0.98f;
+        if (abs(sdRaw) >= maxDiag) {
+            m = rawA;
+        } else {
+            float sd = sdRaw - expandPx;
+            float halfF = max(featherPx * 0.5f, 0.75f);
+            m = 1.0f - smoothstep(-halfF, halfF, sd);
+        }
+    } else {
+        // Stage 1: Smooth Multi-Ring HLSL SDF Fallback (Expand/Shrink + Gaussian Radial Feather)
+        float2 invS = float2(1.0f / W, 1.0f / H);
+        float m0 = mb_safe(srcTex.SampleLevel(smp, uv, 0.0f).a, 0.0f, 1.0f);
+        float expAbs = abs(expandPx);
+        float fth = max(featherPx, 0.0f);
+        float baseM = m0;
+
+        if (expAbs > 0.05f) {
+            bool dilate = (expandPx > 0.0f);
+            float extVal = m0;
+            float bestFrac = 2.0f;
+            static const int RINGS = 3;
+            static const int DIRS  = 16;
+            [loop]
+            for (int r = 1; r <= RINGS; ++r) {
+                float fracR = (float)r / (float)RINGS;
+                float radPx = expAbs * fracR;
+                [unroll]
+                for (int d = 0; d < DIRS; ++d) {
+                    float ang = ((float)d + 0.5f * (float)(r & 1)) * 0.39269908f;
+                    float2 off = float2(cos(ang), sin(ang)) * radPx * invS;
+                    float s = mb_safe(srcTex.SampleLevel(smp, uv + off, 0.0f).a, 0.0f, 1.0f);
+                    if (dilate) {
+                        extVal = max(extVal, s);
+                        if (s > 0.5f) bestFrac = min(bestFrac, fracR);
+                    } else {
+                        extVal = min(extVal, s);
+                        if (s < 0.5f) bestFrac = min(bestFrac, fracR);
+                    }
+                }
+            }
+            if (fth > 0.05f) {
+                float softEdge = smoothstep(1.05f, 0.15f, bestFrac);
+                baseM = dilate ? max(m0, extVal * softEdge) : min(m0, lerp(extVal, m0, 1.0f - softEdge));
+            } else {
+                baseM = extVal;
+            }
+        }
+
+        if (fth > 0.05f) {
+            float sigma = max(fth * 0.45f, 0.5f);
+            float inv2s2 = 0.5f / (sigma * sigma);
+            float acc = baseM;
+            float wSum = 1.0f;
+            static const int FRINGS = 3;
+            static const int FDIRS  = 12;
+            [loop]
+            for (int r = 1; r <= FRINGS; ++r) {
+                float radPx = fth * ((float)r / (float)FRINGS);
+                float gw = exp(-radPx * radPx * inv2s2);
+                [unroll]
+                for (int d = 0; d < FDIRS; ++d) {
+                    float ang = ((float)d + 0.5f * (float)(r & 1)) * 0.52359878f;
+                    float2 off = float2(cos(ang), sin(ang)) * radPx * invS;
+                    float s = mb_safe(srcTex.SampleLevel(smp, uv + off, 0.0f).a, 0.0f, 1.0f);
+                    if (expAbs > 0.05f) {
+                        s = (expandPx > 0.0f) ? max(s, baseM * 0.85f) : min(s, baseM);
+                    }
+                    acc += s * gw;
+                    wSum += gw;
+                }
+            }
+            m = acc / max(wSum, 1e-5f);
+        } else {
+            m = baseM;
+        }
+    }
+
+    if (invertMask > 0.5f) {
+        m = 1.0f - m;
+    }
+    m = mb_safe(m * saturate(opacity), 0.0f, 1.0f);
+    return float4(m, m, m, m);
+}
+]]
+--[[pixelshader@ps_maskbus_compose:
+Texture2D preTex  : register(t0);
+Texture2D postTex : register(t1);
+Texture2D maskTex : register(t2);
+SamplerState smp  : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float opacity;
+    float invertMask;
+    float expandPx;
+    float featherPx;
+    float mode;
+    float maskW;
+    float maskH;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float mbc_safe(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_maskbus_compose(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    uint preW_u = 1u, preH_u = 1u;
+    preTex.GetDimensions(preW_u, preH_u);
+    float2 postSz = float2(max(width, 1.0f), max(height, 1.0f));
+    float2 preSz  = float2(max((float)preW_u, 1.0f), max((float)preH_u, 1.0f));
+
+    float4 preC = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    if (abs(preSz.x - postSz.x) < 0.5f && abs(preSz.y - postSz.y) < 0.5f) {
+        preC = preTex.SampleLevel(smp, uv, 0.0f);
+    } else {
+        float2 preUv = (pos.xy - 0.5f * (postSz - preSz)) / preSz;
+        if (preUv.x >= 0.0f && preUv.x <= 1.0f && preUv.y >= 0.0f && preUv.y <= 1.0f) {
+            preC = preTex.SampleLevel(smp, preUv, 0.0f);
+        }
+    }
+
+    float4 postC = postTex.SampleLevel(smp, uv, 0.0f);
+    float m = mbc_safe(maskTex.SampleLevel(smp, uv, 0.0f).a, 0.0f, 1.0f);
+
+    float expAbs = abs(expandPx);
+    float fth = max(featherPx, 0.0f);
+    if (expAbs > 0.05f || fth > 0.05f) {
+        float2 invM = float2(1.0f / max(maskW, 1.0f), 1.0f / max(maskH, 1.0f));
+        float rad = max(expAbs, fth);
+        float acc = m;
+        float wSum = 1.0f;
+        float extVal = m;
+        static const int TAPS = 16;
+        [unroll]
+        for (int i = 0; i < TAPS; ++i) {
+            float ang = (float)i * 0.39269908f;
+            float2 off = float2(cos(ang), sin(ang)) * rad * invM;
+            float s = mbc_safe(maskTex.SampleLevel(smp, uv + off, 0.0f).a, 0.0f, 1.0f);
+            extVal = (expandPx >= 0.0f) ? max(extVal, s) : min(extVal, s);
+            acc += s * 0.5f;
+            wSum += 0.5f;
+        }
+        float morphM = (expAbs > 0.05f) ? extVal : m;
+        m = (fth > 0.05f) ? lerp(morphM, acc / max(wSum, 1e-5f), saturate(fth / max(rad, 1.0f))) : morphM;
+    }
+
+    if (invertMask > 0.5f) {
+        m = 1.0f - m;
+    }
+
+    float op = saturate(opacity);
+    float4 outC;
+    if (mode > 3.5f) {
+        // Mode 4: Red Ruby Mask Overlay over original
+        float4 ruby = float4(0.95f, 0.14f, 0.24f, 1.0f);
+        outC = lerp(preC, ruby, saturate(m * 0.55f));
+    } else if (mode > 2.5f) {
+        // Mode 3: B&W Matte Preview
+        outC = float4(m, m, m, 1.0f);
+    } else if (mode > 1.5f) {
+        // Mode 2: Mask Cutout (premultiplied-alpha exact)
+        float k = lerp(1.0f, m, op);
+        outC = preC * k;
+    } else if (mode > 0.5f) {
+        // Mode 1: Porter-Duff Source-Over (post over pre, premultiplied-alpha exact)
+        float sa = mbc_safe(postC.a, 0.0f, 1.0f) * op;
+        float pa = mbc_safe(preC.a, 0.0f, 1.0f);
+        outC = float4(postC.rgb * op + preC.rgb * (1.0f - sa), sa + pa * (1.0f - sa));
+    } else {
+        // Mode 0: Universal Effect Mask lerp(pre, post, mask * opacity), premultiplied-alpha exact
+        float t = saturate(m * op);
+        outC = lerp(preC, postC, t);
+    }
+
+    return float4(
+        mbc_safe(outC.r, -65000.0f, 65000.0f),
+        mbc_safe(outC.g, -65000.0f, 65000.0f),
+        mbc_safe(outC.b, -65000.0f, 65000.0f),
+        mbc_safe(outC.a, 0.0f, 1.0f)
+    );
+}
+]]
+
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+local math_floor = math.floor
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function safe_require(name)
+    local ok, mod = pcall(require, name)
+    if ok and mod then return mod end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
+    package.path = old_path .. extra
+    ok, mod = pcall(require, name)
+    package.path = old_path
+    return (ok and mod) or nil
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local mv = safe_require("aul2_mask_vector")
+local slot = safe_int(mb_slot, 1, 16, 1)
+local rec = nil
+if mv and mv.MaskBus then
+    rec = mv.MaskBus.publish(obj, slot, {
+        source      = safe_int(mb_source, 0, 5, 0),
+        bool_op     = safe_int(mb_bool, 0, 4, 0),
+        key_color   = mb_key_col,
+        key_tol     = safe_num(mb_key_tol, 0.0, 100.0, 25.0) * 0.01,
+        key_soft    = safe_num(mb_key_soft, 0.0, 100.0, 15.0) * 0.01,
+        ref_layer   = safe_int(mb_ref_layer, 1, 10000, 1),
+        file        = mb_file,
+        ref_channel = safe_int(mb_ref_ch, 0, 1, 0),
+        expand      = safe_num(mb_expand, -200.0, 200.0, 0.0),
+        feather     = safe_num(mb_feather, 0.0, 200.0, 0.0),
+        invert      = (mb_invert and mb_invert ~= 0),
+    })
+else
+    local tbuf = "cache:__aul2_maskbus_" .. tostring(slot)
+    local src_m = safe_int(mb_source, 0, 5, 0)
+    local ext_m = (src_m == 1) and 1 or ((src_m == 2) and 2 or 0)
+    local kcol = math_floor(safe_num(mb_key_col, 0, 16777215, 0x00ff00))
+    local kr, kg, kb = (math_floor(kcol / 65536) % 256) / 255.0, (math_floor(kcol / 256) % 256) / 255.0, (kcol % 256) / 255.0
+    local inv_f = (mb_invert and mb_invert ~= 0) and 1.0 or 0.0
+    if type(obj.clearbuffer) == "function" then obj.clearbuffer(tbuf, w, h) end
+    _abpx(obj, "ps_maskbus_prep@マスクバス発行@Aul2Box_Mask", tbuf, { "object", "object" }, {
+        w, h, 0.0, ext_m,
+        safe_int(mb_bool, 0, 4, 0), 0.0, safe_num(mb_expand, -200.0, 200.0, 0.0), safe_num(mb_feather, 0.0, 200.0, 0.0),
+        inv_f, kr, kg, kb,
+        safe_num(mb_key_tol, 0.0, 100.0, 25.0) * 0.01, safe_num(mb_key_soft, 0.0, 100.0, 15.0) * 0.01, 0.0, 1.0
+    }, "copy", "clamp")
+    _G._AUL2_BUS = _G._AUL2_BUS or {}
+    _G._AUL2_BUS.masks = _G._AUL2_BUS.masks or {}
+    rec = { buf = tbuf, w = w, h = h, stamp = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.frame or 0), version = 1 }
+    _G._AUL2_BUS.masks[slot] = rec
+end
+if not rec then return end
+
+local prev_mode = safe_int(mb_preview, 0, 2, 0)
+local apply_self = (mb_apply_self and mb_apply_self ~= 0)
+local op_v = safe_num(mb_opacity, 0.0, 100.0, 100.0) * 0.01
+
+if prev_mode > 0 then
+    local mode_f = (prev_mode == 1) and 3.0 or 4.0
+    _ablast(obj, "ps_maskbus_compose@マスクバス発行@Aul2Box_Mask", "object", { "object", "object", rec.buf }, {
+        w, h, 1.0, 0.0,
+        0.0, 0.0, mode_f, rec.w or w,
+        rec.h or h, 0.0, 0.0, 0.0
+    }, "copy", "clamp")
+elseif apply_self then
+    _ablast(obj, "ps_maskbus_compose@マスクバス発行@Aul2Box_Mask", "object", { "object", "object", rec.buf }, {
+        w, h, op_v, 0.0,
+        0.0, 0.0, 2.0, rec.w or w,
+        rec.h or h, 0.0, 0.0, 0.0
+    }, "copy", "clamp")
+end
+
+@ベクター図形
+--information:Aul2Box Mask: Vector Shape Engine (角丸・楕円・多角形・星・超楕円・自由曲線 / Offset・Trim Paths / PathBus・MaskBus発行) v1.0
+--label:Aul2Box\マスク
+--require:2003500
+--filter
+--select@vs_shape:図形種別=0,角丸四角=0,楕円=1,多角形=2,星型=3,超楕円=4,自由曲線=5
+--group@grp_vs_geom:図形パラメータ,true
+--track@vs_w:幅,4,4096,320,1
+--hide@vs_w:vs_shape==5
+--track@vs_h:高さ,4,4096,200,1
+--hide@vs_h:vs_shape==5
+--track@vs_corner:角丸半径,0,500,32,0.5
+--hide@vs_corner:vs_shape~=0
+--track@vs_sides:頂点数,3,64,6,1
+--hide@vs_sides:vs_shape<2
+--hide@vs_sides:vs_shape>3
+--track@vs_inner:内半径%,5,95,45,0.5
+--hide@vs_inner:vs_shape~=3
+--track@vs_exp:超楕円指数,0.2,16,4.0,0.05
+--hide@vs_exp:vs_shape~=4
+--track@vs_rot:回転角度,-360,360,0,0.5
+--track@vs_cx:中心X,-2000,2000,0,0.5
+--track@vs_cy:中心Y,-2000,2000,0,0.5
+--trackgroup@vs_cx,vs_cy:図形位置
+--track@vs_free_n:制御点数,3,16,4,1
+--hide@vs_free_n:vs_shape~=5
+--track@vs_tension:曲線張力,0,100,50,1
+--hide@vs_tension:vs_shape~=5
+--check@vs_closed:パスを閉じる,1
+--hide@vs_closed:vs_shape~=5
+--check@vs_anchor:アンカー表示,1
+--hide@vs_anchor:vs_shape~=5
+--value@vs_pts:自由座標,{}
+--hide@vs_pts
+--group@grp_vs_path:パス演算 (Offset / Trim),true
+--track@vs_offset:オフセットpx,-200,200,0,0.5
+--track@vs_trim0:トリム開始%,0,100,0,0.2
+--track@vs_trim1:トリム終了%,0,100,100,0.2
+--track@vs_trim_off:トリム位相%,-360,360,0,0.5
+--group@grp_vs_style:塗り・線スタイル,true
+--check@vs_fill_on:塗り有効,1
+--color@vs_fill_col:塗り色1,0x38bdf8
+--hide@vs_fill_col:vs_fill_on==0
+--color@vs_fill_col2:塗り色2,0x38bdf8
+--hide@vs_fill_col2:vs_fill_on==0
+--track@vs_fill_op:塗り不透明%,0,100,100,0.5
+--hide@vs_fill_op:vs_fill_on==0
+--check@vs_stroke_on:線有効,1
+--color@vs_stroke_col:線色1,0xffffff
+--hide@vs_stroke_col:vs_stroke_on==0
+--color@vs_stroke_col2:線色2,0xffffff
+--hide@vs_stroke_col2:vs_stroke_on==0
+--track@vs_stroke_w:線幅px,0.5,200,6,0.5
+--hide@vs_stroke_w:vs_stroke_on==0
+--track@vs_stroke_op:線不透明%,0,100,100,0.5
+--hide@vs_stroke_op:vs_stroke_on==0
+--track@vs_dash:破線長px,0,200,0,0.5
+--hide@vs_dash:vs_stroke_on==0
+--track@vs_gap:破線間隔px,0,200,12,0.5
+--hide@vs_gap:vs_stroke_on==0
+--track@vs_taper0:先端細り%,0,100,0,0.5
+--hide@vs_taper0:vs_stroke_on==0
+--track@vs_taper1:終端細り%,0,100,0,0.5
+--hide@vs_taper1:vs_stroke_on==0
+--group@grp_vs_bus:合成・バス発行,true
+--select@vs_comp:合成方式=0,図形のみ=0,元画に重ねる=1,元画をマスク抜=2
+--check@vs_comp_inv:マスク反転,0
+--hide@vs_comp_inv:vs_comp~=2
+--track@vs_path_slot:PathBus発行槽(0:なし),0,32,0,1
+--select@vs_mask_slot:MaskBus発行槽=0,なし=0,Mask 1=1,Mask 2=2,Mask 3=3,Mask 4=4,Mask 5=5,Mask 6=6,Mask 7=7,Mask 8=8,Mask 9=9,Mask 10=10,Mask 11=11,Mask 12=12,Mask 13=13,Mask 14=14,Mask 15=15,Mask 16=16
+--select@vs_mask_bool:MaskBusブール=0,上書き(Replace)=0,和集合(Union)=1,積集合(Intersect)=2,差集合(Subtract)=3,排他的論理和(XOR)=4
+--hide@vs_mask_bool:vs_mask_slot==0
+--track@vs_mask_fth:MaskBusぼかしpx,0,200,0,0.5
+--hide@vs_mask_fth:vs_mask_slot==0
+
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function safe_require(name)
+    local ok, mod = pcall(require, name)
+    if ok and mod then return mod end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
+    package.path = old_path .. extra
+    ok, mod = pcall(require, name)
+    package.path = old_path
+    return (ok and mod) or nil
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local mv = safe_require("aul2_mask_vector")
+if not (mv and mv.VectorShape) then return end
+
+local st = safe_int(vs_shape, 0, 5, 0)
+local free_pts = nil
+if st == 5 then
+    local n_anc = safe_int(vs_free_n, 3, 16, 4)
+    local rad = math_min(w, h) * 0.32
+    local def_anc = {}
+    for i = 0, n_anc - 1 do
+        local a = -math_pi * 0.5 + (2.0 * math_pi) * (i / n_anc)
+        def_anc[i * 2 + 1] = math_cos(a) * rad
+        def_anc[i * 2 + 2] = math_sin(a) * rad
+    end
+    local is_saving = (type(obj.getinfo) == "function") and (obj.getinfo("saving") == true) or false
+    if vs_anchor and vs_anchor ~= 0 and not is_saving and type(obj.setanchor) == "function" then
+        local mode_str = (vs_closed and vs_closed ~= 0) and "loop" or "line"
+        obj.setanchor("vs_pts", n_anc, mode_str, "color", 0x38bdf8, def_anc)
+    end
+    free_pts = (type(vs_pts) == "table" and #vs_pts >= 4) and vs_pts or def_anc
+end
+
+local vw = safe_num(vs_w, 4.0, 4096.0, 320.0)
+local vh = safe_num(vs_h, 4.0, 4096.0, 200.0)
+local shape_cfg = {
+    w           = vw,
+    h           = vh,
+    rx          = vw * 0.5,
+    ry          = vh * 0.5,
+    corner_r    = safe_num(vs_corner, 0.0, 500.0, 32.0),
+    sides       = safe_int(vs_sides, 3, 64, 6),
+    points      = safe_int(vs_sides, 3, 64, 6),
+    outer_r     = vw * 0.5,
+    outer_ry    = vh * 0.5,
+    inner_ratio = safe_num(vs_inner, 5.0, 95.0, 45.0) * 0.01,
+    exponent    = safe_num(vs_exp, 0.2, 16.0, 4.0),
+    rot_deg     = safe_num(vs_rot, -360.0, 360.0, 0.0),
+    cx          = safe_num(vs_cx, -2000.0, 2000.0, 0.0),
+    cy          = safe_num(vs_cy, -2000.0, 2000.0, 0.0),
+    pts         = free_pts,
+    closed      = (st ~= 5) or (vs_closed and vs_closed ~= 0),
+    tension     = safe_num(vs_tension, 0.0, 100.0, 50.0) * 0.01,
+}
+
+local base_pts, is_closed = mv.VectorShape.build_points(st, shape_cfg)
+mv.VectorShape.render_gpu(obj, base_pts, {
+    canvas_w       = w,
+    canvas_h       = h,
+    closed         = is_closed,
+    offset_px      = safe_num(vs_offset, -200.0, 200.0, 0.0),
+    trim0          = safe_num(vs_trim0, 0.0, 100.0, 0.0) * 0.01,
+    trim1          = safe_num(vs_trim1, 0.0, 100.0, 100.0) * 0.01,
+    trim_offset    = safe_num(vs_trim_off, -360.0, 360.0, 0.0) / 360.0,
+    fill_on        = (vs_fill_on and vs_fill_on ~= 0),
+    fill_col       = vs_fill_col,
+    fill_col2      = vs_fill_col2,
+    fill_opacity   = safe_num(vs_fill_op, 0.0, 100.0, 100.0) * 0.01,
+    stroke_on      = (vs_stroke_on and vs_stroke_on ~= 0),
+    stroke_col     = vs_stroke_col,
+    stroke_col2    = vs_stroke_col2,
+    stroke_w       = safe_num(vs_stroke_w, 0.5, 200.0, 6.0),
+    stroke_opacity = safe_num(vs_stroke_op, 0.0, 100.0, 100.0) * 0.01,
+    dash_len       = safe_num(vs_dash, 0.0, 200.0, 0.0),
+    gap_len        = safe_num(vs_gap, 0.0, 200.0, 12.0),
+    taper0         = safe_num(vs_taper0, 0.0, 100.0, 0.0) * 0.01,
+    taper1         = safe_num(vs_taper1, 0.0, 100.0, 0.0) * 0.01,
+    comp_mode      = safe_int(vs_comp, 0, 2, 0),
+    comp_invert    = (vs_comp_inv and vs_comp_inv ~= 0),
+    path_slot      = safe_int(vs_path_slot, 0, 32, 0),
+    mask_slot      = safe_int(vs_mask_slot, 0, 16, 0),
+    mask_bool      = safe_int(vs_mask_bool, 0, 4, 0),
+    mask_feather   = safe_num(vs_mask_fth, 0.0, 200.0, 0.0),
+    final_write    = true,
+})

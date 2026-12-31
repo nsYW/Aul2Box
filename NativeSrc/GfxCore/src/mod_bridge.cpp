@@ -670,6 +670,79 @@ void mod_set_lut3d(SCRIPT_MODULE_PARAM* p) {
     AU2_MOD_CATCH(p)
 }
 
+uint64_t hash_history_key(SCRIPT_MODULE_PARAM* p, int idx) noexcept {
+    if (!p) return 0ULL;
+    if (p->get_param_string && (!Args::typed(p) || p->get_param_type(idx) == PARAM_TYPE::STRING)) {
+        const char* s = p->get_param_string(idx);
+        if (s && *s) {
+            uint64_t h = 14695981039346656037ULL;
+            for (const unsigned char* q = reinterpret_cast<const unsigned char*>(s); *q; ++q) {
+                h ^= static_cast<uint64_t>(*q);
+                h *= 1099511628211ULL;
+            }
+            return h ? h : 1ULL;
+        }
+    }
+    if (Args::numeric(p, idx) && p->get_param_double) {
+        const double d = p->get_param_double(idx);
+        if (std::isfinite(d) && d != 0.0) {
+            const uint64_t v = static_cast<uint64_t>(static_cast<int64_t>(std::llround(d)));
+            return v ? v : 1ULL;
+        }
+    }
+    return 0ULL;
+}
+
+void mod_prepare_history_push(SCRIPT_MODULE_PARAM* p) {
+    AU2_MOD_TRY
+    if (!p || !p->push_result_int) return;
+    const uint64_t key = hash_history_key(p, 0);
+    const int frame_idx = arg_i(p, 1, -1);
+    const int max_frames = clamp_i(arg_i(p, 2, 32), 1, 64);
+    if (key == 0ULL || frame_idx < 0) {
+        p->push_result_int(0);
+        return;
+    }
+    GpuCommand cmd{};
+    cmd.op = GpuEngine::kOpHistoryPush;
+    cmd.fluid.sim_id = static_cast<int64_t>(key);
+    cmd.draw.owner = static_cast<int64_t>(frame_idx);
+    cmd.border_x = static_cast<int16_t>(max_frames);
+    push_enqueued(p, cmd);
+    AU2_MOD_CATCH(p)
+}
+
+void mod_prepare_history_fetch(SCRIPT_MODULE_PARAM* p) {
+    AU2_MOD_TRY
+    if (!p || !p->push_result_int) return;
+    const uint64_t key = hash_history_key(p, 0);
+    const int target_frame = arg_i(p, 1, -1);
+    if (key == 0ULL || target_frame < 0) {
+        p->push_result_int(0);
+        return;
+    }
+    GpuCommand cmd{};
+    cmd.op = GpuEngine::kOpHistoryFetch;
+    cmd.fluid.sim_id = static_cast<int64_t>(key);
+    cmd.draw.owner = static_cast<int64_t>(target_frame);
+    push_enqueued(p, cmd);
+    AU2_MOD_CATCH(p)
+}
+
+void mod_history_has(SCRIPT_MODULE_PARAM* p) {
+    AU2_MOD_TRY
+    if (!p || !p->push_result_boolean) return;
+    const uint64_t key = hash_history_key(p, 0);
+    const int target_frame = arg_i(p, 1, -1);
+    const int w = clamp_i(arg_i(p, 2, 0), 0, 16384);
+    const int h = clamp_i(arg_i(p, 3, 0), 0, 16384);
+    const bool ok = g_gpu_engine && key != 0ULL && target_frame >= 0 &&
+                    g_gpu_engine->gpu_history_has(key, static_cast<int64_t>(target_frame),
+                                                  static_cast<uint32_t>(w), static_cast<uint32_t>(h));
+    p->push_result_boolean(ok);
+    AU2_MOD_CATCH(p)
+}
+
 void mod_clear_vram_cache(SCRIPT_MODULE_PARAM* p) {
     AU2_MOD_TRY
     if (g_cmd_queue) g_cmd_queue->clear();
@@ -793,6 +866,9 @@ SCRIPT_MODULE_FUNCTION g_gfxcore_mod_functions[] = {
     { L"prepare_lut3d",             &mod_prepare_lut3d },
     { L"prepare_agx_spectral",      &mod_prepare_agx_spectral },
     { L"set_lut3d",                 &mod_set_lut3d },
+    { L"prepare_history_push",      &mod_prepare_history_push },
+    { L"prepare_history_fetch",     &mod_prepare_history_fetch },
+    { L"history_has",               &mod_history_has },
     { L"clear_vram_cache",          &mod_clear_vram_cache },
     { L"get_capabilities",          &mod_get_capabilities },
     { nullptr,                      nullptr }

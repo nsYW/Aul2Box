@@ -17,6 +17,12 @@
 --check@linear_light:リニア光,1
 --hide@linear_light:bl_mode==0
 --track@mix_orig:元合成,0,100,0,0.5
+--group@grp_emask:効果マスク (MaskBus),false
+--select@em_slot:マスクバス槽=0,なし=0,Mask 1=1,Mask 2=2,Mask 3=3,Mask 4=4,Mask 5=5,Mask 6=6,Mask 7=7,Mask 8=8,Mask 9=9,Mask 10=10,Mask 11=11,Mask 12=12,Mask 13=13,Mask 14=14,Mask 15=15,Mask 16=16
+--track@em_opacity:マスク強度,0,100,100,1
+--hide@em_opacity:em_slot==0
+--check@em_inv:マスク反転,0
+--hide@em_inv:em_slot==0
 --[[pixelshader@kawase_down_hdr:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -256,6 +262,14 @@ end
 
 if mix_v > 0.001 then obj.copybuffer("cache:aul2_b0_orig", "object") end
 
+local _em_s = safe_int(em_slot, 0, 16, 0)
+local _em_mod = (_em_s > 0) and safe_require("aul2_mask_vector") or nil
+local _em_on = (_em_mod and _em_mod.MaskBus and _em_mod.MaskBus.get(_em_s, obj) ~= nil) and true or false
+if _em_on then
+    obj.copybuffer("cache:__aul2_emask_pre", "object")
+    _ablast = _abpx
+end
+
 local done = false
 if safe_int(bl_mode, 0, 1, 0) == 0 then
     local B = safe_require("aul2box")
@@ -264,7 +278,7 @@ if safe_int(bl_mode, 0, 1, 0) == 0 then
             w = w, h = h, levels = levels, radius = rad, threshold = th,
             soft_knee = kn, scatter = scat, intensity = str_scale,
             orig_gain = add_only and 0.0 or 1.0, tint = jb_tint or 0xffffff,
-            final_write = mix_v <= 0.001
+            final_write = (mix_v <= 0.001 and not _em_on)
         })
         if ok then done = true end
     end
@@ -301,6 +315,13 @@ end
 
 if mix_v > 0.001 then
     _ablast(obj,"mix_orig_b0", "object", { "object", "cache:aul2_b0_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
+end
+if _em_on then
+    _em_mod.MaskBus.apply_effect_mask(obj, "cache:__aul2_emask_pre", _em_s, {
+        opacity = safe_num(em_opacity, 0.0, 100.0, 100.0) * 0.01,
+        invert = (em_inv and em_inv ~= 0),
+        final_write = true
+    })
 end
 
 @CAS鮮鋭化
@@ -816,6 +837,12 @@ end
 --hide@cb_inv:lb_preset~=5
 --check@cb_bleed:境界にじみ防止,1
 --hide@cb_bleed:lb_preset~=5
+--group@grp_emask:効果マスク (MaskBus),false
+--select@em_slot:マスクバス槽=0,なし=0,Mask 1=1,Mask 2=2,Mask 3=3,Mask 4=4,Mask 5=5,Mask 6=6,Mask 7=7,Mask 8=8,Mask 9=9,Mask 10=10,Mask 11=11,Mask 12=12,Mask 13=13,Mask 14=14,Mask 15=15,Mask 16=16
+--track@em_opacity:マスク強度,0,100,100,1
+--hide@em_opacity:em_slot==0
+--check@em_inv:マスク反転,0
+--hide@em_inv:em_slot==0
 --[[pixelshader@polygon_bokeh_hdr:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -2014,6 +2041,29 @@ local lin_flag  = (linear_light and linear_light ~= 0) and 1.0 or 0.0
 local mix_v     = safe_num(mix_orig, 0.0, 100.0, 0.0)
 local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
 
+local _em_s = safe_int(em_slot, 0, 16, 0)
+local _em_mod = nil
+if _em_s > 0 then
+    local ok_m, mod_m = pcall(require, "aul2_mask_vector")
+    if ok_m and mod_m then
+        _em_mod = mod_m
+    else
+        local old_p = package.path
+        local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+        if sp ~= "" then
+            package.path = old_p .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok_m, mod_m = pcall(require, "aul2_mask_vector")
+            package.path = old_p
+            if ok_m and mod_m then _em_mod = mod_m end
+        end
+    end
+end
+local _em_on = (_em_mod and _em_mod.MaskBus and _em_mod.MaskBus.get(_em_s, obj) ~= nil) and true or false
+if _em_on then
+    obj.copybuffer("cache:__aul2_emask_pre", "object")
+    _ablast = _abpx
+end
+
 local preset = safe_int(lb_preset, 0, 5, 0)
 local did_proc = false
 if preset == 0 then
@@ -2056,6 +2106,13 @@ end
 
 if did_proc and mix_v > 0.001 then
     _ablast(obj,"mix_orig_b3", "object", { "object", "cache:aul2_b3_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
+end
+if did_proc and _em_on then
+    _em_mod.MaskBus.apply_effect_mask(obj, "cache:__aul2_emask_pre", _em_s, {
+        opacity = safe_num(em_opacity, 0.0, 100.0, 100.0) * 0.01,
+        invert = (em_inv and em_inv ~= 0),
+        final_write = true
+    })
 end
 
 @動感ブラー

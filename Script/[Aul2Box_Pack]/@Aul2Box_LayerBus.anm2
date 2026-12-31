@@ -4400,3 +4400,156 @@ end
 return require("aul2box").bus.layout_slot(obj, cl_mode, cl_slot, cl_inc_base, cl_append, cl_hide_src, cl_aff, cl_swap, cl_seed,
         cl_shift, cl_mx, cl_my, cl_mz, cl_irot, cl_izm, cl_ialp, cl_w_pos, cl_w_rot,
         cl_w_scl, cl_w_alp, cl_abs_pos)
+
+@トラッキングバス
+--information:Aul2Box トラッキングバス (レイヤ変換/輝点自動追尾/4点平面アンカー/重心・フロー追尾を TrackBus Slot 1〜16 へ配信) v1.0
+--label:Aul2Box\レイヤ連携
+--require:2003500
+--track@tb_slot:追尾槽(TrackBus),1,16,1,1
+--select@tb_kind:追尾方式=0,レイヤ変換追従=0,輝点自動追尾=1,4点平面アンカー=2,重心・フロー追尾=3
+--check@tb_overlay:追尾レティクル表示,0
+--group@grp_tb_off:基準オフセット・検出設定,true
+--track@tb_ox:基準オフセットX,-2000,2000,0,1
+--track@tb_oy:基準オフセットY,-2000,2000,0,1
+--trackgroup@tb_ox,tb_oy:基準オフセット
+--track@tb_thresh:輝点検出閾値%,0,100,65,0.5
+--hide@tb_thresh:tb_kind~=1
+--track@tb_radius:探索半径px,8,1024,180,1
+--hide@tb_radius:tb_kind~=1
+--track@tb_smooth:スムージング%,0,95,20,0.5
+--group@grp_tb_quad:4点平面アンカー設定,true
+--hide@grp_tb_quad:tb_kind~=2
+--value@tb_corners:平面4点,{}
+--hide@tb_corners
+--check@tb_show_anc:アンカー表示,1
+--hide@tb_show_anc:tb_kind~=2
+
+local function safe_num_tb(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or v ~= v then return def end
+    if v < lo then return lo end
+    if v > hi then return hi end
+    return v
+end
+local function safe_int_tb(x, lo, hi, def)
+    return math.floor(safe_num_tb(x, lo, hi, def) + 0.5)
+end
+local function load_warp_field_tb()
+    local cached = package and package.loaded and package.loaded.aul2_warp_field
+    if type(cached) == "table" then return cached end
+    local ok, mod = pcall(require, "aul2_warp_field")
+    if ok and type(mod) == "table" then return mod end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    if sp ~= "" then
+        package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+        ok, mod = pcall(require, "aul2_warp_field")
+        package.path = old_path
+        if ok and type(mod) == "table" then return mod end
+    end
+    return nil
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local slot   = safe_int_tb(tb_slot, 1, 16, 1)
+local kind   = safe_int_tb(tb_kind, 0, 3, 0)
+local ox_v   = safe_num_tb(tb_ox, -2000.0, 2000.0, 0.0)
+local oy_v   = safe_num_tb(tb_oy, -2000.0, 2000.0, 0.0)
+local th_v   = safe_num_tb(tb_thresh, 0.0, 100.0, 65.0) * 0.01
+local rad_v  = safe_num_tb(tb_radius, 8.0, 1024.0, 180.0)
+local sm_v   = safe_num_tb(tb_smooth, 0.0, 95.0, 20.0) * 0.01
+local show_a = (tb_show_anc and tb_show_anc ~= 0)
+local show_o = (tb_overlay and tb_overlay ~= 0)
+
+local def_c = {
+    -w * 0.32, -h * 0.32,
+     w * 0.32, -h * 0.32,
+     w * 0.32,  h * 0.32,
+    -w * 0.32,  h * 0.32,
+}
+local cur_c = {}
+for i = 1, 8 do
+    local v = (type(tb_corners) == "table") and tonumber(tb_corners[i]) or nil
+    cur_c[i] = (v and v == v) and safe_num_tb(v, -8192.0, 8192.0, def_c[i]) or def_c[i]
+end
+
+if type(obj.setanchor) == "function" then
+    if kind == 2 and show_a then
+        pcall(obj.setanchor, "tb_corners", 4, "loop", "color", 0x38bdf8, cur_c)
+        if type(tb_corners) == "table" and #tb_corners >= 8 then
+            for i = 1, 8 do
+                cur_c[i] = safe_num_tb(tb_corners[i], -8192.0, 8192.0, cur_c[i])
+            end
+        end
+    elseif kind == 1 then
+        pcall(obj.setanchor, "tb_ox,tb_oy", 0, "small", "color", 0xfacc15)
+        ox_v = safe_num_tb(tb_ox, -2000.0, 2000.0, ox_v)
+        oy_v = safe_num_tb(tb_oy, -2000.0, 2000.0, oy_v)
+    end
+end
+
+local WF = load_warp_field_tb()
+local rec
+if WF and type(WF.TrackBus) == "table" then
+    rec = WF.TrackBus.publish(obj, slot, {
+        w = w, h = h, kind = kind,
+        ox = ox_v, oy = oy_v,
+        thresh = th_v, radius = rad_v, smooth = sm_v,
+        corners = (kind == 2) and cur_c or nil,
+    })
+else
+    _G._AUL2_BUS = _G._AUL2_BUS or {}
+    _G._AUL2_BUS.tracks = _G._AUL2_BUS.tracks or {}
+    local lx = safe_num_tb(obj.x, -1e6, 1e6, 0.0) + safe_num_tb(obj.ox, -1e6, 1e6, 0.0) + ox_v
+    local ly = safe_num_tb(obj.y, -1e6, 1e6, 0.0) + safe_num_tb(obj.oy, -1e6, 1e6, 0.0) + oy_v
+    local lz = safe_num_tb(obj.z, -1e6, 1e6, 0.0) + safe_num_tb(obj.oz, -1e6, 1e6, 0.0)
+    rec = {
+        slot = slot, kind = kind, x = lx, y = ly, z = lz,
+        dx = 0.0, dy = 0.0, scale = safe_num_tb(obj.zoom, 0.01, 100.0, 1.0),
+        rot_deg = safe_num_tb(obj.rz, -3600.0, 3600.0, 0.0),
+        corners = { x0 = lx - w * 0.5, y0 = ly - h * 0.5, x1 = lx + w * 0.5, y1 = ly - h * 0.5,
+                    x2 = lx + w * 0.5, y2 = ly + h * 0.5, x3 = lx - w * 0.5, y3 = ly + h * 0.5 },
+        conf = 1.0, frame = safe_int_tb(obj.frame, 0, 1e7, 0), stamp = tostring(obj.frame or 0)
+    }
+    _G._AUL2_BUS.tracks[slot] = rec
+end
+
+if show_o and rec and type(obj.setoption) == "function" and type(obj.drawpoly) == "function" then
+    local obj_wx = safe_num_tb(obj.x, -1e6, 1e6, 0.0) + safe_num_tb(obj.ox, -1e6, 1e6, 0.0)
+    local obj_wy = safe_num_tb(obj.y, -1e6, 1e6, 0.0) + safe_num_tb(obj.oy, -1e6, 1e6, 0.0)
+    local lx = rec.x - obj_wx
+    local ly = rec.y - obj_wy
+    local function push_seg(verts, vn, x0, y0, x1, y1, thick, r, g, b, a)
+        local dx, dy = x1 - x0, y1 - y0
+        local len = math.sqrt(dx * dx + dy * dy)
+        if len < 1e-3 then return vn end
+        local nx, ny = -dy / len * thick, dx / len * thick
+        verts[vn + 1] = { x0 + nx, y0 + ny, 0.0, r, g, b, a }
+        verts[vn + 2] = { x1 + nx, y1 + ny, 0.0, r, g, b, a }
+        verts[vn + 3] = { x1 - nx, y1 - ny, 0.0, r, g, b, a }
+        verts[vn + 4] = { x0 - nx, y0 - ny, 0.0, r, g, b, a }
+        return vn + 4
+    end
+    obj.setoption("drawtarget", "tempbuffer", w, h)
+    obj.clearbuffer("tempbuffer", w, h)
+    obj.draw(0, 0, 0, 1.0, 1.0)
+    local verts, vn = {}, 0
+    vn = push_seg(verts, vn, lx - 18, ly, lx + 18, ly, 1.5, 0.22, 0.74, 0.97, 0.95)
+    vn = push_seg(verts, vn, lx, ly - 18, lx, ly + 18, 1.5, 0.22, 0.74, 0.97, 0.95)
+    local rc = rec.corners
+    if kind == 2 and type(rc) == "table" then
+        local p0x, p0y = rc.x0 - obj_wx, rc.y0 - obj_wy
+        local p1x, p1y = rc.x1 - obj_wx, rc.y1 - obj_wy
+        local p2x, p2y = rc.x2 - obj_wx, rc.y2 - obj_wy
+        local p3x, p3y = rc.x3 - obj_wx, rc.y3 - obj_wy
+        vn = push_seg(verts, vn, p0x, p0y, p1x, p1y, 1.5, 0.98, 0.80, 0.08, 0.90)
+        vn = push_seg(verts, vn, p1x, p1y, p2x, p2y, 1.5, 0.98, 0.80, 0.08, 0.90)
+        vn = push_seg(verts, vn, p2x, p2y, p3x, p3y, 1.5, 0.98, 0.80, 0.08, 0.90)
+        vn = push_seg(verts, vn, p3x, p3y, p0x, p0y, 1.5, 0.98, 0.80, 0.08, 0.90)
+    end
+    if vn >= 4 then obj.drawpoly(verts, 4) end
+    obj.copybuffer("object", "tempbuffer")
+    obj.setoption("drawtarget", "framebuffer")
+end

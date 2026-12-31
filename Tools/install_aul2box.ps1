@@ -119,7 +119,7 @@ function Get-TierPlan {
         "Core" {
             return @{
                 Plugins          = @("GfxCore")
-                ScriptFiles      = @("aul2box.lua", "aul2_sdk.lua", "aul2box_core.mod2", "@Aul2Box_Shader.anm2")
+                ScriptFiles      = @("aul2box.lua", "aul2_sdk.lua", "aul2_path_cloner.lua", "aul2_mask_vector.lua", "aul2_warp_field.lua", "aul2_time_delay.lua", "aul2box_core.mod2", "@Aul2Box_Shader.anm2")
                 ScriptDirs       = @("[Aul2Box_Pack]", "[ExEdit_Plus]", "[GfxCore]")
                 LegacyScriptDirs = @("[Aul2Box_FX]")
                 LangPacks        = @("GfxCore", "Aul2Box_Pack", "ExEdit_Plus")
@@ -129,7 +129,7 @@ function Get-TierPlan {
         "Studio" {
             return @{
                 Plugins          = $allPlugins
-                ScriptFiles      = @("aul2box.lua", "aul2_sdk.lua", "aul2box_core.mod2", "@Aul2Box_Shader.anm2", "[Aul2Box_Pack]\@Aul2Box_Audio.anm2")
+                ScriptFiles      = @("aul2box.lua", "aul2_sdk.lua", "aul2_path_cloner.lua", "aul2_mask_vector.lua", "aul2_warp_field.lua", "aul2_time_delay.lua", "aul2box_core.mod2", "@Aul2Box_Shader.anm2", "[Aul2Box_Pack]\@Aul2Box_Audio.anm2")
                 ScriptDirs       = $allCompanions
                 LegacyScriptDirs = @()
                 LangPacks        = @("GfxCore", "PerfOpt", "Aul2Box_Plugins", "Aul2Box_Pack")
@@ -139,7 +139,7 @@ function Get-TierPlan {
         default {
             return @{
                 Plugins          = $allPlugins
-                ScriptFiles      = @("aul2box.lua", "aul2_sdk.lua", "aul2box_core.mod2", "@Aul2Box_Shader.anm2")
+                ScriptFiles      = @("aul2box.lua", "aul2_sdk.lua", "aul2_path_cloner.lua", "aul2_mask_vector.lua", "aul2_warp_field.lua", "aul2_time_delay.lua", "aul2box_core.mod2", "@Aul2Box_Shader.anm2")
                 ScriptDirs       = @("[Aul2Box_Pack]", "[ExEdit_Plus]") + $allCompanions
                 LegacyScriptDirs = @("[Aul2Box_FX]")
                 LangPacks        = @("Aul2Box_Pack", "Aul2Box_Plugins", "GfxCore", "PerfOpt", "ExEdit_Plus")

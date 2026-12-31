@@ -33,6 +33,7 @@
 --track@divisions:分割数,16,256,96,1
 --colorlist@ribbon_cols:始点色|終点色,0x38bdf8|0xf472b6,6,position
 --check@use_shading:陰影有効,1
+--track@pb_pub_slot:PathBus発行槽(0:無効),0,32,0,1
 --group:装飾設定,false
 --select@tm_profile:太さ型=0,標準=0,両端細=1,流星尾=2,脈動波=3
 --track@tm_dash_cnt:破線数,0,64,0,0.5
@@ -478,6 +479,17 @@ end
 
 local rx, ry, rz, bx, by, bz = {}, {}, {}, {}, {}, {}
 local full_loop = is_loop and (t_start <= 1e-4) and (t_end >= 1.0 - 1e-4)
+do
+    local _pb_s = math_floor(safe_clamp(pb_pub_slot, 0, 32, 0))
+    if _pb_s >= 1 then
+        local _pok, _PC = pcall(require, "aul2_path_cloner")
+        if _pok and raw_type(_PC) == "table" and _PC.PathBus then
+            local _pb_pts = {}
+            for i = 0, divs do _pb_pts[i + 1] = { px[i], py[i], pz[i] } end
+            _PC.PathBus.publish(obj, _pb_s, _pb_pts, { pre_sampled = true, closed = full_loop, is3d = is_3d })
+        end
+    end
+end
 if do_rmf and B and raw_type(B.bishop_frame) == "function" then
     local pts_in = {}
     for i = 0, divs do pts_in[i+1] = { px[i], py[i], pz[i] } end
@@ -771,6 +783,7 @@ if hvn >= 4 then obj.setoption("blend", "add"); obj.drawpoly(halo_verts, 4, 1.0)
 --track@taper_pow:太さ曲線,0.2,4.0,1.0,0.05
 --hide@taper_pow:orb_type>2
 --track@divisions:分割数,16,256,96,1
+--track@pb_pub_slot:PathBus発行槽(0:無効),0,32,0,1
 --colorlist@ribbon_cols:始点色|終点色,0x38bdf8|0xf472b6,6,position
 --check@use_shading:陰影有効,1
 --hide@use_shading:orb_type>2
@@ -1148,6 +1161,27 @@ if otype >= 3 then
         prev=nextcol
     end
     if #batch>0 then obj.drawpoly(batch,3,1) end
+    do
+        local _pb_s = math_floor(safe_clamp(pb_pub_slot, 0, 32, 0))
+        if _pb_s >= 1 then
+            local _pok, _PC = pcall(require, "aul2_path_cloner")
+            if _pok and raw_type(_PC) == "table" and _PC.PathBus then
+                local _pb_pts = {}
+                for j = 0, rows do
+                    local t = t0 + (t1 - t0) * (j / rows)
+                    if otype == 5 then
+                        local ring = span * 0.5
+                        _pb_pts[j + 1] = { ring * math_cos(TWO_PI * t), ring * math_sin(TWO_PI * t), 0.0 }
+                    elseif otype == 4 then
+                        _pb_pts[j + 1] = { 0.0, 0.0, (t - 0.5 + 0.5 * offset) * span }
+                    else
+                        _pb_pts[j + 1] = { 0.0, 0.0, (centered and (0.5 - t) or t) * rows * span }
+                    end
+                end
+                _PC.PathBus.publish(obj, _pb_s, _pb_pts, { pre_sampled = true, closed = (otype == 5 and t0 <= 1e-4 and t1 >= 1.0 - 1e-4), is3d = true })
+            end
+        end
+    end
     return
 end
 local is_closed = false
@@ -1250,6 +1284,17 @@ end
 
 local rx, ry, rz, bx, by, bz = {}, {}, {}, {}, {}, {}
 local full_loop = is_closed and (t_start <= 1e-4) and (t_end >= 1.0 - 1e-4)
+do
+    local _pb_s = math_floor(safe_clamp(pb_pub_slot, 0, 32, 0))
+    if _pb_s >= 1 then
+        local _pok, _PC = pcall(require, "aul2_path_cloner")
+        if _pok and raw_type(_PC) == "table" and _PC.PathBus then
+            local _pb_pts = {}
+            for i = 0, divs do _pb_pts[i + 1] = { px[i], py[i], pz[i] } end
+            _PC.PathBus.publish(obj, _pb_s, _pb_pts, { pre_sampled = true, closed = full_loop, is3d = true })
+        end
+    end
+end
 if use_rmf ~= 0 and B and raw_type(B.bishop_frame) == "function" then
     local pts_in = {}
     for i = 0, divs do pts_in[i+1] = { px[i], py[i], pz[i] } end
@@ -2493,6 +2538,12 @@ _G._AUL2_BUS.trackline[slot] = {
     is3d  = is3d,
     frame = safe_int(obj.frame, 0, 1e8, 0),
 }
+do
+    local _pok, _PC = pcall(require, "aul2_path_cloner")
+    if _pok and raw_type(_PC) == "table" and _PC.PathBus and #vis_pts >= 2 then
+        _PC.PathBus.publish(obj, slot, vis_pts, { pre_sampled = true, closed = closed, is3d = is3d, skip_trackline = true })
+    end
+end
 
 -- Separate script environments can share strings through AviUtl2's global
 -- table. Transfer the arc lookup and motion parameters, never Lua code.
@@ -3312,6 +3363,8 @@ end
 --hide@ribbon_cols:family_mode~=0
 --check@use_shading:陰影有効,1
 --hide@use_shading:family_mode~=0
+--track@pb_pub_slot:PathBus発行槽(0:無効),0,32,0,1
+--hide@pb_pub_slot:family_mode~=0
 --group@grp_page0_2:装飾設定,false
 --hide@grp_page0_2:family_mode~=0
 --select@tm_profile:太さ型=0,標準=0,両端細=1,流星尾=2,脈動波=3
@@ -3420,8 +3473,8 @@ end
 --track@tl_slot:共有槽,1,16,1,1
 --hide@tl_slot:family_mode~=2
 --check@tl_legacy_center:制御区間で中心を共有,0
---hide@tl_legacy_center:tl_3d==1
 --hide@tl_legacy_center:family_mode~=2
+--hide@tl_legacy_center:tl_3d==1
 --value@tl_pts:頂点座標,{-320,80,-110,-120,110,120,320,-80}
 --hide@tl_pts:family_mode~=2
 --group@grp_tl_shape:太さ・色・図形,true
@@ -3589,7 +3642,7 @@ end
 --hide@p2_timing_scope:ease_mode==0
 
 if family_mode == 0 then
-    return (function()
+    return (function(curve_type)
 local _abok, _ablib = pcall(require, "aul2box")
 local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
@@ -3996,6 +4049,17 @@ end
 
 local rx, ry, rz, bx, by, bz = {}, {}, {}, {}, {}, {}
 local full_loop = is_loop and (t_start <= 1e-4) and (t_end >= 1.0 - 1e-4)
+do
+    local _pb_s = math_floor(safe_clamp(pb_pub_slot, 0, 32, 0))
+    if _pb_s >= 1 then
+        local _pok, _PC = pcall(require, "aul2_path_cloner")
+        if _pok and raw_type(_PC) == "table" and _PC.PathBus then
+            local _pb_pts = {}
+            for i = 0, divs do _pb_pts[i + 1] = { px[i], py[i], pz[i] } end
+            _PC.PathBus.publish(obj, _pb_s, _pb_pts, { pre_sampled = true, closed = full_loop, is3d = is_3d })
+        end
+    end
+end
 if do_rmf and B and raw_type(B.bishop_frame) == "function" then
     local pts_in = {}
     for i = 0, divs do pts_in[i+1] = { px[i], py[i], pz[i] } end
@@ -4162,7 +4226,7 @@ end
 if vn < 4 and hvn < 4 then obj.alpha = 0.0; return end
 if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 if hvn >= 4 then obj.setoption("blend", "add"); obj.drawpoly(halo_verts, 4, 1.0); obj.setoption("blend", "none") end
-    end)()
+    end)(curve_type)
 end
 if family_mode == 1 then
     return (function(taper_pow)
@@ -4395,7 +4459,8 @@ if hvn >= 4 then obj.setoption("blend", "add"); obj.drawpoly(halo_verts, 4, 1.0)
     end)(p1_taper_pow)
 end
 if family_mode == 2 then
-    return (function(timing_scope,tl_mode,tl_draw,tl_npts,tl_extra,placement)
+    return (function(timing_scope,tl_mode,tl_draw,tl_closed,tl_npts,tl_extra,tl_append,tl_more,tl_3d,tl_prog,tl_len,tl_precision,tl_steps,tl_slot,tl_legacy_center,tl_pts,tl_w0,tl_wm,tl_w1,tl_col1,tl_col2,tl_afade,tl_guide_on,tl_guide_col,tl_guide_w,tl_fig,tl_billb,tl_grad_at,tl_grad_w,tl_dir)
+return (function(timing_scope,tl_mode,tl_draw,tl_npts,tl_extra,placement)
 local _abok, _ablib = pcall(require, "aul2box")
 local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
@@ -4857,6 +4922,12 @@ _G._AUL2_BUS.trackline[slot] = {
     is3d  = is3d,
     frame = safe_int(obj.frame, 0, 1e8, 0),
 }
+do
+    local _pok, _PC = pcall(require, "aul2_path_cloner")
+    if _pok and raw_type(_PC) == "table" and _PC.PathBus and #vis_pts >= 2 then
+        _PC.PathBus.publish(obj, slot, vis_pts, { pre_sampled = true, closed = closed, is3d = is3d, skip_trackline = true })
+    end
+end
 
 -- Separate script environments can share strings through AviUtl2's global
 -- table. Transfer the arc lookup and motion parameters, never Lua code.
@@ -5335,5 +5406,6 @@ if draw_m == 1 or draw_m == 2 then
         obj.alpha = 0.0
     end
 end
-    end)(p2_timing_scope,tl_mode,tl_draw,tl_npts,tl_extra,{more=tl_more,precision=tl_precision,center=tl_legacy_center,tl_source=tl_source,tl_samples=tl_samples,tl_back=tl_back,tl_head=tl_head,tl_align=tl_align,tl_jitter=tl_jitter,tl_seed=tl_seed,tl_drift_x=tl_drift_x,tl_drift_y=tl_drift_y,tl_drift_s=tl_drift_s,tl_drift_r=tl_drift_r,tl_drift_a=tl_drift_a,tl_s_curve=tl_s_curve,tl_r_curve=tl_r_curve,tl_a_curve=tl_a_curve,tl_repeat=tl_repeat,tl_left=tl_left,tl_right=tl_right,tl_rnd_width=tl_rnd_width,tl_widths=tl_widths,tl_depths=tl_depths})
+end)(timing_scope,tl_mode,tl_draw,tl_npts,tl_extra,{more=tl_more,precision=tl_precision,center=tl_legacy_center,tl_source=tl_source,tl_samples=tl_samples,tl_back=tl_back,tl_head=tl_head,tl_align=tl_align,tl_jitter=tl_jitter,tl_seed=tl_seed,tl_drift_x=tl_drift_x,tl_drift_y=tl_drift_y,tl_drift_s=tl_drift_s,tl_drift_r=tl_drift_r,tl_drift_a=tl_drift_a,tl_s_curve=tl_s_curve,tl_r_curve=tl_r_curve,tl_a_curve=tl_a_curve,tl_repeat=tl_repeat,tl_left=tl_left,tl_right=tl_right,tl_rnd_width=tl_rnd_width,tl_widths=tl_widths,tl_depths=tl_depths})
+    end)(p2_timing_scope,tl_mode,tl_draw,tl_closed,tl_npts,tl_extra,tl_append,tl_more,tl_3d,tl_prog,tl_len,tl_precision,tl_steps,tl_slot,tl_legacy_center,tl_pts,tl_w0,tl_wm,tl_w1,tl_col1,tl_col2,tl_afade,tl_guide_on,tl_guide_col,tl_guide_w,tl_fig,tl_billb,tl_grad_at,tl_grad_w,tl_dir)
 end

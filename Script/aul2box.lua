@@ -21311,4 +21311,56 @@ do
     for name in shortcuts:gmatch("%S+") do B[name] = api[name] end
 end
 
+-- Unified Interconnected Engine Components (lazy-loaded, zero global leaks)
+do
+    local engine_cache = {}
+    local function load_engine_field(mod_name, field_name)
+        local key = mod_name .. "." .. field_name
+        local cached = engine_cache[key]
+        if cached ~= nil then return cached or nil end
+        local ok, mod = pcall(require, mod_name)
+        if ok and type(mod) == "table" and type(mod[field_name]) == "table" then
+            engine_cache[key] = mod[field_name]
+            return mod[field_name]
+        end
+        engine_cache[key] = false
+        return nil
+    end
+
+    local engine_specs = {
+        path        = { "aul2_path_cloner", "PathBus" },
+        field93     = { "aul2_path_cloner", "Field93" },
+        cloner      = { "aul2_path_cloner", "Cloner" },
+        mask        = { "aul2_mask_vector", "MaskBus" },
+        vector      = { "aul2_mask_vector", "VectorShape" },
+        warp_core   = { "aul2_warp_field",  "WarpCore" },
+        fluid_field = { "aul2_warp_field",  "FieldFluidBus" },
+        track       = { "aul2_warp_field",  "TrackBus" },
+        time_delay  = { "aul2_time_delay",  "TimeDelayCore" },
+        mod         = { "aul2_time_delay",  "ModulatorBus" },
+        scene3d     = { "aul2_time_delay",  "Scene3DBus" },
+    }
+
+    local engine_proxy = setmetatable({}, {
+        __index = function(_, k)
+            local spec = engine_specs[k]
+            if spec then return load_engine_field(spec[1], spec[2]) end
+            return nil
+        end
+    })
+    B.engine = engine_proxy
+
+    for k, spec in pairs(engine_specs) do
+        if B[k] == nil then
+            local mname, fname = spec[1], spec[2]
+            B[k] = setmetatable({}, {
+                __index = function(_, fn)
+                    local tbl = load_engine_field(mname, fname)
+                    return tbl and tbl[fn] or nil
+                end
+            })
+        end
+    end
+end
+
 return B

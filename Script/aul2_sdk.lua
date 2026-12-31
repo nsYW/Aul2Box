@@ -628,4 +628,40 @@ end
 
 sdk.mem = mem
 
+-- ============================================================================
+-- 6. sdk.engine — Unified Shared Engine Facades (PathBus / Field93 / Cloner /
+--    MaskBus / VectorShape / WarpCore / FieldFluidBus / TrackBus / TimeDelay /
+--    ModulatorBus / Scene3DBus)
+-- ============================================================================
+local engine_specs = {
+    path        = { "aul2_path_cloner", "PathBus" },
+    field93     = { "aul2_path_cloner", "Field93" },
+    cloner      = { "aul2_path_cloner", "Cloner" },
+    mask        = { "aul2_mask_vector", "MaskBus" },
+    vector      = { "aul2_mask_vector", "VectorShape" },
+    warp_core   = { "aul2_warp_field",  "WarpCore" },
+    fluid_field = { "aul2_warp_field",  "FieldFluidBus" },
+    track       = { "aul2_warp_field",  "TrackBus" },
+    time_delay  = { "aul2_time_delay",  "TimeDelayCore" },
+    mod         = { "aul2_time_delay",  "ModulatorBus" },
+    scene3d     = { "aul2_time_delay",  "Scene3DBus" },
+}
+local function resolve_engine(name)
+    local B = get_runtime()
+    if B and raw_type(B.engine) == "table" then
+        local e = B.engine[name]
+        if raw_type(e) == "table" then return e end
+    end
+    local spec = engine_specs[name]
+    if not spec then return nil end
+    local ok, mod = pcall(require, spec[1])
+    if ok and raw_type(mod) == "table" and raw_type(mod[spec[2]]) == "table" then
+        return mod[spec[2]]
+    end
+    return nil
+end
+sdk.engine = setmetatable({}, {
+    __index = function(_, k) return resolve_engine(k) end
+})
+
 return sdk

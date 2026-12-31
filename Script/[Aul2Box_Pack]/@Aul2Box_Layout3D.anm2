@@ -3682,3 +3682,217 @@ return B.circular_layout(obj, {
     co_rings = co_rings, co_arc = co_arc, co_bend = co_bend, co_twist = co_twist,
     co_gap = co_gap, co_inward = co_inward,
 })
+
+@統一クローン配列
+--information:Aul2Box 統一クローン＆パス配列 (線形/3D格子/円環放射/3D螺旋/球面/PathBus経路/乱数散布＋93影響場・遅延バネ・マスク連携)
+--label:Aul2Box\3D配置
+--require:2003500
+--select@cl_layout:配置種別=0,線形=0,3D格子=1,円環放射=2,3D螺旋=3,球面=4,PathBus経路=5,乱数散布=6
+--track@cl_count:複製数,1,512,8,1
+--hide@cl_count:cl_layout==1
+--track@cl_nx:格子X個数,1,32,4,1
+--hide@cl_nx:cl_layout~=1
+--track@cl_ny:格子Y個数,1,32,3,1
+--hide@cl_ny:cl_layout~=1
+--track@cl_nz:格子Z個数,1,32,1,1
+--hide@cl_nz:cl_layout~=1
+--trackgroup@cl_nx,cl_ny,cl_nz:格子分割数
+--track@cl_sx:間隔X,-2000,2000,120,0.1
+--hide@cl_sx:cl_layout==2
+--hide@cl_sx:cl_layout==3
+--hide@cl_sx:cl_layout==4
+--hide@cl_sx:cl_layout==5
+--track@cl_sy:間隔Y,-2000,2000,0,0.1
+--hide@cl_sy:cl_layout==2
+--hide@cl_sy:cl_layout==3
+--hide@cl_sy:cl_layout==4
+--hide@cl_sy:cl_layout==5
+--track@cl_sz:間隔Z,-2000,2000,0,0.1
+--hide@cl_sz:cl_layout==2
+--hide@cl_sz:cl_layout==3
+--hide@cl_sz:cl_layout==4
+--hide@cl_sz:cl_layout==5
+--trackgroup@cl_sx,cl_sy,cl_sz:間隔・散布範囲
+--track@cl_rad:半径,0,4000,240,0.1
+--hide@cl_rad:cl_layout==0
+--hide@cl_rad:cl_layout==1
+--hide@cl_rad:cl_layout==5
+--hide@cl_rad:cl_layout==6
+--track@cl_rad_end:終端半径%,0,300,100,0.1
+--hide@cl_rad_end:cl_layout~=3
+--track@cl_arc:展開角,10,720,360,0.1
+--hide@cl_arc:cl_layout~=2
+--track@cl_turns:螺旋回転数,0.1,20,2,0.1
+--hide@cl_turns:cl_layout~=3
+--track@cl_height:螺旋高さ,-3000,3000,360,1
+--hide@cl_height:cl_layout~=3
+--track@cl_phase:位相角,-3600,3600,0,0.1
+--hide@cl_phase:cl_layout==0
+--hide@cl_phase:cl_layout==1
+--hide@cl_phase:cl_layout==5
+--hide@cl_phase:cl_layout==6
+--select@cl_plane:基準面=0,XY面=0,XZ面=1,YZ面=2
+--hide@cl_plane:cl_layout~=2
+--track@cl_path_slot:PathBusスロット,1,32,1,1
+--hide@cl_path_slot:cl_layout~=5
+--track@cl_trim0:経路開始%,0,100,0,0.1
+--hide@cl_trim0:cl_layout~=5
+--track@cl_trim1:経路終了%,0,100,100,0.1
+--hide@cl_trim1:cl_layout~=5
+--track@cl_path_off:経路オフセット%,-500,500,0,0.1
+--hide@cl_path_off:cl_layout~=5
+--track@cl_bank:カーブ傾き,-180,180,0,0.1
+--hide@cl_bank:cl_layout~=5
+--check@cl_path_loop:経路ループ,0
+--hide@cl_path_loop:cl_layout~=5
+--track@cl_seed:乱数シード,0,99999,1,1
+--hide@cl_seed:cl_layout~=6
+--track@cl_sc_rot:ランダム回転,0,360,0,0.1
+--hide@cl_sc_rot:cl_layout~=6
+--track@cl_sc_scl:ランダム拡大%,0,100,0,0.1
+--hide@cl_sc_scl:cl_layout~=6
+--group@grp_cl_step:姿勢・段階変化,true
+--check@cl_center:中央揃え,1
+--check@cl_orient:接線・法線整列,0
+--check@cl_billboard:カメラ正対,0
+--check@cl_dsort:深度ソート,1
+--track@cl_base_sc:基本倍率%,0,500,100,0.1
+--track@cl_step_sc:段階倍率%,-50,50,0,0.1
+--track@cl_step_al:段階透明%,-50,50,0,0.1
+--track@cl_step_rx:段階回転X,-180,180,0,0.1
+--track@cl_step_ry:段階回転Y,-180,180,0,0.1
+--track@cl_step_rz:段階回転Z,-180,180,0,0.1
+--trackgroup@cl_step_rx,cl_step_ry,cl_step_rz:段階回転
+--track@cl_g_rx:全体回転X,-3600,3600,0,0.1
+--track@cl_g_ry:全体回転Y,-3600,3600,0,0.1
+--track@cl_g_rz:全体回転Z,-3600,3600,0,0.1
+--trackgroup@cl_g_rx,cl_g_ry,cl_g_rz:全体回転
+--group@grp_cl_f93:93影響場エフェクタ,false
+--select@cl_f_mode:影響場モード=0,無効=0,乗算適用=1,加算適用=2,影響場のみ=3,減算適用=4,最大値=5
+--select@cl_f_shape:影響場形状=0,球波紋=0,点・線・平面=1,3Dカールノイズ=2,円環フォーカス=3,カメラDOF焦点=4,音声ビート帯域=5,モジュレータ槽=6,マスクバス槽=7
+--hide@cl_f_shape:cl_f_mode==0
+--track@cl_f_slot:参照バス槽,1,32,1,1
+--hide@cl_f_slot:cl_f_mode==0
+--hide@cl_f_slot:cl_f_shape<5
+--track@cl_f_rad:影響半径,1,4000,300,1
+--hide@cl_f_rad:cl_f_mode==0
+--track@cl_f_fade:減衰幅,0,4000,150,1
+--hide@cl_f_fade:cl_f_mode==0
+--track@cl_f_str:影響強度%,0,300,100,0.1
+--hide@cl_f_str:cl_f_mode==0
+--check@cl_f_inv:影響反転,0
+--hide@cl_f_inv:cl_f_mode==0
+--track@cl_f_ease:影響緩急番号,0,50,42,1
+--hide@cl_f_ease:cl_f_mode==0
+--value@cl_fpos:影響中心3D,{0,0,0}
+--hide@cl_fpos:cl_f_mode==0
+--track@cl_f_ox:場オフセットX,-2000,2000,0,0.1
+--hide@cl_f_ox:cl_f_mode==0
+--track@cl_f_oy:場オフセットY,-2000,2000,-120,0.1
+--hide@cl_f_oy:cl_f_mode==0
+--track@cl_f_oz:場オフセットZ,-2000,2000,0,0.1
+--hide@cl_f_oz:cl_f_mode==0
+--trackgroup@cl_f_ox,cl_f_oy,cl_f_oz:場オフセット
+--track@cl_f_push:法線押出,-2000,2000,0,0.1
+--hide@cl_f_push:cl_f_mode==0
+--track@cl_f_rx:場回転X,-720,720,0,0.1
+--hide@cl_f_rx:cl_f_mode==0
+--track@cl_f_ry:場回転Y,-720,720,0,0.1
+--hide@cl_f_ry:cl_f_mode==0
+--track@cl_f_rz:場回転Z,-720,720,0,0.1
+--hide@cl_f_rz:cl_f_mode==0
+--trackgroup@cl_f_rx,cl_f_ry,cl_f_rz:場回転
+--track@cl_f_sc:場拡大変化%,-100,400,50,0.1
+--hide@cl_f_sc:cl_f_mode==0
+--track@cl_f_al:場透明変化%,-100,100,0,0.1
+--hide@cl_f_al:cl_f_mode==0
+--group@grp_cl_delay:遅延・バネ応答,false
+--track@cl_prog:展開進行%,0,100,100,0.1
+--track@cl_delay:時差遅延%,0,95,0,0.1
+--select@cl_d_order:遅延順=0,先頭から=0,末尾から=1,中央から=2,両端から=3,ランダム=4
+--track@cl_sp_freq:バネ周波,0,20,0,0.1
+--track@cl_sp_zeta:バネ減衰比,0.1,3,0.6,0.01
+--group@grp_cl_mask:効果マスク連携,false
+--track@cl_mask_slot:マスク槽(0:無効),0,32,0,1
+--select@cl_mask_comb:マスク合成=1,ベースのみ=0,乗算=1,加算=2,マスクのみ=3,減算=4,最大=5
+--check@cl_mask_inv:マスク反転,0
+
+if not _G._aul2box_paths_added and obj and obj.getinfo then
+    local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
+    if sp ~= "" then
+        local parent = sp:gsub("\\[^\\]+$", "")
+        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
+        _G._aul2box_paths_added = true
+    end
+end
+local _ok_b, B = pcall(require, "aul2box")
+local obj = (_ok_b and type(B) == "table" and B.bind) and B.bind(obj) or obj
+local _ok_pc, PC = pcall(require, "aul2_path_cloner")
+if not _ok_pc or type(PC) ~= "table" or not PC.Cloner then return end
+
+if cl_f_mode ~= 0 and type(obj.setanchor) == "function" then
+    obj.setanchor("cl_fpos", 1, "xyz", "color", 0xf472b6)
+end
+
+local fpos = (type(cl_fpos) == "table") and cl_fpos or { 0, 0, 0 }
+local cfg = {
+    layout = cl_layout,
+    count = cl_count,
+    nx = cl_nx, ny = cl_ny, nz = cl_nz,
+    step_x = cl_sx, step_y = cl_sy, step_z = cl_sz,
+    scatter_x = (cl_sx ~= 0) and cl_sx or 320,
+    scatter_y = (cl_sy ~= 0) and cl_sy or 220,
+    scatter_z = (cl_sz ~= 0) and cl_sz or 200,
+    scatter_rot = cl_sc_rot,
+    scatter_scale = (cl_sc_scl or 0) * 0.01,
+    radius = cl_rad,
+    radius_end = (cl_rad or 240) * ((cl_rad_end or 100) * 0.01),
+    arc_deg = cl_arc,
+    turns = cl_turns,
+    height = cl_height,
+    phase_deg = cl_phase,
+    plane_axis = cl_plane,
+    path_slot = cl_path_slot,
+    trim0 = (cl_trim0 or 0) * 0.01,
+    trim1 = (cl_trim1 or 100) * 0.01,
+    path_offset = (cl_path_off or 0) * 0.01,
+    bank = cl_bank,
+    path_loop = cl_path_loop,
+    seed = cl_seed,
+    center = cl_center,
+    orient = cl_orient,
+    billboard = cl_billboard,
+    depth_sort = (cl_dsort ~= 0),
+    base_scale = (cl_base_sc or 100) * 0.01,
+    step_scale = (cl_step_sc or 0) * 0.01,
+    step_alpha = (cl_step_al or 0) * 0.01,
+    step_rx = cl_step_rx, step_ry = cl_step_ry, step_rz = cl_step_rz,
+    rot_x = cl_g_rx, rot_y = cl_g_ry, rot_z = cl_g_rz,
+    progress = (cl_prog or 100) * 0.01,
+    delay = (cl_delay or 0) * 0.01,
+    delay_order = cl_d_order,
+    spring_freq = cl_sp_freq,
+    spring_zeta = cl_sp_zeta,
+    mask_slot = cl_mask_slot,
+    mask_combine = cl_mask_comb,
+    mask_invert = cl_mask_inv,
+    field = {
+        mode = cl_f_mode,
+        shape = cl_f_shape,
+        slot = cl_f_slot,
+        radius = cl_f_rad,
+        falloff = cl_f_fade,
+        strength = (cl_f_str or 100) * 0.01,
+        invert = cl_f_inv,
+        ease_id = cl_f_ease,
+        center = fpos,
+        ox = cl_f_ox, oy = cl_f_oy, oz = cl_f_oz,
+        push = cl_f_push,
+        rx = cl_f_rx, ry = cl_f_ry, rz = cl_f_rz,
+        scale = (cl_f_sc or 0) * 0.01,
+        alpha = (cl_f_al or 0) * 0.01,
+    },
+}
+
+local items = PC.Cloner.compute_transforms(obj, cfg)
+PC.Cloner.draw(obj, items, { hide_empty = true, gpu_batch = true })

@@ -1,7 +1,10 @@
 #pragma once
 #include "../../PublicSDK/frame_graph.hpp"
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <mutex>
+#include <vector>
 
 namespace gfxcore {
 
@@ -130,4 +133,228 @@ public:
 };
 
 inline FramePool frame_pool;
+
+// Zero-CPU-readback GPU VRAM frame history ring (<= 64 MB sub-budget).
+// Stores exact (key, frame_idx, width, height, format) per slot so random timeline
+// scrubbing or resolution changes never return a stale or wrong-sized texture.
+class FrameHistoryRing {
+    using Texture = Microsoft::WRL::ComPtr<ID3D11Texture2D>;
+    struct Entry {
+        uint64_t    key       = 0;
+        int64_t     frame_idx = -1;
+        uint32_t    width     = 0;
+        uint32_t    height    = 0;
+        DXGI_FORMAT format    = DXGI_FORMAT_UNKNOWN;
+        uint64_t    bytes     = 0;
+        uint64_t    last_tick = 0;
+        Texture     texture;
+    };
+
+    static unsigned format_bpp(DXGI_FORMAT fmt) noexcept {
+        switch (fmt) {
+            case DXGI_FORMAT_R32G32B32A32_FLOAT:
+            case DXGI_FORMAT_R32G32B32A32_TYPELESS: return 16u;
+            case DXGI_FORMAT_R16G16B16A16_FLOAT:
+            case DXGI_FORMAT_R16G16B16A16_UNORM:
+            case DXGI_FORMAT_R16G16B16A16_TYPELESS: return 8u;
+            case DXGI_FORMAT_R8G8B8A8_UNORM:
+            case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
+            case DXGI_FORMAT_R8G8B8A8_TYPELESS:
+            case DXGI_FORMAT_B8G8R8A8_UNORM:
+            case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
+            case DXGI_FORMAT_B8G8R8A8_TYPELESS:
+            case DXGI_FORMAT_R10G10B10A2_UNORM:
+            case DXGI_FORMAT_R10G10B10A2_TYPELESS:
+            case DXGI_FORMAT_R16G16_FLOAT:
+            case DXGI_FORMAT_R32_FLOAT:             return 4u;
+            case DXGI_FORMAT_R16_FLOAT:             return 2u;
+            default:                                return 0u;
+        }
+    }
+
+    size_t find_lru_index(uint64_t filter_key, bool by_key) const noexcept {
+        size_t victim = static_cast<size_t>(-1);
+        uint64_t oldest = UINT64_MAX;
+        for (size_t i = 0; i < entries_.size(); ++i) {
+            const auto& e = entries_[i];
+            if (by_key && e.key != filter_key) continue;
+            if (e.last_tick < oldest) {
+                oldest = e.last_tick;
+                victim = i;
+            }
+        }
+        return victim;
+    }
+
+    void erase_index(size_t idx) noexcept {
+        if (idx >= entries_.size()) return;
+        const uint64_t b = entries_[idx].bytes;
+        bytes_ = (bytes_ >= b) ? (bytes_ - b) : 0ULL;
+        entries_.erase(entries_.begin() + static_cast<ptrdiff_t>(idx));
+    }
+
+    ID3D11Device*      device_ = nullptr;
+    std::vector<Entry> entries_;
+    uint64_t           bytes_  = 0;
+    uint64_t           tick_   = 0;
+
+public:
+    static constexpr uint64_t kBudgetBytes     = 64ULL << 20; // 64 MB VRAM sub-budget
+    static constexpr uint32_t kMaxFramesPerKey = 64u;
+    static constexpr size_t   kMaxTotalSlots   = 96u;
+
+    uint64_t purge() noexcept {
+        const uint64_t freed = bytes_;
+        entries_.clear();
+        bytes_  = 0;
+        device_ = nullptr;
+        return freed;
+    }
+
+    uint64_t resident_bytes() const noexcept {
+        return bytes_;
+    }
+
+    bool has(uint64_t key, int64_t target_frame_idx, uint32_t w = 0, uint32_t h = 0) const noexcept {
+        if (key == 0ULL || target_frame_idx < 0) return false;
+        for (const auto& e : entries_) {
+            if (e.key == key && e.frame_idx == target_frame_idx && e.texture) {
+                if ((w == 0u || e.width == w) && (h == 0u || e.height == h)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    bool push(ID3D11Device* dev, ID3D11DeviceContext* ctx,
+              uint64_t key, int64_t frame_idx, uint32_t max_frames,
+              ID3D11Texture2D* src_tex) {
+        if (!dev || !ctx || !src_tex || key == 0ULL || frame_idx < 0) return false;
+
+        D3D11_TEXTURE2D_DESC desc{};
+        src_tex->GetDesc(&desc);
+        if (desc.Width == 0u || desc.Height == 0u ||
+            desc.Width > 16384u || desc.Height > 16384u ||
+            desc.SampleDesc.Count != 1u || desc.ArraySize != 1u) {
+            return false;
+        }
+        const unsigned bpp = format_bpp(desc.Format);
+        if (bpp == 0u) return false;
+        const uint64_t needed = static_cast<uint64_t>(desc.Width) * static_cast<uint64_t>(desc.Height) * bpp;
+        if (needed == 0ULL || needed > kBudgetBytes) return false;
+
+        if (device_ != nullptr && device_ != dev) {
+            purge();
+        }
+        device_ = dev;
+
+        const uint32_t cap = std::clamp(max_frames, 1u, kMaxFramesPerKey);
+        ++tick_;
+
+        // 1. Overwrite existing (key, frame_idx) slot in-place when dimensions & format match.
+        for (size_t i = 0; i < entries_.size(); ++i) {
+            auto& e = entries_[i];
+            if (e.key == key && e.frame_idx == frame_idx) {
+                if (e.texture && e.width == desc.Width && e.height == desc.Height && e.format == desc.Format) {
+                    ctx->CopySubresourceRegion(e.texture.Get(), 0u, 0u, 0u, 0u, src_tex, 0u, nullptr);
+                    e.last_tick = tick_;
+                    return true;
+                }
+                erase_index(i);
+                break;
+            }
+        }
+
+        // 2. Enforce per-key frame cap; recycle matching-spec VRAM texture if possible.
+        uint32_t key_count = 0u;
+        for (const auto& e : entries_) {
+            if (e.key == key) ++key_count;
+        }
+        while (key_count >= cap) {
+            const size_t victim = find_lru_index(key, true);
+            if (victim == static_cast<size_t>(-1)) break;
+            auto& v = entries_[victim];
+            if (key_count == cap && v.texture &&
+                v.width == desc.Width && v.height == desc.Height && v.format == desc.Format &&
+                bytes_ <= kBudgetBytes) {
+                ctx->CopySubresourceRegion(v.texture.Get(), 0u, 0u, 0u, 0u, src_tex, 0u, nullptr);
+                v.frame_idx = frame_idx;
+                v.last_tick = tick_;
+                return true;
+            }
+            erase_index(victim);
+            --key_count;
+        }
+
+        // 3. Enforce global 64 MB sub-budget & total slot cap; recycle matching LRU texture if available.
+        Texture recycled;
+        while ((bytes_ + needed > kBudgetBytes || entries_.size() >= kMaxTotalSlots) && !entries_.empty()) {
+            const size_t victim = find_lru_index(0ULL, false);
+            if (victim == static_cast<size_t>(-1)) break;
+            auto& v = entries_[victim];
+            if (!recycled && v.texture &&
+                v.width == desc.Width && v.height == desc.Height && v.format == desc.Format) {
+                recycled = std::move(v.texture);
+            }
+            erase_index(victim);
+        }
+        if (bytes_ + needed > kBudgetBytes) return false;
+
+        Texture tex = std::move(recycled);
+        if (!tex) {
+            D3D11_TEXTURE2D_DESC td{};
+            td.Width            = desc.Width;
+            td.Height           = desc.Height;
+            td.MipLevels        = 1u;
+            td.ArraySize        = 1u;
+            td.Format           = desc.Format;
+            td.SampleDesc.Count = 1u;
+            td.Usage            = D3D11_USAGE_DEFAULT;
+            td.BindFlags        = 0u;
+            if (FAILED(dev->CreateTexture2D(&td, nullptr, tex.GetAddressOf())) || !tex) {
+                return false;
+            }
+        }
+
+        ctx->CopySubresourceRegion(tex.Get(), 0u, 0u, 0u, 0u, src_tex, 0u, nullptr);
+
+        Entry entry{};
+        entry.key       = key;
+        entry.frame_idx = frame_idx;
+        entry.width     = desc.Width;
+        entry.height    = desc.Height;
+        entry.format    = desc.Format;
+        entry.bytes     = needed;
+        entry.last_tick = tick_;
+        entry.texture   = std::move(tex);
+        entries_.push_back(std::move(entry));
+        bytes_ += needed;
+        return true;
+    }
+
+    bool fetch(ID3D11Device* dev, ID3D11DeviceContext* ctx,
+               uint64_t key, int64_t target_frame_idx,
+               ID3D11Texture2D* dst_tex) noexcept {
+        if (!dev || !ctx || !dst_tex || key == 0ULL || target_frame_idx < 0) return false;
+        if (device_ != dev) return false;
+
+        D3D11_TEXTURE2D_DESC desc{};
+        dst_tex->GetDesc(&desc);
+        if (desc.Width == 0u || desc.Height == 0u || desc.SampleDesc.Count != 1u || desc.ArraySize != 1u) {
+            return false;
+        }
+
+        for (auto& e : entries_) {
+            if (e.key == key && e.frame_idx == target_frame_idx && e.texture &&
+                e.width == desc.Width && e.height == desc.Height && e.format == desc.Format) {
+                ctx->CopySubresourceRegion(dst_tex, 0u, 0u, 0u, 0u, e.texture.Get(), 0u, nullptr);
+                e.last_tick = ++tick_;
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
 } // namespace gfxcore

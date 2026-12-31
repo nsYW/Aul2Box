@@ -1367,17 +1367,26 @@ def gate3_luajit_all_sections(repo_root: Path, luajit_arg: Path | None, require_
 
     try:
         # 0. Initialize mock host and preload aul2box.lua directly from Python (Unicode-path safe!)
-        aul2box_lua_path = script_dir / "aul2box.lua"
-        aul2box_src = aul2box_lua_path.read_text(encoding="utf-8")
-        eq_a = 4
-        while ("]" + "=" * eq_a + "]") in aul2box_src:
-            eq_a += 1
-        eq_as = "=" * eq_a
-        preload_lua = (
-            _build_mock_host_lua(script_dir)
-            + f"\npackage.preload['aul2box'] = assert(loadstring([{eq_as}[\n{aul2box_src}\n]{eq_as}], '@aul2box.lua'))\n"
-            + "return 'preload_ok'\n"
-        )
+        preload_chunks = [_build_mock_host_lua(script_dir)]
+        for mod_key, fname in (
+            ("aul2box", "aul2box.lua"),
+            ("aul2_path_cloner", "aul2_path_cloner.lua"),
+            ("aul2_mask_vector", "aul2_mask_vector.lua"),
+            ("aul2_warp_field", "aul2_warp_field.lua"),
+            ("aul2_time_delay", "aul2_time_delay.lua"),
+        ):
+            mp = script_dir / fname
+            if mp.is_file():
+                msrc = mp.read_text(encoding="utf-8")
+                eq_m = 4
+                while ("]" + "=" * eq_m + "]") in msrc:
+                    eq_m += 1
+                eq_ms = "=" * eq_m
+                preload_chunks.append(
+                    f"package.preload['{mod_key}'] = assert(loadstring([{eq_ms}[\n{msrc}\n]{eq_ms}], '@{fname}'))"
+                )
+        preload_chunks.append("return 'preload_ok'\n")
+        preload_lua = "\n".join(preload_chunks)
         ok_pre, msg_pre = vm.run(preload_lua, "preload_aul2box")
         if not ok_pre:
             errors.append(f"Failed to preload aul2box.lua: {msg_pre}")

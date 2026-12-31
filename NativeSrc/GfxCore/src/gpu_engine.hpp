@@ -12,6 +12,7 @@ class D3D11StateGuard;
 }
 
 #include "lens_textures.hpp"
+#include "frame_pool.hpp"
 namespace gfxcore {
 
 using aul2box_bus::D3D11StateGuard;
@@ -31,6 +32,8 @@ public:
     static constexpr size_t   kMaxFluidSims      = 16;
     static constexpr uint32_t kShaderCount       = 17;
     static constexpr uint32_t kDynamicCbBytes    = 4096;
+    static constexpr GpuOp    kOpHistoryPush     = static_cast<GpuOp>(0x1001u);
+    static constexpr GpuOp    kOpHistoryFetch    = static_cast<GpuOp>(0x1002u);
 
     bool execute_script(FILTER_PROC_VIDEO* video, const ScriptShader& pass, const GfxCorePassV1* raw=nullptr);
     bool draw_sprites(FILTER_PROC_VIDEO* video, const GpuCommand& cmd, const OBJECT_IMAGE_PARAM* pose=nullptr,
@@ -51,6 +54,10 @@ public:
     void shutdown();
 
     bool execute_command(ID3D11Texture2D* obj_tex, int frame, const GpuCommand& cmd);
+
+    bool gpu_history_push(uint64_t key_u64, int64_t frame_idx, uint32_t max_frames, ID3D11Texture2D* src_tex);
+    bool gpu_history_fetch(uint64_t key_u64, int64_t target_frame_idx, ID3D11Texture2D* dst_tex);
+    bool gpu_history_has(uint64_t key_u64, int64_t target_frame_idx, uint32_t w = 0, uint32_t h = 0) const;
 
     uint64_t vram_used_bytes() const;
     int      active_fluid_count() const;
@@ -305,6 +312,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_stbn_srv;
 
     aul2box_bus::Aul2GpuTimerRing                               m_gpu_timer;
+    FrameHistoryRing                                            m_history_ring;
     std::vector<std::unique_ptr<PoolTexture>>                   m_scratch_pool;
     std::unordered_map<int64_t, std::unique_ptr<FluidSimState>> m_fluid_sims;
     std::array<LutCpuSlot, kMaxLutSlots>                        m_lut_cpu{};

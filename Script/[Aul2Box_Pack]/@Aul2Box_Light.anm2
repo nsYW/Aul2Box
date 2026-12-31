@@ -2056,6 +2056,9 @@ end
 --hide@of_path:of_submode==9
 --hide@of_path:of_submode==10
 --hide@of_path:of_submode==11
+--select@of_track_slot:追尾バス槽(TrackBus)=0,なし=0,Track 1=1,Track 2=2,Track 3=3,Track 4=4,Track 5=5,Track 6=6,Track 7=7,Track 8=8,Track 9=9,Track 10=10,Track 11=11,Track 12=12,Track 13=13,Track 14=14,Track 15=15,Track 16=16
+--hide@of_track_slot:fl_preset==2
+--hide@of_track_slot:fl_preset==3
 --group@grp_of_pos:光源配置,true
 --hide@grp_of_pos:fl_preset==2
 --hide@grp_of_pos:fl_preset==3
@@ -3435,6 +3438,17 @@ local function run_optical_flare(w, h, preset)
         if track and track.scene == obj.scene_id and track.timeline == (obj.frame_s or 0)+cur_f
             and track.x and track.y then
             sx, sy = track.x, track.y
+            detector = nil
+        end
+    end
+    -- TrackBus (Slot 1..16): zero overhead when 0; live snap/add flare light source (sx, sy)
+    local tbus_slot = safe_int(of_track_slot, 0, 16, 0)
+    if tbus_slot > 0 then
+        local tracks = _G._AUL2_BUS and _G._AUL2_BUS.tracks
+        local trec = type(tracks) == "table" and tracks[tbus_slot] or nil
+        if type(trec) == "table" and type(trec.x) == "number" and type(trec.y) == "number" then
+            sx = safe_num(trec.x + sx, -4000.0, 4000.0, sx)
+            sy = safe_num(trec.y + sy, -4000.0, 4000.0, sy)
             detector = nil
         end
     end

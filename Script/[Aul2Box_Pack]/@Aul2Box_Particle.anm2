@@ -203,7 +203,7 @@
 --hide@g_reach:p_defer~=0
 --group@grp_occ:シーンと深度,false
 --hide@grp_occ:p_defer~=0
---select@g_occ:深度遮蔽=0,遮蔽しない=0,Mesh3Dと深度マップ=1,シーンと粒子レイヤー=2,粒子レイヤー間のみ=3
+--select@g_occ:深度遮蔽=0,遮蔽しない=0,Mesh3Dと深度マップ=1,シーンと粒子レイヤー=2,粒子レイヤー間のみ=3,Scene3DBus自動=4
 --hide@g_occ:p_defer~=0
 --track@g_plane:基準距離,0,250,0,0.01,自動
 --hide@g_plane:p_defer~=0
@@ -293,6 +293,7 @@
 --track@g_beat_gain:音量で明るく%,0,300,60,1
 --hide@g_beat_gain:p_defer~=0
 --hide@g_beat_gain:g_band==0
+--track@g_mod_slot:変調バス槽(0:なし),0,16,0,1
 --group:個別ばらつき,false
 --track@pj_spd:速度ばらつき,0,100,45,1
 --track@pj_life:寿命ばらつき,0,100,0,1
@@ -412,7 +413,7 @@
 --group@grp_join_ep:発生パス設定,true
 --hide@grp_join_ep:p_defer~=2
 --hide@grp_join_ep:join_ep==0
---select@ep_shape:パス形状=0,グリッド=0,球面=1,リング=2,ライン=3,螺旋=4,ハート=5
+--select@ep_shape:パス形状=0,グリッド=0,球面=1,リング=2,ライン=3,螺旋=4,ハート=5,PathBus経路=6
 --hide@ep_shape:p_defer~=2
 --hide@ep_shape:join_ep==0
 --track@ep_rad:パス半径,10,1600,240,1
@@ -942,7 +943,7 @@ if not defer_on then
         edge_width=g_width, edge_opacity=flag(g_line_on)*percent(g_line,52),
         face_opacity=flag(g_face_on)*percent(g_face,22),
         specular=g_shine, cells=g_cells, reach=g_reach, blend_mode=g_blend,
-        occlusion=g_occ, plane_depth=g_plane, depth_bias=g_zbias, depth_softness=g_soft,
+        occlusion=(g_occ == 4) and 0 or g_occ, plane_depth=g_plane, depth_bias=g_zbias, depth_softness=g_soft,
         focus_z=g_focus, lens_blur=flag(g_dof)*g_blur*.5,
         reflection=g_ibl, reflectivity=percent(g_reflect,55), roughness=percent(g_rough,20),
         env_yaw=g_yaw*DEG2RAD, material_mode=g_material, metallic=percent(g_metal,50),
@@ -951,6 +952,37 @@ if not defer_on then
         collision_dt=1/(fps*math_max(1,g_steps)),
         clear_bg=1-flag(g_over), use_depth_collision=0
     }
+    do
+        local msl = math_floor(safe_clamp(frame_params.g_mod_slot, 0, 16, 0))
+        if msl > 0 then
+            local mrec = _G._AUL2_BUS and _G._AUL2_BUS.modulators and _G._AUL2_BUS.modulators[msl]
+            if raw_type(mrec) == "table" and raw_type(mrec.val01) == "number" then
+                local mv = sat01(mrec.val01)
+                if req.rate > 0 then req.rate = req.rate * (1.0 + mv * 0.5) end
+                req.speed = req.speed * (1.0 + mv * 0.5)
+                req.size = req.size * (1.0 + mv * 0.5)
+                req.hdr_intensity = req.hdr_intensity * (1.0 + mv * 0.35)
+            end
+        end
+        if g_occ == 4 then
+            local TD = package and package.loaded and package.loaded.aul2_time_delay
+            if raw_type(TD) ~= "table" then
+                local ok_td, m_td = pcall(require, "aul2_time_delay")
+                if ok_td and raw_type(m_td) == "table" then TD = m_td end
+            end
+            if TD and TD.Scene3DBus then
+                local sc = TD.Scene3DBus.query_mesh3d_scene(obj)
+                if sc and (sc.has_depth or sc.has_scene) then req.occlusion = 1 end
+                local lts = TD.Scene3DBus.get_lights()
+                if raw_type(lts) == "table" and #lts > 0 then
+                    local lsum = 0.0
+                    for li = 1, #lts do lsum = lsum + (lts[li].intensity or 0.0) end
+                    req.hdr_intensity = req.hdr_intensity * (1.0 + math_min(2.0, lsum * 0.25))
+                    req.specular = req.specular + math_min(1.0, lsum * 0.15)
+                end
+            end
+        end
+    end
     if flag(g_mat_age)==1 and req.reflection~=0 then
         req.material_over_life=1
         req.reflectivity_end=percent(g_ref_end,10)
@@ -1151,6 +1183,8 @@ local wf_wx = frame_params.wf_wx
 local wf_wy = frame_params.wf_wy
 local wf_wz = frame_params.wf_wz
 local wf_curl = frame_params.wf_curl
+local wf_fluid_slot = 0
+local wf_fluid_gain = 100.0
 local wf_freq = 0.008
 local wf_swirl = 0.0
 local wf_drag = 0.28
@@ -1170,14 +1204,16 @@ local pipe = bus and bus[pid]
 if raw_type(pipe) ~= "table" then return end
 
 pipe.forces = {
-    grav_y    = safe_clamp(wf_gy, -2400.0, 2400.0, 320.0),
-    wind_x    = safe_clamp(wf_wx, -2400.0, 2400.0, 0.0),
-    wind_y    = safe_clamp(wf_wy, -2400.0, 2400.0, 0.0),
-    wind_z    = safe_clamp(wf_wz, -2400.0, 2400.0, 0.0),
-    curl_str  = safe_clamp(wf_curl, 0.0, 1200.0, 95.0),
-    curl_freq = safe_clamp(wf_freq, 0.0005, 0.1, 0.008),
-    swirl     = safe_clamp(wf_swirl, -1200.0, 1200.0, 0.0),
-    drag      = safe_clamp(wf_drag, 0.0, 4.0, 0.28)
+    grav_y     = safe_clamp(wf_gy, -2400.0, 2400.0, 320.0),
+    wind_x     = safe_clamp(wf_wx, -2400.0, 2400.0, 0.0),
+    wind_y     = safe_clamp(wf_wy, -2400.0, 2400.0, 0.0),
+    wind_z     = safe_clamp(wf_wz, -2400.0, 2400.0, 0.0),
+    curl_str   = safe_clamp(wf_curl, 0.0, 1200.0, 95.0),
+    curl_freq  = safe_clamp(wf_freq, 0.0005, 0.1, 0.008),
+    swirl      = safe_clamp(wf_swirl, -1200.0, 1200.0, 0.0),
+    drag       = safe_clamp(wf_drag, 0.0, 4.0, 0.28),
+    fluid_slot = math.floor(safe_clamp(wf_fluid_slot, 0, 8, 0)),
+    fluid_gain = safe_clamp(wf_fluid_gain, 0.0, 400.0, 100.0) * 0.01
 }
         end)()
     end
@@ -1250,6 +1286,8 @@ local ep_zspr = 45.0
 local ep_dual_cone = 0
 local ep_vmult = 100.0
 local ep_from_alpha = frame_params.ep_from_alpha
+local ep_path_slot = 1
+local ep_mask_slot = 0
 local ep_hollow = 0.0
 local ep_wpn = 0.0
 local ep_wps = {-240,0,0,-80,-120,0,80,120,0,240,0,0}
@@ -1323,7 +1361,9 @@ if from_alpha and raw_type(obj.getpixeldata) == "function" then
 end
 
 pipe.path = {
-    shape      = math_floor(safe_clamp(ep_shape, 0, 5, 0)),
+    shape      = math_floor(safe_clamp(ep_shape, 0, 6, 0)),
+    path_slot  = math_floor(safe_clamp(ep_path_slot, 1, 32, 1)),
+    mask_slot  = math_floor(safe_clamp(ep_mask_slot, 0, 16, 0)),
     radius     = safe_clamp(ep_rad, 10.0, 1600.0, 240.0),
     cols       = math_floor(safe_clamp(ep_cols, 2, 32, 8)),
     rows       = math_floor(safe_clamp(ep_rows, 2, 32, 6)),
@@ -1444,6 +1484,8 @@ local ca_fx_type = 0
 local ca_fx_amt = 45.0
 local ca_aud = frame_params.ca_aud
 local ca_band = frame_params.ca_band
+local ca_mod_slot = frame_params.g_mod_slot
+local ca_mod_amt = 100.0
 local ca_asc = 60.0
 local ca_abrst = 45.0
 local ca_afreq = 0.0
@@ -1526,6 +1568,16 @@ if raw_type(ca_cols) == "table" and #ca_cols > 0 then
     end
 end
 
+local mod_slot = math_floor(safe_clamp(ca_mod_slot, 0, 16, 0))
+local mod_amt  = safe_clamp(ca_mod_amt, 0.0, 300.0, 100.0) * 0.01
+local mod_lvl  = 0.0
+if mod_slot > 0 then
+    local mrec = _G._AUL2_BUS and _G._AUL2_BUS.modulators and _G._AUL2_BUS.modulators[mod_slot]
+    if raw_type(mrec) == "table" and raw_type(mrec.val01) == "number" then
+        mod_lvl = sat01(mrec.val01)
+    end
+end
+
 pipe.color = {
     mode        = math_floor(safe_clamp(ca_mode, 0, 5, 1)),
     c0r = c0r, c0g = c0g, c0b = c0b,
@@ -1540,7 +1592,10 @@ pipe.color = {
     audio_lvl   = aud_lvl,
     audio_sc    = safe_clamp(ca_asc, 0.0, 300.0, 60.0) * 0.01,
     audio_burst = safe_clamp(ca_abrst, 0.0, 300.0, 45.0) * 0.01,
-    audio_freq  = safe_clamp(ca_afreq, 0.0, 300.0, 0.0) * 0.01
+    audio_freq  = safe_clamp(ca_afreq, 0.0, 300.0, 0.0) * 0.01,
+    mod_slot    = mod_slot,
+    mod_lvl     = mod_lvl,
+    mod_amt     = mod_amt
 }
         end)()
     end
@@ -2208,6 +2263,197 @@ local function sample_polyline(wps, u)
     return a[1] + dx * f, a[2] + dy * f, a[3] + dz * f, dx / dl, dy / dl, dz / dl
 end
 
+local function sample_pathbus(slot, u)
+    local bus = _G._AUL2_BUS
+    local paths = raw_type(bus) == "table" and bus.paths
+    local entry = raw_type(paths) == "table" and paths[slot]
+    if raw_type(entry) ~= "table" then return nil end
+    local su = sat01(u)
+    local fn = raw_type(entry.sample) == "function" and entry.sample
+        or (raw_type(entry.eval) == "function" and entry.eval) or nil
+    if fn then
+        local ok, a, b, c, d, e, f = pcall(fn, su)
+        if ok then
+            if raw_type(a) == "table" then
+                local tx, ty, tz = tonumber(a.tx) or 1.0, tonumber(a.ty) or 0.0, tonumber(a.tz) or 0.0
+                local tl = math_sqrt(tx * tx + ty * ty + tz * tz) + 1e-6
+                return tonumber(a.x or a[1]) or 0.0, tonumber(a.y or a[2]) or 0.0, tonumber(a.z or a[3]) or 0.0, tx / tl, ty / tl, tz / tl
+            elseif raw_type(a) == "number" and raw_type(b) == "number" then
+                local tx, ty, tz = tonumber(d) or 1.0, tonumber(e) or 0.0, tonumber(f) or 0.0
+                local tl = math_sqrt(tx * tx + ty * ty + tz * tz) + 1e-6
+                return a, b, tonumber(c) or 0.0, tx / tl, ty / tl, tz / tl
+            end
+        end
+    end
+    local pts = raw_type(entry.points) == "table" and entry.points or (#entry >= 2 and entry or nil)
+    if pts and #pts >= 2 then
+        local n = #pts
+        local s = su * (n - 1)
+        local i0 = math_min(n - 1, math_floor(s) + 1)
+        local f = s - (i0 - 1)
+        local pa, pb = pts[i0], pts[i0 + 1]
+        if raw_type(pa) == "table" and raw_type(pb) == "table" then
+            local ax, ay, az = tonumber(pa.x or pa[1]) or 0.0, tonumber(pa.y or pa[2]) or 0.0, tonumber(pa.z or pa[3]) or 0.0
+            local bx, by, bz = tonumber(pb.x or pb[1]) or 0.0, tonumber(pb.y or pb[2]) or 0.0, tonumber(pb.z or pb[3]) or 0.0
+            local dx, dy, dz = bx - ax, by - ay, bz - az
+            local dl = math_sqrt(dx * dx + dy * dy + dz * dz) + 1e-6
+            return ax + dx * f, ay + dy * f, az + dz * f, dx / dl, dy / dl, dz / dl
+        end
+    end
+    if raw_type(entry.flat) == "table" then
+        local stride = math_max(2, math_floor(tonumber(entry.stride) or 3))
+        local n = math_floor(#entry.flat / stride)
+        if n >= 2 then
+            local s = su * (n - 1)
+            local i0 = math_min(n - 1, math_floor(s))
+            local f = s - i0
+            local o0, o1 = i0 * stride, (i0 + 1) * stride
+            local ax, ay = tonumber(entry.flat[o0 + 1]) or 0.0, tonumber(entry.flat[o0 + 2]) or 0.0
+            local az = (stride >= 3) and (tonumber(entry.flat[o0 + 3]) or 0.0) or 0.0
+            local bx, by = tonumber(entry.flat[o1 + 1]) or 0.0, tonumber(entry.flat[o1 + 2]) or 0.0
+            local bz = (stride >= 3) and (tonumber(entry.flat[o1 + 3]) or 0.0) or 0.0
+            local dx, dy, dz = bx - ax, by - ay, bz - az
+            local dl = math_sqrt(dx * dx + dy * dy + dz * dz) + 1e-6
+            return ax + dx * f, ay + dy * f, az + dz * f, dx / dl, dy / dl, dz / dl
+        end
+    end
+    return nil
+end
+
+local function sample_maskbus(slot, idx, px, py, u1, u2, rad, scr_w, scr_h)
+    local bus = _G._AUL2_BUS
+    local masks = raw_type(bus) == "table" and bus.masks
+    local m = raw_type(masks) == "table" and masks[slot]
+    if raw_type(m) ~= "table" then return true, px, py end
+    if raw_type(m.sample_inside) == "function" then
+        local ok, a, b, c = pcall(m.sample_inside, u1, u2, idx)
+        if ok then
+            if raw_type(a) == "boolean" then return a, tonumber(b) or px, tonumber(c) or py end
+            if raw_type(a) == "number" and raw_type(b) == "number" then return true, a, b end
+        end
+    end
+    local pts = raw_type(m.points) == "table" and m.points or (raw_type(m.alpha_pts) == "table" and m.alpha_pts or nil)
+    if pts and #pts > 0 then
+        local pt = pts[((idx - 1) % #pts) + 1]
+        if raw_type(pt) == "table" then
+            return true, tonumber(pt.x or pt[1]) or px, tonumber(pt.y or pt[2]) or py
+        end
+    end
+    local eval_fn = raw_type(m.eval) == "function" and m.eval
+        or (raw_type(m.contains) == "function" and m.contains)
+        or (raw_type(m.sample) == "function" and m.sample) or nil
+    local sdf_fn = raw_type(m.sdf) == "function" and m.sdf or nil
+    local function is_inside(x, y)
+        if sdf_fn then
+            local ok, d = pcall(sdf_fn, x, y)
+            return ok and raw_type(d) == "number" and d <= 0.0
+        elseif eval_fn then
+            local ok, v = pcall(eval_fn, x, y)
+            if not ok then return false end
+            if raw_type(v) == "boolean" then return v end
+            return raw_type(v) == "number" and v >= 0.1
+        elseif raw_type(m.grid) == "table" or raw_type(m.data) == "table" then
+            local arr = m.grid or m.data
+            local gw = math_max(1, math_floor(tonumber(m.w or m.nx) or 0))
+            local gh = math_max(1, math_floor(tonumber(m.h or m.ny) or 0))
+            if gw < 1 or gh < 1 then return true end
+            local bw = tonumber(m.width) or scr_w
+            local bh = tonumber(m.height) or scr_h
+            local gx = math_floor((x / math_max(bw, 1.0) + 0.5) * gw)
+            local gy = math_floor((y / math_max(bh, 1.0) + 0.5) * gh)
+            if gx < 0 or gx >= gw or gy < 0 or gy >= gh then return false end
+            local val = tonumber(arr[gy * gw + gx + 1]) or 0.0
+            return val >= 0.1
+        elseif raw_type(m.rx) == "number" and raw_type(m.ry) == "number" and m.rx > 1e-4 and m.ry > 1e-4 then
+            local dx = (x - (tonumber(m.cx or m.x) or 0.0)) / m.rx
+            local dy = (y - (tonumber(m.cy or m.y) or 0.0)) / m.ry
+            if m.shape == "rect" or m.shape == "box" then
+                return math_abs(dx) <= 1.0 and math_abs(dy) <= 1.0
+            end
+            return (dx * dx + dy * dy) <= 1.0
+        end
+        return true
+    end
+    if is_inside(px, py) then return true, px, py end
+    local cx0 = tonumber(m.cx or m.x) or 0.0
+    local cy0 = tonumber(m.cy or m.y) or 0.0
+    local span_x = tonumber(m.rx) and (m.rx * 2.0) or tonumber(m.width) or math_min(scr_w, math_max(rad * 2.0, 256.0))
+    local span_y = tonumber(m.ry) and (m.ry * 2.0) or tonumber(m.height) or math_min(scr_h, math_max(rad * 2.0, 256.0))
+    for att = 1, 16 do
+        local hx = math_sin(idx * 127.1 + att * 311.7 + slot * 53.3) * 43758.5453123
+        local hy = math_sin(idx * 269.5 + att * 183.3 + slot * 97.1) * 43758.5453123
+        hx = hx - math_floor(hx)
+        hy = hy - math_floor(hy)
+        local tx = cx0 + (hx - 0.5) * span_x
+        local ty = cy0 + (hy - 0.5) * span_y
+        if is_inside(tx, ty) then return true, tx, ty end
+    end
+    return false, px, py
+end
+
+local function sample_fluid_field(slot, px, py, pz, t, scr_w, scr_h)
+    local bus = _G._AUL2_BUS
+    local fields = raw_type(bus) == "table" and bus.fluid_fields
+    local ff = raw_type(fields) == "table" and fields[slot]
+    if raw_type(ff) ~= "table" then return 0.0, 0.0, 0.0 end
+    local fn = raw_type(ff.sample) == "function" and ff.sample
+        or (raw_type(ff.eval) == "function" and ff.eval) or nil
+    if fn then
+        local ok, fx, fy, fz = pcall(fn, px, py, t, pz)
+        if ok then
+            if raw_type(fx) == "table" then
+                return tonumber(fx.vx or fx.x or fx[1]) or 0.0,
+                       tonumber(fx.vy or fx.y or fx[2]) or 0.0,
+                       tonumber(fx.vz or fx.z or fx[3]) or 0.0
+            elseif raw_type(fx) == "number" and raw_type(fy) == "number" then
+                return fx, fy, tonumber(fz) or 0.0
+            end
+        end
+    end
+    if raw_type(ff.vx) == "table" and raw_type(ff.vy) == "table" then
+        local nx = math_max(1, math_floor(tonumber(ff.nx or ff.w) or 0))
+        local ny = math_max(1, math_floor(tonumber(ff.ny or ff.h) or 0))
+        if nx >= 2 and ny >= 2 then
+            local bw = tonumber(ff.width) or scr_w
+            local bh = tonumber(ff.height) or scr_h
+            local u = sat01(px / math_max(bw, 1.0) + 0.5) * (nx - 1)
+            local v = sat01(py / math_max(bh, 1.0) + 0.5) * (ny - 1)
+            local x0 = math_min(nx - 2, math_floor(u))
+            local y0 = math_min(ny - 2, math_floor(v))
+            local fx_u, fy_v = u - x0, v - y0
+            local i00 = y0 * nx + x0 + 1
+            local i10 = i00 + 1
+            local i01 = i00 + nx
+            local i11 = i01 + 1
+            local vx = ((ff.vx[i00] or 0.0) * (1.0 - fx_u) + (ff.vx[i10] or 0.0) * fx_u) * (1.0 - fy_v)
+                     + ((ff.vx[i01] or 0.0) * (1.0 - fx_u) + (ff.vx[i11] or 0.0) * fx_u) * fy_v
+            local vy = ((ff.vy[i00] or 0.0) * (1.0 - fx_u) + (ff.vy[i10] or 0.0) * fx_u) * (1.0 - fy_v)
+                     + ((ff.vy[i01] or 0.0) * (1.0 - fx_u) + (ff.vy[i11] or 0.0) * fx_u) * fy_v
+            local sc = tonumber(ff.strength or ff.scale) or 1.0
+            return vx * sc, vy * sc, 0.0
+        end
+    end
+    local wx = tonumber(ff.wind_x) or 0.0
+    local wy = tonumber(ff.wind_y) or 0.0
+    local wz = tonumber(ff.wind_z) or 0.0
+    local curl_s = tonumber(ff.curl or ff.curl_str or ff.turbulence) or 0.0
+    if math_abs(curl_s) > 1e-4 then
+        local fq = tonumber(ff.freq or ff.curl_freq) or 0.008
+        local cx, cy, cz = fast_curl3(px, py, pz + t * 24.0, math_floor(tonumber(ff.seed) or slot), fq)
+        wx, wy, wz = wx + cx * curl_s, wy + cy * curl_s, wz + cz * curl_s
+    end
+    local vort = tonumber(ff.vortex or ff.swirl) or 0.0
+    if math_abs(vort) > 1e-4 then
+        local dx = px - (tonumber(ff.cx or ff.x) or 0.0)
+        local dy = py - (tonumber(ff.cy or ff.y) or 0.0)
+        local inv_r = 1.0 / math_sqrt(dx * dx + dy * dy + 400.0)
+        wx = wx - dy * inv_r * vort
+        wy = wy + dx * inv_r * vort
+    end
+    local sc = tonumber(ff.strength or ff.gain) or 1.0
+    return wx * sc, wy * sc, wz * sc
+end
+
 local function sample_col_list(list, u)
     local n = #list
     if n <= 0 then return 1.0, 1.0, 1.0 end
@@ -2366,11 +2612,12 @@ end
 C.end_fade = (pipe.endkill and total_t > 0.05) and smoothstep01((total_t - raw_t) / math_min(0.45, total_t * 0.3)) or 1.0
 
 local aud_lvl = (C.clm and C.clm.audio_on) and C.clm.audio_lvl or 0.0
-C.aud_freq_mul = 1.0 + aud_lvl * (C.clm and C.clm.audio_freq or 0.0)
+local mod_lvl = (C.clm and C.clm.mod_slot and C.clm.mod_slot > 0) and ((C.clm.mod_lvl or 0.0) * (C.clm.mod_amt or 1.0)) or 0.0
+C.aud_freq_mul = (1.0 + aud_lvl * (C.clm and C.clm.audio_freq or 0.0)) * (1.0 + mod_lvl * 0.5)
 C.dir_rad   = C.pm and C.pm.dir_rad or pipe.dir_rad
 C.spr_rad   = (C.pm and C.pm.spread_rad or pipe.spread_rad) * ((pt_tgt == 2) and math_max(0.0, pt_mul) or 1.0)
-C.spd       = pipe.speed * (C.pm and C.pm.spd_mult or 1.0) * (1.0 + aud_lvl * (C.clm and C.clm.audio_burst or 0.0)) * ((pt_tgt == 1) and math_max(0.0, pt_mul) or 1.0)
-C.base_sc   = pipe.scale * C.g_scale * (1.0 + aud_lvl * (C.clm and C.clm.audio_sc or 0.0)) * ((pt_tgt == 4) and math_max(0.05, pt_mul) or 1.0)
+C.spd       = pipe.speed * (C.pm and C.pm.spd_mult or 1.0) * (1.0 + aud_lvl * (C.clm and C.clm.audio_burst or 0.0)) * (1.0 + mod_lvl * 0.5) * ((pt_tgt == 1) and math_max(0.0, pt_mul) or 1.0)
+C.base_sc   = pipe.scale * C.g_scale * (1.0 + aud_lvl * (C.clm and C.clm.audio_sc or 0.0)) * (1.0 + mod_lvl * 0.5) * ((pt_tgt == 4) and math_max(0.05, pt_mul) or 1.0)
 C.grav_y    = C.fm and C.fm.grav_y or 240.0
 C.wind_x    = C.fm and C.fm.wind_x or 0.0
 C.wind_y    = C.fm and C.fm.wind_y or 0.0
@@ -2379,6 +2626,8 @@ C.curl_str  = C.fm and C.fm.curl_str or 0.0
 C.curl_freq = C.fm and C.fm.curl_freq or 0.008
 C.swirl_str = C.fm and C.fm.swirl or 0.0
 C.drag      = C.fm and C.fm.drag or 0.25
+C.fluid_slot = C.fm and C.fm.fluid_slot or 0
+C.fluid_gain = C.fm and C.fm.fluid_gain or 1.0
 C.sc0       = C.lm and C.lm.sc0 or 1.0
 C.sc1       = C.lm and C.lm.sc1 or 0.25
 C.sc_curve  = C.lm and C.lm.curve or 0
@@ -3531,7 +3780,10 @@ local function sim_particles()
     -- Leave trails, sampled image sources and Lua-only curl noise on their own path.
     local batch
     local split_history = spm and (spm.mode==0 or spm.mode==5)
-    local sampled_source = pm and pm.from_alpha and pm.alpha_pts and #pm.alpha_pts>0
+    local sampled_source = (pm and pm.from_alpha and pm.alpha_pts and #pm.alpha_pts>0)
+        or (pm and pm.shape==6 and pm.path_slot and pm.path_slot>0)
+        or (pm and pm.mask_slot and pm.mask_slot>0)
+        or (C.fluid_slot and C.fluid_slot>0)
     if span_cnt >= 32 and life>=.05 and life<=30 and not (motion or sampled_source or split_history or C.trail_on)
         and (not has_curl or curl_batch_fn)
         and B and B.particle_window then
@@ -3647,6 +3899,15 @@ local function sim_particles()
                     px = math_cos(th) * pr * (hol + (1.0 - hol) * u)
                     py = math_sin(th) * pr * (hol + (1.0 - hol) * u)
                     pz = (u - 0.5) * pr * 0.8
+                elseif pm.shape == 6 and pm.path_slot and pm.path_slot > 0 then
+                    local lu = (idx_n - 1) / math_max(span_cnt - 1, 1)
+                    local sx, sy, sz, stx, sty, stz = sample_pathbus(pm.path_slot, lu)
+                    if sx ~= nil then
+                        px, py, pz, path_tx, path_ty, path_tz = sx, sy, sz, stx, sty, stz
+                    else
+                        local th = ((idx_n - 1) / span_cnt) * TWO_PI
+                        px, py, pz = math_cos(th) * r_fill, math_sin(th) * r_fill, (u3 - 0.5) * pr * 0.1
+                    end
                 else
                     local th = ((idx_n - 1) / span_cnt) * TWO_PI
                     local hsc = (hol > 1e-4) and math_max(0.05, 1.0 - hol * (1.0 - u2)) or 1.0
@@ -3676,6 +3937,10 @@ local function sim_particles()
                 end
             end
 
+            local mask_ok = true
+            if pm and pm.mask_slot and pm.mask_slot > 0 then
+                mask_ok, px, py = sample_maskbus(pm.mask_slot, i, px, py, u1, u2, pm.radius or 240.0, C.scr_w, C.scr_h)
+            end
             if mask then
                 local pos=mask[i]
                 px,py,pz=pos[1],pos[2],0
@@ -3723,6 +3988,7 @@ local function sim_particles()
                 eff_age=moving
             end
             local steps = math_max(C.trail_on and C.trail_n or 1, math_min(step_cap, math_ceil(eff_age * 16.0)))
+            if mask_ok then
             if steps > max_steps then max_steps = steps end
             n_alive = n_alive + 1
             alive[n_alive] = {
@@ -3760,6 +4026,7 @@ local function sim_particles()
                 prop.gz=(prop.gz or 0)+width(launch and launch[3] or 0,6)*motion_rand(initial_id,91)
                 local wind=math_sqrt(C.wind_x^2+C.wind_y^2+C.wind_z^2)
                 if wind>1e-8 then prop.w_mul=prop.w_mul+width(wind,7)*motion_rand(initial_id,92)/wind end
+            end
             end
         end
     end
@@ -3841,6 +4108,11 @@ local function sim_particles()
                         local inv_r = 1.0 / math_sqrt(px * px + py * py + 400.0)
                         ax = ax - py * inv_r * C.swirl_str
                         ay = ay + px * inv_r * C.swirl_str
+                    end
+                    if C.fluid_slot and C.fluid_slot > 0 then
+                        local ffx, ffy, ffz = sample_fluid_field(C.fluid_slot, px, py, pz, cur_t, C.scr_w, C.scr_h)
+                        local fg = C.fluid_gain or 1.0
+                        ax, ay, az = ax + ffx * fg, ay + ffy * fg, az + ffz * fg
                     end
                     if am and (math_abs(am.str) > 0.1 or am.kill_arr or am.stop_arr) then
                         local tx_a, ty_a, tz_a = am.x, am.y, am.z
@@ -5839,6 +6111,7 @@ end)({
     g_beat_size = g_beat_size,
     g_beat_burst = g_beat_burst,
     g_beat_gain = g_beat_gain,
+    g_mod_slot = g_mod_slot,
     pj_spd = pj_spd,
     pj_life = pj_life,
     pj_sc = pj_sc,
@@ -5943,12 +6216,15 @@ end)({
 
 @発生パス
 --hidemenu
---information:Aul2Box 粒子発生パス修飾 (グリッド/球面/リング/ライン/螺旋/ハート)
+--information:Aul2Box 粒子発生パス修飾 (グリッド/球面/リング/ライン/螺旋/ハート/PathBus/MaskBus)
 --label:Aul2Box\粒子
 --require:2003500
 --check@ep_polar:極座標配置,0
---select@ep_shape:パス形状=0,グリッド=0,球面=1,リング=2,ライン=3,螺旋=4,ハート=5
+--select@ep_shape:パス形状=0,グリッド=0,球面=1,リング=2,ライン=3,螺旋=4,ハート=5,PathBus経路=6
 --hide@ep_shape:ep_polar==1
+--track@ep_path_slot:PathBus槽,1,32,1,1
+--hide@ep_path_slot:ep_shape~=6
+--hide@ep_path_slot:ep_polar==1
 --track@ep_rad:パス半径,10,1600,240,1
 --track@ep_cols:横分割,2,32,8,1
 --hide@ep_cols:ep_shape~=0
@@ -5971,6 +6247,7 @@ end)({
 --track@ep_vmult:速度倍率,0,400,100,1
 --group:詳細配置,false
 --check@ep_from_alpha:α格子発生,0
+--track@ep_mask_slot:MaskBus槽(0:なし),0,16,0,1
 --track@ep_hollow:中空率,0,95,0,1
 --track@ep_wpn:経由点数,0,16,0,1
 --value@ep_wps:経由座標,{-240,0,0,-80,-120,0,80,120,0,240,0,0}
@@ -6045,7 +6322,9 @@ if from_alpha and raw_type(obj.getpixeldata) == "function" then
 end
 
 pipe.path = {
-    shape      = math_floor(safe_clamp(ep_shape, 0, 5, 0)),
+    shape      = math_floor(safe_clamp(ep_shape, 0, 6, 0)),
+    path_slot  = math_floor(safe_clamp(ep_path_slot, 1, 32, 1)),
+    mask_slot  = math_floor(safe_clamp(ep_mask_slot, 0, 16, 0)),
     radius     = safe_clamp(ep_rad, 10.0, 1600.0, 240.0),
     cols       = math_floor(safe_clamp(ep_cols, 2, 32, 8)),
     rows       = math_floor(safe_clamp(ep_rows, 2, 32, 6)),
@@ -6185,6 +6464,8 @@ pipe.orient = {
 --track@wf_freq:乱流周期,0.001,0.05,0.008,0.001
 --track@wf_swirl:渦巻強度,-1200,1200,0,5
 --track@wf_drag:空気抵抗,0,4,0.28,0.02
+--track@wf_fluid_slot:流体力場バス槽(0:なし),0,8,0,1
+--track@wf_fluid_gain:流体力場強度%,0,400,100,1
 
 local raw_type = _G.type
 
@@ -6202,14 +6483,16 @@ local pipe = bus and bus[pid]
 if raw_type(pipe) ~= "table" then return end
 
 pipe.forces = {
-    grav_y    = safe_clamp(wf_gy, -2400.0, 2400.0, 320.0),
-    wind_x    = safe_clamp(wf_wx, -2400.0, 2400.0, 0.0),
-    wind_y    = safe_clamp(wf_wy, -2400.0, 2400.0, 0.0),
-    wind_z    = safe_clamp(wf_wz, -2400.0, 2400.0, 0.0),
-    curl_str  = safe_clamp(wf_curl, 0.0, 1200.0, 95.0),
-    curl_freq = safe_clamp(wf_freq, 0.0005, 0.1, 0.008),
-    swirl     = safe_clamp(wf_swirl, -1200.0, 1200.0, 0.0),
-    drag      = safe_clamp(wf_drag, 0.0, 4.0, 0.28)
+    grav_y     = safe_clamp(wf_gy, -2400.0, 2400.0, 320.0),
+    wind_x     = safe_clamp(wf_wx, -2400.0, 2400.0, 0.0),
+    wind_y     = safe_clamp(wf_wy, -2400.0, 2400.0, 0.0),
+    wind_z     = safe_clamp(wf_wz, -2400.0, 2400.0, 0.0),
+    curl_str   = safe_clamp(wf_curl, 0.0, 1200.0, 95.0),
+    curl_freq  = safe_clamp(wf_freq, 0.0005, 0.1, 0.008),
+    swirl      = safe_clamp(wf_swirl, -1200.0, 1200.0, 0.0),
+    drag       = safe_clamp(wf_drag, 0.0, 4.0, 0.28),
+    fluid_slot = math.floor(safe_clamp(wf_fluid_slot, 0, 8, 0)),
+    fluid_gain = safe_clamp(wf_fluid_gain, 0.0, 400.0, 100.0) * 0.01
 }
 
 @集結と引力
@@ -6390,6 +6673,8 @@ pipe.collide = {
 --hide@ca_abrst:ca_aud==0
 --track@ca_afreq:音発生増,0,300,0,1
 --hide@ca_afreq:ca_aud==0
+--track@ca_mod_slot:変調バス槽(0:なし),0,16,0,1
+--track@ca_mod_amt:変調強度%,0,300,100,1
 
 local raw_type   = _G.type
 local math_floor = math.floor
@@ -6470,6 +6755,16 @@ if raw_type(ca_cols) == "table" and #ca_cols > 0 then
     end
 end
 
+local mod_slot = math_floor(safe_clamp(ca_mod_slot, 0, 16, 0))
+local mod_amt  = safe_clamp(ca_mod_amt, 0.0, 300.0, 100.0) * 0.01
+local mod_lvl  = 0.0
+if mod_slot > 0 then
+    local mrec = _G._AUL2_BUS and _G._AUL2_BUS.modulators and _G._AUL2_BUS.modulators[mod_slot]
+    if raw_type(mrec) == "table" and raw_type(mrec.val01) == "number" then
+        mod_lvl = sat01(mrec.val01)
+    end
+end
+
 pipe.color = {
     mode        = math_floor(safe_clamp(ca_mode, 0, 5, 1)),
     c0r = c0r, c0g = c0g, c0b = c0b,
@@ -6484,7 +6779,10 @@ pipe.color = {
     audio_lvl   = aud_lvl,
     audio_sc    = safe_clamp(ca_asc, 0.0, 300.0, 60.0) * 0.01,
     audio_burst = safe_clamp(ca_abrst, 0.0, 300.0, 45.0) * 0.01,
-    audio_freq  = safe_clamp(ca_afreq, 0.0, 300.0, 0.0) * 0.01
+    audio_freq  = safe_clamp(ca_afreq, 0.0, 300.0, 0.0) * 0.01,
+    mod_slot    = mod_slot,
+    mod_lvl     = mod_lvl,
+    mod_amt     = mod_amt
 }
 
 @軌跡と線
@@ -8406,6 +8704,197 @@ local function sample_polyline(wps, u)
     return a[1] + dx * f, a[2] + dy * f, a[3] + dz * f, dx / dl, dy / dl, dz / dl
 end
 
+local function sample_pathbus(slot, u)
+    local bus = _G._AUL2_BUS
+    local paths = raw_type(bus) == "table" and bus.paths
+    local entry = raw_type(paths) == "table" and paths[slot]
+    if raw_type(entry) ~= "table" then return nil end
+    local su = sat01(u)
+    local fn = raw_type(entry.sample) == "function" and entry.sample
+        or (raw_type(entry.eval) == "function" and entry.eval) or nil
+    if fn then
+        local ok, a, b, c, d, e, f = pcall(fn, su)
+        if ok then
+            if raw_type(a) == "table" then
+                local tx, ty, tz = tonumber(a.tx) or 1.0, tonumber(a.ty) or 0.0, tonumber(a.tz) or 0.0
+                local tl = math_sqrt(tx * tx + ty * ty + tz * tz) + 1e-6
+                return tonumber(a.x or a[1]) or 0.0, tonumber(a.y or a[2]) or 0.0, tonumber(a.z or a[3]) or 0.0, tx / tl, ty / tl, tz / tl
+            elseif raw_type(a) == "number" and raw_type(b) == "number" then
+                local tx, ty, tz = tonumber(d) or 1.0, tonumber(e) or 0.0, tonumber(f) or 0.0
+                local tl = math_sqrt(tx * tx + ty * ty + tz * tz) + 1e-6
+                return a, b, tonumber(c) or 0.0, tx / tl, ty / tl, tz / tl
+            end
+        end
+    end
+    local pts = raw_type(entry.points) == "table" and entry.points or (#entry >= 2 and entry or nil)
+    if pts and #pts >= 2 then
+        local n = #pts
+        local s = su * (n - 1)
+        local i0 = math_min(n - 1, math_floor(s) + 1)
+        local f = s - (i0 - 1)
+        local pa, pb = pts[i0], pts[i0 + 1]
+        if raw_type(pa) == "table" and raw_type(pb) == "table" then
+            local ax, ay, az = tonumber(pa.x or pa[1]) or 0.0, tonumber(pa.y or pa[2]) or 0.0, tonumber(pa.z or pa[3]) or 0.0
+            local bx, by, bz = tonumber(pb.x or pb[1]) or 0.0, tonumber(pb.y or pb[2]) or 0.0, tonumber(pb.z or pb[3]) or 0.0
+            local dx, dy, dz = bx - ax, by - ay, bz - az
+            local dl = math_sqrt(dx * dx + dy * dy + dz * dz) + 1e-6
+            return ax + dx * f, ay + dy * f, az + dz * f, dx / dl, dy / dl, dz / dl
+        end
+    end
+    if raw_type(entry.flat) == "table" then
+        local stride = math_max(2, math_floor(tonumber(entry.stride) or 3))
+        local n = math_floor(#entry.flat / stride)
+        if n >= 2 then
+            local s = su * (n - 1)
+            local i0 = math_min(n - 1, math_floor(s))
+            local f = s - i0
+            local o0, o1 = i0 * stride, (i0 + 1) * stride
+            local ax, ay = tonumber(entry.flat[o0 + 1]) or 0.0, tonumber(entry.flat[o0 + 2]) or 0.0
+            local az = (stride >= 3) and (tonumber(entry.flat[o0 + 3]) or 0.0) or 0.0
+            local bx, by = tonumber(entry.flat[o1 + 1]) or 0.0, tonumber(entry.flat[o1 + 2]) or 0.0
+            local bz = (stride >= 3) and (tonumber(entry.flat[o1 + 3]) or 0.0) or 0.0
+            local dx, dy, dz = bx - ax, by - ay, bz - az
+            local dl = math_sqrt(dx * dx + dy * dy + dz * dz) + 1e-6
+            return ax + dx * f, ay + dy * f, az + dz * f, dx / dl, dy / dl, dz / dl
+        end
+    end
+    return nil
+end
+
+local function sample_maskbus(slot, idx, px, py, u1, u2, rad, scr_w, scr_h)
+    local bus = _G._AUL2_BUS
+    local masks = raw_type(bus) == "table" and bus.masks
+    local m = raw_type(masks) == "table" and masks[slot]
+    if raw_type(m) ~= "table" then return true, px, py end
+    if raw_type(m.sample_inside) == "function" then
+        local ok, a, b, c = pcall(m.sample_inside, u1, u2, idx)
+        if ok then
+            if raw_type(a) == "boolean" then return a, tonumber(b) or px, tonumber(c) or py end
+            if raw_type(a) == "number" and raw_type(b) == "number" then return true, a, b end
+        end
+    end
+    local pts = raw_type(m.points) == "table" and m.points or (raw_type(m.alpha_pts) == "table" and m.alpha_pts or nil)
+    if pts and #pts > 0 then
+        local pt = pts[((idx - 1) % #pts) + 1]
+        if raw_type(pt) == "table" then
+            return true, tonumber(pt.x or pt[1]) or px, tonumber(pt.y or pt[2]) or py
+        end
+    end
+    local eval_fn = raw_type(m.eval) == "function" and m.eval
+        or (raw_type(m.contains) == "function" and m.contains)
+        or (raw_type(m.sample) == "function" and m.sample) or nil
+    local sdf_fn = raw_type(m.sdf) == "function" and m.sdf or nil
+    local function is_inside(x, y)
+        if sdf_fn then
+            local ok, d = pcall(sdf_fn, x, y)
+            return ok and raw_type(d) == "number" and d <= 0.0
+        elseif eval_fn then
+            local ok, v = pcall(eval_fn, x, y)
+            if not ok then return false end
+            if raw_type(v) == "boolean" then return v end
+            return raw_type(v) == "number" and v >= 0.1
+        elseif raw_type(m.grid) == "table" or raw_type(m.data) == "table" then
+            local arr = m.grid or m.data
+            local gw = math_max(1, math_floor(tonumber(m.w or m.nx) or 0))
+            local gh = math_max(1, math_floor(tonumber(m.h or m.ny) or 0))
+            if gw < 1 or gh < 1 then return true end
+            local bw = tonumber(m.width) or scr_w
+            local bh = tonumber(m.height) or scr_h
+            local gx = math_floor((x / math_max(bw, 1.0) + 0.5) * gw)
+            local gy = math_floor((y / math_max(bh, 1.0) + 0.5) * gh)
+            if gx < 0 or gx >= gw or gy < 0 or gy >= gh then return false end
+            local val = tonumber(arr[gy * gw + gx + 1]) or 0.0
+            return val >= 0.1
+        elseif raw_type(m.rx) == "number" and raw_type(m.ry) == "number" and m.rx > 1e-4 and m.ry > 1e-4 then
+            local dx = (x - (tonumber(m.cx or m.x) or 0.0)) / m.rx
+            local dy = (y - (tonumber(m.cy or m.y) or 0.0)) / m.ry
+            if m.shape == "rect" or m.shape == "box" then
+                return math_abs(dx) <= 1.0 and math_abs(dy) <= 1.0
+            end
+            return (dx * dx + dy * dy) <= 1.0
+        end
+        return true
+    end
+    if is_inside(px, py) then return true, px, py end
+    local cx0 = tonumber(m.cx or m.x) or 0.0
+    local cy0 = tonumber(m.cy or m.y) or 0.0
+    local span_x = tonumber(m.rx) and (m.rx * 2.0) or tonumber(m.width) or math_min(scr_w, math_max(rad * 2.0, 256.0))
+    local span_y = tonumber(m.ry) and (m.ry * 2.0) or tonumber(m.height) or math_min(scr_h, math_max(rad * 2.0, 256.0))
+    for att = 1, 16 do
+        local hx = math_sin(idx * 127.1 + att * 311.7 + slot * 53.3) * 43758.5453123
+        local hy = math_sin(idx * 269.5 + att * 183.3 + slot * 97.1) * 43758.5453123
+        hx = hx - math_floor(hx)
+        hy = hy - math_floor(hy)
+        local tx = cx0 + (hx - 0.5) * span_x
+        local ty = cy0 + (hy - 0.5) * span_y
+        if is_inside(tx, ty) then return true, tx, ty end
+    end
+    return false, px, py
+end
+
+local function sample_fluid_field(slot, px, py, pz, t, scr_w, scr_h)
+    local bus = _G._AUL2_BUS
+    local fields = raw_type(bus) == "table" and bus.fluid_fields
+    local ff = raw_type(fields) == "table" and fields[slot]
+    if raw_type(ff) ~= "table" then return 0.0, 0.0, 0.0 end
+    local fn = raw_type(ff.sample) == "function" and ff.sample
+        or (raw_type(ff.eval) == "function" and ff.eval) or nil
+    if fn then
+        local ok, fx, fy, fz = pcall(fn, px, py, t, pz)
+        if ok then
+            if raw_type(fx) == "table" then
+                return tonumber(fx.vx or fx.x or fx[1]) or 0.0,
+                       tonumber(fx.vy or fx.y or fx[2]) or 0.0,
+                       tonumber(fx.vz or fx.z or fx[3]) or 0.0
+            elseif raw_type(fx) == "number" and raw_type(fy) == "number" then
+                return fx, fy, tonumber(fz) or 0.0
+            end
+        end
+    end
+    if raw_type(ff.vx) == "table" and raw_type(ff.vy) == "table" then
+        local nx = math_max(1, math_floor(tonumber(ff.nx or ff.w) or 0))
+        local ny = math_max(1, math_floor(tonumber(ff.ny or ff.h) or 0))
+        if nx >= 2 and ny >= 2 then
+            local bw = tonumber(ff.width) or scr_w
+            local bh = tonumber(ff.height) or scr_h
+            local u = sat01(px / math_max(bw, 1.0) + 0.5) * (nx - 1)
+            local v = sat01(py / math_max(bh, 1.0) + 0.5) * (ny - 1)
+            local x0 = math_min(nx - 2, math_floor(u))
+            local y0 = math_min(ny - 2, math_floor(v))
+            local fx_u, fy_v = u - x0, v - y0
+            local i00 = y0 * nx + x0 + 1
+            local i10 = i00 + 1
+            local i01 = i00 + nx
+            local i11 = i01 + 1
+            local vx = ((ff.vx[i00] or 0.0) * (1.0 - fx_u) + (ff.vx[i10] or 0.0) * fx_u) * (1.0 - fy_v)
+                     + ((ff.vx[i01] or 0.0) * (1.0 - fx_u) + (ff.vx[i11] or 0.0) * fx_u) * fy_v
+            local vy = ((ff.vy[i00] or 0.0) * (1.0 - fx_u) + (ff.vy[i10] or 0.0) * fx_u) * (1.0 - fy_v)
+                     + ((ff.vy[i01] or 0.0) * (1.0 - fx_u) + (ff.vy[i11] or 0.0) * fx_u) * fy_v
+            local sc = tonumber(ff.strength or ff.scale) or 1.0
+            return vx * sc, vy * sc, 0.0
+        end
+    end
+    local wx = tonumber(ff.wind_x) or 0.0
+    local wy = tonumber(ff.wind_y) or 0.0
+    local wz = tonumber(ff.wind_z) or 0.0
+    local curl_s = tonumber(ff.curl or ff.curl_str or ff.turbulence) or 0.0
+    if math_abs(curl_s) > 1e-4 then
+        local fq = tonumber(ff.freq or ff.curl_freq) or 0.008
+        local cx, cy, cz = fast_curl3(px, py, pz + t * 24.0, math_floor(tonumber(ff.seed) or slot), fq)
+        wx, wy, wz = wx + cx * curl_s, wy + cy * curl_s, wz + cz * curl_s
+    end
+    local vort = tonumber(ff.vortex or ff.swirl) or 0.0
+    if math_abs(vort) > 1e-4 then
+        local dx = px - (tonumber(ff.cx or ff.x) or 0.0)
+        local dy = py - (tonumber(ff.cy or ff.y) or 0.0)
+        local inv_r = 1.0 / math_sqrt(dx * dx + dy * dy + 400.0)
+        wx = wx - dy * inv_r * vort
+        wy = wy + dx * inv_r * vort
+    end
+    local sc = tonumber(ff.strength or ff.gain) or 1.0
+    return wx * sc, wy * sc, wz * sc
+end
+
 local function sample_col_list(list, u)
     local n = #list
     if n <= 0 then return 1.0, 1.0, 1.0 end
@@ -8564,11 +9053,12 @@ end
 C.end_fade = (pipe.endkill and total_t > 0.05) and smoothstep01((total_t - raw_t) / math_min(0.45, total_t * 0.3)) or 1.0
 
 local aud_lvl = (C.clm and C.clm.audio_on) and C.clm.audio_lvl or 0.0
-C.aud_freq_mul = 1.0 + aud_lvl * (C.clm and C.clm.audio_freq or 0.0)
+local mod_lvl = (C.clm and C.clm.mod_slot and C.clm.mod_slot > 0) and ((C.clm.mod_lvl or 0.0) * (C.clm.mod_amt or 1.0)) or 0.0
+C.aud_freq_mul = (1.0 + aud_lvl * (C.clm and C.clm.audio_freq or 0.0)) * (1.0 + mod_lvl * 0.5)
 C.dir_rad   = C.pm and C.pm.dir_rad or pipe.dir_rad
 C.spr_rad   = (C.pm and C.pm.spread_rad or pipe.spread_rad) * ((pt_tgt == 2) and math_max(0.0, pt_mul) or 1.0)
-C.spd       = pipe.speed * (C.pm and C.pm.spd_mult or 1.0) * (1.0 + aud_lvl * (C.clm and C.clm.audio_burst or 0.0)) * ((pt_tgt == 1) and math_max(0.0, pt_mul) or 1.0)
-C.base_sc   = pipe.scale * C.g_scale * (1.0 + aud_lvl * (C.clm and C.clm.audio_sc or 0.0)) * ((pt_tgt == 4) and math_max(0.05, pt_mul) or 1.0)
+C.spd       = pipe.speed * (C.pm and C.pm.spd_mult or 1.0) * (1.0 + aud_lvl * (C.clm and C.clm.audio_burst or 0.0)) * (1.0 + mod_lvl * 0.5) * ((pt_tgt == 1) and math_max(0.0, pt_mul) or 1.0)
+C.base_sc   = pipe.scale * C.g_scale * (1.0 + aud_lvl * (C.clm and C.clm.audio_sc or 0.0)) * (1.0 + mod_lvl * 0.5) * ((pt_tgt == 4) and math_max(0.05, pt_mul) or 1.0)
 C.grav_y    = C.fm and C.fm.grav_y or 240.0
 C.wind_x    = C.fm and C.fm.wind_x or 0.0
 C.wind_y    = C.fm and C.fm.wind_y or 0.0
@@ -8577,6 +9067,8 @@ C.curl_str  = C.fm and C.fm.curl_str or 0.0
 C.curl_freq = C.fm and C.fm.curl_freq or 0.008
 C.swirl_str = C.fm and C.fm.swirl or 0.0
 C.drag      = C.fm and C.fm.drag or 0.25
+C.fluid_slot = C.fm and C.fm.fluid_slot or 0
+C.fluid_gain = C.fm and C.fm.fluid_gain or 1.0
 C.sc0       = C.lm and C.lm.sc0 or 1.0
 C.sc1       = C.lm and C.lm.sc1 or 0.25
 C.sc_curve  = C.lm and C.lm.curve or 0
@@ -9729,7 +10221,10 @@ local function sim_particles()
     -- Leave trails, sampled image sources and Lua-only curl noise on their own path.
     local batch
     local split_history = spm and (spm.mode==0 or spm.mode==5)
-    local sampled_source = pm and pm.from_alpha and pm.alpha_pts and #pm.alpha_pts>0
+    local sampled_source = (pm and pm.from_alpha and pm.alpha_pts and #pm.alpha_pts>0)
+        or (pm and pm.shape==6 and pm.path_slot and pm.path_slot>0)
+        or (pm and pm.mask_slot and pm.mask_slot>0)
+        or (C.fluid_slot and C.fluid_slot>0)
     if span_cnt >= 32 and life>=.05 and life<=30 and not (motion or sampled_source or split_history or C.trail_on)
         and (not has_curl or curl_batch_fn)
         and B and B.particle_window then
@@ -9845,6 +10340,15 @@ local function sim_particles()
                     px = math_cos(th) * pr * (hol + (1.0 - hol) * u)
                     py = math_sin(th) * pr * (hol + (1.0 - hol) * u)
                     pz = (u - 0.5) * pr * 0.8
+                elseif pm.shape == 6 and pm.path_slot and pm.path_slot > 0 then
+                    local lu = (idx_n - 1) / math_max(span_cnt - 1, 1)
+                    local sx, sy, sz, stx, sty, stz = sample_pathbus(pm.path_slot, lu)
+                    if sx ~= nil then
+                        px, py, pz, path_tx, path_ty, path_tz = sx, sy, sz, stx, sty, stz
+                    else
+                        local th = ((idx_n - 1) / span_cnt) * TWO_PI
+                        px, py, pz = math_cos(th) * r_fill, math_sin(th) * r_fill, (u3 - 0.5) * pr * 0.1
+                    end
                 else
                     local th = ((idx_n - 1) / span_cnt) * TWO_PI
                     local hsc = (hol > 1e-4) and math_max(0.05, 1.0 - hol * (1.0 - u2)) or 1.0
@@ -9874,6 +10378,10 @@ local function sim_particles()
                 end
             end
 
+            local mask_ok = true
+            if pm and pm.mask_slot and pm.mask_slot > 0 then
+                mask_ok, px, py = sample_maskbus(pm.mask_slot, i, px, py, u1, u2, pm.radius or 240.0, C.scr_w, C.scr_h)
+            end
             if mask then
                 local pos=mask[i]
                 px,py,pz=pos[1],pos[2],0
@@ -9921,6 +10429,7 @@ local function sim_particles()
                 eff_age=moving
             end
             local steps = math_max(C.trail_on and C.trail_n or 1, math_min(step_cap, math_ceil(eff_age * 16.0)))
+            if mask_ok then
             if steps > max_steps then max_steps = steps end
             n_alive = n_alive + 1
             alive[n_alive] = {
@@ -9958,6 +10467,7 @@ local function sim_particles()
                 prop.gz=(prop.gz or 0)+width(launch and launch[3] or 0,6)*motion_rand(initial_id,91)
                 local wind=math_sqrt(C.wind_x^2+C.wind_y^2+C.wind_z^2)
                 if wind>1e-8 then prop.w_mul=prop.w_mul+width(wind,7)*motion_rand(initial_id,92)/wind end
+            end
             end
         end
     end
@@ -10039,6 +10549,11 @@ local function sim_particles()
                         local inv_r = 1.0 / math_sqrt(px * px + py * py + 400.0)
                         ax = ax - py * inv_r * C.swirl_str
                         ay = ay + px * inv_r * C.swirl_str
+                    end
+                    if C.fluid_slot and C.fluid_slot > 0 then
+                        local ffx, ffy, ffz = sample_fluid_field(C.fluid_slot, px, py, pz, cur_t, C.scr_w, C.scr_h)
+                        local fg = C.fluid_gain or 1.0
+                        ax, ay, az = ax + ffx * fg, ay + ffy * fg, az + ffz * fg
                     end
                     if am and (math_abs(am.str) > 0.1 or am.kill_arr or am.stop_arr) then
                         local tx_a, ty_a, tz_a = am.x, am.y, am.z

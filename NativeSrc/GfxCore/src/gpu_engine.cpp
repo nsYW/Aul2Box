@@ -338,8 +338,8 @@ uint64_t GpuEngine::evict_vram(int pressure_level) {
         return freed;
     }
 
-    // Soft eviction (WARN): release unused scratch textures + fluid CPU snapshots
-    uint64_t freed = 0;
+    // Soft eviction (WARN): release unused scratch textures + history ring + fluid CPU snapshots
+    uint64_t freed = m_history_ring.purge();
     auto it = m_scratch_pool.begin();
     while (it != m_scratch_pool.end()) {
         if (!(*it)->in_use) {
@@ -382,7 +382,7 @@ void GpuEngine::shutdown() {
 
 uint64_t GpuEngine::vram_used_bytes() const {
     std::lock_guard<std::mutex> lk(m_gpu_mtx);
-    return m_vram_used_bytes;
+    return m_vram_used_bytes + m_history_ring.resident_bytes();
 }
 
 static void fluid_dimensions(uint32_t& sw, uint32_t& sh) {
@@ -474,7 +474,7 @@ bool GpuEngine::get_aov_meta(uint32_t channel_id, Aul2AovMeta* out_meta) const n
 }
 
 uint64_t GpuEngine::clear_vram_pool_locked() {
-    uint64_t freed = m_vram_used_bytes;
+    uint64_t freed = m_vram_used_bytes + m_history_ring.purge();
     for (auto& kv : m_fluid_sims) {
         freed += kv.second->snap_bytes;
     }
@@ -1845,8 +1845,59 @@ bool GpuEngine::run_agx_spectral_locked(
     return true;
 }
 
+bool GpuEngine::gpu_history_push(uint64_t key_u64, int64_t frame_idx, uint32_t max_frames, ID3D11Texture2D* src_tex) {
+    if (!src_tex || key_u64 == 0ULL || frame_idx < 0) return false;
+    ensure_bus_registered();
+    ComPtr<ID3D11Device> dev;
+    src_tex->GetDevice(dev.GetAddressOf());
+    if (!dev || FAILED(dev->GetDeviceRemovedReason())) return false;
+    ComPtr<ID3D11DeviceContext> ctx;
+    dev->GetImmediateContext(ctx.GetAddressOf());
+    if (!ctx) return false;
+
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    D3D11StateGuard state_guard(ctx.Get());
+    if (m_pending_flush.exchange(false, std::memory_order_acq_rel)) {
+        state_guard.flush_vram_reclaim();
+    }
+    state_guard.unbind_hazards();
+    return m_history_ring.push(dev.Get(), ctx.Get(), key_u64, frame_idx, max_frames, src_tex);
+}
+
+bool GpuEngine::gpu_history_fetch(uint64_t key_u64, int64_t target_frame_idx, ID3D11Texture2D* dst_tex) {
+    if (!dst_tex || key_u64 == 0ULL || target_frame_idx < 0) return false;
+    ensure_bus_registered();
+    ComPtr<ID3D11Device> dev;
+    dst_tex->GetDevice(dev.GetAddressOf());
+    if (!dev || FAILED(dev->GetDeviceRemovedReason())) return false;
+    ComPtr<ID3D11DeviceContext> ctx;
+    dev->GetImmediateContext(ctx.GetAddressOf());
+    if (!ctx) return false;
+
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    D3D11StateGuard state_guard(ctx.Get());
+    state_guard.unbind_hazards();
+    return m_history_ring.fetch(dev.Get(), ctx.Get(), key_u64, target_frame_idx, dst_tex);
+}
+
+bool GpuEngine::gpu_history_has(uint64_t key_u64, int64_t target_frame_idx, uint32_t w, uint32_t h) const {
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    return m_history_ring.has(key_u64, target_frame_idx, w, h);
+}
+
 bool GpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const GpuCommand& cmd) {
     if (!obj_tex || cmd.op == GpuOp::None) return true;
+    if (cmd.op == kOpHistoryPush) {
+        const uint64_t key = static_cast<uint64_t>(cmd.fluid.sim_id);
+        const int64_t  fidx = (cmd.draw.owner >= 0) ? cmd.draw.owner : static_cast<int64_t>(frame);
+        const uint32_t max_f = static_cast<uint32_t>(clamp_i(static_cast<int>(cmd.border_x), 1, 64));
+        return gpu_history_push(key, fidx, max_f, obj_tex);
+    }
+    if (cmd.op == kOpHistoryFetch) {
+        const uint64_t key = static_cast<uint64_t>(cmd.fluid.sim_id);
+        const int64_t  fidx = (cmd.draw.owner >= 0) ? cmd.draw.owner : static_cast<int64_t>(frame);
+        return gpu_history_fetch(key, fidx, obj_tex);
+    }
 
     ensure_bus_registered();
     const double t0_us = qpc_now_us();

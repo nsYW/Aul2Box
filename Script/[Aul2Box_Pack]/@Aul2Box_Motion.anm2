@@ -11592,25 +11592,43 @@ local function render()
             return pair
         end
     else
-        -- Non-video fallback: per-layer 32-frame ring-buffer history + transform-motion synthesis
+        -- Non-video fallback: TimeDelayCore (GfxCore GPU VRAM ring -> GPU cache: ring) + transform-motion synthesis
         local RING = 32
         local cur_f = math.floor((tonumber(obj.frame) or (t * fps)) + 0.5)
-        local hkey = string.format("s%d_l%d_e%d",
+        local hkey = string.format("td:s%d_l%d_e%d",
             int(obj.scene_id,0,10000,0), int(obj.layer,0,10000,0), int(obj.effect_id,0,2147483647,0))
-        _G._AUL2_TD_HIST = _G._AUL2_TD_HIST or {}
-        local hmap = _G._AUL2_TD_HIST
-        local hc = 0
-        for _ in pairs(hmap) do hc = hc + 1; if hc > 32 then break end end
-        if hc > 32 then hmap = {}; _G._AUL2_TD_HIST = hmap end
-        local st = hmap[hkey]
-        if not st or st.w ~= w or st.h ~= h then
-            st = { w = w, h = h, frames = {} }
-            hmap[hkey] = st
+        local TD = package and package.loaded and package.loaded.aul2_time_delay
+        if type(TD) ~= "table" then
+            local ok_td, m_td = pcall(require, "aul2_time_delay")
+            if not ok_td and package and package.path then
+                local old_p = package.path
+                local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+                if dir ~= "" then package.path = old_p .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua" end
+                ok_td, m_td = pcall(require, "aul2_time_delay")
+                package.path = old_p
+            end
+            TD = ok_td and type(m_td) == "table" and m_td or nil
         end
-        local cur_slot = cur_f % RING
-        local cur_buf = "cache:__aul2_td_h_" .. hkey .. "_" .. cur_slot
-        if obj.copybuffer(cur_buf, src) ~= false then
-            st.frames[cur_slot] = cur_f
+        local td_core = TD and TD.TimeDelayCore or nil
+        local st = nil
+        if td_core then
+            td_core.push_frame(obj, hkey, cur_f, RING, "object")
+        else
+            _G._AUL2_TD_HIST = _G._AUL2_TD_HIST or {}
+            local hmap = _G._AUL2_TD_HIST
+            local hc = 0
+            for _ in pairs(hmap) do hc = hc + 1; if hc > 32 then break end end
+            if hc > 32 then hmap = {}; _G._AUL2_TD_HIST = hmap end
+            st = hmap[hkey]
+            if not st or st.w ~= w or st.h ~= h then
+                st = { w = w, h = h, frames = {} }
+                hmap[hkey] = st
+            end
+            local cur_slot = cur_f % RING
+            local cur_buf = "cache:__aul2_td_h_" .. hkey .. "_" .. cur_slot
+            if obj.copybuffer(cur_buf, src) ~= false then
+                st.frames[cur_slot] = cur_f
+            end
         end
         local function safe_gv(k, when, def)
             local ok_g, v = pcall(obj.getvalue, k, when)
@@ -11626,9 +11644,15 @@ local function render()
             if i == 0 or i > last then return src end
             local dt_f = i * span / n
             local tf = math.max(0, math.min(max_f, math.floor(cur_f + dt_f + 0.5)))
-            local slot = tf % RING
-            if st.frames[slot] == tf then
-                return "cache:__aul2_td_h_" .. hkey .. "_" .. slot
+            if td_core then
+                local dst = save and pair or "object"
+                local buf_got = td_core.fetch_frame(obj, hkey, tf, dst, { skip_movie = true })
+                if buf_got then return buf_got end
+            elseif st then
+                local slot = tf % RING
+                if st.frames[slot] == tf then
+                    return "cache:__aul2_td_h_" .. hkey .. "_" .. slot
+                end
             end
             local when = math.min(finish, math.max(0, t + dt_f / fps))
             local dx = safe_gv("x", when, x0) - x0
@@ -12048,34 +12072,60 @@ if o_num > 1 and math_abs(in_delay) > 1e-4 and not B.split_delay_disabled(obj) t
     ind_off_f = in_delay * (o_num - 1) * u_i
 end
 
+local TD = package and package.loaded and package.loaded.aul2_time_delay
+if raw_type(TD) ~= "table" then
+    local ok_td, m_td = pcall(require, "aul2_time_delay")
+    if not ok_td and package and package.path then
+        local old_p = package.path
+        local dir = obj and raw_type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir ~= "" then package.path = old_p .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua" end
+        ok_td, m_td = pcall(require, "aul2_time_delay")
+        package.path = old_p
+    end
+    TD = ok_td and raw_type(m_td) == "table" and m_td or nil
+end
+local td_core = TD and TD.TimeDelayCore or nil
+local use_gpu_ring = (engine == 0 and td_core ~= nil and td_core.has_gpu_ring(obj))
+local gpu_ring_key = "delay:" .. inst_key
+
 local ring = delay_pool[inst_key]
 if engine == 0 then
-    if raw_type(ring) ~= "table" or ring.w ~= w or ring.h ~= h then
-        ring = { w = w, h = h, frames = {}, order = {}, head = 1, tail = 1, bytes = 0, seq = _G._AUL2_BUS.delay_seq }
-        delay_pool[inst_key] = ring
-    else
-        ring.seq = _G._AUL2_BUS.delay_seq
-        if raw_type(ring.head) ~= "number" then ring.head = 1; ring.tail = #ring.order + 1 end
-    end
     local max_hist = math_min(48, math_max(8, math_floor(taps * delay_f + 4)))
-    if not is_ref and not ring.frames[frame] then
-        local snap = capture_rgba_copy("object", 2048, w, h)
-        if snap then
-            ring.order[ring.tail] = frame
-            ring.tail = ring.tail + 1
-            ring.frames[frame] = snap
-            ring.bytes = (ring.bytes or 0) + (snap.nbytes or 0)
-            while (ring.tail - ring.head) > max_hist do
-                local ev = ring.order[ring.head]
-                ring.order[ring.head] = nil
-                ring.head = ring.head + 1
-                if ev ~= nil then
-                    local ev_s = ring.frames[ev]
-                    if raw_type(ev_s) == "table" then ring.bytes = math_max(0, (ring.bytes or 0) - (ev_s.nbytes or 0)) end
-                    ring.frames[ev] = nil
+    if use_gpu_ring then
+        if not is_ref then
+            td_core.push_frame(obj, gpu_ring_key, frame, max_hist, "object")
+        end
+        if ring ~= nil then
+            delay_pool[inst_key] = nil
+            ring = nil
+        end
+    else
+        if raw_type(ring) ~= "table" or ring.w ~= w or ring.h ~= h then
+            ring = { w = w, h = h, frames = {}, order = {}, head = 1, tail = 1, bytes = 0, seq = _G._AUL2_BUS.delay_seq }
+            delay_pool[inst_key] = ring
+        else
+            ring.seq = _G._AUL2_BUS.delay_seq
+            if raw_type(ring.head) ~= "number" then ring.head = 1; ring.tail = #ring.order + 1 end
+        end
+        if not is_ref and not ring.frames[frame] then
+            local snap = capture_rgba_copy("object", 2048, w, h)
+            if snap then
+                ring.order[ring.tail] = frame
+                ring.tail = ring.tail + 1
+                ring.frames[frame] = snap
+                ring.bytes = (ring.bytes or 0) + (snap.nbytes or 0)
+                while (ring.tail - ring.head) > max_hist do
+                    local ev = ring.order[ring.head]
+                    ring.order[ring.head] = nil
+                    ring.head = ring.head + 1
+                    if ev ~= nil then
+                        local ev_s = ring.frames[ev]
+                        if raw_type(ev_s) == "table" then ring.bytes = math_max(0, (ring.bytes or 0) - (ev_s.nbytes or 0)) end
+                        ring.frames[ev] = nil
+                    end
                 end
+                evict_delay_pool(inst_key)
             end
-            evict_delay_pool(inst_key)
         end
     end
 else
@@ -12133,15 +12183,27 @@ for k = k_from, k_to, k_step do
 
     local src_buf = "cache:aul2_delay_orig"
     local tap_snap = nil
-    if engine == 0 and raw_type(ring) == "table" and ring.frames[past_f] then
-        tap_snap = ring.frames[past_f]
-        if last_up_f == past_f then
-            src_buf = "cache:aul2_delay_tap"
-        elseif upload_rgba_copy("cache:aul2_delay_tap", tap_snap) then
-            last_up_f = past_f
-            src_buf = "cache:aul2_delay_tap"
-        else
-            tap_snap = nil
+    if engine == 0 then
+        if use_gpu_ring then
+            if last_up_f == past_f then
+                src_buf = "cache:aul2_delay_tap"
+            else
+                local got_buf = td_core.fetch_frame(obj, gpu_ring_key, past_f, "cache:aul2_delay_tap", { skip_movie = true })
+                if got_buf then
+                    last_up_f = past_f
+                    src_buf = got_buf
+                end
+            end
+        elseif raw_type(ring) == "table" and ring.frames[past_f] then
+            tap_snap = ring.frames[past_f]
+            if last_up_f == past_f then
+                src_buf = "cache:aul2_delay_tap"
+            elseif upload_rgba_copy("cache:aul2_delay_tap", tap_snap) then
+                last_up_f = past_f
+                src_buf = "cache:aul2_delay_tap"
+            else
+                tap_snap = nil
+            end
         end
     end
     local tr, tg, tb = tr1, tg1, tb1
@@ -12176,3 +12238,112 @@ end
 obj.setoption("blend", "none")
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
+
+@モジュレータバス
+--information:Aul2Box モジュレータバス (LFO・滑らかウィグル・音声包絡・イージング・バネ追従)
+--label:Aul2Box\動き演出
+--require:2003500
+--track@mb_slot:バススロット,1,16,1,1
+--select@mb_mode:変調方式=0,LFO波形=0,滑らかウィグル=1,音声ビート包絡=2,イージング進行=3,バネ追従=4
+--select@mb_wave:LFO波形種=0,サイン波=0,三角波=1,ノコギリ波=2,矩形波=3
+--hide@mb_wave:mb_mode~=0
+--track@mb_freq:周波数Hz,0.01,30,1.0,0.01
+--hide@mb_freq:mb_mode==2
+--track@mb_phase:位相,-360,360,0,1
+--hide@mb_phase:mb_mode==2
+--track@mb_amp:振幅%,0,400,100,1
+--track@mb_bias:オフセット%,-100,100,0,1
+--track@mb_seed:乱数種,0,9999,1,1
+--hide@mb_seed:mb_mode~=1
+--select@mb_band:音声帯域=5,全帯域=1,低域=2,中域=3,高域=4,ビート=5,キック=6,スネア=7,ハイハット=8,アタック=9,強拍=10,小節の進行=11,音高=12,ラウドネス=13
+--hide@mb_band:mb_mode~=2
+--track@mb_ease_id:緩急番号,0,50,12,1
+--hide@mb_ease_id:mb_mode~=3
+--select@mb_loop:進行ループ=1,一回のみ=0,ループ=1,往復=2
+--hide@mb_loop:mb_mode~=3
+--track@mb_spr_w:バネ角速度,1,40,12,0.5
+--hide@mb_spr_w:mb_mode~=4
+--track@mb_spr_z:バネ減衰比,0.05,2.0,0.35,0.01
+--hide@mb_spr_z:mb_mode~=4
+--check@mb_inv:出力反転,0
+--check@mb_hud:HUDメーター表示,0
+
+local raw_type   = _G.type
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+
+local TD = package and package.loaded and package.loaded.aul2_time_delay
+if raw_type(TD) ~= "table" then
+    local ok_td, m_td = pcall(require, "aul2_time_delay")
+    if not ok_td and package and package.path then
+        local old_p = package.path
+        local dir = obj and raw_type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""
+        if dir ~= "" then package.path = old_p .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua" end
+        ok_td, m_td = pcall(require, "aul2_time_delay")
+        package.path = old_p
+    end
+    TD = ok_td and raw_type(m_td) == "table" and m_td or nil
+end
+if not (TD and TD.ModulatorBus) then return end
+
+local function safe_num(v, lo, hi, def)
+    if raw_type(v) == "boolean" then v = v and 1 or 0 end
+    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+    if v < lo then return lo elseif v > hi then return hi end
+    return v
+end
+
+local slot = math_floor(safe_num(mb_slot, 1, 16, 1))
+local rec = TD.ModulatorBus.publish(obj, slot, {
+    mode         = math_floor(safe_num(mb_mode, 0, 4, 0)),
+    wave         = math_floor(safe_num(mb_wave, 0, 3, 0)),
+    freq         = safe_num(mb_freq, 0.01, 30.0, 1.0),
+    phase        = safe_num(mb_phase, -360.0, 360.0, 0.0),
+    amp          = safe_num(mb_amp, 0.0, 400.0, 100.0) * 0.01,
+    offset       = safe_num(mb_bias, -100.0, 100.0, 0.0) * 0.01,
+    seed         = math_floor(safe_num(mb_seed, 0, 9999, 1)),
+    band         = math_floor(safe_num(mb_band, 1, 13, 5)),
+    ease_mode    = 1,
+    ease_id      = math_floor(safe_num(mb_ease_id, 0, 50, 12)),
+    loop_mode    = math_floor(safe_num(mb_loop, 0, 2, 1)),
+    spring_omega = safe_num(mb_spr_w, 1.0, 40.0, 12.0),
+    spring_zeta  = safe_num(mb_spr_z, 0.05, 2.0, 0.35),
+    invert       = (safe_num(mb_inv, 0, 1, 0) >= 0.5) and 1 or 0,
+})
+
+if safe_num(mb_hud, 0, 1, 0) >= 0.5 and rec and raw_type(obj.copybuffer) == "function" and raw_type(obj.setoption) == "function" and raw_type(obj.load) == "function" and raw_type(obj.drawpoly) == "function" then
+    local w, h = obj.getpixel()
+    w = math_floor(safe_num(w, 64, 8192, 320))
+    h = math_floor(safe_num(h, 64, 8192, 180))
+    local orig_buf = "cache:__aul2_mb_orig"
+    if obj.copybuffer(orig_buf, "object") ~= false then
+        obj.setoption("drawtarget", "tempbuffer", w, h)
+        obj.clearbuffer("tempbuffer", w, h)
+        obj.draw(0, 0, 0, 1.0, 1.0)
+        local bw = math_min(220, math_max(80, math_floor(w * 0.35)))
+        local bh = 14
+        local x0 = -w * 0.5 + 16
+        local y0 = -h * 0.5 + 16
+        local function draw_rect(rx0, ry0, rw, rh, col, alpha)
+            obj.load("figure", "四角形", col, 8)
+            local x1, y1 = rx0 + rw, ry0 + rh
+            obj.drawpoly(rx0, ry0, 0, x1, ry0, 0, x1, y1, 0, rx0, y1, 0, 0, 0, 8, 0, 8, 8, 0, 8, alpha)
+        end
+        -- Background track
+        draw_rect(x0, y0, bw, bh, 0x111827, 0.82)
+        -- Center zero-tick
+        draw_rect(x0 + bw * 0.5 - 0.5, y0, 1, bh, 0x64748b, 0.75)
+        -- Unipolar fill bar [0..1]
+        local fill_u = math_max(0.0, math_min(1.0, rec.val01 or 0.0))
+        if fill_u > 1e-4 then
+            draw_rect(x0 + 2, y0 + 2, math_max(2, (bw - 4) * fill_u), bh - 4, 0x38bdf8, 0.95)
+        end
+        -- Bipolar needle [-1..+1]
+        local bi = math_max(-1.0, math_min(1.0, rec.bipolar or 0.0))
+        local nx = x0 + (bi * 0.5 + 0.5) * (bw - 4) + 2
+        draw_rect(nx - 1.5, y0 - 1, 3, bh + 2, 0xf59e0b, 1.0)
+        obj.copybuffer("object", "tempbuffer")
+        obj.setoption("drawtarget", "framebuffer")
+    end
+end
