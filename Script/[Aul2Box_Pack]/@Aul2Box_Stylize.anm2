@@ -3887,11 +3887,18 @@ float hash12_v(float2 p) {
     return frac((p3.x + p3.y) * p3.z);
 }
 
+float vnoise1_v(float x, float seed) {
+    float i = floor(x);
+    float f = frac(x);
+    float u = f * f * (3.0f - 2.0f * f);
+    return lerp(hash12_v(float2(i, seed)), hash12_v(float2(i + 1.0f, seed)), u);
+}
+
 float3 rgb_to_yiq(float3 c) {
     return float3(
         0.299f * c.r + 0.587f * c.g + 0.114f * c.b,
-        0.595716f * c.r - 0.274453f * c.g - 0.321263f * c.b,
-        0.211456f * c.r - 0.522591f * c.g + 0.311135f * c.b
+        0.5959f * c.r - 0.2746f * c.g - 0.3213f * c.b,
+        0.2115f * c.r - 0.5227f * c.g + 0.3112f * c.b
     );
 }
 
@@ -3903,36 +3910,156 @@ float3 yiq_to_rgb(float3 y) {
     );
 }
 
+float3 sample_yiq_v(float2 u, out float outA) {
+    float4 s = src.SampleLevel(smp, saturate(u), 0.0f);
+    outA = safe_f(s.a, 0.0f, 1.0f);
+    float3 rgb = (outA > 1e-5f) ? clamp(s.rgb / max(outA, 1e-5f), 0.0f, 4.0f) : float3(0.0f, 0.0f, 0.0f);
+    return rgb_to_yiq(rgb);
+}
+
+float dropout_layer_v(float ux, float fLine, float tField, float cells, float prob, float seedOff) {
+    float gx = ux * cells;
+    float ci = floor(gx);
+    float fx = frac(gx);
+    float r0 = hash12_v(float2(ci + seedOff, fLine * 1.31f + tField * 3.17f));
+    if (r0 > prob) return 0.0f;
+    float r1 = hash12_v(float2(ci * 2.13f + seedOff, fLine + tField * 7.03f));
+    float r2 = hash12_v(float2(ci * 5.71f + seedOff, fLine * 0.77f + tField * 11.3f));
+    float startX = r1 * 0.45f;
+    float lenX = 0.14f + r2 * 0.58f;
+    float d = fx - startX;
+    if (d < 0.0f || d > lenX) return 0.0f;
+    float u = d / max(lenX, 1e-4f);
+    float pit = (u < 0.07f) ? -0.35f : 0.0f;
+    float tail = exp(-4.8f * u);
+    float rfTex = 0.55f + 0.45f * vnoise1_v(ux * 210.0f + r1 * 43.0f, fLine + tField);
+    float polarity = (r1 > 0.18f) ? 1.0f : -0.65f;
+    return pit + polarity * tail * rfTex * (0.55f + 0.55f * r2);
+}
+
 float4 npr_vhs_local(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    float W = max(width, 1.0f);
-    float H = max(height, 1.0f);
-    float2 invS = float2(1.0f / W, 1.0f / H);
+    float2 dims = max(float2(width, height), 1.0f);
+    float invW = 1.0f / dims.x;
+    float pxScale = max(dims.x * (1.0f / 640.0f), 0.5f);
+    float fieldLines = clamp(floor(dims.y * 0.5f + 0.5f), 120.0f, 240.0f);
+    float frameLines = fieldLines * 2.0f;
+    float fLine = floor(uv.y * fieldLines);
+    float tField = floor(timeSec * 59.94f);
+    float tFrame = floor(timeSec * 29.97f);
+    float fieldParity = frac(tField * 0.5f) * 2.0f;
 
-    float2 su = uv;
-    float hBand = smoothstep(0.90f, 1.0f, uv.y);
-    float jitter = (hash12_v(float2(floor(pos.y), floor(timeSec * 30.0f))) - 0.5f);
-    su.x += (hBand * headSw * 0.035f + jitter * trackN * 0.004f) * sin(uv.y * 45.0f + timeSec * 12.0f);
+    float cb = clamp(cBlur, 0.0f, 24.0f);
+    float xt = clamp(xtalk, 0.0f, 2.0f);
+    float hs = clamp(headSw, 0.0f, 2.0f);
+    float tr = clamp(trackN, 0.0f, 2.0f);
+    float sc = clamp(scanAmt, 0.0f, 1.0f);
 
-    float4 c0 = src.SampleLevel(smp, saturate(su), 0.0f);
-    float oa = safe_f(c0.a, 0.0f, 1.0f);
+    float bandPos = frac(timeSec * 0.095f + 0.14f * sin(timeSec * 0.31f));
+    float bandDist = abs(frac(uv.y - bandPos + 0.5f) - 0.5f);
+    float trackBand = smoothstep(0.055f + 0.025f * tr, 0.0f, bandDist);
+
+    float wow = (sin(uv.y * 4.2f + timeSec * 1.6f) * 0.00075f + sin(uv.y * 11.7f - timeSec * 2.9f) * 0.00035f) * hs;
+    float tbcWobble = (vnoise1_v(uv.y * fieldLines * 0.42f, tField * 1.37f) - 0.5f) * 0.0022f * hs;
+    float lineJit = (hash12_v(float2(fLine, tField + 17.0f)) - 0.5f) * 0.0010f * (hs + tr * 0.45f);
+    float trackTear = trackBand * trackBand * tr * (hash12_v(float2(fLine * 1.7f, tField + 9.0f)) - 0.44f) * 0.016f;
+
+    float hsEdge = 0.946f - 0.014f * min(hs, 1.5f) + (hash12_v(float2(3.1f, tField)) - 0.5f) * 0.005f * hs;
+    float inHs = step(hsEdge, uv.y);
+    float hsDepth = saturate((uv.y - hsEdge) / max(1.0f - hsEdge, 1e-4f));
+    float hsShift = inHs * (0.026f * hs * (0.65f + 0.35f * exp(-hsDepth * 3.5f))
+                  + (hash12_v(float2(fLine, tField + 31.0f)) - 0.38f) * 0.018f * hs);
+    float hsSeam = saturate(1.0f - abs(uv.y - hsEdge) * fieldLines * 0.65f) * min(hs, 1.2f);
+
+    float yBob = (fieldParity - 0.5f) * (0.28f / frameLines) * sc;
+    float2 baseUv = float2(saturate(uv.x + wow + tbcWobble + lineJit + trackTear + hsShift), saturate(uv.y + yBob));
+
+    float oa = 0.0f;
+    float3 yiq0 = sample_yiq_v(baseUv, oa);
     if (oa <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
-    float3 base = max(c0.rgb / max(oa, 1e-5f), 0.0f);
-    float3 yiqC = rgb_to_yiq(base);
 
-    float2 iqAcc = float2(0.0f, 0.0f);
+    float lStep = pxScale * (0.95f + 0.06f * min(cb, 12.0f)) * invW;
+    float aDummy = 0.0f;
+    float yM3 = sample_yiq_v(baseUv + float2(-3.0f * lStep, 0.0f), aDummy).x;
+    float yM2 = sample_yiq_v(baseUv + float2(-2.0f * lStep, 0.0f), aDummy).x;
+    float yM1 = sample_yiq_v(baseUv + float2(-1.0f * lStep, 0.0f), aDummy).x;
+    float yP1 = sample_yiq_v(baseUv + float2( 1.0f * lStep, 0.0f), aDummy).x;
+    float yP2 = sample_yiq_v(baseUv + float2( 2.0f * lStep, 0.0f), aDummy).x;
+
+    float Y_lp = yM2 * 0.12f + yM1 * 0.23f + yiq0.x * 0.30f + yP1 * 0.23f + yP2 * 0.12f;
+    float yLeft = 0.65f * yM1 + 0.35f * yM2;
+    float yRight = 0.65f * yP1 + 0.35f * yP2;
+    float edgeHalo = (Y_lp - 0.5f * (yLeft + yRight)) * (0.50f + 0.50f * xt);
+    float darkGhost = -clamp((yLeft - yM3) * 0.42f, -0.16f, 0.20f) * (0.40f + 0.55f * xt);
+    float hiBloom = (max(0.0f, yLeft - 0.72f) * 0.22f + max(0.0f, yM3 - 0.75f) * 0.11f) * (0.45f + 0.35f * sc);
+    float Y = Y_lp + clamp(edgeHalo, -0.13f, 0.15f) + darkGhost + hiBloom;
+
+    float cLag = -1.6f * pxScale * invW;
+    float iSpan = max(cb, 0.4f) * 0.75f * pxScale * invW;
+    float qSpan = iSpan * 1.45f;
+    float yDelay = -1.5f / frameLines;
+    float accI = 0.0f, accQ = 0.0f, wSum = 0.0f;
     [unroll]
-    for (int k = -2; k <= 2; ++k) {
-        float4 cs = src.SampleLevel(smp, saturate(su + float2((float)k * cBlur * 0.6f, 0.0f) * invS), 0.0f);
-        float sa = safe_f(cs.a, 0.0f, 1.0f);
-        float3 rs = (sa > 1e-5f) ? max(cs.rgb / max(sa, 1e-5f), 0.0f) : base;
-        iqAcc += rgb_to_yiq(rs).yz;
+    for (int k = -4; k <= 4; ++k) {
+        float fk = (float)k;
+        float wt = exp(-0.16f * fk * fk);
+        float yOff = ((k & 1) != 0) ? yDelay : 0.0f;
+        float3 syI = sample_yiq_v(float2(baseUv.x + cLag + fk * iSpan, baseUv.y + yOff), aDummy);
+        float3 syQ = sample_yiq_v(float2(baseUv.x + cLag + fk * qSpan, baseUv.y + yOff), aDummy);
+        accI += syI.y * wt;
+        accQ += syQ.z * wt;
+        wSum += wt;
     }
-    float2 iq = iqAcc * 0.2f;
-    float xt = sin(pos.x * 0.85f + pos.y * 1.57f + timeSec * 18.0f) * xtalk * 0.08f;
-    float snow = (hash12_v(pos.xy + frac(timeSec * 60.0f) * 37.0f) - 0.5f) * trackN * 0.14f;
-    float3 rgb = saturate(yiq_to_rgb(float3(yiqC.x + xt + snow, iq.x, iq.y)));
-    float scan = 1.0f - saturate(scanAmt) * 0.28f * (float)(((uint)pos.y) & 1u);
-    float3 pre = rgb * scan * oa;
+    float I = accI / max(wSum, 1e-5f);
+    float Q = accQ / max(wSum, 1e-5f);
+
+    float cWave = vnoise1_v(uv.y * 16.0f + timeSec * 1.3f, tFrame * 0.73f) - 0.5f;
+    float phi = cWave * (0.05f + 0.12f * tr + 0.07f * xt);
+    float cp = cos(phi), sp = sin(phi);
+    float2 iqRot = float2(I * cp - Q * sp, I * sp + Q * cp);
+    float cMute = (1.0f - trackBand * min(tr, 1.0f) * 0.55f) * (0.91f + 0.09f * cWave);
+    I = iqRot.x * cMute;
+    Q = iqRot.y * cMute;
+
+    float hfDetail = saturate(abs(yiq0.x - Y_lp) * 4.5f);
+    float cSat = saturate(length(float2(I, Q)) * 2.4f);
+    float subPhase = (uv.x * 640.0f) * 1.5707963f + fLine * 2.0943951f + tField * 2.0943951f;
+    Y += sin(subPhase) * xt * 0.042f * cSat;
+    I += cos(subPhase) * xt * 0.075f * hfDetail;
+    Q += sin(subPhase) * xt * 0.055f * hfDetail;
+
+    float probA = saturate(tr * (0.022f + 0.18f * trackBand) + hsSeam * 0.35f);
+    float probB = saturate(tr * (0.008f + 0.24f * trackBand * trackBand) + hsSeam * 0.45f);
+    float dropA = dropout_layer_v(uv.x, fLine, tField, 6.5f, probA, 13.7f);
+    float dropB = dropout_layer_v(uv.x, fLine, tField, 3.2f, probB, 59.3f);
+    float dropout = (dropA + dropB * 0.85f) * (0.55f + 0.45f * min(tr + hsSeam, 1.5f));
+    float seamSpark = hsSeam * (vnoise1_v(uv.x * 160.0f, tField + 41.0f) - 0.35f) * 0.45f;
+
+    float hissY = (vnoise1_v(uv.x * 220.0f, fLine * 1.13f + tField * 5.3f) - 0.5f)
+                * tr * 0.11f * (1.0f - 0.35f * saturate(Y));
+    float hissI = (vnoise1_v(uv.x * 46.0f, floor(fLine * 0.5f) + tField * 2.9f) - 0.5f)
+                * (0.018f + 0.055f * tr) * (1.0f - 0.65f * saturate(Y));
+    float hissQ = (vnoise1_v(uv.x * 42.0f + 19.3f, floor(fLine * 0.5f) + tField * 4.1f) - 0.5f)
+                * (0.018f + 0.055f * tr) * (1.0f - 0.65f * saturate(Y));
+
+    Y = saturate(Y + dropout + seamSpark + hissY);
+    float dropDesat = saturate(1.0f - abs(dropout) * 1.4f);
+    I = I * dropDesat + hissI;
+    Q = Q * dropDesat + hissQ;
+
+    float3 rgb = max(yiq_to_rgb(float3(Y, I, Q)), 0.0f);
+    float wear = saturate(0.28f + 0.22f * tr + 0.15f * sc);
+    float3 blackFloor = float3(0.016f, 0.018f, 0.024f) * wear;
+    rgb = rgb / (1.0f + 0.11f * rgb) * 1.07f;
+    rgb = saturate(rgb * (1.0f - wear * 0.05f) + blackFloor);
+
+    float scanPhase = uv.y * frameLines * 3.14159265f + fieldParity * 1.5707963f;
+    float scanWave = 0.5f - 0.5f * cos(scanPhase);
+    float beamFill = 1.0f - 0.55f * saturate(Y);
+    float fieldFlicker = 1.0f + (fieldParity - 0.5f) * 0.024f * sc;
+    float scanMask = (1.0f - sc * 0.34f * beamFill * scanWave) * fieldFlicker;
+    rgb = saturate(rgb * scanMask);
+
+    float3 pre = rgb * oa;
     return float4(safe_f(pre.r, 0.0f, 65000.0f), safe_f(pre.g, 0.0f, 65000.0f), safe_f(pre.b, 0.0f, 65000.0f), oa);
 }
 ]]
