@@ -3735,8 +3735,14 @@ return B.circular_layout(obj, {
 --hide@cl_phase:cl_layout==6
 --select@cl_plane:基準面=0,XY面=0,XZ面=1,YZ面=2
 --hide@cl_plane:cl_layout~=2
---track@cl_path_slot:PathBusスロット,1,32,1,1
+--track@cl_path_slot:PathBusスロット,0,32,0,1
 --hide@cl_path_slot:cl_layout~=5
+--track@cl_path_n:内蔵経路点数,2,8,4,1
+--hide@cl_path_n:cl_layout~=5
+--hide@cl_path_n:cl_path_slot~=0
+--value@cl_path_pts:内蔵経路座標,{}
+--hide@cl_path_pts:cl_layout~=5
+--hide@cl_path_pts:cl_path_slot~=0
 --track@cl_trim0:経路開始%,0,100,0,0.1
 --hide@cl_trim0:cl_layout~=5
 --track@cl_trim1:経路終了%,0,100,100,0.1
@@ -3836,6 +3842,30 @@ if cl_f_mode ~= 0 and type(obj.setanchor) == "function" then
     obj.setanchor("cl_fpos", 1, "xyz", "color", 0xf472b6)
 end
 
+local local_path = nil
+if cl_layout == 5 and (cl_path_slot or 0) <= 0 then
+    local n_anc = math.max(2, math.min(8, math.floor((cl_path_n or 4) + 0.5)))
+    local def_pts = {}
+    for k = 1, n_anc do
+        local f = (n_anc > 1) and ((k - 1) / (n_anc - 1)) or 0.5
+        def_pts[(k - 1) * 3 + 1] = (f - 0.5) * 560.0
+        def_pts[(k - 1) * 3 + 2] = math.sin(f * math.pi * 2.0) * 120.0
+        def_pts[(k - 1) * 3 + 3] = 0.0
+    end
+    if type(obj.setanchor) == "function" then
+        obj.setanchor("cl_path_pts", n_anc, "xyz", "line", "color", 0x38bdf8, def_pts)
+    end
+    local src_pts = (type(cl_path_pts) == "table" and #cl_path_pts >= n_anc * 3) and cl_path_pts or def_pts
+    local ctrl_pts = {}
+    for k = 1, n_anc do
+        local b = (k - 1) * 3
+        ctrl_pts[k] = { tonumber(src_pts[b + 1]) or def_pts[b + 1], tonumber(src_pts[b + 2]) or def_pts[b + 2], tonumber(src_pts[b + 3]) or 0.0 }
+    end
+    if PC.PathBus and type(PC.PathBus.build) == "function" then
+        local_path = PC.PathBus.build(ctrl_pts, { closed = (cl_path_loop ~= 0), curve_type = "catmull", obj = obj })
+    end
+end
+
 local fpos = (type(cl_fpos) == "table") and cl_fpos or { 0, 0, 0 }
 local cfg = {
     layout = cl_layout,
@@ -3854,6 +3884,7 @@ local cfg = {
     height = cl_height,
     phase_deg = cl_phase,
     plane_axis = cl_plane,
+    path = local_path,
     path_slot = cl_path_slot,
     trim0 = (cl_trim0 or 0) * 0.01,
     trim1 = (cl_trim1 or 100) * 0.01,

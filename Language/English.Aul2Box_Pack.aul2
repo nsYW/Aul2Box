@@ -7581,7 +7581,7 @@ Z間隔=Adjusts Z Spacing for 3D Array Layout (range: 0 to 1000, default: 140).
 入格倍率%=Cell scale %
 
 [3D螺旋軌道@Aul2Box_Layout3D]
-3D螺旋軌道@Aul2Box_Layout3D=3D Paths and Surfaces
+3D螺旋軌道@Aul2Box_Layout3D=3D Helix & Prism Surface
 軌道種別=Path Type
 PGA螺旋=PGA Helix
 RMF曲線=RMF Spline
@@ -33972,7 +33972,7 @@ UI基本図形@Aul2Box_GFX=UI Primitives
 レイヤ連動駆動@Aul2Box_LayerBus=Layer Link Driver
 座標レイアウト槽@Aul2Box_LayerBus=Layout Coord Bus
 3D配列@Aul2Box_Layout3D=3D Array Layout
-3D螺旋軌道@Aul2Box_Layout3D=3D Paths and Surfaces
+3D螺旋軌道@Aul2Box_Layout3D=3D Helix & Prism Surface
 3D貼付立体@Aul2Box_Layout3D=3D Mapped Solid
 追従目標点@Aul2Box_Layout3D=Track Target
 ベジェ移動@Aul2Box_Layout3D=Bezier Motion
@@ -34122,7 +34122,6 @@ XY微調整@Aul2Box_Utility=XY Transform
 ボーンIK@Aul2Box_Lens=Bone IK
 音声パネル@Aul2Box_Audio=AudioKit Audio Response
 統一クローン配列@Aul2Box_Layout3D=Unified Cloner & Path Array
-Aul2Box\マスク=Aul2Box\Mask
 マスクバス発行@Aul2Box_Mask=Mask & SDF Bus
 ベクター図形@Aul2Box_Mask=Vector Shape Engine
 ワープ統合出力@Aul2Box_Lens=Lossless Warp Chain
@@ -34261,7 +34260,7 @@ PathBus経路=PathBus Spline
 XY面=XY Plane
 XZ面=XZ Plane
 YZ面=YZ Plane
-PathBusスロット=PathBus Slot
+PathBusスロット=PathBus Slot (0: Built-in Anchors)
 経路開始%=Path Trim Start %
 経路終了%=Path Trim End %
 経路オフセット%=Path Offset %
@@ -34342,6 +34341,8 @@ PathBusスロット=PathBus Slot
 減算=Subtract
 最大=Max
 マスク反転=Invert Mask
+内蔵経路点数=Built-in Path Points
+内蔵経路座標=Built-in Path Anchors
 
 [Tips.統一クローン配列@Aul2Box_Layout3D]
 配置種別=Selects the clone distribution layout (Linear, 3D Grid, Radial Ring, 3D Helix, Fibonacci Sphere, PathBus Spline, or Random Scatter).
@@ -34359,7 +34360,7 @@ PathBusスロット=PathBus Slot
 螺旋高さ=Total height of the 3D Helix along Y.
 位相角=Starting angular phase offset in degrees.
 基準面=Selects the 3D plane (XY, XZ, or YZ) for Radial Ring placement.
-PathBusスロット=PathBus slot (1–32) published by Smooth Curve, 3D Ribbon, or Tracking Line.
+PathBusスロット=0 edits 3D path anchors directly on canvas; 1–32 reads a shared PathBus curve from another layer.
 経路開始%=Start trim position (%) along the PathBus spline.
 経路終了%=End trim position (%) along the PathBus spline.
 経路オフセット%=Slides all clones along the PathBus spline.
@@ -34407,6 +34408,8 @@ PathBusスロット=PathBus slot (1–32) published by Smooth Curve, 3D Ribbon, 
 マスク槽(0:無効)=Samples a MaskBus slot (1–32) to spatially modulate clones and Field93 weights. Set 0 to disable.
 マスク合成=Combine operation between Field93 weight and MaskBus weight (Base, Multiply, Add, Mask Only, Subtract, Max).
 マスク反転=Inverts the sampled MaskBus mask value.
+内蔵経路点数=Number of draggable 3D anchor points for the built-in path (2–8).
+内蔵経路座標=Draggable 3D control point coordinates for the built-in spline path.
 
 [マスクバス発行@Aul2Box_Mask]
 マスクバス発行@Aul2Box_Mask=Mask & SDF Bus

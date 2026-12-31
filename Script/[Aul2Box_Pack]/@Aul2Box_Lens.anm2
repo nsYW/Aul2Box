@@ -317,12 +317,12 @@ if show_p and type(obj.setanchor) == "function" then
     if not ik_on or n_pins > ik_n then
         obj.setanchor("pp_dst", n_pins, "color", 0x33ff99, dst_def)
     end
-    if layout == 1 then
-        obj.setanchor("pp_src", n_pins, "small", "color", 0xffaa33, src_def)
+    if layout == 1 or ik_on then
+        obj.setanchor("pp_src", ik_on and ik_n or n_pins, "line", "color", 0xffaa33, src_def)
     end
 end
 if ik_on and type(obj.setanchor) == "function" then
-    pcall(obj.setanchor, "pp_ik_tx,pp_ik_ty", 0, "small", "color", 0xf43f5e)
+    pcall(obj.setanchor, "pp_ik_tx,pp_ik_ty", 0, "arm", "color", 0xf43f5e)
     ik_tx = safe_num(pp_ik_tx, -2000.0, 2000.0, ik_tx)
     ik_ty = safe_num(pp_ik_ty, -2000.0, 2000.0, ik_ty)
 end

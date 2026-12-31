@@ -5578,7 +5578,7 @@ _ablast(obj,"halation_local_ps", "object", "object", {
 --check@tc_canvas_edit:画面上ハンドル編集,0
 --hide@tc_canvas_edit:tc_mode~=0
 --hide@tc_canvas_edit:tc_dock_slot~=0
---value@tc_canvas_pts:曲線ハンドル,{0,0,0,0,0,0,0,0,0,0}
+--value@tc_canvas_pts:曲線ハンドル,{}
 --hide@tc_canvas_pts:tc_mode~=0
 --hide@tc_canvas_pts:tc_dock_slot~=0
 --hide@tc_canvas_pts:tc_canvas_edit==0
@@ -6256,38 +6256,27 @@ if mode == 0 and tc_canvas_edit and tc_canvas_edit ~= 0 then
     local box_org_x = w - box_sz - 16.0
     local box_org_y = h - box_sz - 16.0
     local init_ys = { y0_v, y1_v, y2_v, y3_v, y4_v }
-    local need_init = (type(tc_canvas_pts) ~= "table")
-    if not need_init then
-        local all_zero = true
-        for i = 1, 10 do
-            local v = tc_canvas_pts[i]
-            if type(v) ~= "number" or v ~= v then
-                need_init = true
-                break
-            end
-            if math_abs(v) > 1e-6 then
-                all_zero = false
-            end
-        end
-        if all_zero then need_init = true end
-    end
-    if need_init then
-        tc_canvas_pts = {}
-        for k = 1, 5 do
-            local gx = (k - 1) * 0.25
-            tc_canvas_pts[2 * k - 1] = box_org_x + gx * box_sz - w * 0.5
-            tc_canvas_pts[2 * k]     = box_org_y + (1.0 - init_ys[k]) * box_sz - h * 0.5
-        end
+    local init_pts = {}
+    for k = 1, 5 do
+        local gx = (k - 1) * 0.25
+        init_pts[2 * k - 1] = box_org_x + gx * box_sz - w * 0.5
+        init_pts[2 * k]     = box_org_y + (1.0 - init_ys[k]) * box_sz - h * 0.5
     end
     if not is_saving and type(obj.setanchor) == "function" then
-        pcall(obj.setanchor, "tc_canvas_pts", 5, "line", "color", 0x38bdf8)
+        pcall(obj.setanchor, "tc_canvas_pts", 5, "line", "color", 0x38bdf8, init_pts)
     end
+    local use_pts = (type(tc_canvas_pts) == "table" and #tc_canvas_pts >= 10) and tc_canvas_pts or init_pts
+    local all_zero = true
+    for i = 1, 10 do
+        if type(use_pts[i]) == "number" and math_abs(use_pts[i]) > 1e-6 then all_zero = false; break end
+    end
+    if all_zero then use_pts = init_pts end
     local pts = {}
     for k = 1, 5 do
-        local def_x = box_org_x + (k - 1) * 0.25 * box_sz - w * 0.5
-        local def_y = box_org_y + (1.0 - init_ys[k]) * box_sz - h * 0.5
-        local px = safe_num(tc_canvas_pts[2 * k - 1], -8000.0, 8000.0, def_x) + w * 0.5
-        local py = safe_num(tc_canvas_pts[2 * k],     -8000.0, 8000.0, def_y) + h * 0.5
+        local def_x = init_pts[2 * k - 1]
+        local def_y = init_pts[2 * k]
+        local px = safe_num(use_pts[2 * k - 1], -8000.0, 8000.0, def_x) + w * 0.5
+        local py = safe_num(use_pts[2 * k],     -8000.0, 8000.0, def_y) + h * 0.5
         pts[k] = {
             x = math_max(0.0, math_min(1.0, (px - box_org_x) / box_sz)),
             y = math_max(0.0, math_min(1.0, 1.0 - (py - box_org_y) / box_sz)),

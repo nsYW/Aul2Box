@@ -7581,7 +7581,7 @@ Z間隔=调节「3D阵列排布」的Z间距（范围: 0～1000，默认: 140）
 入格倍率%=单元格缩放 %
 
 [3D螺旋軌道@Aul2Box_Layout3D]
-3D螺旋軌道@Aul2Box_Layout3D=3D 轨道与曲面排布
+3D螺旋軌道@Aul2Box_Layout3D=3D螺旋与多棱柱曲面
 軌道種別=轨道类型
 PGA螺旋=PGA螺旋
 RMF曲線=RMF曲线
@@ -33972,7 +33972,7 @@ UI基本図形@Aul2Box_GFX=基础 UI 控件
 レイヤ連動駆動@Aul2Box_LayerBus=图层参数联动
 座標レイアウト槽@Aul2Box_LayerBus=坐标布局总线槽
 3D配列@Aul2Box_Layout3D=3D阵列排布
-3D螺旋軌道@Aul2Box_Layout3D=3D 轨道与曲面排布
+3D螺旋軌道@Aul2Box_Layout3D=3D螺旋与多棱柱曲面
 3D貼付立体@Aul2Box_Layout3D=3D 立体贴图
 追従目標点@Aul2Box_Layout3D=追踪目标点
 ベジェ移動@Aul2Box_Layout3D=贝塞尔移动
@@ -34122,7 +34122,6 @@ XY微調整@Aul2Box_Utility=XY 坐标微调
 ボーンIK@Aul2Box_Lens=骨骼IK
 音声パネル@Aul2Box_Audio=AudioKit 音画联动
 統一クローン配列@Aul2Box_Layout3D=统一克隆与路径阵列
-Aul2Box\マスク=Aul2Box\遮罩
 マスクバス発行@Aul2Box_Mask=遮罩与SDF总线 (MaskBus)
 ベクター図形@Aul2Box_Mask=矢量形状引擎 (VectorShape)
 ワープ統合出力@Aul2Box_Lens=无损扭曲链 / UV 场
@@ -34261,7 +34260,7 @@ PathBus経路=PathBus路径
 XY面=XY平面
 XZ面=XZ平面
 YZ面=YZ平面
-PathBusスロット=PathBus槽位
+PathBusスロット=PathBus槽位(0:内置锚点)
 経路開始%=路径起点%
 経路終了%=路径终点%
 経路オフセット%=路径偏移%
@@ -34342,6 +34341,8 @@ PathBusスロット=PathBus槽位
 減算=相减
 最大=最大
 マスク反転=反转遮罩
+内蔵経路点数=内置路径点数
+内蔵経路座標=内置路径锚点
 
 [Tips.統一クローン配列@Aul2Box_Layout3D]
 配置種別=选择克隆体的空间分布模式（线性 / 3D网格 / 环形放射 / 3D螺旋 / 斐波那契球面 / PathBus路径 / 随机散点）。
@@ -34359,7 +34360,7 @@ PathBusスロット=PathBus槽位
 螺旋高さ=设置3D螺旋沿Y轴方向的总高度。
 位相角=设置环形、螺旋或球面分布的起始旋转相位角（度）。
 基準面=选择环形放射所处的空间平面（XY / XZ / YZ）。
-PathBusスロット=指定要读取的PathBus槽位编号(1~32)，获取平滑曲线、3D丝带或Tracking线条发布的路径。
+PathBusスロット=0 时直接在预览画布上拖拽 3D 路径锚点；1～32 时读取其他图层发布的 PathBus 共享路径。
 経路開始%=指定沿PathBus路径分布的起始位置(%)。
 経路終了%=指定沿PathBus路径分布的结束位置(%)。
 経路オフセット%=沿PathBus路径整体滑动偏移所有克隆体。
@@ -34407,6 +34408,8 @@ PathBusスロット=指定要读取的PathBus槽位编号(1~32)，获取平滑�
 マスク槽(0:無効)=从MaskBus槽位(1~32)采样效果遮罩，对克隆可见性与影响场权重进行空间调制。0为禁用。
 マスク合成=选择影响场权重与MaskBus遮罩权重的混合方式（仅基础 / 相乘 / 相加 / 仅遮罩 / 相减 / 最大）。
 マスク反転=反转从MaskBus采样的遮罩权重。
+内蔵経路点数=内置可拖拽路径的控制锚点数量（2～8 个）。
+内蔵経路座標=可在预览画面上直接拖拽编辑的内置 3D 样条路径控制点。
 
 [マスクバス発行@Aul2Box_Mask]
 マスクバス発行@Aul2Box_Mask=遮罩与SDF总线 (MaskBus)
