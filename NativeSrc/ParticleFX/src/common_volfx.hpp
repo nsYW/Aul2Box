@@ -70,6 +70,24 @@ extern CONFIG_HANDLE*     g_config;
 extern CACHE_HANDLE*      g_cache;
 extern HMODULE            g_dll_module;
 
+extern std::atomic<bool>  g_cfg_enabled;
+extern std::atomic<int>   g_cfg_max_particles_k;
+extern std::atomic<int>   g_cfg_substeps;
+extern std::atomic<bool>  g_cfg_gpu_sort;
+
+inline uint32_t active_max_particles() noexcept {
+    const int k = std::clamp(g_cfg_max_particles_k.load(std::memory_order_relaxed), 10, 1024);
+    return (std::min)(kMaxParticles, static_cast<uint32_t>(k) * 1024u);
+}
+
+inline int active_particle_substeps() noexcept {
+    return std::clamp(g_cfg_substeps.load(std::memory_order_relaxed), 1, 4);
+}
+
+inline bool active_gpu_sort() noexcept {
+    return g_cfg_gpu_sort.load(std::memory_order_relaxed);
+}
+
 inline void log_info(const wchar_t* msg) noexcept {
     if (!msg) return;
     if (g_logger && g_logger->info) {

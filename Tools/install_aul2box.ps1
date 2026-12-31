@@ -22,11 +22,16 @@
 .PARAMETER Uninstall
     Cleanly removes ONLY Aul2Box-installed files and junctions recorded in the install
     manifest (never removes third-party plugins or base AviUtl2 language files).
+.PARAMETER MenuOnly
+    Only reorder existing Aul2Box and GfxCore menus. Do not install files.
+.PARAMETER KeepMenuOrder
+    Leave custom order values intact during installation.
 .PARAMETER NoBackup
     Skip creating a timestamped backup under <TargetDir>\Backup\ before overwriting.
 .EXAMPLE
     .\Tools\install_aul2box.ps1
     .\Tools\install_aul2box.ps1 -Tier Core -TargetDir "C:\Apps\AviUtl2\data"
+    .\Tools\install_aul2box.ps1 -MenuOnly
     .\Tools\install_aul2box.ps1 -DevLink
     .\Tools\install_aul2box.ps1 -Uninstall
 #>
@@ -37,6 +42,8 @@ param(
     [string]$Tier = "Complete",
     [switch]$DevLink,
     [switch]$Uninstall,
+    [switch]$MenuOnly,
+    [switch]$KeepMenuOrder,
     [switch]$NoBackup
 )
 
@@ -102,7 +109,7 @@ function Backup-ExistingFile {
 function Get-TierPlan {
     param([string]$SelectedTier)
 
-    $allPlugins = @("AudioKit", "ColorIO", "CompKit", "GfxCore", "Mesh3D", "ParticleFX", "PerfOpt", "SmartFX", "TextVec")
+    $allPlugins = @("AudioKit", "ColorIO", "CompKit", "GfxCore", "Mesh3D", "ParticleFX", "PerfOpt", "QuickFX", "SmartFX", "TextVec")
     $allCompanions = @("[GfxCore]", "[PerfOpt]", "[Mesh3D]", "[SmartFX]", "[ParticleFX]", "[CompKit]", "[ColorIO]", "[TextVec]")
 
     switch ($SelectedTier) {
@@ -110,7 +117,7 @@ function Get-TierPlan {
             return @{
                 Plugins          = @("PerfOpt")
                 ScriptFiles      = @("aul2box.lua", "aul2_sdk.lua")
-                ScriptDirs       = @("[PerfOpt]")
+                ScriptDirs       = @("[PerfOpt]", "aul2_lib")
                 LegacyScriptDirs = @()
                 LangPacks        = @("PerfOpt")
                 CopyCli          = $true
@@ -120,7 +127,7 @@ function Get-TierPlan {
             return @{
                 Plugins          = @("GfxCore")
                 ScriptFiles      = @("aul2box.lua", "aul2_sdk.lua", "aul2_path_cloner.lua", "aul2_mask_vector.lua", "aul2_warp_field.lua", "aul2_time_delay.lua", "aul2box_core.mod2", "@Aul2Box_Shader.anm2")
-                ScriptDirs       = @("[Aul2Box_Pack]", "[ExEdit_Plus]", "[GfxCore]")
+                ScriptDirs       = @("[Aul2Box_Pack]", "[ExEdit_Plus]", "[GfxCore]", "aul2_lib")
                 LegacyScriptDirs = @("[Aul2Box_FX]")
                 LangPacks        = @("GfxCore", "Aul2Box_Pack", "ExEdit_Plus")
                 CopyCli          = $false
@@ -130,7 +137,7 @@ function Get-TierPlan {
             return @{
                 Plugins          = $allPlugins
                 ScriptFiles      = @("aul2box.lua", "aul2_sdk.lua", "aul2_path_cloner.lua", "aul2_mask_vector.lua", "aul2_warp_field.lua", "aul2_time_delay.lua", "aul2box_core.mod2", "@Aul2Box_Shader.anm2", "[Aul2Box_Pack]\@Aul2Box_Audio.anm2")
-                ScriptDirs       = $allCompanions
+                ScriptDirs       = $allCompanions + @("aul2_lib")
                 LegacyScriptDirs = @()
                 LangPacks        = @("GfxCore", "PerfOpt", "Aul2Box_Plugins", "Aul2Box_Pack")
                 CopyCli          = $false
@@ -140,7 +147,7 @@ function Get-TierPlan {
             return @{
                 Plugins          = $allPlugins
                 ScriptFiles      = @("aul2box.lua", "aul2_sdk.lua", "aul2_path_cloner.lua", "aul2_mask_vector.lua", "aul2_warp_field.lua", "aul2_time_delay.lua", "aul2box_core.mod2", "@Aul2Box_Shader.anm2")
-                ScriptDirs       = @("[Aul2Box_Pack]", "[ExEdit_Plus]") + $allCompanions
+                ScriptDirs       = @("[Aul2Box_Pack]", "[ExEdit_Plus]", "aul2_lib") + $allCompanions
                 LegacyScriptDirs = @("[Aul2Box_FX]")
                 LangPacks        = @("Aul2Box_Pack", "Aul2Box_Plugins", "GfxCore", "PerfOpt", "ExEdit_Plus")
                 CopyCli          = $true
@@ -164,6 +171,7 @@ $RemappedSources = @{
 }
 
 function Resolve-RepoSourceRel([string]$Rel) {
+    if ($Rel -match '^Plugin\\GfxCore\\Examples\\([^\\]+)$') { return "Examples\$($Matches[1])" }
     if ($RemappedSources.ContainsKey($Rel)) { return $RemappedSources[$Rel] }
     return $Rel
 }
@@ -189,11 +197,13 @@ function New-LiteralJunction {
 # Only relative paths below supported component roots. Never traverse junctions.
 function Get-ManagedPath([string]$Rel) {
     $parts = $Rel.Split('\')
-    if ($parts.Count -lt 2 -or $parts[0] -notin @("Plugin","Script","Language") -or
+    if ($parts.Count -lt 2 -or $parts[0] -notin @("Plugin","Script","Language","Preset") -or
         $Rel -match '[:/]|(^|\\)\.{0,2}(\\|$)|[. ](\\|$)' -or $parts[-1] -in $BaseLangNames) {
         throw "Invalid component path: $Rel"
     }
-    if ($parts[0] -eq 'Language') {
+    if ($parts[0] -eq 'Preset') {
+        if ($parts.Count -ne 3 -or $parts[1] -ne "Aul2Box" -or $parts[2] -notlike "*.object") { throw "Unknown preset: $Rel" }
+    } elseif ($parts[0] -eq 'Language') {
         if ($parts.Count -ne 2 -or $parts[1] -notmatch '^(.+)\.([^.]+)\.aul2$' -or
             $Matches[1] -notin $LangPrefixes -or $Matches[2] -notin $all.LangPacks) { throw "Unknown language: $Rel" }
     } elseif ("$($parts[0])\$($parts[1])" -notin $groups -and
@@ -251,6 +261,160 @@ function Remove-ManagedEntry($Record) {
     $owned.Remove($Record.path)
 }
 
+# Reuse each view's own order values. Never renumber the host, third-party
+# entries, private labels or hidden scripts. The same IDs drive QuickFX.
+function Set-CommonMenuOrder([string[]]$Lines, $Keys) {
+    $path = Join-Path $RepoRoot 'NativeSrc\QuickFX\src\menu_order.inc'
+    if (!(Test-Path -LiteralPath $path -PathType Leaf)) { return 0 }
+    $sections = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    $entry = $null
+    for ($i = 0; $i -lt $Lines.Length; ++$i) {
+        $line = $Lines[$i].TrimEnd([char[]]@(13,10))
+        if ($line -cmatch '^\uFEFF?\[') {
+            $entry = $null
+            if ($line -cmatch '^\uFEFF?\[((?:Effect|Movement)\.(.+))\]$' -and $Keys.Contains($Matches[2])) {
+                $entry = @{ LabelIndex=-1; OrderIndex=-1; Hidden=$false }
+                $sections[$Matches[1]] = $entry
+            }
+        } elseif ($null -ne $entry) {
+            if ($line -cmatch '^order=(\d+)$') { $entry.OrderIndex=$i; $entry.Order=[int]$Matches[1] }
+            elseif ($line.StartsWith('label=')) { $entry.LabelIndex=$i; $entry.Label=$line.Substring(6) }
+            elseif ($line -ceq 'hide=1') { $entry.Hidden=$true }
+        }
+    }
+    $pools = @{}
+    $changed = 0
+    $hasPack = $plan.ScriptDirs -contains '[Aul2Box_Pack]'
+    foreach ($row in [IO.File]::ReadLines($path)) {
+        if (!$row -or $row.StartsWith('//')) { continue }
+        if ($row -cmatch '^AUL2_GROUP\((\w+), (\d+), L"([^"]+)"\)$') {
+            $pool = $Matches[1]
+            $label = $Matches[3].Replace('\\','\')
+            $prefix = if ($pool -eq 'tra2') { 'Movement.' } else { 'Effect.' }
+            if (!$pools.ContainsKey($pool)) { $pools[$pool] = [Collections.Generic.List[object]]::new() }
+            continue
+        }
+        if ($row -cnotmatch '^AUL2_(?:ITEM|MOVED)\(L"([^"]+)"(?:, L"([^"]+)")?\)$') {
+            throw "Invalid menu rule: $row"
+        }
+        $id = $Matches[1]
+        if (!$hasPack -and $id.Contains('@') -and
+            !($id.EndsWith('@Aul2Box_Audio') -and $plan.ScriptFiles -contains '[Aul2Box_Pack]\@Aul2Box_Audio.anm2')) { continue }
+        $key = $prefix + $id
+        if (!$sections.ContainsKey($key)) { continue }
+        $entry = $sections[$key]
+        if ($entry.Hidden -or $entry.LabelIndex -lt 0 -or $entry.OrderIndex -lt 0) { continue }
+        if ($entry.Label -cne $label) {
+            if (!$Matches.ContainsKey(2) -or $entry.Label -cne $Matches[2].Replace('\\','\')) { continue }
+            $i = $entry.LabelIndex
+            $Lines[$i] = $Lines[$i].Replace("label=$($entry.Label)", "label=$label")
+            ++$changed
+        }
+        $pools[$pool].Add($entry)
+    }
+    foreach ($pool in $pools.Values) {
+        if ($pool.Count -lt 2) { continue }
+        $slots = @($pool | ForEach-Object { $_.Order } | Sort-Object)
+        $last = -1
+        $j = 0
+        foreach ($entry in $pool) {
+            # Older caches can contain ties. Keep the assigned sequence strict.
+            $last = [Math]::Max($last + 1, $slots[$j++])
+            if ($entry.Order -eq $last) { continue }
+            $i = $entry.OrderIndex
+            $Lines[$i] = $Lines[$i] -creplace '^order=\d+', "order=$last"
+            ++$changed
+        }
+    }
+    return $changed
+}
+
+function Update-MenuCache {
+    $iniPath = Join-Path $DataDir 'aviutl2.ini'
+    if (!(Test-Path -LiteralPath $iniPath -PathType Leaf)) { return }
+    if (Test-IsReparsePoint $iniPath) { throw 'Refusing a linked menu cache.' }
+
+    # Use the selected packages' original effect IDs, never translated display
+    # names. A third-party item can share a folder or even a plugin prefix.
+    $keys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($pack in $plan.LangPacks) {
+        $source = Join-Path $RepoRoot "Language\Default.$pack.aul2"
+        foreach ($line in [IO.File]::ReadLines($source)) {
+            $eq = $line.IndexOf('=')
+            if ($eq -gt 0) { [void]$keys.Add($line.Substring(0,$eq)) }
+        }
+    }
+    $classic = 'Aul2Box\' + (-join [char[]]@(0x5B9A,0x756A,0x52B9,0x679C))
+    $lens = 'Aul2Box\' + (-join [char[]]@(0x30EC,0x30F3,0x30BA,0x5909,0x5F62))
+    $deform = 'Aul2Box\' + (-join [char[]]@(0x5909,0x5F62))
+    # Decode bytes directly to retain the BOM (if present), mixed line endings
+    # and the final newline. Invalid UTF-8 must never be silently rewritten.
+    $utf8 = [Text.UTF8Encoding]::new($false,$true)
+    $original = $utf8.GetString([IO.File]::ReadAllBytes($iniPath))
+    $lines = [regex]::Split($original, '(?<=\n)')
+    $name = ''
+    $moved = 0
+    $hidden = 0
+    for ($i = 0; !$MenuOnly -and $i -lt $lines.Length; ++$i) {
+        $line = $lines[$i].TrimEnd([char[]]@(13,10))
+        if ($line -cmatch '^\uFEFF?\[') {
+            $name = ''
+            if ($line -cmatch '^\uFEFF?\[(?:Effect|Movement)\.(.+)\]$') { $name = $Matches[1] }
+            continue
+        }
+        if (!$name) { continue }
+        if ($name.EndsWith('@ExEdit_Plus') -and $keys.Contains($name)) {
+            if ($line -ceq 'label=ExEdit_Plus') {
+                $lines[$i] = $lines[$i].Replace($line,"label=$classic")
+            } elseif ($line -ceq 'hide=0') {
+                $lines[$i] = $lines[$i].Replace($line,'hide=1')
+                ++$hidden
+            }
+            continue
+        }
+        if (!$line.StartsWith('label=')) { continue }
+        $label = $line.Substring(6)
+        if ($label -ceq $lens -and $name.EndsWith('@Aul2Box_Lens')) {
+            $lines[$i] = $lines[$i].Replace($line,"label=$deform")
+            ++$moved
+            continue
+        }
+        $engine = $label.Split('\')[0]
+        if ($engine -cnotin $plan.Plugins -or $label -ceq 'GfxCore') { continue }
+        if ($label -cne $engine -and !$keys.Contains($label)) { continue }
+        if ($name -ceq ($engine + '::Dispatch') -or
+            ($keys.Contains($name) -and ($name.StartsWith("$engine ") -or $name.StartsWith($engine + '_')))) {
+            $lines[$i] = $lines[$i].Replace($line,'label=GfxCore')
+            ++$moved
+        }
+    }
+    $ordered = if ($KeepMenuOrder) { 0 } else { Set-CommonMenuOrder $lines $keys }
+    $updated = $lines -join ''
+    if ([string]::Equals($original,$updated,[StringComparison]::Ordinal)) { return }
+    if (Get-Process -Name aviutl2 -ErrorAction SilentlyContinue) {
+        Write-Warning 'Close AviUtl2 and rerun with -MenuOnly to update the cached effect menu.'
+        return
+    }
+    $tmp = "$iniPath.$([guid]::NewGuid()).tmp"
+    try {
+        [IO.File]::WriteAllBytes($tmp,$utf8.GetBytes($updated))
+        if ((Test-IsReparsePoint $iniPath) -or
+            ![string]::Equals($original,$utf8.GetString([IO.File]::ReadAllBytes($iniPath)),[StringComparison]::Ordinal)) {
+            throw 'Menu cache changed during installation.'
+        }
+        [IO.File]::Replace($tmp,$iniPath,"$tmp.previous")
+        [IO.File]::Delete("$tmp.previous")
+    } finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
+    Write-Host "[Aul2Box] Updated $moved cached labels and hid $hidden legacy ExEdit entries. Updated $ordered menu fields."
+}
+
+if ($MenuOnly) {
+    if ($Uninstall -or $DevLink -or $KeepMenuOrder) { throw 'Conflicting menu-only options.' }
+    $plan = Get-TierPlan $Tier
+    Update-MenuCache
+    return
+}
+
 if (Test-IsReparsePoint $ManifestPath) { throw 'Refusing a linked manifest.' }
 if (Test-Path -LiteralPath $ManifestPath) {
     $manifest = Get-Content -LiteralPath $ManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -298,6 +462,19 @@ if ($Uninstall) {
 
 # Tiers are additive. A later install cannot orphan other tiers or shared dependencies.
 $plan = Get-TierPlan $Tier
+if ($Tier -eq 'Complete') {
+    foreach ($f in Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'Preset\Aul2Box') -File -Filter '*.object') {
+        $pending["Preset\Aul2Box\$($f.Name)"] = $f.FullName
+    }
+    # A development link must never write generated files through Plugin\GfxCore.
+    if (!$DevLink) {
+        foreach ($f in Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'Examples') -File) {
+            if ($f.Extension -eq '.aup2' -or $f.Name -in @('Gallery.html','README.md')) {
+                $pending["Plugin\GfxCore\Examples\$($f.Name)"] = $f.FullName
+            }
+        }
+    }
+}
 foreach ($plugin in $plan.Plugins) {
     $group = "Plugin\$plugin"
     $file = "$group\$plugin.aux2"
@@ -388,85 +565,6 @@ foreach ($name in $plan.LegacyScriptDirs) {
     if (Test-Path -LiteralPath (Join-Path $DataDir "Script\$name")) { Write-Warning "Review obsolete scripts manually: $name" }
 }
 
-# Script labels and native filter labels only initialize new entries. Upgrade the
-# old defaults in the host's cache, leaving custom labels and ordering intact.
-function Update-MenuCache {
-    $iniPath = Join-Path $DataDir 'aviutl2.ini'
-    if (!(Test-Path -LiteralPath $iniPath -PathType Leaf)) { return }
-    if (Test-IsReparsePoint $iniPath) { throw 'Refusing a linked menu cache.' }
-
-    # Use the selected packages' original effect IDs, never translated display
-    # names. A third-party item can share a folder or even a plugin prefix.
-    $keys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    foreach ($pack in $plan.LangPacks) {
-        $source = Join-Path $RepoRoot "Language\Default.$pack.aul2"
-        foreach ($line in [IO.File]::ReadLines($source)) {
-            $eq = $line.IndexOf('=')
-            if ($eq -gt 0) { [void]$keys.Add($line.Substring(0,$eq)) }
-        }
-    }
-    $classic = 'Aul2Box\' + (-join [char[]]@(0x5B9A,0x756A,0x52B9,0x679C))
-    $lens = 'Aul2Box\' + (-join [char[]]@(0x30EC,0x30F3,0x30BA,0x5909,0x5F62))
-    $deform = 'Aul2Box\' + (-join [char[]]@(0x5909,0x5F62))
-    # Decode bytes directly to retain the BOM (if present), mixed line endings
-    # and the final newline. Invalid UTF-8 must never be silently rewritten.
-    $utf8 = [Text.UTF8Encoding]::new($false,$true)
-    $original = $utf8.GetString([IO.File]::ReadAllBytes($iniPath))
-    $lines = [regex]::Split($original, '(?<=\n)')
-    $name = ''
-    $moved = 0
-    $hidden = 0
-    for ($i = 0; $i -lt $lines.Length; ++$i) {
-        $line = $lines[$i].TrimEnd([char[]]@(13,10))
-        if ($line -cmatch '^\uFEFF?\[') {
-            $name = ''
-            if ($line -cmatch '^\uFEFF?\[(?:Effect|Movement)\.(.+)\]$') { $name = $Matches[1] }
-            continue
-        }
-        if (!$name) { continue }
-        if ($name.EndsWith('@ExEdit_Plus') -and $keys.Contains($name)) {
-            if ($line -ceq 'label=ExEdit_Plus') {
-                $lines[$i] = $lines[$i].Replace($line,"label=$classic")
-            } elseif ($line -ceq 'hide=0') {
-                $lines[$i] = $lines[$i].Replace($line,'hide=1')
-                ++$hidden
-            }
-            continue
-        }
-        if (!$line.StartsWith('label=')) { continue }
-        $label = $line.Substring(6)
-        if ($label -ceq $lens -and $name.EndsWith('@Aul2Box_Lens')) {
-            $lines[$i] = $lines[$i].Replace($line,"label=$deform")
-            ++$moved
-            continue
-        }
-        $engine = $label.Split('\')[0]
-        if ($engine -cnotin $plan.Plugins -or $label -ceq 'GfxCore') { continue }
-        if ($label -cne $engine -and !$keys.Contains($label)) { continue }
-        if ($name -ceq ($engine + '::Dispatch') -or
-            ($keys.Contains($name) -and ($name.StartsWith("$engine ") -or $name.StartsWith($engine + '_')))) {
-            $lines[$i] = $lines[$i].Replace($line,'label=GfxCore')
-            ++$moved
-        }
-    }
-    $updated = $lines -join ''
-    if ([string]::Equals($original,$updated,[StringComparison]::Ordinal)) { return }
-    if (Get-Process -Name aviutl2 -ErrorAction SilentlyContinue) {
-        Write-Warning 'Close AviUtl2 and rerun the installer to update the cached effect menu.'
-        return
-    }
-    $tmp = "$iniPath.$([guid]::NewGuid()).tmp"
-    try {
-        [IO.File]::WriteAllBytes($tmp,$utf8.GetBytes($updated))
-        if ((Test-IsReparsePoint $iniPath) -or
-            ![string]::Equals($original,$utf8.GetString([IO.File]::ReadAllBytes($iniPath)),[StringComparison]::Ordinal)) {
-            throw 'Menu cache changed during installation.'
-        }
-        [IO.File]::Replace($tmp,$iniPath,"$tmp.previous")
-        [IO.File]::Delete("$tmp.previous")
-    } finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
-    Write-Host "[Aul2Box] Updated $moved cached labels and hid $hidden legacy ExEdit entries."
-}
 Update-MenuCache
 
 Write-Host "Installation complete. Tracking $($owned.Count) entries in $DataDir."

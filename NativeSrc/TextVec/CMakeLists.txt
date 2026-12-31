@@ -1,5 +1,7 @@
 # TextVec.aux2 — GPU Analytical MTSDF Typography, SVG & Lottie Vector Engine
 file(GLOB TEXTVEC_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
+list(APPEND TEXTVEC_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/stroke_split.cpp")
+list(REMOVE_DUPLICATES TEXTVEC_SOURCES)
 file(GLOB TEXTVEC_AVX2    CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*_avx2.cpp")
 
 add_library(TextVec SHARED
@@ -22,8 +24,8 @@ aul2_compile_hlsl(TextVec shaders/blit_ps.hlsl         ps_5_0 psmain g_blit_ps_d
 
 aul2_configure_native_binary(TextVec ".aux2" "${CMAKE_SOURCE_DIR}/Plugin/TextVec/TextVec.aux2")
 
-# Pure KERNEL32-only IAT (DWrite / D3D11 resolved dynamically at runtime)
-target_link_libraries(TextVec PRIVATE kernel32)
+# Minimal KERNEL32/SHELL32 IAT (DWrite / D3D11 resolved dynamically at runtime)
+target_link_libraries(TextVec PRIVATE kernel32 shell32)
 
 aul2_add_native_test(test_textvec_d3d11 TextVec tests/test_textvec_d3d11.cpp
     LIBS d3d11 dxgi

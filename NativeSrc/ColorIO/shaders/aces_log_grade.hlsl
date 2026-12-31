@@ -177,6 +177,14 @@ float sc_luma_ap1(float3 ap1) {
     return dot(ap1, float3(0.2722287f, 0.6740818f, 0.0536895f));
 }
 
+float sc_luma_rec709(float3 rgb) {
+    return dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+}
+
+float sc_luma_ws(float3 c, uint working_space) {
+    return (working_space == 0u) ? sc_luma_ap1(c) : sc_luma_rec709(c);
+}
+
 float3 sc_signed_pow3(float3 v, float3 e) {
     float3 s = (v < 0.0f) ? float3(-1.0f, -1.0f, -1.0f) : float3(1.0f, 1.0f, 1.0f);
     return s * pow(max(abs(v), 1e-7f), e) * ((abs(v) > 1e-7f) ? 1.0f : 0.0f);
@@ -320,10 +328,10 @@ float3 apply_idt_to_ap1(float3 rgb, uint mode) {
     return mul(SC_REC709_TO_AP1, max(rgb, 0.0f));
 }
 
-// Bradford Chromatic Adaptation directly inside wide-gamut ACEScg (AP1, D60)
-float3 apply_bradford_wb_ap1(float3 ap1, float temp, float tint) {
+// Bradford Chromatic Adaptation in active working space (0=AP1, 1/2=Rec.709/Linear sRGB)
+float3 apply_bradford_wb_ws(float3 col, float temp, float tint, uint working_space) {
     if (abs(temp) < 1e-5f && abs(tint) < 1e-5f) {
-        return ap1;
+        return col;
     }
     const float x_ref = 0.32168f;
     const float y_ref = 0.33767f;
@@ -337,10 +345,10 @@ float3 apply_bradford_wb_ap1(float3 ap1, float temp, float tint) {
     float3 lms_src  = max(mul(SC_XYZ_TO_BRADFORD, xyz_src), 1e-4f);
     float3 gain_lms = lms_ref / lms_src;
 
-    float3 xyz     = mul(SC_AP1_TO_XYZ_D60, ap1);
+    float3 xyz     = (working_space == 0u) ? mul(SC_AP1_TO_XYZ_D60, col) : mul(SC_REC709_TO_XYZ_D60, col);
     float3 lms     = mul(SC_XYZ_TO_BRADFORD, xyz) * gain_lms;
     float3 xyz_out = mul(SC_BRADFORD_TO_XYZ, lms);
-    return mul(SC_XYZ_D60_TO_AP1, xyz_out);
+    return (working_space == 0u) ? mul(SC_XYZ_D60_TO_AP1, xyz_out) : mul(SC_XYZ_D60_TO_REC709, xyz_out);
 }
 
 float hue_sector_weight(float h6, float center) {
@@ -356,13 +364,13 @@ float3 rotate_hue_rodrigues(float3 rgb, float angle_rad) {
     return rgb * c + cross(k, rgb) * s + k * dot(k, rgb) * (1.0f - c);
 }
 
-// Wide-gamut AP1 6-Sector Hue-vs-Hue, Hue-vs-Sat & Sat-vs-Lum curves
-float3 apply_hue_sat_curves_ap1(float3 ap1) {
-    float max_c = max(ap1.r, max(ap1.g, ap1.b));
-    float min_c = min(ap1.r, min(ap1.g, ap1.b));
+// Wide-gamut 6-Sector Hue-vs-Hue, Hue-vs-Sat & Sat-vs-Lum curves (AP1 or Linear sRGB/Rec.709)
+float3 apply_hue_sat_curves_ws(float3 col, uint working_space) {
+    float max_c = max(col.r, max(col.g, col.b));
+    float min_c = min(col.r, min(col.g, col.b));
     float delta = max_c - min_c;
 
-    float y = max(sc_luma_ap1(ap1), 0.0f);
+    float y = max(sc_luma_ws(col, working_space), 0.0f);
     float w_sh = 1.0f - smoothstep(0.0f, 0.35f, y);
     float w_hi = smoothstep(0.35f, 1.50f, y);
 
@@ -372,13 +380,13 @@ float3 apply_hue_sat_curves_ap1(float3 ap1) {
 
     if (delta > 1e-5f) {
         float h6 = 0.0f;
-        if (max_c == ap1.r) {
-            h6 = (ap1.g - ap1.b) / delta;
+        if (max_c == col.r) {
+            h6 = (col.g - col.b) / delta;
             if (h6 < 0.0f) h6 += 6.0f;
-        } else if (max_c == ap1.g) {
-            h6 = (ap1.b - ap1.r) / delta + 2.0f;
+        } else if (max_c == col.g) {
+            h6 = (col.b - col.r) / delta + 2.0f;
         } else {
-            h6 = (ap1.r - ap1.g) / delta + 4.0f;
+            h6 = (col.r - col.g) / delta + 4.0f;
         }
 
         float wR = hue_sector_weight(h6, 0.0f);
@@ -401,15 +409,15 @@ float3 apply_hue_sat_curves_ap1(float3 ap1) {
     }
 
     if (abs(hue_shift_deg) > 1e-4f) {
-        ap1 = rotate_hue_rodrigues(ap1, hue_shift_deg * (SC_PI / 180.0f));
+        col = rotate_hue_rodrigues(col, hue_shift_deg * (SC_PI / 180.0f));
     }
 
     float total_sat = max(g_saturation * hue_sat_mul * sat_lum_mul, 0.0f);
     if (abs(total_sat - 1.0f) > 1e-4f) {
-        float lum = sc_luma_ap1(ap1);
-        ap1 = lerp(float3(lum, lum, lum), ap1, total_sat);
+        float lum = sc_luma_ws(col, working_space);
+        col = lerp(float3(lum, lum, lum), col, total_sat);
     }
-    return ap1;
+    return col;
 }
 
 // --- ACEScct Log Shaper for Pre-ODT Working-Space 3D LUTs ---
@@ -627,7 +635,7 @@ float smin_quad(float a, float b, float k) {
 }
 
 // Target gamut selector: 0 = Rec.709, 1 = Display P3, 2 = Rec.2020
-float3 odt_aces2_jmh(float3 ap1, uint target_gamut, float peak_nits) {
+float3 odt_aces2_jmh(float3 ap1, uint target_gamut, float peak_nits, bool auto_hdr_rolloff, bool legacy_peak) {
     float peak_scale = clamp(peak_nits * 0.01f, 1.0f, 100.0f);
 
     // Protect CAM16 cone responses from extreme non-spectral negatives while preserving wide gamut
@@ -641,16 +649,16 @@ float3 odt_aces2_jmh(float3 ap1, uint target_gamut, float peak_nits) {
     float M_in = max(jmh.y, 0.0f);
     float h    = jmh.z;
 
-    // 1. Michaelis-Menten Tone Scale on achromatic luminance
+    // 1. Michaelis-Menten Tone Scale on achromatic luminance (gated by auto_hdr_tonemap roll-off)
     float Y_in  = aces2_J_to_Y(J_in);
-    float Y_ts  = aces2_tonescale(Y_in, peak_nits);
+    float Y_ts  = auto_hdr_rolloff ? aces2_tonescale(Y_in, peak_nits) : min(Y_in, peak_scale);
     float J_ts  = aces2_Y_to_J(Y_ts);
     float J_lim = aces2_Y_to_J(peak_scale);
 
     // 2. ACES 2.0 Chroma Compression in JMh (smooth highlight desaturation + midtone chroma preservation)
     float J_norm = saturate(J_ts / max(J_lim, 1e-4f));
     float M_scale = pow(max(J_ts / max(J_in, 1e-4f), 0.0f), 0.22f);
-    float hi_roll = 1.0f - pow(J_norm, 2.4f) * 0.65f;
+    float hi_roll = auto_hdr_rolloff ? (1.0f - pow(J_norm, 2.4f) * 0.65f) : 1.0f;
     float M_cc = M_in * clamp(M_scale, 0.25f, 1.65f) * saturate(hi_roll);
 
     // 3. Target Display Gamut Cusp + Smooth Cusp-Directed Gamut Compression
@@ -682,7 +690,7 @@ float3 odt_aces2_jmh(float3 ap1, uint target_gamut, float peak_nits) {
         if (r > thr) {
             float d = r - thr;
             float s = 1.0f - thr;
-            r_out = thr + s * (d / (d + s * (g_lut_flags.z ? 1.15f : 1.0f)));
+            r_out = thr + s * (d / (d + s * (legacy_peak ? 1.15f : 1.0f)));
         }
         float ratio = r_out / max(r, 1e-5f);
         float J_focus = lerp(J_cusp, J_ts, 0.30f);
@@ -725,52 +733,52 @@ float odt_srgb_ch(float x) {
     return (x <= 0.0031308f) ? (x * 12.92f) : (1.055f * pow(x, 1.0f / 2.4f) - 0.055f);
 }
 
-float3 apply_odt_from_ap1(float3 ap1, uint mode, float peak_nits) {
+float3 apply_odt_from_ap1(float3 ap1, uint mode, float peak_nits, bool auto_hdr_rolloff, bool legacy_peak) {
     if (mode == 0u) {
         // Linear HDR pass-through (AP1 -> Rec.709 Linear, unclamped highlights)
         return max(mul(SC_AP1_TO_REC709, ap1), 0.0f);
     }
     if (mode == 1u) {
         // Real ACES 2.0 CAM16/JMh Perceptual DRT -> Rec.709 Linear (100-nit SDR)
-        return odt_aces2_jmh(ap1, 0u, 100.0f);
+        return odt_aces2_jmh(ap1, 0u, 100.0f, auto_hdr_rolloff, legacy_peak);
     }
     if (mode == 2u) {
         float3 r709 = max(mul(SC_AP1_TO_REC709, ap1), 0.0f);
-        return au2_tonemap_agx_linear(r709, false);
+        return auto_hdr_rolloff ? au2_tonemap_agx_linear(r709, false) : saturate(r709);
     }
     if (mode == 3u) {
         float3 r709 = max(mul(SC_AP1_TO_REC709, ap1), 0.0f);
-        return au2_tonemap_agx_linear(r709, true);
+        return auto_hdr_rolloff ? au2_tonemap_agx_linear(r709, true) : saturate(r709);
     }
     if (mode == 4u) {
         float3 r709 = max(mul(SC_AP1_TO_REC709, ap1), 0.0f);
-        return au2_tonemap_pbr_neutral_linear(r709);
+        return auto_hdr_rolloff ? au2_tonemap_pbr_neutral_linear(r709) : saturate(r709);
     }
     if (mode == 5u) {
         // Rec.2100 PQ (ST.2084): ACES 2.0 JMh HDR DRT targeting Rec.2020 -> PQ OETF
         float hdr_peak = peak_nits;
-        float3 r2020 = odt_aces2_jmh(ap1, 2u, hdr_peak);
+        float3 r2020 = odt_aces2_jmh(ap1, 2u, hdr_peak, auto_hdr_rolloff, legacy_peak);
         return float3(odt_pq_ch(r2020.r), odt_pq_ch(r2020.g), odt_pq_ch(r2020.b));
     }
     if (mode == 6u) {
         // ACES 2.0 JMh SDR -> Rec.709 -> IEC 61966-2-1 sRGB OETF
-        float3 r709 = odt_aces2_jmh(ap1, 0u, 100.0f);
+        float3 r709 = odt_aces2_jmh(ap1, 0u, 100.0f, auto_hdr_rolloff, legacy_peak);
         return float3(odt_srgb_ch(r709.r), odt_srgb_ch(r709.g), odt_srgb_ch(r709.b));
     }
     if (mode == 7u) {
         // Rec.2100 HLG: ACES 2.0 JMh HDR DRT targeting Rec.2020 -> HLG OETF
         float hdr_peak = peak_nits;
-        float3 r2020 = odt_aces2_jmh(ap1, 2u, hdr_peak) * (100.0f / hdr_peak);
+        float3 r2020 = odt_aces2_jmh(ap1, 2u, hdr_peak, auto_hdr_rolloff, legacy_peak) * (100.0f / hdr_peak);
         return float3(odt_hlg_ch(r2020.r), odt_hlg_ch(r2020.g), odt_hlg_ch(r2020.b));
     }
     if (mode == 8u) {
         // Real ACES 2.0 CAM16/JMh DRT -> Display P3 Linear (100-nit)
-        return odt_aces2_jmh(ap1, 1u, 100.0f);
+        return odt_aces2_jmh(ap1, 1u, 100.0f, auto_hdr_rolloff, legacy_peak);
     }
     if (mode == 9u) {
         // Real ACES 2.0 CAM16/JMh HDR DRT -> Rec.2020 Linear (1.0 = 100 nits)
         float hdr_peak = peak_nits;
-        return odt_aces2_jmh(ap1, 2u, hdr_peak);
+        return odt_aces2_jmh(ap1, 2u, hdr_peak, auto_hdr_rolloff, legacy_peak);
     }
     return max(mul(SC_AP1_TO_REC709, ap1), 0.0f);
 }
@@ -826,18 +834,28 @@ void cs_aces_log_grade(uint3 tid : SV_DispatchThreadID) {
         return;
     }
 
-    // 1. Wide-Gamut Cinema Camera IDT -> Linear ACEScg (AP1, D60) (NO Rec.709 pre-clip!)
-    float3 c = apply_idt_to_ap1(orig_straight, g_idt_mode);
+    bool legacy_peak      = ((g_lut_flags.z & 1u) != 0u);
+    uint working_space    = (g_lut_flags.z >> 1u) & 3u; // 0=ACEScg (AP1), 1=Linear sRGB, 2=Rec.709
+    bool auto_hdr_rolloff = ((g_lut_flags.z & 8u) != 0u);
 
-    // 2. Exposure in linear AP1
+    // 1. Wide-Gamut Cinema Camera IDT -> Linear ACEScg (AP1, D60) (NO Rec.709 pre-clip!)
+    uint eff_idt = (working_space == 2u && g_idt_mode == 0u) ? 1u : g_idt_mode;
+    float3 c = apply_idt_to_ap1(orig_straight, eff_idt);
+
+    // Convert into selected working space (0=ACEScg AP1 stays wide-gamut; 1/2=Linear sRGB / Rec.709)
+    if (working_space != 0u) {
+        c = mul(SC_AP1_TO_REC709, c);
+    }
+
+    // 2. Exposure in active working space
     if (abs(g_exposure_ev) > 1e-5f) {
         c *= exp2(clamp(g_exposure_ev, -12.0f, 12.0f));
     }
 
-    // 3. Bradford Chromatic Adaptation (Temperature & Tint in AP1/XYZ_D60)
-    c = apply_bradford_wb_ap1(c, g_temperature, g_tint);
+    // 3. Bradford Chromatic Adaptation (Temperature & Tint)
+    c = apply_bradford_wb_ws(c, g_temperature, g_tint, working_space);
 
-    // 4. Primary 4-Way Lift / Gamma / Gain / Offset in Wide-Gamut AP1
+    // 4. Primary 4-Way Lift / Gamma / Gain / Offset
     float3 lift_v   = g_lift.xyz + float3(g_lift.w, g_lift.w, g_lift.w);
     float3 gain_v   = max(g_gain.xyz * g_gain.w, 0.0f);
     float3 gamma_v  = clamp(g_gamma.xyz * g_gamma.w, 0.05f, 8.0f);
@@ -850,9 +868,9 @@ void cs_aces_log_grade(uint3 tid : SV_DispatchThreadID) {
         c = sc_signed_pow3(c, 1.0f / gamma_v);
     }
 
-    // 5. Shadows / Midtones / Highlights + 18% Gray Contrast in AP1
+    // 5. Shadows / Midtones / Highlights + 18% Gray Contrast
     if (abs(g_shadow_bal) > 1e-5f || abs(g_midtone_bal) > 1e-5f || abs(g_highlight_bal) > 1e-5f) {
-        float y = max(sc_luma_ap1(c), 0.0f);
+        float y = max(sc_luma_ws(c, working_space), 0.0f);
         float w_sh  = 1.0f - smoothstep(0.0f, 0.35f, y);
         float w_hi  = smoothstep(0.35f, 1.50f, y);
         float w_mid = max(1.0f - w_sh - w_hi, 0.0f);
@@ -864,8 +882,12 @@ void cs_aces_log_grade(uint3 tid : SV_DispatchThreadID) {
         c = 0.18f * sc_signed_pow3(c / 0.18f, float3(ctr, ctr, ctr));
     }
 
-    // 6. 6-Sector Hue & Sat-vs-Lum Grading in AP1
-    c = apply_hue_sat_curves_ap1(c);
+    // 6. 6-Sector Hue & Sat-vs-Lum Grading
+    c = apply_hue_sat_curves_ws(c, working_space);
+
+    if (working_space != 0u) {
+        c = mul(SC_REC709_TO_AP1, c);
+    }
 
     // 7A. Optional Pre-ODT 3D LUT in ACEScct Working Space (6-Simplex Tetrahedral)
     float lut_str = saturate(g_lut_domain_min.w);
@@ -878,7 +900,7 @@ void cs_aces_log_grade(uint3 tid : SV_DispatchThreadID) {
 
     // 8. Output Rendering Transform (Gamut Mapping happens ONLY here at ODT!)
     float peak_nits = clamp(g_hue_vs_sat_1.w, 100.0f, 10000.0f);
-    c = apply_odt_from_ap1(c, g_odt_mode, peak_nits);
+    c = apply_odt_from_ap1(c, g_odt_mode, peak_nits, auto_hdr_rolloff, legacy_peak);
 
     // 7B. Optional Post-ODT Display / Creative 3D LUT (6-Simplex Tetrahedral)
     if (g_lut_flags.x != 0u && g_lut_flags.y == 0u && lut_str > 1e-4f) {

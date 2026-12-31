@@ -51,6 +51,7 @@ void mod_prepare_aces_grade(SCRIPT_MODULE_PARAM* p) {
     SCIO_MOD_TRY
     ColorGpuCommand cmd{};
     cmd.op                 = ColorOp::AcesLogGrade;
+    cmd.aces.working_space = get_default_working_space();
     if (Args::typed(p) && p->get_param_num && p->get_param_num() == 3 &&
         p->get_param_type(0) == PARAM_TYPE::STRING) {
         const int look = clamp_i(arg_i(p, 2, 0), 0, 3);
@@ -202,7 +203,6 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
 
 void mod_clear_cache(SCRIPT_MODULE_PARAM* p) {
     SCIO_MOD_TRY
-    if (g_cmd_queue) g_cmd_queue->clear();
     if (g_gpu_engine) g_gpu_engine->request_purge();
     if (p && p->push_result_boolean) p->push_result_boolean(true);
     SCIO_MOD_CATCH(p)
@@ -407,7 +407,7 @@ void mod_export_grade_cube(SCRIPT_MODULE_PARAM* p) {
     SCIO_MOD_TRY
     const int slot = clamp_i(arg_i(p, 0, 1), 1, kGradeSlotCount) - 1;
     const std::string path_u8 = arg_s(p, 1);
-    const int sz = clamp_i(arg_i(p, 2, 33), 2, 65);
+    const int sz = clamp_i(arg_i(p, 2, get_lut_grid_size()), 2, 65);
     bool ok = false;
     if (g_grade_store && !path_u8.empty()) {
         ok = g_grade_store->export_cube_lut(slot, utf8_to_wide(path_u8.c_str()).c_str(), sz);
@@ -434,6 +434,73 @@ void mod_set_grade_wheels(SCRIPT_MODULE_PARAM* p) {
     SCIO_MOD_CATCH(p)
 }
 
+void mod_toggle_grade_window(SCRIPT_MODULE_PARAM* p) {
+    SCIO_MOD_TRY
+    bool now_visible = false;
+    if (g_grade_window) {
+        const bool has_slot = (p && p->get_param_num && p->get_param_num() >= 1 && Args::numeric(p, 0));
+        const int  slot_arg = has_slot ? clamp_i(arg_i(p, 0, 1), 1, kGradeSlotCount) - 1 : -1;
+        const bool was_vis  = g_grade_window->is_panel_visible();
+        const bool same_tgt = !has_slot ||
+                              ((!g_grade_store || !g_grade_store->is_object_bound()) &&
+                               g_grade_window->active_slot() == slot_arg);
+        if (was_vis && same_tgt) {
+            g_grade_window->hide_panel();
+            now_visible = false;
+        } else {
+            if (has_slot) {
+                g_grade_window->set_active_slot(slot_arg);
+            }
+            g_grade_window->present_and_focus();
+            now_visible = true;
+        }
+    }
+    if (p && p->push_result_boolean) p->push_result_boolean(now_visible);
+    SCIO_MOD_CATCH(p)
+}
+
+void mod_open_grade_window(SCRIPT_MODULE_PARAM* p) {
+    SCIO_MOD_TRY
+    bool now_visible = false;
+    if (g_grade_window) {
+        const bool has_slot = (p && p->get_param_num && p->get_param_num() >= 1 && Args::numeric(p, 0));
+        const int  slot_arg = has_slot ? clamp_i(arg_i(p, 0, 1), 1, kGradeSlotCount) - 1 : -1;
+        const bool toggle   = arg_b(p, 1, true);
+        const bool was_vis  = g_grade_window->is_panel_visible();
+        const bool same_tgt = !has_slot ||
+                              ((!g_grade_store || !g_grade_store->is_object_bound()) &&
+                               g_grade_window->active_slot() == slot_arg);
+        if (toggle && was_vis && same_tgt) {
+            g_grade_window->hide_panel();
+            now_visible = false;
+        } else {
+            if (has_slot) {
+                g_grade_window->set_active_slot(slot_arg);
+            }
+            g_grade_window->present_and_focus();
+            now_visible = true;
+        }
+    }
+    if (p && p->push_result_boolean) p->push_result_boolean(now_visible);
+    SCIO_MOD_CATCH(p)
+}
+
+void mod_close_grade_window(SCRIPT_MODULE_PARAM* p) {
+    SCIO_MOD_TRY
+    if (g_grade_window) {
+        g_grade_window->hide_panel();
+    }
+    if (p && p->push_result_boolean) p->push_result_boolean(true);
+    SCIO_MOD_CATCH(p)
+}
+
+void mod_is_grade_window_visible(SCRIPT_MODULE_PARAM* p) {
+    SCIO_MOD_TRY
+    const bool vis = g_grade_window && g_grade_window->is_panel_visible();
+    if (p && p->push_result_boolean) p->push_result_boolean(vis);
+    SCIO_MOD_CATCH(p)
+}
+
 SCRIPT_MODULE_FUNCTION g_scio_mod_functions[] = {
     { L"dispatch_status", &aul2_dispatch::query },
     { L"prepare_aces_grade",   &mod_prepare_aces_grade },
@@ -450,6 +517,10 @@ SCRIPT_MODULE_FUNCTION g_scio_mod_functions[] = {
     { L"reset_grade_slot",     &mod_reset_grade_slot },
     { L"export_grade_cube",    &mod_export_grade_cube },
     { L"set_grade_wheels",     &mod_set_grade_wheels },
+    { L"open_grade_window",    &mod_open_grade_window },
+    { L"toggle_grade_window",  &mod_toggle_grade_window },
+    { L"close_grade_window",   &mod_close_grade_window },
+    { L"is_grade_window_visible", &mod_is_grade_window_visible },
     { nullptr,                 nullptr }
 };
 

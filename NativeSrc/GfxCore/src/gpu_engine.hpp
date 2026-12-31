@@ -34,6 +34,8 @@ public:
     static constexpr uint32_t kDynamicCbBytes    = 4096;
     static constexpr GpuOp    kOpHistoryPush     = static_cast<GpuOp>(0x1001u);
     static constexpr GpuOp    kOpHistoryFetch    = static_cast<GpuOp>(0x1002u);
+    static constexpr GpuOp    kOpParamCacheStore = static_cast<GpuOp>(0x1003u);
+    static constexpr GpuOp    kOpParamCacheFetch = static_cast<GpuOp>(0x1004u);
 
     bool execute_script(FILTER_PROC_VIDEO* video, const ScriptShader& pass, const GfxCorePassV1* raw=nullptr);
     bool draw_sprites(FILTER_PROC_VIDEO* video, const GpuCommand& cmd, const OBJECT_IMAGE_PARAM* pose=nullptr,
@@ -50,6 +52,7 @@ public:
 
     void     clear_vram_cache();
     uint64_t evict_vram(int pressure_level);
+    uint64_t trim_to_budget();
 
     void shutdown();
 
@@ -58,6 +61,13 @@ public:
     bool gpu_history_push(uint64_t key_u64, int64_t frame_idx, uint32_t max_frames, ID3D11Texture2D* src_tex);
     bool gpu_history_fetch(uint64_t key_u64, int64_t target_frame_idx, ID3D11Texture2D* dst_tex);
     bool gpu_history_has(uint64_t key_u64, int64_t target_frame_idx, uint32_t w = 0, uint32_t h = 0) const;
+
+    bool            param_cache_store(uint64_t shader_hash, uint64_t input_hash,
+                                      const void* cb_data, size_t cb_size, ID3D11Texture2D* src_tex);
+    bool            param_cache_fetch(uint64_t shader_hash, uint64_t input_hash,
+                                      const void* cb_data, size_t cb_size, ID3D11Texture2D* dst_tex);
+    ParamCacheStats param_cache_stats() const noexcept;
+    uint64_t        clear_param_cache(bool reset_stats = false);
 
     uint64_t vram_used_bytes() const;
     int      active_fluid_count() const;
@@ -313,6 +323,7 @@ private:
 
     aul2box_bus::Aul2GpuTimerRing                               m_gpu_timer;
     FrameHistoryRing                                            m_history_ring;
+    ParamHashTextureCache                                       m_param_cache;
     std::vector<std::unique_ptr<PoolTexture>>                   m_scratch_pool;
     std::unordered_map<int64_t, std::unique_ptr<FluidSimState>> m_fluid_sims;
     std::array<LutCpuSlot, kMaxLutSlots>                        m_lut_cpu{};

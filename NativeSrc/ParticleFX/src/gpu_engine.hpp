@@ -249,8 +249,9 @@ private:
         ID3D11Device* dev,
         ID3D11DeviceContext* ctx,
         D3D11StateGuard& guard,
+        FILTER_PROC_VIDEO* video,
         ID3D11Texture2D* obj_tex,
-        const D3D11_TEXTURE2D_DESC& obj_desc,
+        D3D11_TEXTURE2D_DESC& obj_desc,
         int frame,
         double obj_time,
         const ParticleParams& p,
@@ -330,6 +331,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D11Device>              m_device;
     bool                                              m_device_ready = false;
     Microsoft::WRL::ComPtr<ID3D11Buffer>              m_cb_dynamic;
+    Microsoft::WRL::ComPtr<ID3D11Buffer>              m_cb_life_lut;
     Microsoft::WRL::ComPtr<ID3D11SamplerState>        m_samp_linear_clamp;
     Microsoft::WRL::ComPtr<ID3D11SamplerState>        m_samp_panorama;
     Microsoft::WRL::ComPtr<ID3D11RasterizerState>     m_rs_cull_none;

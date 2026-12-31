@@ -22,8 +22,9 @@ public:
     static constexpr int kBtnCieId    = 2005;
 
     static constexpr UINT_PTR kTimerId         = 201;
-    static constexpr UINT     kTimerMs         = 120;
+    static constexpr UINT     kTimerMs         = 33;
     static constexpr UINT     kMsgDestroyPanel = WM_APP + 1;
+    static constexpr UINT     kMsgUpdateTimer  = WM_APP + 2;
 
     ScopeDockWindow() = default;
     ~ScopeDockWindow() = default; // shutdown() MUST be called from UninitializePlugin!
@@ -38,6 +39,7 @@ public:
     int  mode() const noexcept { return m_mode.load(std::memory_order_relaxed); }
 
     void request_repaint() noexcept;
+    void update_refresh_rate(int fps) noexcept;
     HWND hwnd() const noexcept { return m_hwnd; }
 
 private:

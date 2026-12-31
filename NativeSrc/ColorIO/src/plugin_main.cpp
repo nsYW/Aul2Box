@@ -6,6 +6,7 @@
 #include "grade_window.hpp"
 #include "hdr_codecs.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
+#include "../../PublicSDK/aul2box_control.hpp"
 
 #include "../../PublicSDK/automatic_output.hpp"
 
@@ -29,12 +30,34 @@ extern SCRIPT_MODULE_TABLE g_scio_mod_table;
 extern FILTER_PLUGIN_TABLE g_filter_dispatch;
 extern FILTER_PLUGIN_TABLE g_filter_aces_grade;
 extern FILTER_PLUGIN_TABLE g_filter_gpu_scopes;
+extern FILTER_PLUGIN_TABLE g_filter_curves_wheels;
 
 namespace {
 
 std::mutex                    g_prefs_mtx;
 ProjectColorPrefs             g_prefs{};
 aul2box_bus::ScopedMemoryConsumer* g_bus_consumer = nullptr;
+
+void reload_colorio_settings() noexcept {
+    const bool en  = aul2box_ctrl::read_setting(aul2box_ctrl::kPluginColorIO, 0) != 0;
+    const int  ws  = std::clamp(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginColorIO, 1), 0, 2);
+    const int  lq  = std::clamp(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginColorIO, 2), 0, 2);
+    const bool hdr = aul2box_ctrl::read_setting(aul2box_ctrl::kPluginColorIO, 3) != 0;
+    const int  fps = std::clamp(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginColorIO, 4), 10, 60);
+
+    g_colorio_enabled.store(en, std::memory_order_relaxed);
+    g_colorio_working_space.store(ws, std::memory_order_relaxed);
+    const int prev_lq = g_colorio_lut_quality.exchange(lq, std::memory_order_relaxed);
+    g_colorio_auto_hdr.store(hdr, std::memory_order_relaxed);
+    g_colorio_scope_fps.store(fps, std::memory_order_relaxed);
+
+    if (prev_lq != lq && g_gpu_engine) {
+        g_gpu_engine->invalidate_lut_cache();
+    }
+    if (g_scope_window) {
+        g_scope_window->update_refresh_rate(fps);
+    }
+}
 
 COMMON_PLUGIN_TABLE g_common_table = {
     L"ColorIO ACES 2.0 & Native HDR Suite",
@@ -55,7 +78,6 @@ uint64_t on_cooperative_evict(int pressure_level, void* ) {
 
 void on_clear_cache(EDIT_SECTION* ) {
     try {
-        if (g_cmd_queue) g_cmd_queue->clear();
         if (g_gpu_engine) g_gpu_engine->request_purge();
         if (g_scope_window) g_scope_window->request_repaint();
         log_info(L"ColorIO: VRAM scratch pool cleared (ClearState+Flush armed)");
@@ -168,6 +190,13 @@ void on_reload_language(void* ) {
     }
 }
 
+void on_change_focus_object(void* ) {
+    try {
+        if (g_grade_window) g_grade_window->notify_host_focus_changed();
+    } catch (...) {
+    }
+}
+
 }
 
 ProjectColorPrefs get_project_prefs() {
@@ -205,6 +234,54 @@ extern "C" void InitializeLogger(LOG_HANDLE* logger) {
 
 extern "C" void InitializeConfig(CONFIG_HANDLE* config) {
     scio::g_config = config;
+    if (config && config->app_data_path) {
+        aul2box_ctrl::set_app_data_path(config->app_data_path);
+    }
+    scio::reload_colorio_settings();
+}
+
+extern "C" bool Aul2Box_PluginControl(int cmd, int arg, wchar_t* out_buf, int out_cap) {
+    try {
+        switch (cmd) {
+        case aul2box_ctrl::kCtrlGetStatus: {
+            static constexpr const wchar_t* kSpaces[] = { L"ACEScg", L"Linear sRGB", L"Rec.709" };
+            static constexpr const wchar_t* kLuts[]   = { L"17pt", L"33pt", L"65pt" };
+            const bool en  = scio::is_colorio_enabled();
+            const int  ws  = scio::get_default_working_space();
+            const int  lq  = scio::get_lut_quality();
+            const int  fps = scio::get_scope_refresh_fps();
+            wchar_t buf[160] = {};
+            swprintf_s(buf, L"%s | %s | %s LUT | %d FPS",
+                       en ? L"Active" : L"Disabled", kSpaces[ws], kLuts[lq], fps);
+            aul2box_ctrl::write_status_str(out_buf, out_cap, buf);
+            return true;
+        }
+        case aul2box_ctrl::kCtrlReloadSettings:
+            scio::reload_colorio_settings();
+            aul2box_ctrl::write_status_str(out_buf, out_cap, L"ColorIO settings reloaded");
+            return true;
+        case aul2box_ctrl::kCtrlEvictCache:
+            scio::on_cooperative_evict(aul2box_bus::kPressureCrit, nullptr);
+            if (scio::g_scope_window) scio::g_scope_window->request_repaint();
+            aul2box_ctrl::write_status_str(out_buf, out_cap, L"ColorIO LUT & VRAM cache cleared");
+            return true;
+        case aul2box_ctrl::kCtrlOpenUI:
+            if (scio::g_grade_window && scio::g_grade_window->hwnd()) {
+                scio::g_grade_window->present_and_focus();
+                aul2box_ctrl::write_status_str(out_buf, out_cap, L"ColorIO Curves & Wheels opened");
+                return true;
+            }
+            return false;
+        case aul2box_ctrl::kCtrlSetEnabled:
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginColorIO, 0, arg ? 1 : 0);
+            scio::reload_colorio_settings();
+            return true;
+        default:
+            return false;
+        }
+    } catch (...) {
+        return false;
+    }
 }
 
 extern "C" void InitializeCache(CACHE_HANDLE* cache) {
@@ -245,6 +322,7 @@ extern "C" void UninitializePlugin() {
             scio::g_scope_window = nullptr;
         }
         if (scio::g_cmd_queue) {
+            // In-flight dispatch tokens survive cache eviction. Cancel them only at shutdown.
             scio::g_cmd_queue->clear();
             delete scio::g_cmd_queue;
             scio::g_cmd_queue = nullptr;
@@ -285,14 +363,19 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             host->register_output_plugin(&scio::g_hdr_output_table);
         }
 
-        scio::g_filter_dispatch.flag = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER;
+        scio::g_filter_dispatch.flag   = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER;
+        scio::g_filter_aces_grade.flag = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER;
+        scio::g_filter_gpu_scopes.flag = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER;
         if (ver >= scio::kVerHideMenu) {
-            scio::g_filter_dispatch.flag |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;
+            scio::g_filter_dispatch.flag   |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;
+            scio::g_filter_aces_grade.flag |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;
+            scio::g_filter_gpu_scopes.flag |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;
         }
         if (host->register_filter_plugin) {
             host->register_filter_plugin(aul2box::automatic_dispatch<scio::g_filter_dispatch>(ver));
             host->register_filter_plugin(aul2box::automatic_output<scio::g_filter_aces_grade>(ver));
             host->register_filter_plugin(aul2box::automatic_output<scio::g_filter_gpu_scopes>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<scio::g_filter_curves_wheels>(ver));
         }
 
         if (ver >= scio::kVerScriptModuleName && host->register_script_module_name) {
@@ -319,21 +402,19 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
                 &scio::on_file_drop);
         }
 
-        if (scio::g_scope_window) {
-            scio::g_scope_window->create_and_register(host);
-        }
         if (scio::g_grade_window) {
             scio::g_grade_window->create_and_register(host);
         }
         if (host->register_event_listener) {
             host->register_event_listener(EVENT_TYPE::RELOAD_LANGUAGE, nullptr, &scio::on_reload_language);
+            host->register_event_listener(EVENT_TYPE::CHANGE_FOCUS_OBJECT, nullptr, &scio::on_change_focus_object);
         }
 
         if (scio::g_bus_consumer) {
             scio::g_bus_consumer->register_now("ColorIO", &scio::on_cooperative_evict, nullptr);
         }
 
-        scio::log_info(L"ColorIO: Registered HDR Input/Output, 3 GPU Filters, Scopes Window, PerfOpt v2 Bus & AOV Meta");
+        scio::log_info(L"ColorIO: Registered HDR Input/Output, 4 GPU Filters, Scopes & Grading Windows, PerfOpt v2 Bus & AOV Meta");
     } catch (...) {
         scio::log_error(L"ColorIO: RegisterPlugin threw an unexpected exception");
     }

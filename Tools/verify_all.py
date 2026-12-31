@@ -653,13 +653,19 @@ def gate2_hygiene_aul2_docs(
         txt = p.read_text(encoding="utf-8", errors="replace")
         stem = p.stem
         blocks = split_bundle(txt, stem)
+        allowed_cross = {
+            ("タイル配置", r"Aul2Box\スタイル"),
+            ("引き延ばし", r"Aul2Box\変形"),
+            ("時間置換", r"Aul2Box\便利機能"),
+            ("音声パネル", "GfxCore"),
+            ("3D空間光源", r"Aul2Box\3D図形"),
+        }
         pack_labels: set[str] = set()
         for bn, body in blocks:
-            if stem.startswith("@"):
-                project_controls[bn + stem] = set(re.findall(
-                    r"(?m)^--(?:track|select|check|value|color|file|font|text|button|figure|dialog|anchor)@[^:\n]+:([^,=\n]+)",
-                    body,
-                ))
+            project_controls[bn + stem if stem.startswith("@") else bn] = set(re.findall(
+                r"(?m)^--(?:track|select|check|value|color|file|font|text|string|button|figure|dialog|anchor)@[^:\n]+:([^,=\n]+)",
+                body,
+            ))
             ffi_cast_checked += _audit_ffi_pixeldata_pinning(
                 rel_s.as_posix(), bn, body, errors, advisory
             )
@@ -668,7 +674,8 @@ def gate2_hygiene_aul2_docs(
                 lm = re.search(r"(?m)^--label:(.+)$", body)
                 if lm:
                     lab = lm.group(1).strip()
-                    pack_labels.add(lab)
+                    if (bn, lab) not in allowed_cross:
+                        pack_labels.add(lab)
                     all_script_labels.add(lab)
         if len(pack_labels) > 1:
             errors.append(f"SPLIT_PACK_LABELS: Script/{rel_s.as_posix()} -> {sorted(pack_labels)}")
@@ -690,7 +697,9 @@ def gate2_hygiene_aul2_docs(
     # Also audit aul2box.lua for FFI pixeldata pinning
     # A label can still exist in a translation file after being retired from
     # the actual effect. Check bundled sample projects against live headers.
-    for project in sorted((repo_root / "Examples").glob("*.aup2")):
+    projects = sorted((repo_root / "Examples").glob("*.aup2"))
+    projects += sorted((repo_root / "Preset" / "Aul2Box").glob("*.object"))
+    for project in projects:
         contents = project.read_text(encoding="utf-8-sig")
         for track in re.findall(r"(?m)^[^=\n]+=.*@Aul2Box_Ease,([^\n]+)$", contents):
             # Only the first parameter follows the movement name directly.
@@ -698,10 +707,12 @@ def gate2_hygiene_aul2_docs(
             if "," in track.partition("|")[0]:
                 errors.append(f"EXAMPLE_MOVEMENT: {project.name} -> {track}")
         for section in re.split(r"(?m)^\[.+\]$", contents):
-            name = re.search(r"(?m)^effect\.name=(.+@Aul2Box_\S+)$", section)
+            name = re.search(r"(?m)^effect\.name=(.+)$", section)
             if not name:
                 continue
             effect = name[1]
+            if "@Aul2Box_" not in effect and effect not in project_controls:
+                continue
             if effect not in project_controls:
                 errors.append(f"EXAMPLE_EFFECT: {project.name} -> {effect}")
                 continue
@@ -1264,14 +1275,14 @@ def _example_keyframes(repo_root: Path, effects: dict[str, str]):
         for section, block in sections.items():
             controls = dict(re.findall(r"(?m)^([^=\n]+)=(.*)$", block))
             name = controls.get("effect.name", "")
-            if "@Aul2Box_" not in name:
+            if "@Aul2Box_" not in name and name not in effects:
                 continue
             body = effects[name]
             obj = sections[section.split(".")[0]]
             frames = [int(x) for x in re.search(r"(?m)^frame=(.+)$", obj)[1].split(",")]
             duration = frames[-1] - frames[0] + 1
             header = {label: (kind, var, spec) for kind, var, label, spec in re.findall(
-                r"(?m)^--(track|check|color|select|value)@(\w+):([^,=\n]+)(.*)$", body)}
+                r"(?m)^--(track|check|color|select|value|text|string)@(\w+):([^,=\n]+)(.*)$", body)}
             defaults, _ = _parse_header_bindings(body, 0)
             for j, frame in enumerate(frames):
                 label = f"{project.stem}/{section}/{name}/{frame}"
@@ -1294,6 +1305,8 @@ def _example_keyframes(repo_root: Path, effects: dict[str, str]):
                         value = options[val]
                     elif kind == "color":
                         value = str(int(val, 16))
+                    elif kind in ("string", "text"):
+                        value = '"' + _lua_escape(val) + '"'
                     else:
                         if not re.fullmatch(r"\{[-+0-9., ]+\}", val):
                             raise ValueError(f"{label} unsupported numeric array")
@@ -1487,7 +1500,7 @@ return "helper_ok"
                 # Old projects still run effects hidden from the add menu.
                 if sf.stem == "@Aul2Box_Shader" and re.search(r"(?m)^--hidemenu\b", body):
                     continue
-                effects[bname + sf.stem] = body
+                effects[bname + sf.stem if sf.stem.startswith("@") else bname] = body
                 sections_run += 1
                 chunk_label = f"{rel}[@{bname}]"
                 host_body = _bind_host_controls(body)

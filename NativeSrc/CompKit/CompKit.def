@@ -9,3 +9,4 @@ EXPORTS
     RegisterPlugin
     CompKit_GetLastFlowSRV
     Aul2Box_GetAovMeta
+    Aul2Box_PluginControl

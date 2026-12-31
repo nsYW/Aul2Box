@@ -1,0 +1,16 @@
+[Object]
+frame=0,89
+[Object.0]
+effect.name=図形
+図形の種類=円
+サイズ=94
+ライン幅=4000
+色=fdd676
+[Object.1]
+effect.name=標準描画
+X=-390,390,かんたん緩急@Aul2Box_Ease,0|5,0,1,0,1,0,0,0
+Y=-60
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0

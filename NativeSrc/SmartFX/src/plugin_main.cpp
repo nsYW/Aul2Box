@@ -2,6 +2,7 @@
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
+#include "../../PublicSDK/aul2box_control.hpp"
 
 #include "../../PublicSDK/automatic_output.hpp"
 
@@ -12,6 +13,30 @@ LOG_HANDLE*        g_logger     = nullptr;
 CONFIG_HANDLE*     g_config     = nullptr;
 CACHE_HANDLE*      g_cache      = nullptr;
 HMODULE            g_dll_module = nullptr;
+static EDIT_HANDLE* g_edit_handle = nullptr;
+
+// Live settings (reloaded hot via Aul2Box_PluginControl)
+std::atomic<bool> g_cfg_enabled{ true };
+std::atomic<bool> g_cfg_use_directml{ true };
+std::atomic<bool> g_cfg_fp16_inference{ true };
+std::atomic<int>  g_cfg_max_infer_res{ 2 };
+
+static void reload_settings() noexcept {
+    const bool prev_dml  = g_cfg_use_directml.load(std::memory_order_relaxed);
+    const bool prev_fp16 = g_cfg_fp16_inference.load(std::memory_order_relaxed);
+    const bool next_dml  = aul2box_ctrl::read_setting(aul2box_ctrl::kPluginSmartFX, 1) != 0;
+    const bool next_fp16 = aul2box_ctrl::read_setting(aul2box_ctrl::kPluginSmartFX, 2) != 0;
+    g_cfg_enabled.store(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginSmartFX, 0) != 0, std::memory_order_relaxed);
+    g_cfg_use_directml.store(next_dml, std::memory_order_relaxed);
+    g_cfg_fp16_inference.store(next_fp16, std::memory_order_relaxed);
+    g_cfg_max_infer_res.store(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginSmartFX, 3), std::memory_order_relaxed);
+    if ((prev_dml != next_dml || prev_fp16 != next_fp16) && g_gpu_engine) {
+        try {
+            g_gpu_engine->notify_settings_changed();
+        } catch (...) {
+        }
+    }
+}
 
 // Explicit heap singletons: NEVER destroyed inside static destructors or DllMain!
 CommandQueue*                      g_cmd_queue    = nullptr;
@@ -29,9 +54,6 @@ extern FILTER_PLUGIN_TABLE g_filter_inpaint;
 
 static uint64_t on_cooperative_evict(int pressure_level, void*) {
     try {
-        if (pressure_level >= aul2box_bus::kPressureCrit && g_cmd_queue) {
-            g_cmd_queue->clear();
-        }
         return g_gpu_engine ? g_gpu_engine->evict_vram(pressure_level) : 0ULL;
     } catch (...) {
         return 0ULL;
@@ -40,13 +62,10 @@ static uint64_t on_cooperative_evict(int pressure_level, void*) {
 
 static void on_clear_cache(EDIT_SECTION*) {
     try {
-        if (g_cmd_queue) {
-            g_cmd_queue->clear();
-        }
         if (g_gpu_engine) {
             g_gpu_engine->clear_vram_cache();
         }
-        log_info(L"SmartFX: VRAM pool, D3D12 interop surfaces, shared SRVs, ORT sessions & command queue cleared");
+        log_info(L"SmartFX: VRAM pool, D3D12 interop surfaces, shared SRVs and ORT sessions cleared");
     } catch (...) {
     }
 }
@@ -79,6 +98,10 @@ extern "C" void InitializeLogger(LOG_HANDLE* logger) {
 
 extern "C" void InitializeConfig(CONFIG_HANDLE* config) {
     sai::g_config = config;
+    if (config && config->app_data_path) {
+        aul2box_ctrl::set_app_data_path(config->app_data_path);
+    }
+    sai::reload_settings();
 }
 
 extern "C" void InitializeCache(CACHE_HANDLE* cache) {
@@ -104,6 +127,7 @@ extern "C" void UninitializePlugin() {
             sai::g_bus_consumer = nullptr;
         }
         if (sai::g_cmd_queue) {
+            // In-flight dispatch tokens survive cache eviction. Cancel them only at shutdown.
             sai::g_cmd_queue->clear();
             delete sai::g_cmd_queue;
             sai::g_cmd_queue = nullptr;
@@ -113,6 +137,7 @@ extern "C" void UninitializePlugin() {
             delete sai::g_gpu_engine;
             sai::g_gpu_engine = nullptr;
         }
+        sai::g_edit_handle = nullptr;
     } catch (...) {
     }
 }
@@ -129,6 +154,10 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
                 L"SmartFX Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub v1.0.0");
         }
 
+        if (host->create_edit_handle) {
+            sai::g_edit_handle = host->create_edit_handle();
+        }
+
         if (ver >= sai::kVerScriptModuleName && host->register_script_module_name) {
             host->register_script_module_name(&sai::g_sai_mod_table, L"SmartFX");
         } else if (host->register_script_module) {
@@ -137,8 +166,10 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
 
         // Gate FLAG_HIDEMENU strictly on host >= v2.1.10 (2011000)
         sai::g_filter_dispatch.flag = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER;
+        sai::g_filter_denoise.flag  = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER;
         if (ver >= sai::kVerHideMenu) {
             sai::g_filter_dispatch.flag |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;
+            sai::g_filter_denoise.flag  |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;
         }
 
         if (host->register_filter_plugin) {
@@ -200,6 +231,50 @@ extern "C" ID3D11ShaderResourceView* Aul2Box_AcquireDepth(
 extern "C" bool Aul2Box_GetAovMeta(uint32_t channel_id, Aul2AovMeta* out_meta) {
     try {
         return sai::g_gpu_engine ? sai::g_gpu_engine->get_aov_meta(channel_id, out_meta) : false;
+    } catch (...) {
+        return false;
+    }
+}
+
+extern "C" bool Aul2Box_PluginControl(int cmd, int arg, wchar_t* out_buf, int out_cap) {
+    try {
+        switch (cmd) {
+        case aul2box_ctrl::kCtrlGetStatus: {
+            const bool en = sai::g_cfg_enabled.load(std::memory_order_relaxed);
+            const bool dml = sai::g_cfg_use_directml.load(std::memory_order_relaxed);
+            const bool fp16 = sai::g_cfg_fp16_inference.load(std::memory_order_relaxed);
+            wchar_t buf[160] = {};
+            swprintf_s(buf, L"%s | %s %s",
+                       en ? L"Active" : L"Disabled",
+                       dml ? L"DirectML" : L"CPU",
+                       fp16 ? L"FP16" : L"FP32");
+            aul2box_ctrl::write_status_str(out_buf, out_cap, buf);
+            return true;
+        }
+        case aul2box_ctrl::kCtrlReloadSettings:
+            sai::reload_settings();
+            aul2box_ctrl::write_status_str(out_buf, out_cap, L"SmartFX settings reloaded");
+            return true;
+        case aul2box_ctrl::kCtrlEvictCache: {
+            const uint64_t freed = sai::on_cooperative_evict(aul2box_bus::kPressureCrit, nullptr);
+            wchar_t buf[160] = {};
+            if (freed > 0) {
+                swprintf_s(buf, L"SmartFX AI VRAM cleared (%.1f MB)", static_cast<double>(freed) / (1024.0 * 1024.0));
+            } else {
+                swprintf_s(buf, L"SmartFX AI VRAM cleared");
+            }
+            aul2box_ctrl::write_status_str(out_buf, out_cap, buf);
+            return true;
+        }
+        case aul2box_ctrl::kCtrlOpenUI:
+            return false;
+        case aul2box_ctrl::kCtrlSetEnabled:
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginSmartFX, 0, arg ? 1 : 0);
+            sai::reload_settings();
+            return true;
+        default:
+            return false;
+        }
     } catch (...) {
         return false;
     }

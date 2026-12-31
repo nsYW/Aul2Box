@@ -165,6 +165,25 @@ void audit_read_callback(void* param, EDIT_SECTION* edit) {
     }
 }
 
+void finalize_audit_report(AuditReport& rep, double elapsed_ms) {
+    rep.elapsed_ms = elapsed_ms;
+    char status[256];
+    std::snprintf(status, sizeof(status),
+                  "Scanned %d objs / %d layers in %.2f ms -> %zu findings",
+                  rep.objects_scanned, rep.layers_scanned, rep.elapsed_ms, rep.findings.size());
+    rep.status_line = status;
+
+    std::wstring wmsg = L"PerfOpt Audit: " + utf8_to_wide(status);
+    log_info(wmsg.c_str());
+    for (size_t i = 0; i < (std::min)(rep.findings.size(), static_cast<size_t>(6)); ++i) {
+        std::wstring wf = L"  [Finding] " + utf8_to_wide(rep.findings[i].summary.c_str());
+        log_warn(wf.c_str());
+    }
+    if (g_telemetry) {
+        g_telemetry->set_audit_report(AuditReport(rep));
+    }
+}
+
 }
 
 AuditReport run_timeline_bottleneck_audit() {
@@ -196,27 +215,36 @@ AuditReport run_timeline_bottleneck_audit() {
         rep.elapsed_ms  = elapsed_ms;
         rep.status_line = "Audit skipped: timeline busy (exporting or editing)";
         log_warn(L"PerfOpt Audit skipped: timeline busy");
-    } else {
-        rep = std::move(ctx.report);
-        rep.elapsed_ms = elapsed_ms;
-        char status[256];
-        std::snprintf(status, sizeof(status),
-                      "Scanned %d objs / %d layers in %.2f ms -> %zu findings",
-                      rep.objects_scanned, rep.layers_scanned, rep.elapsed_ms, rep.findings.size());
-        rep.status_line = status;
-
-        std::wstring wmsg = L"PerfOpt Audit: " + utf8_to_wide(status);
-        log_info(wmsg.c_str());
-        for (size_t i = 0; i < (std::min)(rep.findings.size(), static_cast<size_t>(6)); ++i) {
-            std::wstring wf = L"  [Finding] " + utf8_to_wide(rep.findings[i].summary.c_str());
-            log_warn(wf.c_str());
+        if (g_telemetry) {
+            g_telemetry->set_audit_report(AuditReport(rep));
         }
+        return rep;
     }
 
-    if (g_telemetry) {
-        g_telemetry->set_audit_report(AuditReport(rep));
-    }
+    rep = std::move(ctx.report);
+    finalize_audit_report(rep, elapsed_ms);
     return rep;
+}
+
+AuditReport run_timeline_bottleneck_audit_in_section(EDIT_SECTION* edit) {
+    if (!edit) {
+        return run_timeline_bottleneck_audit();
+    }
+
+    const double t0 = g_telemetry ? g_telemetry->qpc_us() : 0.0;
+    AuditContext ctx{};
+    ctx.report.has_run = true;
+
+    if (edit->info) {
+        ctx.info = *edit->info;
+    } else if (g_edit_handle && g_edit_handle->get_edit_info) {
+        g_edit_handle->get_edit_info(&ctx.info, sizeof(ctx.info));
+    }
+
+    audit_read_callback(&ctx, edit);
+    const double elapsed_ms = g_telemetry ? ((g_telemetry->qpc_us() - t0) * 0.001) : 0.0;
+    finalize_audit_report(ctx.report, elapsed_ms);
+    return ctx.report;
 }
 
 }

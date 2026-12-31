@@ -1,0 +1,34 @@
+[Object]
+frame=0,89
+[Object.0]
+effect.name=テキスト
+サイズ=165
+フォント=Yu Gothic UI
+文字色=58ddcd
+文字揃え=中央揃え[中]
+B=1
+テキスト=WAVE
+文字毎に個別オブジェクト=0
+オブジェクトの長さを自動調節=0
+[Object.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[Object.2]
+effect.name=流体力場バス@Aul2Box_Lens
+力場槽(Slot)=2
+力場種別=渦巻スワール
+力場強度=100
+可視化表示=配信のみ(元画維持)
+[Object.3]
+effect.name=ワープ統合出力@Aul2Box_Lens
+動作モード=蓄積して最終出力
+ワープ槽(Slot)=1
+変形ステージ=流体力場バス(FieldFluidBus)
+流体力場槽(FieldFluidBus)=Field 2
+変形強度=20
+槽を初期化=1

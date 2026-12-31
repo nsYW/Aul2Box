@@ -31,7 +31,7 @@ local function render(opts, available, t)
     obj.module = function(key)
         assert(key=="ParticleFX")
         return {
-            get_capabilities=function() return {has_particle_field=available or 1} end,
+            get_capabilities=function() return {has_particle_field=available or 1,has_field_animation=1} end,
             prepare_particles=function(args)
                 assert(not req and args.field_engine==1 and args.sim_id==-101)
                 for k,x in pairs(args) do
@@ -138,6 +138,9 @@ for src=0,7 do
     end
 end
 local line=render({g_points=false,g_line_on=true,g_line=100,g_face=0,g_drag=0})
+local combo=render({po_sub=9,po_extra=4,g_source=3,g_line_on=1,g_face_on=1,g_rate=186})
+assert(combo.child_motion==9 and combo.extra_motion==4 and combo.source==3)
+assert(combo.edge_opacity>0 and combo.face_opacity>0 and combo.rate==186)
 assert(line.points==0 and line.edge_opacity==1 and line.face_opacity==0 and line.drag==0)
 local face=render({g_points=0,g_face_on=1,g_line=0,g_face=100,g_sprite=3})
 assert(face.points==0 and face.edge_opacity==0 and face.face_opacity==1 and face.sprite==0)
@@ -156,7 +159,8 @@ local function stack(opts)
     local env = setmetatable({obj=o},{__index=_G})
     setfenv(init,env)()
     env.p_defer=2
-    assert(env.join_at==1 and env.at_funnel==80 and env.at_x==200 and env.p_width==32)
+    assert(env.join_at==0 and env.at_funnel==80 and env.at_x==200 and env.p_width==32)
+    env.join_at=1
     for k,x in pairs(opts) do env[k]=x end
     local committed, n, sum, sx, sy, source = 0,0,0,0,0,0
     o.module=function() return nil end
@@ -210,17 +214,18 @@ def main():
     visible = check_visibility(body)
     switches = {"join_" + name for name in groups.MODS.values()}
     assert switches <= visible(p_defer=2)
-    for mode in (0, 1):
-        assert not switches & visible(p_defer=mode)
+    assert switches <= visible(p_defer=0)
+    assert not switches & visible(p_defer=1)
+    assert {"po_sub","po_extra","po_stack","g_line_on","g_face_on","g_rate","at_str"} <= visible(p_defer=0,join_at=1)
     for suffix in groups.MODS.values():
         group = body.split("--group@grp_join_" + suffix + ":", 1)[1].split("--group", 1)[0]
         keys = set(groups.controls(group))
         assert not keys & visible(p_defer=2), suffix
         assert keys & visible(p_defer=2, **{"join_" + suffix: 1}), suffix
     assert not any(k.startswith("g_") for k in visible(p_defer=1))
-    assert not {"at_str", "join_at", "wf_gy", "po_blend"} & visible(p_defer=0)
+    assert not {"at_str", "wf_gy", "po_samp","p_defer"} & visible(p_defer=0)
     combo = visible(p_defer=2, join_at=1)
-    assert {"p_width", "p_count", "at_str", "at_funnel", "join_wf", "po_blend"} <= combo
+    assert {"p_width", "p_count", "at_str", "at_funnel", "join_wf", "po_pad"} <= combo
     assert not {"g_sprite", "p_pad", "p_scale", "wf_gy", "at_wps"} & combo
     assert "wf_gy" in visible(p_defer=2, join_wf=1)
     assert "at_wps" in visible(p_defer=2, join_at=1, at_tour=2)
@@ -229,7 +234,7 @@ def main():
     for src in range(8):
         keys = visible(p_defer=0, g_source=src, g_points=1, p_pattern=0)
         assert {"g_count", "g_rate", "g_source", "g_sprite"} <= keys
-        assert not {"p_count", "p_shape", "p_scale", "p_pad", "p_stagger"} & keys
+        assert not {"p_count", "p_shape", "p_scale", "p_stagger"} & keys
         assert ("g_motion" in keys) == (src == 0)
         assert ("g_radius" in keys) == (src not in (0, 1, 6))
         assert ("g_a" in keys) == (src != 0)

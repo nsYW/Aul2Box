@@ -129,9 +129,12 @@ bool parse_2_floats(const char* p, const char* end, float out[2]) noexcept {
 
 } // namespace
 
-bool parse_cube_lut_memory(const uint8_t* data, size_t size, CubeLutData& out) {
+bool parse_cube_lut_memory(const uint8_t* data, size_t size, CubeLutData& out, uint32_t target_grid_size) {
     out = CubeLutData{};
     if (!data || size == 0 || size > kMaxCubeFileBytes) return false;
+    const uint32_t eff_target_grid = (target_grid_size >= kMinLut3DSize && target_grid_size <= kMaxLut3DSize)
+        ? target_grid_size
+        : static_cast<uint32_t>(std::clamp(get_lut_grid_size(), static_cast<int>(kMinLut3DSize), static_cast<int>(kMaxLut3DSize)));
 
     const char* p   = reinterpret_cast<const char*>(data);
     const char* end = p + size;
@@ -259,8 +262,8 @@ bool parse_cube_lut_memory(const uint8_t* data, size_t size, CubeLutData& out) {
     } else if (size_1d >= 2u) {
         if (total_entries != static_cast<size_t>(size_1d)) return false;
         lut1d = std::move(raw_triplets);
-        // Bake standalone 1D .cube into a 33^3 3D LUT for unified GPU tetrahedral path
-        size_3d = 33u;
+        // Bake standalone 1D .cube into configured 3D LUT grid (17/33/65) for unified GPU tetrahedral path
+        size_3d = eff_target_grid;
         lut3d.resize(static_cast<size_t>(size_3d) * size_3d * size_3d * 3u);
         const float inv = 1.0f / static_cast<float>(size_3d - 1u);
         for (uint32_t b = 0; b < size_3d; ++b) {
@@ -312,6 +315,32 @@ bool parse_cube_lut_memory(const uint8_t* data, size_t size, CubeLutData& out) {
         }
     }
 
+    // Honor configured LUT grid precision ceiling (e.g., 17pt / 33pt / 65pt) via tetrahedral resampling
+    if (size_3d > eff_target_grid && eff_target_grid >= kMinLut3DSize) {
+        const uint32_t dst_n = eff_target_grid;
+        std::vector<float> resampled(static_cast<size_t>(dst_n) * dst_n * dst_n * 3u);
+        const float inv = 1.0f / static_cast<float>(dst_n - 1u);
+        for (uint32_t b = 0; b < dst_n; ++b) {
+            const float ub = static_cast<float>(b) * inv;
+            for (uint32_t g = 0; g < dst_n; ++g) {
+                const float ug = static_cast<float>(g) * inv;
+                for (uint32_t r = 0; r < dst_n; ++r) {
+                    const float ur = static_cast<float>(r) * inv;
+                    float rgb[3]{};
+                    sample_3d_tetrahedral_cpu(lut3d, size_3d, ur, ug, ub, rgb);
+                    const size_t idx = (static_cast<size_t>(b) * dst_n * dst_n +
+                                        static_cast<size_t>(g) * dst_n +
+                                        static_cast<size_t>(r)) * 3u;
+                    resampled[idx + 0] = rgb[0];
+                    resampled[idx + 1] = rgb[1];
+                    resampled[idx + 2] = rgb[2];
+                }
+            }
+        }
+        lut3d   = std::move(resampled);
+        size_3d = dst_n;
+    }
+
     const size_t voxel_count = static_cast<size_t>(size_3d) * size_3d * size_3d;
     out.size_3d = size_3d;
     for (int i = 0; i < 3; ++i) {
@@ -330,7 +359,7 @@ bool parse_cube_lut_memory(const uint8_t* data, size_t size, CubeLutData& out) {
     return true;
 }
 
-bool load_cube_lut_file(LPCWSTR path, CubeLutData& out) {
+bool load_cube_lut_file(LPCWSTR path, CubeLutData& out, uint32_t target_grid_size) {
     out = CubeLutData{};
     if (!path || path[0] == L'\0') return false;
     HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -355,7 +384,7 @@ bool load_cube_lut_file(LPCWSTR path, CubeLutData& out) {
         pos += got;
     }
     CloseHandle(h);
-    return parse_cube_lut_memory(buf.data(), buf.size(), out);
+    return parse_cube_lut_memory(buf.data(), buf.size(), out, target_grid_size);
 }
 
 } // namespace scio

@@ -338,8 +338,8 @@ uint64_t GpuEngine::evict_vram(int pressure_level) {
         return freed;
     }
 
-    // Soft eviction (WARN): release unused scratch textures + history ring + fluid CPU snapshots
-    uint64_t freed = m_history_ring.purge();
+    // Soft eviction (WARN): release unused scratch textures + history ring + param cache + fluid CPU snapshots
+    uint64_t freed = m_history_ring.purge() + m_param_cache.purge(false);
     auto it = m_scratch_pool.begin();
     while (it != m_scratch_pool.end()) {
         if (!(*it)->in_use) {
@@ -364,6 +364,20 @@ uint64_t GpuEngine::evict_vram(int pressure_level) {
     return freed;
 }
 
+uint64_t GpuEngine::trim_to_budget() {
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    const uint64_t before = m_vram_used_bytes;
+    evict_vram_to_budget_locked(0ULL);
+    const uint64_t freed_pool = (before >= m_vram_used_bytes) ? (before - m_vram_used_bytes) : 0ULL;
+    const uint64_t freed_hist = m_history_ring.trim_to_budget();
+    const uint64_t freed_pc   = m_param_cache.trim_to_budget();
+    const uint64_t freed      = freed_pool + freed_hist + freed_pc;
+    if (freed > 0ULL) {
+        m_pending_flush.store(true, std::memory_order_release);
+    }
+    return freed;
+}
+
 void GpuEngine::shutdown() {
     {
         std::lock_guard<std::mutex> lk(m_gpu_mtx);
@@ -382,7 +396,7 @@ void GpuEngine::shutdown() {
 
 uint64_t GpuEngine::vram_used_bytes() const {
     std::lock_guard<std::mutex> lk(m_gpu_mtx);
-    return m_vram_used_bytes + m_history_ring.resident_bytes();
+    return m_vram_used_bytes + m_history_ring.resident_bytes() + m_param_cache.resident_bytes();
 }
 
 static void fluid_dimensions(uint32_t& sw, uint32_t& sh) {
@@ -421,6 +435,9 @@ uint32_t GpuEngine::last_rc_cascades() const noexcept {
 }
 
 ID3D11ShaderResourceView* GpuEngine::get_stbn_srv() const noexcept {
+    if (!g_gfxcore_stbn_dither.load(std::memory_order_relaxed)) {
+        return nullptr;
+    }
     std::lock_guard<std::mutex> lk(m_gpu_mtx);
     if (ID3D11ShaderResourceView* p = m_stbn_srv.Get()) {
         p->AddRef();
@@ -439,7 +456,7 @@ bool GpuEngine::get_aov_meta(uint32_t channel_id, Aul2AovMeta* out_meta) const n
 
     // Channel 0 (default) or 6: GfxCore_GetStbnSRV (64x64x16 R8_UNORM STBN Texture3D)
     if (channel_id == 0u || channel_id == 6u) {
-        if (!m_stbn_srv) return false;
+        if (!m_stbn_srv || !g_gfxcore_stbn_dither.load(std::memory_order_relaxed)) return false;
         std::memset(out_meta, 0, sizeof(Aul2AovMeta));
         out_meta->struct_size = static_cast<uint32_t>(sizeof(Aul2AovMeta));
         out_meta->frame_id    = m_last_frame_id;
@@ -474,7 +491,7 @@ bool GpuEngine::get_aov_meta(uint32_t channel_id, Aul2AovMeta* out_meta) const n
 }
 
 uint64_t GpuEngine::clear_vram_pool_locked() {
-    uint64_t freed = m_vram_used_bytes + m_history_ring.purge();
+    uint64_t freed = m_vram_used_bytes + m_history_ring.purge() + m_param_cache.purge(false);
     for (auto& kv : m_fluid_sims) {
         freed += kv.second->snap_bytes;
     }
@@ -682,7 +699,8 @@ bool GpuEngine::create_tex2d_srv_uav(
 }
 
 void GpuEngine::evict_vram_to_budget_locked(uint64_t incoming_bytes) {
-    while (m_vram_used_bytes + incoming_bytes > kDefaultMaxVramBytes) {
+    const uint64_t budget = gfxcore_vram_pool_bytes();
+    while (m_vram_used_bytes + incoming_bytes > budget) {
         size_t victim_idx = static_cast<size_t>(-1);
         uint64_t oldest_tick = (std::numeric_limits<uint64_t>::max)();
         for (size_t i = 0; i < m_scratch_pool.size(); ++i) {
@@ -937,8 +955,9 @@ bool GpuEngine::run_radiance_cascades_locked(
 
     m_last_rc_cascades = num_cascades;
 
-    ScopedTex rc_a = acquire_tex_locked(atlas_w, atlas_h, DXGI_FORMAT_R16G16B16A16_FLOAT);
-    ScopedTex rc_b = acquire_tex_locked(atlas_w, atlas_h, DXGI_FORMAT_R16G16B16A16_FLOAT);
+    const DXGI_FORMAT color_fmt = gfxcore_hdr_color_format();
+    ScopedTex rc_a = acquire_tex_locked(atlas_w, atlas_h, color_fmt);
+    ScopedTex rc_b = acquire_tex_locked(atlas_w, atlas_h, color_fmt);
     if (!rc_a || !rc_b) return false;
 
     PoolTexture* upper_tex = rc_b.get();
@@ -994,7 +1013,12 @@ bool GpuEngine::run_kawase_bloom_locked(
     ScopedTex* out_hal_outer) {
     if (!src_srv || !dst_uav) return false;
 
-    int levels = clamp_i(p.mip_levels, 2, 7);
+    const int qual = clamp_i(g_gfxcore_bloom_quality.load(std::memory_order_relaxed), 0, 2);
+    const int base_levels = clamp_i(p.mip_levels, 2, 7);
+    const int levels = (qual == 0) ? clamp_i(base_levels - 2, 2, 4)
+                     : (qual == 2) ? clamp_i(base_levels + 2, 5, 7)
+                                   : base_levels;
+    const DXGI_FORMAT color_fmt = gfxcore_hdr_color_format();
     std::vector<ScopedTex> down_mips;
     down_mips.reserve(static_cast<size_t>(levels));
 
@@ -1003,7 +1027,7 @@ bool GpuEngine::run_kawase_bloom_locked(
     for (int i = 0; i < levels; ++i) {
         mw = (std::max)(1u, mw >> 1u);
         mh = (std::max)(1u, mh >> 1u);
-        ScopedTex t = acquire_tex_locked(mw, mh, DXGI_FORMAT_R16G16B16A16_FLOAT);
+        ScopedTex t = acquire_tex_locked(mw, mh, color_fmt);
         if (!t) break;
         down_mips.push_back(std::move(t));
         if (mw <= 2u && mh <= 2u) break;
@@ -1036,7 +1060,7 @@ bool GpuEngine::run_kawase_bloom_locked(
 
     for (int i = static_cast<int>(down_mips.size()) - 2; i >= 0; --i) {
         PoolTexture* hi = down_mips[static_cast<size_t>(i)].get();
-        ScopedTex up_dst = acquire_tex_locked(hi->width, hi->height, DXGI_FORMAT_R16G16B16A16_FLOAT);
+        ScopedTex up_dst = acquire_tex_locked(hi->width, hi->height, color_fmt);
         if (!up_dst) return false;
 
         CBKawaseUp cb{};
@@ -1769,18 +1793,21 @@ bool GpuEngine::run_agx_spectral_locked(
         ensure_lut3d_uploaded_locked(p.lut_slot, &lut_srv, lut_size);
     }
 
-    // Build dedicated 4-mip highlight pyramid for Halation when bloom mips were not reused
+    // Build dedicated highlight pyramid for Halation when bloom mips were not reused
     ScopedTex local_hal_in, local_hal_out;
     const float hal_strength = clamp_f(p.halation, 0.0f, 4.0f);
     const float hal_thresh   = clamp_f(p.halation_threshold, 0.0f, 16.0f);
     const float hal_radius   = clamp_f(p.halation_radius, 0.25f, 4.0f);
     if (hal_strength > 1e-5f && (!hal_inner_srv || !hal_outer_srv)) {
+        const int qual = clamp_i(g_gfxcore_bloom_quality.load(std::memory_order_relaxed), 0, 2);
+        const int hal_mips = (qual == 0) ? 2 : ((qual == 2) ? 5 : 4);
+        const DXGI_FORMAT color_fmt = gfxcore_hdr_color_format();
         std::vector<ScopedTex> hmips;
         uint32_t mw = w, mh = h;
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < hal_mips; ++i) {
             mw = (std::max)(1u, mw >> 1u);
             mh = (std::max)(1u, mh >> 1u);
-            ScopedTex t = acquire_tex_locked(mw, mh, DXGI_FORMAT_R16G16B16A16_FLOAT);
+            ScopedTex t = acquire_tex_locked(mw, mh, color_fmt);
             if (!t) break;
             CBKawaseDown cbd{};
             cbd.dst_w      = mw;
@@ -1799,7 +1826,7 @@ bool GpuEngine::run_agx_spectral_locked(
         }
         if (!hmips.empty()) {
             size_t i_in  = (hmips.size() > 1u) ? 1u : 0u;
-            size_t i_out = (hmips.size() > 3u) ? 3u : (hmips.size() - 1u);
+            size_t i_out = (hmips.size() > 3u) ? (hmips.size() - 1u) : (hmips.size() - 1u);
             local_hal_in = std::move(hmips[i_in]);
             if (i_out != i_in && hmips[i_out]) {
                 local_hal_out = std::move(hmips[i_out]);
@@ -1811,7 +1838,8 @@ bool GpuEngine::run_agx_spectral_locked(
 
     ID3D11ShaderResourceView* hi_srv = hal_inner_srv ? hal_inner_srv : m_dummy_black_2d_srv.Get();
     ID3D11ShaderResourceView* ho_srv = hal_outer_srv ? hal_outer_srv : hi_srv;
-    ID3D11ShaderResourceView* stbn   = m_stbn_srv ? m_stbn_srv.Get() : m_dummy_lut3d_srv.Get();
+    const bool stbn_on = g_gfxcore_stbn_dither.load(std::memory_order_relaxed) && (m_stbn_srv != nullptr);
+    ID3D11ShaderResourceView* stbn   = stbn_on ? m_stbn_srv.Get() : m_dummy_lut3d_srv.Get();
 
     CBAgxSpectral cb{};
     cb.width            = w;
@@ -1829,7 +1857,7 @@ bool GpuEngine::run_agx_spectral_locked(
     cb.halation         = hal_strength;
     cb.halation_tail    = clamp_f(p.halation_tail, 0.0f, 2.0f);
     cb.frame_idx        = static_cast<uint32_t>(frame >= 0 ? frame : 0);
-    cb.has_stbn         = (m_stbn_srv != nullptr) ? 1u : 0u;
+    cb.has_stbn         = stbn_on ? 1u : 0u;
     cb.halation_tint[0] = clamp_f(p.halation_tint_r, 0.0f, 4.0f);
     cb.halation_tint[1] = clamp_f(p.halation_tint_g, 0.0f, 4.0f);
     cb.halation_tint[2] = clamp_f(p.halation_tint_b, 0.0f, 4.0f);
@@ -1885,7 +1913,67 @@ bool GpuEngine::gpu_history_has(uint64_t key_u64, int64_t target_frame_idx, uint
     return m_history_ring.has(key_u64, target_frame_idx, w, h);
 }
 
+bool GpuEngine::param_cache_store(uint64_t shader_hash, uint64_t input_hash,
+                                  const void* cb_data, size_t cb_size, ID3D11Texture2D* src_tex) {
+    if (!src_tex || shader_hash == 0ULL) return false;
+    ensure_bus_registered();
+    ComPtr<ID3D11Device> dev;
+    src_tex->GetDevice(dev.GetAddressOf());
+    if (!dev || FAILED(dev->GetDeviceRemovedReason())) return false;
+    ComPtr<ID3D11DeviceContext> ctx;
+    dev->GetImmediateContext(ctx.GetAddressOf());
+    if (!ctx) return false;
+
+    D3D11_TEXTURE2D_DESC desc{};
+    src_tex->GetDesc(&desc);
+    const ParamCacheKey key = ParamHashTextureCache::make_key(
+        shader_hash, desc.Width, desc.Height, desc.Format, input_hash, cb_data, cb_size);
+
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    D3D11StateGuard state_guard(ctx.Get());
+    if (m_pending_flush.exchange(false, std::memory_order_acq_rel)) {
+        state_guard.flush_vram_reclaim();
+    }
+    state_guard.unbind_hazards();
+    return m_param_cache.store(dev.Get(), ctx.Get(), key, cb_data, cb_size, src_tex);
+}
+
+bool GpuEngine::param_cache_fetch(uint64_t shader_hash, uint64_t input_hash,
+                                  const void* cb_data, size_t cb_size, ID3D11Texture2D* dst_tex) {
+    if (!dst_tex || shader_hash == 0ULL) return false;
+    ensure_bus_registered();
+    ComPtr<ID3D11Device> dev;
+    dst_tex->GetDevice(dev.GetAddressOf());
+    if (!dev || FAILED(dev->GetDeviceRemovedReason())) return false;
+    ComPtr<ID3D11DeviceContext> ctx;
+    dev->GetImmediateContext(ctx.GetAddressOf());
+    if (!ctx) return false;
+
+    D3D11_TEXTURE2D_DESC desc{};
+    dst_tex->GetDesc(&desc);
+    const ParamCacheKey key = ParamHashTextureCache::make_key(
+        shader_hash, desc.Width, desc.Height, desc.Format, input_hash, cb_data, cb_size);
+
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    D3D11StateGuard state_guard(ctx.Get());
+    state_guard.unbind_hazards();
+    return m_param_cache.lookup(dev.Get(), ctx.Get(), key, cb_data, cb_size, dst_tex);
+}
+
+ParamCacheStats GpuEngine::param_cache_stats() const noexcept {
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    return m_param_cache.stats();
+}
+
+uint64_t GpuEngine::clear_param_cache(bool reset_stats) {
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    const uint64_t freed = m_param_cache.purge(reset_stats);
+    if (freed > 0) m_pending_flush.store(true, std::memory_order_release);
+    return freed;
+}
+
 bool GpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const GpuCommand& cmd) {
+    if (!g_gfxcore_enabled.load(std::memory_order_relaxed)) return false;
     if (!obj_tex || cmd.op == GpuOp::None) return true;
     if (cmd.op == kOpHistoryPush) {
         const uint64_t key = static_cast<uint64_t>(cmd.fluid.sim_id);
@@ -1897,6 +1985,20 @@ bool GpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const GpuCo
         const uint64_t key = static_cast<uint64_t>(cmd.fluid.sim_id);
         const int64_t  fidx = (cmd.draw.owner >= 0) ? cmd.draw.owner : static_cast<int64_t>(frame);
         return gpu_history_fetch(key, fidx, obj_tex);
+    }
+    if (cmd.op == kOpParamCacheStore) {
+        const uint64_t sh = static_cast<uint64_t>(cmd.fluid.sim_id);
+        const uint64_t ih = static_cast<uint64_t>(cmd.draw.owner);
+        const void* cb = (cmd.shader && !cmd.shader->constants.empty()) ? cmd.shader->constants.data() : nullptr;
+        const size_t cb_sz = cmd.shader ? (cmd.shader->constants.size() * sizeof(float)) : 0u;
+        return param_cache_store(sh, ih, cb, cb_sz, obj_tex);
+    }
+    if (cmd.op == kOpParamCacheFetch) {
+        const uint64_t sh = static_cast<uint64_t>(cmd.fluid.sim_id);
+        const uint64_t ih = static_cast<uint64_t>(cmd.draw.owner);
+        const void* cb = (cmd.shader && !cmd.shader->constants.empty()) ? cmd.shader->constants.data() : nullptr;
+        const size_t cb_sz = cmd.shader ? (cmd.shader->constants.size() * sizeof(float)) : 0u;
+        return param_cache_fetch(sh, ih, cb, cb_sz, obj_tex);
     }
 
     ensure_bus_registered();
@@ -2040,7 +2142,7 @@ bool GpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const GpuCo
                         break;
                     case GpuOp::CinematicPost: {
                         if (node.cinematic.bloom.intensity > 1e-4f) {
-                            ScopedTex bloom_mid = acquire_tex_locked(desc.Width, desc.Height, DXGI_FORMAT_R16G16B16A16_FLOAT);
+                            ScopedTex bloom_mid = acquire_tex_locked(desc.Width, desc.Height, gfxcore_hdr_color_format());
                             ScopedTex hal_in, hal_out;
                             const bool reuse_bloom_hal =
                                 (std::abs(node.cinematic.post.halation_threshold - node.cinematic.bloom.threshold) < 0.02f) &&

@@ -1,29 +1,23 @@
 @ランダムフィルタ
---information:Aul2Box Stylize: ランダムラスター・色ずれ・Twitch抽動・ランダム帯・明滅拡大・カスタム閾値・ランダム単色化 v4.1
+--information:Aul2Box Stylize: ランダムラスター・色ずれ・Twitch抽動・明滅拡大・カスタム閾値・ランダム単色化・多段モザイク v4.2
 --label:Aul2Box\スタイル
 --filter
 --require:2003500
---select@rf_preset:プリセット=0,ランダムラスター=0,ランダム色ずれ=1,Twitch抽動=2,ランダム帯変形=3,ランダム明滅拡大=4,カスタム閾値=5,ランダム単色=6,多段モザイク=7,斜め周期ラスター=8
---track@rf_axis:波の角度,-360,360,0,0.1
---hide@rf_axis:rf_preset~=8
---track@rf_amp:波の振幅,0,1000,10,1
---hide@rf_amp:rf_preset~=8
---track@rf_len:波長,0,1000,100,1
---hide@rf_len:rf_preset~=8
---track@rf_period:波の周期,-10,10,1,0.01
---hide@rf_period:rf_preset~=8
+--select@rf_preset:プリセット=0,ランダムラスター=0,ランダム色ずれ=1,Twitch抽動=2,ランダム明滅拡大=4,カスタム閾値=5,ランダム単色=6,多段モザイク=7
 --track@rf_octaves:重ね数,1,10,3,1
 --hide@rf_octaves:rf_preset~=7
 --track@rf_block:基準ブロック幅,1,1000,32,1
 --hide@rf_block:rf_preset~=7
---track@rf_th1:閾値小,0,100,50,0.5
+--track@rf_th1:閾値小,0,100,50,0.1
+--hide@rf_th1:rf_preset==2
 --hide@rf_th1:rf_preset==6
 --hide@rf_th1:rf_preset>6
---track@rf_th2:閾値大,0,100,90,0.5
---hide@rf_th2:rf_preset==3
+--track@rf_th2:閾値大,0,100,90,0.1
+--hide@rf_th2:rf_preset==2
 --hide@rf_th2:rf_preset==6
 --hide@rf_th2:rf_preset>6
 --track@rf_intv:切替間隔,0,2,0,0.01
+--hide@rf_intv:rf_preset==2
 --hide@rf_intv:rf_preset==6
 --hide@rf_intv:rf_preset>6
 --track@rf_seed:シード,0,9999,1,1
@@ -37,11 +31,11 @@
 --hide@rf_w2:rf_preset>1
 --select@rf_dir:方向=0,横のみ=0,縦のみ=1,両ランダム=2
 --hide@rf_dir:rf_preset>1
---track@rf_ang:斜め角度,-180,180,0,0.5
+--track@rf_ang:斜め角度,-180,180,0,0.1
 --hide@rf_ang:rf_preset>1
 --group@grp_ras:ラスター,true
 --hide@grp_ras:rf_preset~=0
---track@rf_lh:ライン高,1,400,5,0.5
+--track@rf_lh:ライン高,1,400,5,0.1
 --hide@rf_lh:rf_preset~=0
 --track@rf_iro:色ずれ率,0,300,0,1
 --hide@rf_iro:rf_preset~=0
@@ -51,66 +45,35 @@
 --hide@rf_blur:rf_preset~=1
 --group@grp_tw:抽動設定,true
 --hide@grp_tw:rf_preset~=2
---select@rf_tw_mode:Twitch方式=0,AE Twitch (GPU)=0,旧Satsuki風=1
---hide@rf_tw_mode:rf_preset~=2
---track@rf_tw_str:強さ,0,200,30,1
+--track@rf_tw_str:強さ,0,200,60,1
 --hide@rf_tw_str:rf_preset~=2
---track@rf_tw_spd:バースト速度,1,30,8,0.1
+--track@rf_tw_spd:バースト速度,1,30,7,0.1
 --hide@rf_tw_spd:rf_preset~=2
---hide@rf_tw_spd:rf_tw_mode~=0
+--track@rf_tw_freq:発生頻度%,0,100,35,0.1
+--hide@rf_tw_freq:rf_preset~=2
 --track@rf_tw_slide:Slide振幅%,0,200,100,1
 --hide@rf_tw_slide:rf_preset~=2
---hide@rf_tw_slide:rf_tw_mode~=0
---track@rf_tw_scale:Scale拡大%,0,200,70,1
+--track@rf_tw_scale:Scale拡大%,0,200,80,1
 --hide@rf_tw_scale:rf_preset~=2
---hide@rf_tw_scale:rf_tw_mode~=0
 --track@rf_tw_light:Light閃光%,0,200,85,1
 --hide@rf_tw_light:rf_preset~=2
---hide@rf_tw_light:rf_tw_mode~=0
 --track@rf_tw_blur:Blur残像%,0,200,100,1
 --hide@rf_tw_blur:rf_preset~=2
---hide@rf_tw_blur:rf_tw_mode~=0
---track@rf_tw_vib:振動幅,0,200,50,1
---hide@rf_tw_vib:rf_preset~=2
---track@rf_tw_cyc:振動周期,1,100,10,0.5
---hide@rf_tw_cyc:rf_preset~=2
---track@rf_tw_mul:揺れ倍率,1,10,3,0.1
---hide@rf_tw_mul:rf_preset~=2
---check@rf_tw_host:標準振動を使う,0
---hide@rf_tw_host:rf_preset~=2
---track@rf_tw_glow:発光閾値,0,100,50,0.5
+--track@rf_tw_glow:発光閾値,0,100,50,0.1
 --hide@rf_tw_glow:rf_preset~=2
 --track@rf_tw_iro:抽動色ず,0,300,100,1
 --hide@rf_tw_iro:rf_preset~=2
+--check@rf_tw_wrap:枠内スライド固定,0
+--hide@rf_tw_wrap:rf_preset~=2
 --group@grp_col:色種設定,true
 --hide@grp_col:rf_preset>2
 --select@rf_itype:色種=0,赤緑=0,赤青=1,緑青=2,ランダム=3
 --hide@rf_itype:rf_preset>2
---group@grp_band:帯変形,true
---hide@grp_band:rf_preset~=3
---select@rf_bpat:帯種類=0,ブロック=0,ランダム=1,サイン波=2,格子段差=3,ブロック波=4
---hide@rf_bpat:rf_preset~=3
---track@rf_bstrip:帯幅,1,256,16,0.5
---hide@rf_bstrip:rf_preset~=3
---track@rf_bamp:帯振幅,0,400,28,0.5
---hide@rf_bamp:rf_preset~=3
---track@rf_bspd:帯速度,0,30,4,0.1
---hide@rf_bspd:rf_preset~=3
---track@rf_btaper:端保護,0,50,0,0.5
---hide@rf_btaper:rf_preset~=3
---select@rf_bedge:端処理=1,端延長=0,自動鏡=1,ループ=2,透明=3
---hide@rf_bedge:rf_preset~=3
---track@rf_bang:帯角度,-180,180,0,0.5
---hide@rf_bang:rf_preset~=3
---track@rf_brgb:帯色ずれ,0,24,0,0.1
---hide@rf_brgb:rf_preset~=3
---check@rf_banim:時間連動,1
---hide@rf_banim:rf_preset~=3
 --group@grp_flk:明滅拡大,true
 --hide@grp_flk:rf_preset~=4
 --select@rf_fmode:明滅種=0,点滅=0,明滅波=1,拡大爆震=2,透明度+拡大=3
 --hide@rf_fmode:rf_preset~=4
---track@rf_fmina:最小透明,0,100,0,0.5
+--track@rf_fmina:最小透明,0,100,0,0.1
 --hide@rf_fmina:rf_preset~=4
 --hide@rf_fmina:rf_fmode==2
 --track@rf_fz1:拡大小,50,400,120,1
@@ -121,7 +84,7 @@
 --hide@rf_fz2:rf_fmode<2
 --select@rf_fdist:確率分布=0,一様=0,バースト=1,正弦明滅=2
 --hide@rf_fdist:rf_preset~=4
---track@rf_fper:明滅周期,0.05,10,1.2,0.05
+--track@rf_fper:明滅周期,0.05,10,1.2,0.01
 --hide@rf_fper:rf_preset~=4
 --group@grp_cust:カスタム,true
 --hide@grp_cust:rf_preset~=5
@@ -208,19 +171,19 @@
 --string@rf_p1:項目1,範囲
 --hide@rf_p1:rf_preset~=5
 --hide@rf_p1:rf_filter~=0
---track@rf_v1:値1,-2000,2000,15,0.5
+--track@rf_v1:値1,-2000,2000,15,0.1
 --hide@rf_v1:rf_preset~=5
 --hide@rf_v1:rf_filter~=0
 --string@rf_p2:項目2,
 --hide@rf_p2:rf_preset~=5
 --hide@rf_p2:rf_filter~=0
---track@rf_v2:値2,-2000,2000,0,0.5
+--track@rf_v2:値2,-2000,2000,0,0.1
 --hide@rf_v2:rf_preset~=5
 --hide@rf_v2:rf_filter~=0
 --string@rf_p3:項目3,
 --hide@rf_p3:rf_preset~=5
 --hide@rf_p3:rf_filter~=0
---track@rf_v3:値3,-2000,2000,0,0.5
+--track@rf_v3:値3,-2000,2000,0,0.1
 --hide@rf_v3:rf_preset~=5
 --hide@rf_v3:rf_filter~=0
 --check@rf_scale_v:強弱連動,1
@@ -233,7 +196,7 @@
 --hide@rm_white:rf_preset~=6
 --track@rm_black:黒下限,0,255,0,1
 --hide@rm_black:rf_preset~=6
---track@rm_str:単色強さ,0,100,100,0.5
+--track@rm_str:単色強さ,0,100,100,0.1
 --hide@rm_str:rf_preset~=6
 --check@rm_keep_luma:輝度保持,1
 --hide@rm_keep_luma:rf_preset~=6
@@ -252,7 +215,7 @@
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -264,168 +227,23 @@
 --hide@ease_x2:ease_mode~=3
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
---[[pixelshader@ps_angled_raster:
-Texture2D src : register(t0);
-SamplerState smp : register(s0);
-cbuffer constant0 : register(b0) {float2 size; float2 axis; float amp; float wavelength; float phase;};
-float4 ps_angled_raster(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    float t = dot((uv-0.5)*size, float2(-axis.y,axis.x));
-    float2 p = pos.xy - axis * amp * sin(6.28318530718*t / max(wavelength,1.0) + phase);
-    if (any(p < 0.0) || any(p >= size)) return 0;
-    return src.SampleLevel(smp, p / size, 0);
-}
-]]
 --[[pixelshader@ps_octave_mosaic:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
 cbuffer constant0 : register(b0) {float2 size; float layers; float block;};
 float4 ps_octave_mosaic(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float4 sum = 0;
+    float wSum = 0;
     float gain = 0.5;
     [loop] for (int i = 0; i < int(layers); ++i) {
         float cell = max(1, floor(block * gain + 0.5));
         float2 lo = floor(uv * size / cell) * cell;
         float2 center = (lo + min(size, lo + cell)) * 0.5;
-        sum += src.SampleLevel(smp, center / size, 0) * gain;
+        sum += src.SampleLevel(smp, saturate(center / max(size, 1.0)), 0) * gain;
+        wSum += gain;
         gain *= 0.5;
     }
-    return sum;
-}
-]]
---[[pixelshader@npr_clean_raster:
-Texture2D src    : register(t0);
-SamplerState smp : register(s0);
-
-cbuffer constant0 : register(b0) {
-    float width;
-    float height;
-    float pattern;
-    float angleRad;
-    float stripPx;
-    float ampPx;
-    float phase;
-    float taperFrac;
-    float edgeMode;
-    float rgbSplitPx;
-    float seedVal;
-    float randMix;
-};
-
-float safe_f(float x, float lo, float hi) {
-    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
-}
-
-uint pcg_r(uint v) {
-    uint state = v * 747796405u + 2891336453u;
-    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-    return (word >> 22u) ^ word;
-}
-
-float hash1_r(int idx, uint salt, uint sd) {
-    uint u = (uint)(idx + 1048576);
-    uint h = pcg_r(u ^ pcg_r(salt + 0x9E3779B9u) ^ pcg_r(sd * 1664525u + 1013904223u));
-    return (float)(h & 0x00FFFFFFu) * (1.0f / 16777216.0f);
-}
-
-float smooth_noise_1d(float x, uint salt, uint sd) {
-    int i0 = (int)floor(x);
-    float f = frac(x);
-    float u = f * f * (3.0f - 2.0f * f);
-    float v0 = hash1_r(i0, salt, sd) * 2.0f - 1.0f;
-    float v1 = hash1_r(i0 + 1, salt, sd) * 2.0f - 1.0f;
-    return lerp(v0, v1, u);
-}
-
-float4 sample_edge_rr(float2 u, uint em) {
-    float2 su = saturate(u);
-    float mask = 1.0f;
-    if (em == 3u) {
-        mask = (u.x >= 0.0f && u.x <= 1.0f && u.y >= 0.0f && u.y <= 1.0f) ? 1.0f : 0.0f;
-        su = saturate(u);
-    } else if (em == 2u) {
-        su = frac(u);
-    } else if (em == 1u) {
-        su = saturate(1.0f - abs(frac(u * 0.5f) * 2.0f - 1.0f));
-    }
-    return src.SampleLevel(smp, su, 0.0f) * mask;
-}
-
-float4 npr_clean_raster(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    float W = max(width, 1.0f);
-    float H = max(height, 1.0f);
-    float2 invS = float2(1.0f / W, 1.0f / H);
-    float2 ctr = 0.5f * float2(W, H);
-    float2 p = pos.xy - ctr;
-
-    float ca = cos(angleRad);
-    float sa = sin(angleRad);
-    float2 axisAlong  = float2(ca, sa);
-    float2 axisAcross = float2(-sa, ca);
-    float coordAlong  = dot(p, axisAlong);
-    float coordAcross = dot(p, axisAcross);
-
-    float st = max(stripPx, 1.0f);
-    uint pat = (uint)clamp(round(pattern), 0.0f, 4.0f);
-    uint sd = (uint)max(seedVal, 0.0f);
-    uint stepT = (uint)max(floor(phase), 0.0f);
-    float disp = 0.0f;
-
-    if (pat == 0u) {
-        int band = (int)floor(coordAcross / st);
-        float r = hash1_r(band, 17u + stepT * 31u, sd) * 2.0f - 1.0f;
-        disp = r * ampPx;
-    } else if (pat == 1u) {
-        float x = coordAcross / st + phase * 0.5f;
-        float n = smooth_noise_1d(x, 43u, sd) * 0.72f + smooth_noise_1d(x * 2.17f + 7.3f, 97u, sd) * 0.28f;
-        disp = n * ampPx;
-    } else if (pat == 2u) {
-        disp = sin((coordAcross / st) * 6.2831853f + phase * 6.2831853f) * ampPx;
-    } else if (pat == 3u) {
-        int bandY = (int)floor(coordAcross / st);
-        int bandX = (int)floor(coordAlong / (st * 2.5f));
-        float r = hash1_r(bandY * 131 + bandX * 17, 59u + stepT * 37u, sd) * 2.0f - 1.0f;
-        disp = r * ampPx;
-    } else {
-        int band = (int)floor(coordAcross / st);
-        float by = ((float)band + 0.5f) * st;
-        float wLen = max(st * 12.0f, 16.0f);
-        float wv = sin((by / wLen + phase * 0.25f) * 6.2831853f);
-        float rj = hash1_r(band, 83u + stepT * 29u, sd) * 2.0f - 1.0f;
-        disp = lerp(wv, rj, saturate(randMix)) * ampPx;
-    }
-
-    if (taperFrac > 1e-4f) {
-        float halfSpan = 0.5f * (abs(axisAcross.x) * W + abs(axisAcross.y) * H);
-        float normPos = saturate((coordAcross + halfSpan) / max(2.0f * halfSpan, 1.0f));
-        float edgeMask = smoothstep(0.0f, taperFrac, normPos) * smoothstep(0.0f, taperFrac, 1.0f - normPos);
-        disp *= edgeMask;
-    }
-
-    uint em = (uint)clamp(round(edgeMode), 0.0f, 3.0f);
-    float2 baseUv = uv + (axisAlong * disp) * invS;
-
-    if (rgbSplitPx <= 0.01f) {
-        float4 c = sample_edge_rr(baseUv, em);
-        float a = safe_f(c.a, 0.0f, 1.0f);
-        return float4(safe_f(c.r, 0.0f, 65000.0f), safe_f(c.g, 0.0f, 65000.0f), safe_f(c.b, 0.0f, 65000.0f), a);
-    }
-
-    float2 caOff = axisAlong * rgbSplitPx * invS;
-    float4 cR = sample_edge_rr(baseUv + caOff, em);
-    float4 cG = sample_edge_rr(baseUv, em);
-    float4 cB = sample_edge_rr(baseUv - caOff, em);
-    float aR = safe_f(cR.a, 0.0f, 1.0f);
-    float aG = safe_f(cG.a, 0.0f, 1.0f);
-    float aB = safe_f(cB.a, 0.0f, 1.0f);
-    float outA = max(aG, max(aR, aB));
-    if (outA <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
-    float3 rgb = float3(
-        (aR > 1e-5f) ? (cR.r / aR) : 0.0f,
-        (aG > 1e-5f) ? (cG.g / aG) : 0.0f,
-        (aB > 1e-5f) ? (cB.b / aB) : 0.0f
-    );
-    float3 pre = clamp(rgb, 0.0f, 65000.0f) * outA;
-    return float4(safe_f(pre.r, 0.0f, 65000.0f), safe_f(pre.g, 0.0f, 65000.0f), safe_f(pre.b, 0.0f, 65000.0f), outA);
+    return sum / max(wSum, 1e-5);
 }
 ]]
 --[[computeshader@aul2_random_raster:
@@ -502,6 +320,10 @@ cbuffer constant0 : register(b0) {
     float phasePx;
     float frameVal;
     float seedVal;
+    float edgeClamp;
+    float pad0;
+    float pad1;
+    float pad2;
 };
 
 float rr_san(float x, float lo, float hi) {
@@ -515,8 +337,8 @@ float rr_h01(uint a, uint b, uint s) {
     return (float)(v & 0x00FFFFFFu) * (1.0f / 16777216.0f);
 }
 
-float4 rr_sample_safe(float2 uv) {
-    float inB = (uv.x >= 0.0f && uv.x <= 1.0f && uv.y >= 0.0f && uv.y <= 1.0f) ? 1.0f : 0.0f;
+float4 rr_sample_safe(float2 uv, float clampOn) {
+    float inB = (clampOn > 0.5f) ? 1.0f : ((uv.x >= 0.0f && uv.x <= 1.0f && uv.y >= 0.0f && uv.y <= 1.0f) ? 1.0f : 0.0f);
     float4 c = src.SampleLevel(smp, saturate(uv), 0.0f) * inB;
     float a = rr_san(c.a, 0.0f, 1.0f);
     return float4(rr_san(c.r, 0.0f, 65000.0f), rr_san(c.g, 0.0f, 65000.0f), rr_san(c.b, 0.0f, 65000.0f), a);
@@ -552,21 +374,21 @@ float4 ps_sty_random_raster(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV
     float4 baseCol = float4(0.0f, 0.0f, 0.0f, 0.0f);
     if (m == 1 && blurPx > 0.5f) {
         float2 bStep = dirV * (blurPx * 0.25f) * invSize;
-        baseCol += rr_sample_safe(baseUv - bStep * 2.0f) * 0.12f;
-        baseCol += rr_sample_safe(baseUv - bStep)        * 0.22f;
-        baseCol += rr_sample_safe(baseUv)                * 0.32f;
-        baseCol += rr_sample_safe(baseUv + bStep)        * 0.22f;
-        baseCol += rr_sample_safe(baseUv + bStep * 2.0f) * 0.12f;
+        baseCol += rr_sample_safe(baseUv - bStep * 2.0f, edgeClamp) * 0.12f;
+        baseCol += rr_sample_safe(baseUv - bStep, edgeClamp)        * 0.22f;
+        baseCol += rr_sample_safe(baseUv, edgeClamp)                * 0.32f;
+        baseCol += rr_sample_safe(baseUv + bStep, edgeClamp)        * 0.22f;
+        baseCol += rr_sample_safe(baseUv + bStep * 2.0f, edgeClamp) * 0.12f;
     } else {
-        baseCol = rr_sample_safe(baseUv);
+        baseCol = rr_sample_safe(baseUv, edgeClamp);
     }
 
     if (chromaPx <= 0.1f) return baseCol;
 
     float2 cOff = dirV * chromaPx * invSize;
     int ct = clamp((int)floor(chromaType + 0.5f), 0, 2);
-    float4 cPos = rr_sample_safe(baseUv + cOff);
-    float4 cNeg = rr_sample_safe(baseUv - cOff);
+    float4 cPos = rr_sample_safe(baseUv + cOff, edgeClamp);
+    float4 cNeg = rr_sample_safe(baseUv - cOff, edgeClamp);
     float a0 = baseCol.a, aP = cPos.a, aN = cNeg.a;
     float outA = max(a0, max(aP, aN));
     if (outA <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -607,8 +429,7 @@ float4 ps_sty_rf_flt(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     float zm = max(zoomMul, 0.01f);
     float am = saturate(alphaMul);
     float2 suv = (uv - 0.5f - float2(offsetU,offsetV)) / zm + 0.5f;
-    float inB = (suv.x >= 0.0f && suv.x <= 1.0f && suv.y >= 0.0f && suv.y <= 1.0f) ? 1.0f : 0.0f;
-    float4 c = src.SampleLevel(smp, saturate(suv), 0.0f) * inB;
+    float4 c = src.SampleLevel(smp, saturate(suv), 0.0f);
     float a = rf_flt_san(c.a, 0.0f, 1.0f) * am;
     if (a <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
     float3 pre = clamp(c.rgb * am, 0.0f, 65000.0f);
@@ -667,6 +488,249 @@ float4 ps_sty_rand_mono(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
     float3 outRgb = lerp(workRgb, saturate(tinted), saturate(strength));
     float3 pre = clamp(outRgb, 0.0f, 65000.0f) * oa;
     return float4(rm_san(pre.r, 0.0f, 65000.0f), rm_san(pre.g, 0.0f, 65000.0f), rm_san(pre.b, 0.0f, 65000.0f), oa);
+}
+]]
+--[[pixelshader@ps_sty_twitch:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float slideX;
+    float slideY;
+    float zoomAmt;
+    float rgbSplit;
+    float blurPx;
+    float flashAmt;
+    float colR;
+    float colG;
+    float colB;
+    float seedVal;
+    float rotRad;
+    float radialBlur;
+    float caAngle;
+    float colorMode;
+    float edgeMode;
+    float bloomThresh;
+    float tearAmt;
+    float hueKick;
+    float defocusPx;
+    float bloomRadius;
+    float colorSat;
+    float padTw;
+};
+
+float tw_safe(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float tw_ign(float2 p) {
+    return frac(52.9829189f * frac(dot(p, float2(0.06711056f, 0.00583715f))));
+}
+
+float tw_hash1(float x, float sd) {
+    return frac(sin(x * 127.1f + sd * 311.7f) * 43758.5453f);
+}
+
+float3 tw_rot_hue(float3 c, float ang) {
+    float cs = cos(ang);
+    float sn = sin(ang);
+    float3 k = float3(0.57735027f, 0.57735027f, 0.57735027f);
+    return max(c * cs + cross(k, c) * sn + k * dot(k, c) * (1.0f - cs), 0.0f);
+}
+
+float4 tw_sample(float2 uv, float eMode) {
+    float2 m = (eMode > 0.5f) ? saturate(uv) : saturate(1.0f - abs(frac(uv * 0.5f) * 2.0f - 1.0f));
+    float4 s = src.SampleLevel(smp, m, 0.0f);
+    float a = ((asuint(s.a) & 0x7F800000u) != 0x7F800000u) ? saturate(s.a) : 0.0f;
+    float3 rgb = (a > 1e-5f) ? clamp(s.rgb / a, 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    return float4(rgb * a, a);
+}
+
+float4 ps_sty_twitch(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float W = max(tw_safe(width, 1.0f, 8192.0f), 1.0f);
+    float H = max(tw_safe(height, 1.0f, 8192.0f), 1.0f);
+    float2 invSize = float2(1.0f / W, 1.0f / H);
+    float sx = tw_safe(slideX, -4000.0f, 4000.0f);
+    float sy = tw_safe(slideY, -4000.0f, 4000.0f);
+    float zm = max(tw_safe(zoomAmt, 0.25f, 4.0f), 0.25f);
+    float split = tw_safe(rgbSplit, 0.0f, 160.0f);
+    float bpx = tw_safe(blurPx, 0.0f, 160.0f);
+    float fl = tw_safe(flashAmt, -2.5f, 3.0f);
+    float rot = tw_safe(rotRad, -1.57f, 1.57f);
+    float rBlur = tw_safe(radialBlur, 0.0f, 0.35f);
+    float caA = tw_safe(caAngle, -6.2831853f, 6.2831853f);
+    float cMode = tw_safe(colorMode, 0.0f, 2.0f);
+    float eMode = tw_safe(edgeMode, 0.0f, 1.0f);
+    float bTh = tw_safe(bloomThresh, 0.0f, 1.0f);
+    float tear = tw_safe(tearAmt, 0.0f, 160.0f);
+    float hKick = tw_safe(hueKick, -3.14159f, 3.14159f);
+    float dfPx = tw_safe(defocusPx, 0.0f, 120.0f);
+    float blmR = tw_safe(bloomRadius, 0.0f, 120.0f);
+    float cSat = tw_safe(colorSat, 0.0f, 2.0f);
+    float3 tintCol = float3(tw_safe(colR, 0.0f, 2.0f), tw_safe(colG, 0.0f, 2.0f), tw_safe(colB, 0.0f, 2.0f));
+
+    // Aspect-correct Dutch tilt + punchy zoom around center + seamless mirror-wrapped Slide
+    float aspect = W / H;
+    float2 rel = uv - 0.5f;
+    float2 relA = float2(rel.x * aspect, rel.y);
+    float cr = cos(rot);
+    float sr = sin(rot);
+    float2 rotRel = float2(relA.x * cr - relA.y * sr, relA.x * sr + relA.y * cr);
+    float2 baseUv = float2(rotRel.x / aspect, rotRel.y) / zm + 0.5f + float2(sx, sy) * invSize;
+
+    // Crisp horizontal scan-slice micro-offset ONLY on strong burst peaks
+    if (tear > 0.25f) {
+        float band = floor(uv.y * 22.0f + frac(seedVal * 0.713f) * 9.0f);
+        float br = tw_hash1(band, seedVal);
+        if (br > 0.76f) {
+            float dirSign = (tw_hash1(band + 19.0f, seedVal) > 0.5f) ? 1.0f : -1.0f;
+            float mag = ((br - 0.76f) / 0.24f) * tear * dirSign;
+            baseUv.x += mag * invSize.x;
+        }
+    }
+
+    // Motion blur along Slide velocity vector + radial zoom blur + 2D Vogel-disk defocus blur
+    float2 dir = float2(sx, sy);
+    float dLen = sqrt(max(dot(dir, dir), 0.0f));
+    float2 bDir = (dLen > 1e-4f) ? (dir / dLen) : float2(cos(caA), sin(caA));
+    float2 dirVec = bDir * (bpx * 0.5f * invSize);
+    float2 radVec = (baseUv - 0.5f) * rBlur;
+
+    // Bold symmetric tri-channel RGB chromatic separation matching AE Twitch Color/RGB split
+    float2 caDir = float2(cos(caA), sin(caA));
+    float2 caPerp = float2(-caDir.y, caDir.x);
+    float2 caBase = caDir * (split * invSize);
+    float2 caRad = (baseUv - 0.5f) * (split * 0.0012f);
+    float2 caOffR = float2(0.0f, 0.0f);
+    float2 caOffG = float2(0.0f, 0.0f);
+    float2 caOffB = float2(0.0f, 0.0f);
+    if (cMode < 0.5f) {
+        caOffR = caBase + caRad;
+        caOffG = -caBase * 0.35f + caPerp * (split * 0.16f * invSize);
+        caOffB = -caBase - caRad;
+    } else if (cMode < 1.5f) {
+        caOffR = caBase + caRad;
+        caOffG = float2(0.0f, 0.0f);
+        caOffB = -caBase - caRad;
+    } else {
+        caOffR = caBase * 0.65f + caPerp * (split * 0.22f * invSize) + caRad;
+        caOffG = -caBase;
+        caOffB = caBase - caRad;
+    }
+
+    float4 accR = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float4 accG = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float4 accB = float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    if (bpx > 0.1f || rBlur > 1e-4f || dfPx > 0.20f) {
+        // 16-tap IGN-jittered combined 2D Vogel-disk Defocus + Directional Slide + Radial Zoom blur
+        float jitter = tw_ign(pos.xy + float2(frac(seedVal * 0.137f) * 37.0f, frac(seedVal * 0.293f) * 53.0f));
+        float angOff = jitter * 6.2831853f;
+        float wSum = 0.0f;
+        [loop]
+        for (uint i = 0u; i < 16u; ++i) {
+            float fi = ((float)i + 0.5f) / 16.0f;
+            float u = (((float)i + jitter) / 16.0f) * 2.0f - 1.0f;
+            float wt = (dfPx > 0.20f && bpx <= 0.1f) ? (1.0f - 0.35f * fi) : exp(-u * u * 1.25f);
+            float2 diskOff = float2(0.0f, 0.0f);
+            if (dfPx > 0.20f) {
+                float r2d = sqrt(fi) * dfPx;
+                float a2d = (float)i * 2.39996323f + angOff;
+                diskOff = float2(cos(a2d), sin(a2d)) * (r2d * invSize);
+            }
+            float2 sampleUv = baseUv + dirVec * u + radVec * u + diskOff;
+            if (split > 0.05f) {
+                accR += tw_sample(sampleUv + caOffR, eMode) * wt;
+                accG += tw_sample(sampleUv + caOffG, eMode) * wt;
+                accB += tw_sample(sampleUv + caOffB, eMode) * wt;
+            } else {
+                float4 s = tw_sample(sampleUv, eMode) * wt;
+                accR += s;
+                accG += s;
+                accB += s;
+            }
+            wSum += wt;
+        }
+        float invW = 1.0f / max(wSum, 1e-5f);
+        accR *= invW;
+        accG *= invW;
+        accB *= invW;
+    } else if (split > 0.05f) {
+        accR = tw_sample(baseUv + caOffR, eMode);
+        accG = tw_sample(baseUv + caOffG, eMode);
+        accB = tw_sample(baseUv + caOffB, eMode);
+    } else {
+        float4 s = tw_sample(baseUv, eMode);
+        accR = s;
+        accG = s;
+        accB = s;
+    }
+
+    float outA = saturate(max(accG.a, max(accR.a, accB.a)));
+    if (outA <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 rgb = float3(
+        (accR.a > 1e-5f) ? (accR.r / accR.a) : 0.0f,
+        (accG.a > 1e-5f) ? (accG.g / accG.a) : 0.0f,
+        (accB.a > 1e-5f) ? (accB.b / accB.a) : 0.0f
+    );
+    rgb = max(rgb, 0.0f);
+
+    // Authentic AE Twitch Color operator: vivid hue rotation + saturation boost + subtle tint flash
+    if (abs(hKick) > 1e-3f || cSat > 1e-3f) {
+        if (abs(hKick) > 1e-3f) {
+            rgb = tw_rot_hue(rgb, hKick);
+        }
+        float lumaK = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+        float satBoost = 1.0f + saturate(cSat * 0.5f + abs(hKick) * 0.65f) * 0.45f;
+        rgb = max(lerp(float3(lumaK, lumaK, lumaK), rgb, satBoost), 0.0f);
+    }
+
+    // Authentic AE Twitch Light operator: spatial highlight bloom halo + punchy exposure strobe / dark dip
+    if (fl > 1e-4f) {
+        float3 lin = pow(max(min(rgb, 64.0f), 0.0f), 2.2f);
+        float3 bloomAcc = float3(0.0f, 0.0f, 0.0f);
+        if (blmR > 0.5f) {
+            float bj = tw_ign(pos.xy + float2(19.3f, 71.7f) + seedVal) * 6.2831853f;
+            float bSum = 0.0f;
+            [unroll]
+            for (uint bi = 0u; bi < 8u; ++bi) {
+                float bfi = ((float)bi + 0.5f) / 8.0f;
+                float brd = sqrt(bfi) * blmR;
+                float bang = (float)bi * 2.39996323f + bj;
+                float2 buv = baseUv + float2(cos(bang), sin(bang)) * (brd * invSize);
+                float4 bs = tw_sample(buv, eMode);
+                float3 bc = (bs.a > 1e-5f) ? max(bs.rgb / bs.a, 0.0f) : float3(0.0f, 0.0f, 0.0f);
+                float3 blin = pow(min(bc, 64.0f), 2.2f);
+                float blum = dot(blin, float3(0.2126f, 0.7152f, 0.0722f));
+                float bMask = smoothstep(bTh * 0.45f, min(1.0f, bTh * 0.85f + 0.25f), blum);
+                float bw = 1.0f - 0.45f * bfi;
+                bloomAcc += blin * bMask * bw;
+                bSum += bw;
+            }
+            bloomAcc /= max(bSum, 1e-5f);
+        }
+        float lum = dot(lin, float3(0.2126f, 0.7152f, 0.0722f));
+        float hiMask = smoothstep(bTh * 0.45f, min(1.0f, bTh * 0.85f + 0.25f), lum);
+        float expGain = exp2(fl * 1.25f);
+        float3 flashTint = lerp(float3(1.0f, 1.0f, 1.0f), max(tintCol, 0.0f), 0.30f);
+        lin = lin * lerp(1.0f, expGain, 0.65f + 0.35f * hiMask)
+            + bloomAcc * flashTint * (fl * 1.65f)
+            + flashTint * (fl * 0.22f * hiMask);
+        // High-headroom soft highlight rolloff so AE Light flashes glow vividly without flattening to grey
+        float3 knee = float3(1.15f, 1.15f, 1.15f);
+        float3 over = max(lin - knee, 0.0f);
+        lin = min(lin, knee) + (over / (1.0f + over * 0.55f)) * 1.35f;
+        rgb = pow(max(lin, 0.0f), 1.0f / 2.2f);
+    } else if (fl < -1e-4f) {
+        float3 lin = pow(max(min(rgb, 64.0f), 0.0f), 2.2f);
+        lin *= exp2(fl * 1.55f);
+        rgb = pow(max(lin, 0.0f), 1.0f / 2.2f);
+    }
+
+    rgb = clamp(rgb, 0.0f, 65000.0f);
+    return float4(rgb * outA, outA);
 }
 ]]
 
@@ -738,22 +802,13 @@ end
 local w, h = obj.w, obj.h
 if not (raw_type(w) == "number" and raw_type(h) == "number" and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
-local preset   = safe_int(rf_preset, 0, 8, 0)
-if preset == 8 then
-    if rf_amp == 0 then return end
-    local a = -math_rad(rf_axis)
-    local phase = rf_period ~= 0 and TWO_PI * (motion_time/rf_period % 1) or 0
-    if not obj.getinfo("filter") and w+rf_amp*2<=8192 and h+rf_amp*2<=8192 then
-        obj.effect("領域拡張","上",rf_amp,"下",rf_amp,"左",rf_amp,"右",rf_amp)
-        w,h = obj.getpixel()
-    end
-    _ablast(obj,"ps_angled_raster","object","object",{w,h,math_cos(a),math_sin(a),rf_amp,rf_len,phase},"copy","clamp")
-    return
-end
+local preset   = safe_int(rf_preset, 0, 7, 0)
+local filter_info = raw_type(obj.getinfo) == "function" and obj.getinfo("filter")
+local is_flt   = filter_info == true or filter_info == 1
 if preset == 7 then
     local octaves,block = safe_int(rf_octaves,1,10,3),safe_int(rf_block,1,1000,32)
-    -- Average tiles from the original at every octave. Never reuse a caller's tempbuffer.
-    if obj.getoption and obj.getoption("drawtarget") == "framebuffer" and w<=8192 and h<=8192
+    -- Average tiles from the original at every octave. Never reuse a caller's tempbuffer or run tempbuffer path on Filter Objects.
+    if (not is_flt) and obj.getoption and obj.getoption("drawtarget") == "framebuffer" and w<=8192 and h<=8192
         and obj.effect and obj.copybuffer and obj.draw and obj.setoption and obj.clearbuffer then
         local src = "cache:aul2_rf_mosaic"
         local blend,state = obj.getoption("blend") or "none",obj.getoption("draw_state")
@@ -787,8 +842,6 @@ local sd       = safe_int(rf_seed, 0, 9999, 1)
 local frm      = math_floor(safe_num(motion_frame, 0.0, 1e7, 0.0))
 local cur_t    = safe_num(motion_time, 0.0, 1e6, 0.0)
 local step_key = (intv > 1e-4) and math_floor(cur_t / intv) or frm
-local filter_info = raw_type(obj.getinfo) == "function" and obj.getinfo("filter")
-local is_flt   = filter_info == true or filter_info == 1
 local has_fx   = (raw_type(obj.effect) == "function")
 local has_ps   = (raw_type(obj.pixelshader) == "function")
 
@@ -796,7 +849,8 @@ local itype = safe_int(rf_itype, 0, 3, 0)
 local ct = (itype == 3) and (rf_rand_int(0, 299, -107, step_key, sd) % 3) or (itype % 3)
 
 if preset == 0 or preset == 1 then
-    -- Preset 0: Authentic Satsuki Random Raster | Preset 1: Authentic Satsuki Random ColorShift
+    -- Preset 0: Random Raster | Preset 1: Random ColorShift
+    -- On Filter Objects (is_flt), route STRICTLY through clamp-addressed GPU ps_sty_random_raster (no 領域拡張 / host ラスター blackouts).
     local w1    = safe_num(rf_w1, 0.0, 1000.0, 50.0)
     local w2    = safe_num(rf_w2, 0.0, 1000.0, 500.0)
     local dmode = safe_int(rf_dir, 0, 2, 0)
@@ -815,7 +869,7 @@ if preset == 0 or preset == 1 then
     if preset == 0 then
         local lh    = safe_num(rf_lh, 1.0, 400.0, 5.0)
         local iro_r = safe_num(rf_iro, 0.0, 300.0, 0.0) * 0.01
-        if math_abs(ang_d) < 0.05 and has_fx then
+        if (not is_flt) and math_abs(ang_d) < 0.05 and has_fx then
             local dir = 0
             if dmode == 1 then
                 dir = 1
@@ -851,7 +905,7 @@ if preset == 0 or preset == 1 then
         local phase_px = rf_rand_int(0, 628, -108, step_key, sd) * 0.01
         _ablast(obj,"ps_sty_random_raster", "object", "object", {
             w, h, 0.0, amp_px, lh, dir_rad, chroma_px, ct,
-            0.0, phase_px, step_key, sd
+            0.0, phase_px, step_key, sd, is_flt and 1.0 or 0.0, 0.0, 0.0, 0.0
         }, "copy", "clamp")
     else
         local blur_r = safe_num(rf_blur, 0.0, 200.0, 0.0) * 0.01
@@ -863,7 +917,7 @@ if preset == 0 or preset == 1 then
         else
             cdir = rf_rand_int(0, 360, -106, step_key, sd) + ang_d
         end
-        if has_fx then
+        if (not is_flt) and has_fx then
             local blur_w = amp_px * blur_r
             if blur_w > 0.05 then
                 pcall(obj.effect, "方向ブラー", "範囲", blur_w, "角度", cdir)
@@ -873,160 +927,180 @@ if preset == 0 or preset == 1 then
         end
         if has_ps then
             _ablast(obj,"ps_sty_random_raster", "object", "object", {
-                w, h, 1.0, amp_px, 5.0, cdir * DEG2RAD, amp_px, ct,
-                amp_px * blur_r, 0.0, step_key, sd
+                w, h, 1.0, amp_px, 5.0, (cdir - 90.0) * DEG2RAD, amp_px, ct,
+                amp_px * blur_r, 0.0, step_key, sd, is_flt and 1.0 or 0.0, 0.0, 0.0, 0.0
             }, "copy", "clamp")
         end
     end
 elseif preset == 2 then
-    -- Preset 2: Authentic Satsuki Twitch (dual counter-phase 振動 + threshold 放射ブラー/発光/色ずれ/zoom)
-    local tw_str  = safe_num(rf_tw_str, 0.0, 200.0, 30.0)
-    local tw_vib  = safe_num(rf_tw_vib, 0.0, 200.0, 50.0)
-    local tw_cyc  = safe_num(rf_tw_cyc, 1.0, 100.0, 10.0)
-    local tw_mul  = safe_num(rf_tw_mul, 1.0, 10.0, 3.0)
-    local tw_glow = safe_num(rf_tw_glow, 0.0, 100.0, 50.0)
-    local tw_iro  = safe_num(rf_tw_iro, 0.0, 300.0, 100.0)
-    local du,dv,z_scale=0,0,1
-    if tw_vib > 0.05 then
-        if rf_tw_host==1 or rf_tw_host==true or (is_flt and not has_ps) then
-            -- The host's layer-specific random sequence is not available to Lua.
-            if has_fx then
-                local function vibrate(amplitude,period)
-                    pcall(obj.effect,"振動","X",amplitude,"Y",amplitude,"Z",amplitude,"周期",period,
-                        "ランダムに強さを変える",1,"複雑に振動",1)
-                end
-                vibrate(tw_vib,tw_cyc)
-                vibrate(-tw_mul*tw_vib,tw_mul*tw_cyc)
-            end
-        else
-            -- Two opposing oscillations, evaluated at absolute frame time.
-            -- Smoothly interpolate seeded samples to avoid discontinuous amplitude jumps.
-            local key = sd + safe_int(obj.layer,0,100000,0)*113 + safe_int(obj.index,0,100000,0)*79
-            local function wave(t,axis)
-                local k=math_floor(t)
-                local f=t-k
-                f=f*f*(3-2*f)
-                local a,b=h01_rf(k,axis,key),h01_rf(k+1,axis,key)
-                return 2*(a+(b-a)*f)-1
-            end
-            local function shake(axis)
-                local x=frm*2/tw_cyc
-                local y=x/tw_mul
-                local first=wave(x,axis)*.75+wave(x*2,axis+13)*.25
-                local second=wave(y,axis)*.75+wave(y*2,axis+13)*.25
-                return tw_vib*(first-tw_mul*second)
-            end
-            local dx,dy,dz=shake(1),shake(2),shake(3)
-            if is_flt then
-                -- A filter has no 3D transform. Fold the displacement and
-                -- perspective scale into the existing final zoom pass.
-                local focal=math_max(w,h)*1.2071067812
-                z_scale=math_max(.25,math_min(4,focal/math_max(focal*.25,focal+dz)))
-                du,dv=dx*z_scale/w,dy*z_scale/h
+    -- Preset 2: Authentic Video Copilot AE Twitch (calibrated Wiggle/Slide, Scale, 2D Defocus+Motion Blur, Spatial Bloom Light, Color/RGB Split)
+    local tw_str = safe_num(rf_tw_str, 0.0, 200.0, 60.0)
+    local br     = safe_num(rf_tw_spd, 1.0, 30.0, 7.0)
+    local freq01 = safe_num(rf_tw_freq, 0.0, 100.0, 35.0) * 0.01
+    local w_sl   = safe_num(rf_tw_slide, 0.0, 200.0, 100.0) * 0.01
+    local w_sc   = safe_num(rf_tw_scale, 0.0, 200.0, 80.0) * 0.01
+    local w_lt   = safe_num(rf_tw_light, 0.0, 200.0, 85.0) * 0.01
+    local w_bl   = safe_num(rf_tw_blur, 0.0, 200.0, 100.0) * 0.01
+    local bth    = safe_num(rf_tw_glow, 0.0, 100.0, 50.0) * 0.01
+    local w_cl   = safe_num(rf_tw_iro, 0.0, 300.0, 100.0) * 0.01
+    if not has_ps or tw_str <= 0.05 or freq01 <= 1e-4 then return end
+
+    -- Calibrate Amount=50..60 to genuine AE Twitch default punch, resolution-scaled against 720p baseline
+    local amp = tw_str * 0.02
+    local res_sc = math_max(0.5, math_min(2.5, math_min(w, h) / 720.0))
+
+    -- Smooth C1 cosine-interpolated deterministic value-noise (AE wiggle basis)
+    local function tw_vnoise(t_v, salt)
+        local k = math_floor(t_v)
+        local f = t_v - k
+        local u = 0.5 - 0.5 * math_cos(f * math_pi)
+        local v0 = h01_rf(k, salt, sd) * 2.0 - 1.0
+        local v1 = h01_rf(k + 1, salt, sd) * 2.0 - 1.0
+        return v0 + (v1 - v0) * u
+    end
+
+    -- AE Twitch per-operator snappy wave envelope (peaks with rapid attack/decay governed by freq01)
+    local function tw_op_env(t_v, salt, th_bias)
+        local raw = 0.5 + 0.5 * tw_vnoise(t_v, salt)
+        local cut = math_min(0.92, math_max(0.08, (1.0 - freq01) * (th_bias or 0.88)))
+        if raw <= cut then return 0.0 end
+        local e = (raw - cut) / math_max(1.0 - cut, 0.08)
+        return e * e * (3.0 - 2.0 * e)
+    end
+
+    -- A) Continuous multi-octave Slide & Scale wiggle bed (always alive, punchy AE wiggle)
+    local mod_t = cur_t * math_max(1.0, br * 0.42)
+    local m_val = 0.5 + 0.5 * tw_vnoise(mod_t, 353)
+    local m_sm  = m_val * m_val * (3.0 - 2.0 * m_val)
+    local wig_env = 0.0
+    if w_sl > 1e-4 or w_sc > 1e-4 then
+        wig_env = (0.40 + 0.60 * m_sm) * (0.55 + 0.45 * freq01)
+    end
+
+    local wx, wy, w_rot, w_zm = 0.0, 0.0, 0.0, 1.0
+    local v_mag = 0.0
+    if wig_env > 0.01 then
+        local wt1 = cur_t * br * 1.05
+        local wt2 = cur_t * br * 2.65
+        local n_x   = tw_vnoise(wt1, 307) * 0.65 + tw_vnoise(wt2, 311) * 0.35
+        local n_y   = tw_vnoise(wt1, 313) * 0.65 + tw_vnoise(wt2, 317) * 0.35
+        local n_rot = tw_vnoise(wt1, 331) * 0.65 + tw_vnoise(wt2, 337) * 0.35
+        local n_zm  = tw_vnoise(wt1 * 0.90, 347) * 0.65 + tw_vnoise(wt2 * 0.90, 349) * 0.35
+        local wig_px = 58.0 * res_sc * amp * wig_env * w_sl
+        wx = n_x * wig_px
+        wy = n_y * wig_px
+        w_rot = n_rot * (1.8 * DEG2RAD) * amp * wig_env * w_sl
+        w_zm = 1.0 + (0.5 + 0.5 * n_zm) * 0.14 * amp * wig_env * w_sc
+        -- Instantaneous slide velocity for directional motion blur
+        local dt_w = 0.025
+        local nx_p = tw_vnoise((cur_t - dt_w) * br * 1.05, 307) * 0.65 + tw_vnoise((cur_t - dt_w) * br * 2.65, 311) * 0.35
+        local ny_p = tw_vnoise((cur_t - dt_w) * br * 1.05, 313) * 0.65 + tw_vnoise((cur_t - dt_w) * br * 2.65, 317) * 0.35
+        v_mag = math.sqrt((n_x - nx_p) * (n_x - nx_p) + (n_y - ny_p) * (n_y - ny_p)) * wig_px
+    end
+
+    -- B) Master Twitch Burst Impulses + Independent Per-Operator Waves (Blur / Light / Color)
+    local slot_pos = cur_t * br
+    local slot = math_floor(slot_pos)
+    local frac = slot_pos - slot
+    local rg = h01_rf(slot, 257, sd)
+    local th = 1.0 - freq01
+    local pulse = 0.0
+    local mag = 0.0
+    if rg >= th then
+        local s0 = math_min(1.0, math_max(0.0, frac / 0.07))
+        local att = s0 * s0 * (3.0 - 2.0 * s0)
+        mag = (rg - th) / math_max(1.0 - th, 0.05)
+        pulse = (att * math.exp(-frac * 4.2) * 1.55) * (0.50 + 0.50 * mag)
+    end
+
+    -- Independent AE Twitch operator envelopes (so Blur, Light, and Color can fire even when Slide=0!)
+    local op_blur_env  = tw_op_env(cur_t * br * 0.88 + 1.7, 401, 1.02)
+    local op_light_env = tw_op_env(cur_t * br * 1.08 + 3.1, 419, 1.05)
+    local op_color_env = tw_op_env(cur_t * br * 0.96 + 5.3, 433, 1.02)
+
+    local b_sx, b_sy, b_rot, b_zm_add, tear_px = 0.0, 0.0, 0.0, 0.0, 0.0
+    local fl_amt, b_rgb, hue_k, col_sat = 0.0, 0.0, 0.0, 0.0
+    local dir_blur_px, defocus_px, bloom_rad = 0.0, 0.0, 0.0
+    local da = h01_rf(slot, 223, sd) * TWO_PI
+    local cmode = (itype == 3) and (math_floor(h01_rf(slot, 269, sd) * 3.0) % 3) or (itype % 3)
+
+    -- 1) Slide & Scale burst kicks
+    if pulse > 0.015 then
+        local sl_px = (75.0 + 135.0 * h01_rf(slot, 227, sd)) * res_sc * amp * pulse * w_sl
+        b_sx = math_cos(da) * sl_px
+        b_sy = math_sin(da) * sl_px
+        b_rot = (h01_rf(slot, 233, sd) * 2.0 - 1.0) * (3.0 * DEG2RAD) * amp * pulse * w_sl
+        tear_px = (pulse > 0.35 and mag > 0.35) and (((pulse - 0.35) / 0.65) * 32.0 * res_sc * amp * w_sl) or 0.0
+        b_zm_add = (0.12 + 0.28 * h01_rf(slot, 229, sd)) * amp * pulse * w_sc
+        dir_blur_px = (18.0 + 44.0 * h01_rf(slot, 253, sd)) * res_sc * amp * pulse * w_bl
+    end
+
+    -- 2) Blur operator: independent 2D AE Defocus Blur + Slide velocity directional motion blur
+    if w_bl > 1e-4 then
+        local b_peak = math_max(pulse * 0.85, op_blur_env)
+        if b_peak > 0.04 then
+            defocus_px = math_min(64.0, (14.0 + 22.0 * b_peak) * res_sc * amp * b_peak * w_bl)
+        end
+        if v_mag > 9.0 * res_sc then
+            dir_blur_px = math_min(96.0, dir_blur_px + (v_mag - 9.0 * res_sc) * 0.75 * w_bl)
+        end
+    end
+
+    -- 3) Light operator: vivid AE Exposure Strobe + Spatial Highlight Bloom Halo (and crisp dark dips)
+    if w_lt > 1e-4 then
+        local l_peak = math_max(pulse, op_light_env)
+        if l_peak > 0.08 then
+            local lt_roll = h01_rf(math_floor(cur_t * br * 1.08), 241, sd)
+            if lt_roll >= 0.22 then
+                fl_amt = math_min(2.4, (0.45 + 1.05 * l_peak) * amp * l_peak * w_lt)
+                bloom_rad = math_min(64.0, (16.0 + 22.0 * l_peak) * res_sc * math_min(1.6, amp) * w_lt)
             else
-                obj.ox,obj.oy,obj.oz=(obj.ox or 0)+dx,(obj.oy or 0)+dy,(obj.oz or 0)+dz
+                fl_amt = -math_min(1.6, (0.35 + 0.55 * l_peak) * amp * l_peak * w_lt)
             end
         end
     end
-    local tw_mode = safe_int(rf_tw_mode, 0, 1, 0)
-    if tw_mode == 0 and has_ps and tw_str > 0.05 then
-        -- AE Video Copilot Twitch grade GPU burst-impulse operator
-        local tw = {
-            br = safe_num(rf_tw_spd, 1.0, 30.0, 8.0),
-            amp = tw_str * 0.025,
-            th = th1 * 0.0085,
-            w_sl = safe_num(rf_tw_slide, 0.0, 200.0, 100.0) * 0.01,
-            w_sc = safe_num(rf_tw_scale, 0.0, 200.0, 70.0) * 0.01,
-            w_lt = safe_num(rf_tw_light, 0.0, 200.0, 85.0) * 0.01,
-            w_cl = tw_iro * 0.01,
-            w_bl = safe_num(rf_tw_blur, 0.0, 200.0, 100.0) * 0.01,
-            bth = tw_glow * 0.01,
-        }
-        tw.slot = math_floor(cur_t * tw.br + 0.0001)
-        tw.frac = cur_t * tw.br - tw.slot
-        local function tw_imp(sl, age)
-            local rg = h01_rf(sl, 211, sd)
-            if rg < tw.th then return 0.0, 0.0, 0.0, 0.0, 0.0 end
-            local mag = (rg - tw.th) / math_max(1.0 - tw.th, 0.05)
-            local e = math.exp(-age * 5.2) * (0.35 + 0.65 * mag) * tw.amp
-            local da = h01_rf(sl, 223, sd) * TWO_PI
-            local sp = (h01_rf(sl, 227, sd) * 0.65 + 0.35) * 120.0 * e
-            local zd = (h01_rf(sl, 229, sd) * 0.38 + 0.06) * e
-            local rd = (h01_rf(sl, 233, sd) * 2.0 - 1.0) * 0.075 * e
-            return e, math_cos(da) * sp, math_sin(da) * sp, zd, rd
-        end
-        local e0, sx0, sy0, zm0, rt0 = tw_imp(tw.slot, tw.frac)
-        local e1, sx1, sy1, zm1, rt1 = tw_imp(tw.slot - 1, tw.frac + 1.0)
-        local env = e0 + e1
-        if env > 1e-4 then
-            local sx = (sx0 + sx1) * tw.w_sl + (is_flt and (du * w) or 0.0)
-            local sy = (sy0 + sy1) * tw.w_sl + (is_flt and (dv * h) or 0.0)
-            local zm = (is_flt and z_scale or 1.0) * (1.0 + (zm0 + zm1) * tw.w_sc)
-            local rot_r = (rt0 + rt1) * tw.w_sl
-            local ca_ang = (math_abs(sx) + math_abs(sy) > 1e-3) and math.atan2(sy, sx) or (h01_rf(tw.slot, 239, sd) * TWO_PI)
-            local rgb_sp = 16.0 * env * tw.w_cl
-            local blur_px = (26.0 + math.sqrt(sx * sx + sy * sy) * 0.38) * math_min(2.4, env) * tw.w_bl
-            local rad_bl = math_min(0.32, math_max(0.0, (zm - 1.0) * 0.55) * tw.w_bl)
-            local fl_amt = 0.95 * env * tw.w_lt
-            local cmode = (ct == 2) and 1.0 or 0.0
-            _ablast(obj, "ps_mot_twitch@カード折紙@Aul2Box_Motion", "object", "object", {
-                w, h, sx, sy, zm, rgb_sp, blur_px, fl_amt, 1.0, 0.96, 0.92, sd + tw.slot * 0.37,
-                rot_r, rad_bl, ca_ang, cmode, 0.0, tw.bth, 0.0, 0.0
-            }, "copy", "clamp")
-            return
-        end
-    else
-        local l = rf_rand_int(0, 100, -200, step_key, sd)
-        if l > th1 then
-            local a
-            if l > th2 then
-                a = rf_rand_int(math_floor(tw_str * 0.4 + 0.5), math_floor(tw_str * 1.35 + 0.5), -201, step_key, sd)
-            else
-                a = rf_rand_int(0, math_floor(tw_str + 0.5), -202, step_key, sd)
-            end
-            if a > 0 then
-                if has_fx then
-                    local sw_h = math_floor(safe_num(obj.screen_w, 64.0, 16384.0, 1920.0) * 0.5)
-                    local sh_h = math_floor(safe_num(obj.screen_h, 64.0, 16384.0, 1080.0) * 0.5)
-                    local rx = rf_rand_int(-sw_h, sw_h, -203, step_key, sd)
-                    local ry = rf_rand_int(-sh_h, sh_h, -204, step_key, sd)
-                    pcall(obj.effect, "放射ブラー", "範囲", a, "X", rx, "Y", ry)
-                    pcall(obj.effect, "発光", "強さ", 100.0 + a * 4.0, "拡散", 800, "しきい値", tw_glow)
-                    local ca_w = a * 0.5 * tw_iro * 0.01
-                    if ca_w > 0.05 then
-                        local c_ang = rf_rand_int(0, 360, -205, step_key, sd)
-                        pcall(obj.effect, "色ずれ", "ずれ幅", ca_w, "角度", c_ang, "type", ct)
-                    end
-                end
-                if not is_flt then
-                    obj.zoom = math_max(0.01, math_min(100.0, safe_num(obj.zoom, 0.01, 100.0, 1.0) + a * 0.02))
-                else
-                    z_scale=z_scale*(1.0+a*0.02)
-                end
-            end
+
+    -- 4) Color operator: crisp AE RGB tri-channel split + vivid Hue/Saturation flash
+    if w_cl > 1e-4 then
+        local c_peak = math_max(pulse, op_color_env)
+        if c_peak > 0.04 then
+            b_rgb = math_min(96.0, (12.0 + 30.0 * h01_rf(slot, 251, sd)) * res_sc * amp * c_peak * w_cl)
+            hue_k = (h01_rf(math_floor(cur_t * br * 0.96), 263, sd) * 2.0 - 1.0) * 0.55 * math_min(1.5, amp) * c_peak * w_cl
+            col_sat = math_min(1.8, c_peak * amp * w_cl)
         end
     end
-    if is_flt and has_ps and (du~=0 or dv~=0 or z_scale~=1) then
-        _ablast(obj,"ps_sty_rf_flt","object","object",{1.0,z_scale,du,dv},"copy","clamp")
+
+    local sx = wx + b_sx
+    local sy = wy + b_sy
+    local rot_r = w_rot + b_rot
+    local zm = w_zm + b_zm_add
+    local rgb_sp = b_rgb
+    local blur_px = dir_blur_px
+    local ca_ang = (math_abs(sx) + math_abs(sy) > 1e-3) and math.atan2(sy, sx) or da
+    local rad_bl = math_min(0.22, math_max(0.0, (zm - 1.08) * 0.65) * w_bl)
+
+    local use_wrap = (rf_tw_wrap and rf_tw_wrap ~= 0) or is_flt
+    local uv_sx, uv_sy, uv_zm, uv_rot = sx, sy, zm, rot_r
+    if not use_wrap then
+        -- Real physical layer transforms so scaled objects/text/video actually jump, shake, tilt & pump
+        local rot_deg = rot_r / DEG2RAD
+        obj.ox   = safe_num(obj.ox, -1e6, 1e6, 0.0) + sx
+        obj.oy   = safe_num(obj.oy, -1e6, 1e6, 0.0) + sy
+        obj.rz   = safe_num(obj.rz, -1e6, 1e6, 0.0) + rot_deg
+        obj.zoom = math_max(0.05, math_min(100.0, safe_num(obj.zoom, 0.05, 100.0, 1.0) * zm))
+        uv_sx, uv_sy, uv_zm, uv_rot = 0.0, 0.0, 1.0, 0.0
     end
-elseif preset == 3 then
-    -- Preset 3: Clean Mirror-Protected Random Band & Block-Wave Deformation
-    if not has_ps then return end
-    local t_eff = (rf_banim and rf_banim ~= 0) and ((intv > 1e-4) and (step_key * intv) or cur_t) or 0.0
-    local freq = safe_num(rf_bspd, 0.0, 30.0, 4.0)
-    _ablast(obj,"npr_clean_raster", "object", "object", {
-        w, h,
-        safe_int(rf_bpat, 0, 4, 0),
-        math_rad(safe_num(rf_bang, -360.0, 360.0, 0.0)),
-        safe_num(rf_bstrip, 1.0, 256.0, 16.0),
-        safe_num(rf_bamp, 0.0, 400.0, 28.0),
-        t_eff * freq,
-        safe_num(rf_btaper, 0.0, 50.0, 0.0) * 0.01,
-        safe_int(rf_bedge, 0, 3, 1),
-        safe_num(rf_brgb, 0.0, 24.0, 0.0),
-        sd,
-        th1 * 0.01
-    }, "copy", "clamp")
+
+    local need_ps = use_wrap or (rgb_sp > 0.05) or (blur_px > 0.1) or (defocus_px > 0.20)
+                 or (rad_bl > 1e-4) or (math_abs(fl_amt) > 1e-4) or (tear_px > 0.25)
+                 or (math_abs(hue_k) > 1e-3) or (col_sat > 1e-3)
+    if need_ps then
+        _ablast(obj, "ps_sty_twitch", "object", "object", {
+            w, h, uv_sx, uv_sy, uv_zm, rgb_sp, blur_px, fl_amt, 1.0, 0.97, 0.93, sd + slot * 0.37,
+            uv_rot, rad_bl, ca_ang, cmode, 0.0, bth, tear_px, hue_k,
+            defocus_px, bloom_rad, col_sat, 0.0
+        }, "copy", "clamp")
+    end
 elseif preset == 4 then
     -- Preset 4: Random Blink, Cosine Flicker Wave, Burst Strobe & 2-Stage Zoom Jump
     local fmode = safe_int(rf_fmode, 0, 3, 0)
@@ -1126,7 +1200,17 @@ elseif preset == 5 then
     elseif selected == 8 then
         _heavyfx(obj,"発光", "強さ", math_min(500, math_max(0, safe_num(rf_fx8_strength, 0, 500, 50) * gain)), "拡散", safe_num(rf_fx8_spread, 0, 500, 30), "しきい値", safe_num(rf_fx8_threshold, 0, 100, 20))
     elseif selected == 9 then
-        obj.effect("ラスター", "横幅", math_min(1000, math_max(0, safe_num(rf_fx9_width, 0, 1000, 35) * gain)), "高さ", safe_num(rf_fx9_row, 1, 400, 5), "周期", safe_num(rf_fx9_cycle, 0.1, 100, 1))
+        if is_flt and has_ps then
+            local r_amp = math_min(1000, math_max(0, safe_num(rf_fx9_width, 0, 1000, 35) * gain))
+            local r_lh = safe_num(rf_fx9_row, 1, 400, 5)
+            local r_ph = safe_num(rf_fx9_cycle, 0.1, 100, 1) * cur_t * TWO_PI
+            _ablast(obj, "ps_sty_random_raster", "object", "object", {
+                w, h, 0.0, r_amp, r_lh, 0.0, 0.0, 0.0,
+                0.0, r_ph, step_key, sd, 1.0, 0.0, 0.0, 0.0
+            }, "copy", "clamp")
+        else
+            obj.effect("ラスター", "横幅", math_min(1000, math_max(0, safe_num(rf_fx9_width, 0, 1000, 35) * gain)), "高さ", safe_num(rf_fx9_row, 1, 400, 5), "周期", safe_num(rf_fx9_cycle, 0.1, 100, 1))
+        end
     elseif selected == 10 then
         obj.effect("波紋", "高さ", math_min(400, math_max(0, safe_num(rf_fx10_height, 0, 400, 20) * gain)), "幅", safe_num(rf_fx10_span, 1, 1000, 40), "速度", safe_num(rf_fx10_speed, 0, 100, 10))
     elseif selected == 11 then
@@ -1153,7 +1237,7 @@ elseif preset == 5 then
     if p2~="" then args[#args+1],args[#args+2]=p2,v2 end
     if p3~="" then args[#args+1],args[#args+2]=p3,v3 end
     pcall(obj.effect,fname,unpack(args))
-else
+elseif preset == 6 then
     -- Preset 6: Authentic [rikky] Random Monocolorization (frame-stepped vivid/palette/luma-preserving tint)
     if not has_ps then return end
     local intv_f = math_max(1, safe_int(rm_intv, 1, 120, 10))
@@ -1953,7 +2037,7 @@ end
 --hide@ease_pick:ln_mode<3
 --hide@ease_pick:ln_mode>4
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ln_mode<3
 --hide@ease_id:ln_mode>4
 --hide@ease_id:ease_mode~=1
@@ -2996,6 +3080,12 @@ end
 --hide@dig_anim:dg_mode==2
 --hide@dig_anim:dg_mode==4
 --hide@dig_anim:dg_mode>4
+--track@dig_fps:変化速度FPS,0,60,12,0.5
+--hide@dig_fps:dg_mode==1
+--hide@dig_fps:dg_mode==2
+--hide@dig_fps:dg_mode==4
+--hide@dig_fps:dg_mode>4
+--hide@dig_fps:dig_anim==0
 --group@grp_crush:JPEGデータ破損,true
 --hide@grp_crush:dg_mode~=4
 --track@cr_count:破壊数,0,1000,190,1
@@ -3174,7 +3264,7 @@ end
 --hide@ease_pick:dg_mode==2
 --hide@ease_pick:dg_mode>4
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:dg_mode==1
 --hide@ease_id:dg_mode==2
 --hide@ease_id:dg_mode>4
@@ -3905,7 +3995,17 @@ if dm == 4 then
     },math.ceil(w/8),math.ceil(h/8),1)
     return
 end
-local sd = safe_int(dig_seed, 0, 9999, 1) + ((dig_anim and dig_anim ~= 0) and safe_int(motion_frame, 0, 1e6, 0) or 0)
+local dig_step = 0
+if dig_anim and dig_anim ~= 0 then
+    local t_fps = safe_num(dig_fps, 0.0, 60.0, 12.0)
+    if t_fps > 0.01 then
+        local fr_rate = math.max(1.0, tonumber(obj.framerate) or 60.0)
+        dig_step = math_floor((safe_num(motion_frame, 0.0, 1e6, 0.0) / fr_rate) * t_fps + 1e-6)
+    else
+        dig_step = safe_int(motion_frame, 0, 1e6, 0)
+    end
+end
+local sd = safe_int(dig_seed, 0, 9999, 1) + dig_step
 local inten = safe_num(dig_intensity, 0.0, 100.0, 55.0) * 0.01
 local sc = safe_num(dig_scale, 1.0, 64.0, 8.0)
 
@@ -3991,7 +4091,7 @@ end
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:vh_mode==1
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:vh_mode==1
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
@@ -5108,7 +5208,7 @@ _ablast(obj,"ps_pen_print_5", "object", { "object", aux_buf }, {
 }, "copy", "clamp")
 @引き延ばし
 --information:Aul2Box Stylize: 3帯中央伸縮・手動/自動方向ピクセル引伸し・端クランプ引伸し v4.0
---label:Aul2Box\スタイル
+--label:Aul2Box\変形
 --filter
 --require:2003500
 --select@st_mode:方式=0,3帯伸縮=0,方向引伸=1,自動グリ=2,端クランプ=3
@@ -5135,31 +5235,6 @@ _ablast(obj,"ps_pen_print_5", "object", { "object", aux_buf }, {
 --check@st_guide:帯表示,0
 --track@st_seed:シード,0,9999,1,1
 --hide@st_seed:st_mode~=2
---group@grp_easing:動きの緩急,false
---hide@grp_easing:st_mode~=2
---select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
---hide@ease_mode:st_mode~=2
---select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
---hide@ease_pick:st_mode~=2
---hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
---hide@ease_id:st_mode~=2
---hide@ease_id:ease_mode~=1
---track@ease_slot:緩急スロット,1,16,1,1
---hide@ease_slot:st_mode~=2
---hide@ease_slot:ease_mode~=2
---track@ease_x1:緩急X1,0,1,0.25,0.01
---hide@ease_x1:st_mode~=2
---hide@ease_x1:ease_mode~=3
---track@ease_y1:緩急Y1,-3,4,0.1,0.01
---hide@ease_y1:st_mode~=2
---hide@ease_y1:ease_mode~=3
---track@ease_x2:緩急X2,0,1,0.25,0.01
---hide@ease_x2:st_mode~=2
---hide@ease_x2:ease_mode~=3
---track@ease_y2:緩急Y2,-3,4,1,0.01
---hide@ease_y2:st_mode~=2
---hide@ease_y2:ease_mode~=3
 --[[pixelshader@ps_pixel_stretch:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -5292,12 +5367,7 @@ float4 ps_pixel_stretch(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
-if ease_mode and ease_mode ~= 0 and st_mode == 2 then
-    local B = require("aul2box")
-    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
-end
 
 local math_floor = math.floor
 local DEG2RAD    = math.pi / 180.0
@@ -7616,6 +7686,13 @@ end
 --hide@dig_anim:dg_mode==2
 --hide@dig_anim:dg_mode==4
 --hide@dig_anim:dg_mode>4
+--track@dig_fps:変化速度FPS,0,60,12,0.5
+--hide@dig_fps:family_mode~=0
+--hide@dig_fps:dg_mode==1
+--hide@dig_fps:dg_mode==2
+--hide@dig_fps:dg_mode==4
+--hide@dig_fps:dg_mode>4
+--hide@dig_fps:dig_anim==0
 --group@grp_crush:JPEGデータ破損,true
 --hide@grp_crush:family_mode~=0
 --hide@grp_crush:dg_mode~=4
@@ -7856,7 +7933,7 @@ end
 --hide@ease_pick:dg_mode==2
 --hide@ease_pick:dg_mode>4
 --hide@ease_pick:ease_mode~=4
---track@ease_id:デジタル崩壊・緩急番号,0,50,12,1
+--select@ease_id:デジタル崩壊・緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:family_mode~=0
 --hide@ease_id:dg_mode==1
 --hide@ease_id:dg_mode==2
@@ -7972,7 +8049,7 @@ end
 --hide@p1_ease_pick:family_mode~=1
 --hide@p1_ease_pick:vh_mode==1
 --hide@p1_ease_pick:p1_ease_mode~=4
---track@p1_ease_id:VHSテープ・緩急番号,0,50,12,1
+--select@p1_ease_id:VHSテープ・緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@p1_ease_id:family_mode~=1
 --hide@p1_ease_id:vh_mode==1
 --hide@p1_ease_id:p1_ease_mode~=1
@@ -8058,14 +8135,42 @@ end
 --hide@mos_seed:family_mode~=2
 --hide@mos_seed:px_mode==0
 --hide@mos_seed:px_mode==4
+--group@grp_emask:効果マスク (MaskBus),false
+--select@em_slot:マスクバス槽=0,なし=0,Mask 1=1,Mask 2=2,Mask 3=3,Mask 4=4,Mask 5=5,Mask 6=6,Mask 7=7,Mask 8=8,Mask 9=9,Mask 10=10,Mask 11=11,Mask 12=12,Mask 13=13,Mask 14=14,Mask 15=15,Mask 16=16
+--track@em_opacity:マスク強度,0,100,100,1
+--hide@em_opacity:em_slot==0
+--check@em_inv:マスク反転,0
+--hide@em_inv:em_slot==0
+
+local _em_s = math.floor((tonumber(em_slot) or 0) + 0.5)
+local _em_mod = nil
+if _em_s > 0 then
+    local ok_m, mod_m = pcall(require, "aul2_mask_vector")
+    if ok_m and mod_m then
+        _em_mod = mod_m
+    else
+        local old_p = package.path
+        local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+        if sp ~= "" then
+            package.path = old_p .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok_m, mod_m = pcall(require, "aul2_mask_vector")
+            package.path = old_p
+            if ok_m and mod_m then _em_mod = mod_m end
+        end
+    end
+end
+local _em_on = (_em_mod and _em_mod.MaskBus and _em_mod.MaskBus.get(_em_s, obj) ~= nil) and true or false
+if _em_on then
+    obj.copybuffer("cache:__aul2_emask_pre", "object")
+end
 
 if family_mode == 0 then
-    return (function(dg_mode,dig_intensity,dig_scale,dig_quality,dig_corrupt,dig_seed,dig_anim,cr_count,cr_seed,cr_quality,cr_shift,cr_chroma,cr_damage,cr_repeat,cr_tail,cr_start,cr_end,cr_time,cr_hold,mosh_group,mosh_path,mosh_offset,mosh_scatter,mosh_space,mosh_average,mosh_mirror,mosh_sweep,mosh_sine,mosh_wave,mosh_pan_x)
+    (function(dg_mode,dig_intensity,dig_scale,dig_quality,dig_corrupt,dig_seed,dig_anim,cr_count,cr_seed,cr_quality,cr_shift,cr_chroma,cr_damage,cr_repeat,cr_tail,cr_start,cr_end,cr_time,cr_hold,mosh_group,mosh_path,mosh_offset,mosh_scatter,mosh_space,mosh_average,mosh_mirror,mosh_sweep,mosh_sine,mosh_wave,mosh_pan_x)
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
-local _abcs = _abgpu and _abgpu.render and _abgpu.render.final_compute or function(o,...) return o.computeshader(...) end
+local _ablast = (not _em_on) and (_abgpu and _abgpu.render and _abgpu.render.final_pixel) or _abpx
+local _abcs = (not _em_on) and (_abgpu and _abgpu.render and _abgpu.render.final_compute) or (_abgpu and _abgpu.render and _abgpu.render.compute) or function(o,...) return o.computeshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_frame = obj.frame
 if ease_mode and ease_mode ~= 0 and dg_mode ~= 1 and dg_mode ~= 2 and dg_mode ~= 5 and dg_mode ~= 6 then
@@ -8176,7 +8281,17 @@ if dm == 4 then
     },math.ceil(w/8),math.ceil(h/8),1)
     return
 end
-local sd = safe_int(dig_seed, 0, 9999, 1) + ((dig_anim and dig_anim ~= 0) and safe_int(motion_frame, 0, 1e6, 0) or 0)
+local dig_step = 0
+if dig_anim and dig_anim ~= 0 then
+    local t_fps = safe_num(dig_fps, 0.0, 60.0, 12.0)
+    if t_fps > 0.01 then
+        local fr_rate = math.max(1.0, tonumber(obj.framerate) or 60.0)
+        dig_step = math_floor((safe_num(motion_frame, 0.0, 1e6, 0.0) / fr_rate) * t_fps + 1e-6)
+    else
+        dig_step = safe_int(motion_frame, 0, 1e6, 0)
+    end
+end
+local sd = safe_int(dig_seed, 0, 9999, 1) + dig_step
 local inten = safe_num(dig_intensity, 0.0, 100.0, 55.0) * 0.01
 local sc = safe_num(dig_scale, 1.0, 64.0, 8.0)
 
@@ -8205,13 +8320,12 @@ else
     }, "copy", "clamp")
 end
     end)(dg_mode,dig_intensity,dig_scale,dig_quality,dig_corrupt,dig_seed,dig_anim,cr_count,cr_seed,cr_quality,cr_shift,cr_chroma,cr_damage,cr_repeat,cr_tail,cr_start,cr_end,cr_time,cr_hold,mosh_group,mosh_path,mosh_offset,mosh_scatter,mosh_space,mosh_average,mosh_mirror,mosh_sweep,mosh_sine,mosh_wave,mosh_pan_x)
-end
-if family_mode == 1 then
-    return (function(ease_mode,ease_pick,ease_id,ease_slot,ease_x1,ease_y1,ease_x2,ease_y2)
+elseif family_mode == 1 then
+    (function(ease_mode,ease_pick,ease_id,ease_slot,ease_x1,ease_y1,ease_x2,ease_y2)
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+local _ablast = (not _em_on) and (_abgpu and _abgpu.render and _abgpu.render.final_pixel) or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 and vh_mode ~= 1 then
@@ -8308,13 +8422,12 @@ else
     }, "copy", "clamp")
 end
     end)(p1_ease_mode,p1_ease_pick,p1_ease_id,p1_ease_slot,p1_ease_x1,p1_ease_y1,p1_ease_x2,p1_ease_y2)
-end
-if family_mode == 2 then
-    return (function()
+elseif family_mode == 2 then
+    (function()
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+local _ablast = (not _em_on) and (_abgpu and _abgpu.render and _abgpu.render.final_pixel) or _abpx
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_max   = math.max
@@ -8419,6 +8532,15 @@ else
     }, "copy", "clamp")
 end
     end)()
+end
+if _em_on then
+    local _em_op = tonumber(em_opacity) or 100.0
+    if _em_op < 0.0 then _em_op = 0.0 elseif _em_op > 100.0 then _em_op = 100.0 end
+    _em_mod.MaskBus.apply_effect_mask(obj, "cache:__aul2_emask_pre", _em_s, {
+        opacity = _em_op * 0.01,
+        invert = (em_inv and em_inv ~= 0),
+        final_write = true
+    })
 end
 @アートスタイル
 --information:Aul2Box アートスタイル
@@ -8637,49 +8759,6 @@ end
 --track@dry_seed:筆シード,0,9999,1,1
 --hide@dry_seed:family_mode~=1
 --hide@dry_seed:ln_mode~=11
---group@grp_easing:動きの緩急,false
---hide@grp_easing:family_mode~=1
---hide@grp_easing:ln_mode<3
---hide@grp_easing:ln_mode>4
---select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
---hide@ease_mode:family_mode~=1
---hide@ease_mode:ln_mode<3
---hide@ease_mode:ln_mode>4
---select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
---hide@ease_pick:family_mode~=1
---hide@ease_pick:ln_mode<3
---hide@ease_pick:ln_mode>4
---hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
---hide@ease_id:family_mode~=1
---hide@ease_id:ln_mode<3
---hide@ease_id:ln_mode>4
---hide@ease_id:ease_mode~=1
---track@ease_slot:緩急スロット,1,16,1,1
---hide@ease_slot:family_mode~=1
---hide@ease_slot:ln_mode<3
---hide@ease_slot:ln_mode>4
---hide@ease_slot:ease_mode~=2
---track@ease_x1:緩急X1,0,1,0.25,0.01
---hide@ease_x1:family_mode~=1
---hide@ease_x1:ln_mode<3
---hide@ease_x1:ln_mode>4
---hide@ease_x1:ease_mode~=3
---track@ease_y1:緩急Y1,-3,4,0.1,0.01
---hide@ease_y1:family_mode~=1
---hide@ease_y1:ln_mode<3
---hide@ease_y1:ln_mode>4
---hide@ease_y1:ease_mode~=3
---track@ease_x2:緩急X2,0,1,0.25,0.01
---hide@ease_x2:family_mode~=1
---hide@ease_x2:ln_mode<3
---hide@ease_x2:ln_mode>4
---hide@ease_x2:ease_mode~=3
---track@ease_y2:緩急Y2,-3,4,1,0.01
---hide@ease_y2:family_mode~=1
---hide@ease_y2:ln_mode<3
---hide@ease_y2:ln_mode>4
---hide@ease_y2:ease_mode~=3
 --group@grp_page2:クラフト加工,true
 --hide@grp_page2:family_mode~=2
 --select@cr_mode:種類=0,エンボス=0,水彩滲み=1,切り絵=2,擦り硝子=3,セル調=4
@@ -8987,13 +9066,41 @@ end
 --hide@tt_paper:family_mode~=4
 --track@tt_mix:質感トゥーン・適用率,0,100,100,0.1
 --hide@tt_mix:family_mode~=4
+--group@grp_emask:効果マスク (MaskBus),false
+--select@em_slot:マスクバス槽=0,なし=0,Mask 1=1,Mask 2=2,Mask 3=3,Mask 4=4,Mask 5=5,Mask 6=6,Mask 7=7,Mask 8=8,Mask 9=9,Mask 10=10,Mask 11=11,Mask 12=12,Mask 13=13,Mask 14=14,Mask 15=15,Mask 16=16
+--track@em_opacity:マスク強度,0,100,100,1
+--hide@em_opacity:em_slot==0
+--check@em_inv:マスク反転,0
+--hide@em_inv:em_slot==0
+
+local _em_s = math.floor((tonumber(em_slot) or 0) + 0.5)
+local _em_mod = nil
+if _em_s > 0 then
+    local ok_m, mod_m = pcall(require, "aul2_mask_vector")
+    if ok_m and mod_m then
+        _em_mod = mod_m
+    else
+        local old_p = package.path
+        local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+        if sp ~= "" then
+            package.path = old_p .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok_m, mod_m = pcall(require, "aul2_mask_vector")
+            package.path = old_p
+            if ok_m and mod_m then _em_mod = mod_m end
+        end
+    end
+end
+local _em_on = (_em_mod and _em_mod.MaskBus and _em_mod.MaskBus.get(_em_s, obj) ~= nil) and true or false
+if _em_on then
+    obj.copybuffer("cache:__aul2_emask_pre", "object")
+end
 
 if family_mode == 0 then
-    return (function()
+    (function()
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+local _ablast = (not _em_on) and (_abgpu and _abgpu.render and _abgpu.render.final_pixel) or _abpx
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_rad   = math.rad
@@ -9079,19 +9186,13 @@ else
     }, "copy", "clamp")
 end
     end)()
-end
-if family_mode == 1 then
-    return (function()
+elseif family_mode == 1 then
+    (function()
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local _ablast = (not _em_on) and (_abgpu and _abgpu.render and _abgpu.render.final_pixel) or _abpx
 local motion_time = obj.time
-if ease_mode and ease_mode ~= 0 and ln_mode >= 3 and ln_mode <= 4 then
-    local B = require("aul2box")
-    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
-end
 
 local math_floor = math.floor
 local math_huge  = math.huge
@@ -9171,9 +9272,8 @@ else
     }, "copy", "clamp")
 end
     end)()
-end
-if family_mode == 2 then
-    return (function()
+elseif family_mode == 2 then
+    (function()
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
@@ -9210,7 +9310,7 @@ if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 local mix = safe_num(cr_mix, 0.0, 100.0, 100.0) * 0.01
 if mix <= 1e-4 then return end
 local cr, cg, cb = unpack_rgb01(cr_col)
-local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+local _ablast = (not _em_on) and (_abgpu and _abgpu.render and _abgpu.render.final_pixel) or _abpx
 _ablast(obj,"npr_craft_gallery@クラフト加工@Aul2Box_Stylize", "object", "object", {
     w, h,
     safe_int(cr_mode, 0, 4, 0),
@@ -9223,9 +9323,8 @@ _ablast(obj,"npr_craft_gallery@クラフト加工@Aul2Box_Stylize", "object", "o
     safe_int(cr_seed, 0, 9999, 1)
 }, "copy", "clamp")
     end)()
-end
-if family_mode == 3 then
-    return (function()
+elseif family_mode == 3 then
+    (function()
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
@@ -9281,7 +9380,7 @@ end
 
 local dr, dg, db = hex_to_rgb(pg_dark)
 local lr, lg, lb = hex_to_rgb(pg_light)
-local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+local _ablast = (not _em_on) and (_abgpu and _abgpu.render and _abgpu.render.final_pixel) or _abpx
 _ablast(obj,"ps_pen_print_5@ペン版画調@Aul2Box_Stylize", "object", { "object", aux_buf }, {
     w, h, mode, th,
     safe_num(pg_len, 2.0, 48.0, 14.0),
@@ -9296,14 +9395,13 @@ _ablast(obj,"ps_pen_print_5@ペン版画調@Aul2Box_Stylize", "object", { "objec
     lr, lg, lb, 0.0
 }, "copy", "clamp")
     end)()
-end
-if family_mode == 4 then
-    return (function(tt_mode,tt_bands,tt_pat,tt_count,tt_fit,tt_blend,tt_src1,tt_img1,tt_layer1,tt_src2,tt_img2,tt_layer2)
+elseif family_mode == 4 then
+    (function(tt_mode,tt_bands,tt_pat,tt_count,tt_fit,tt_blend,tt_src1,tt_img1,tt_layer1,tt_src2,tt_img2,tt_layer2)
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
 local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+local _ablast = (not _em_on) and (_abgpu and _abgpu.render and _abgpu.render.final_pixel) or _abpx
 local math_abs   = math.abs
 local math_ceil  = math.ceil
 local math_floor = math.floor
@@ -9671,6 +9769,15 @@ else
 end
     end)(tt_mode,tt_bands,tt_pat,tt_count,tt_fit,tt_blend,tt_src1,tt_img1,tt_layer1,tt_src2,tt_img2,tt_layer2)
 end
+if _em_on then
+    local _em_op = tonumber(em_opacity) or 100.0
+    if _em_op < 0.0 then _em_op = 0.0 elseif _em_op > 100.0 then _em_op = 100.0 end
+    _em_mod.MaskBus.apply_effect_mask(obj, "cache:__aul2_emask_pre", _em_s, {
+        opacity = _em_op * 0.01,
+        invert = (em_inv and em_inv ~= 0),
+        final_write = true
+    })
+end
 @前フレーム差
 --information:Aul2Box 前後フレーム動き差分抽出・動きグロー (PrevFrameDiff)
 --label:Aul2Box\スタイル
@@ -9872,4 +9979,200 @@ if has_ps then
     else
         slot.accum = nil
     end
+end
+@モザイク画
+--information:Aul2Box プロシージャル・写真フォルダ照合・Perlin多重モザイクアート
+--label:Aul2Box\スタイル
+--require:2003500
+--select@ma_tile:模様種別=5,リング=0,ダイヤ=1,ブロック=2,枠タイル=3,クロス=4,自動混合=5,写真フォルダ=6,多重モザイク=7
+--track@ma_size:タイル幅,4,128,20,1
+--track@ma_gap:目地幅,0,40,8,0.1
+--hide@ma_gap:ma_tile==7
+--track@ma_bevel:立体感,0,1,0.45,0.01
+--hide@ma_bevel:ma_tile>5
+--track@ma_quant:階調数,0,16,0,1
+--hide@ma_quant:ma_tile==6
+--track@ma_orig:原画混合,0,100,18,0.1
+--color@ma_grout:目地色,0x111827
+--hide@ma_grout:ma_tile==7
+--folder@ma_dir:写真フォルダ
+--hide@ma_dir:ma_tile~=6
+--select@ma_match:写真比較=0,中心色と平均色=0,構図3×3=3,構図5×5=5
+--hide@ma_match:ma_tile~=6
+--track@ma_tcap:読込上限,4,256,24,1
+--hide@ma_tcap:ma_tile~=6
+--check@ma_oklab:Oklab照合,1
+--hide@ma_oklab:ma_tile~=6
+--track@ma_oct:重畳数,1,5,3,1
+--hide@ma_oct:ma_tile~=7
+--check@ma_padd:加算合成,0
+--hide@ma_padd:ma_tile~=7
+--track@ma_seed:シード,1,9999,404,1
+--hide@ma_seed:ma_tile~=7
+
+--[[pixelshader@ps_pc_mosaic_art:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float tilePx;
+    float tileMode;
+    float gapRatio;
+    float bevelAmt;
+    float quantLevels;
+    float origMix;
+    float groutR;
+    float groutG;
+    float groutB;
+    float octaves;
+    float perlinAdd;
+    float seedVal;
+    float pad0;
+    float pad1;
+};
+
+float san_m(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float hash21_m(float2 p, float sd) {
+    float h = dot(p, float2(127.1f, 311.7f)) + sd * 0.137f;
+    return frac(sin(h) * 43758.5453123f);
+}
+
+float vnoise2_m(float2 p, float sd) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    float2 u = f * f * (3.0f - 2.0f * f);
+    float a = hash21_m(i, sd);
+    float b = hash21_m(i + float2(1.0f, 0.0f), sd);
+    float c = hash21_m(i + float2(0.0f, 1.0f), sd);
+    float d = hash21_m(i + float2(1.0f, 1.0f), sd);
+    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
+
+float4 ps_pc_mosaic_art(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 dims = max(float2(width, height), float2(1.0f, 1.0f));
+    float ts = clamp(tilePx, 4.0f, 256.0f);
+    float4 orig = src.SampleLevel(smp, uv, 0.0f);
+
+    if (tileMode > 6.5f) {
+        // Multi-octave Perlin noise mosaic (多重モザイク)
+        int oct = clamp((int)floor(octaves + 0.5f), 1, 5);
+        float3 accRgb = float3(0.0f, 0.0f, 0.0f);
+        float accW = 0.0f;
+        float aBase = san_m(orig.a, 0.0f, 1.0f);
+        if (aBase <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+        float3 origRgb = max(orig.rgb / aBase, 0.0f);
+        float curTs = ts;
+        float wOct = 1.0f;
+        [loop]
+        for (int oi = 0; oi < oct; ++oi) {
+            float nVal = vnoise2_m(pos.xy / max(curTs * 2.2f, 4.0f), seedVal + (float)oi * 37.0f);
+            float effTs = max(2.0f, curTs * (0.55f + 0.9f * nVal));
+            float2 cIdx = floor(pos.xy / effTs);
+            float2 sUv = clamp(((cIdx + 0.5f) * effTs) / dims, 0.0f, 1.0f);
+            float4 sc = src.SampleLevel(smp, sUv, 0.0f);
+            float sa = san_m(sc.a, 0.0f, 1.0f);
+            float3 srgb = (sa > 1e-5f) ? max(sc.rgb / sa, 0.0f) : origRgb;
+            if (perlinAdd > 0.5f) {
+                accRgb += srgb * (wOct * 0.55f);
+            } else {
+                accRgb += srgb * wOct;
+            }
+            accW += wOct;
+            curTs = max(2.0f, curTs * 0.52f);
+            wOct *= 0.62f;
+        }
+        float3 mCol = (perlinAdd > 0.5f) ? accRgb : (accRgb / max(accW, 1e-4f));
+        if (quantLevels >= 2.0f) {
+            float q = max(floor(quantLevels + 0.5f) - 1.0f, 1.0f);
+            mCol = floor(saturate(mCol) * q + 0.5f) / q;
+        }
+        float3 outRgb = lerp(mCol, origRgb, saturate(origMix));
+        outRgb = float3(san_m(outRgb.x, 0.0f, 65000.0f), san_m(outRgb.y, 0.0f, 65000.0f), san_m(outRgb.z, 0.0f, 65000.0f));
+        return float4(outRgb * aBase, aBase);
+    }
+
+    float2 cellIdx = floor(pos.xy / ts);
+    float2 lc = frac(pos.xy / ts) - 0.5f;
+
+    float4 c = src.SampleLevel(smp, clamp(((cellIdx + 0.5f) * ts) / dims, 0.0f, 1.0f), 0.0f);
+    float a = san_m(c.a, 0.0f, 1.0f);
+    if (a <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    float3 rgb = max(c.rgb / a, 0.0f);
+    float3 origRgb = (orig.a > 1e-5f) ? max(orig.rgb / max(orig.a, 1e-5f), 0.0f) : rgb;
+    if (quantLevels >= 2.0f) {
+        float q = max(floor(quantLevels + 0.5f) - 1.0f, 1.0f);
+        rgb = floor(saturate(rgb) * q + 0.5f) / q;
+    }
+
+    float lum = saturate(dot(rgb, float3(0.2126f, 0.7152f, 0.0722f)));
+    float gap = clamp(gapRatio, 0.0f, 0.45f) * 0.5f;
+    float aa = max(1.0f / ts, 0.015f);
+    float tileMask = 1.0f - smoothstep(0.5f - gap - aa, 0.5f - gap + aa, max(abs(lc.x), abs(lc.y)));
+
+    int pat = (int)floor(tileMode + 0.5f);
+    if (pat >= 5) pat = clamp((int)floor(lum * 5.0f), 0, 4);
+
+    float motif = 1.0f;
+    if (pat == 0) {
+        float ring = abs(length(lc) - (0.18f + 0.18f * lum));
+        motif = 0.72f + 0.42f * (1.0f - smoothstep(0.06f, 0.14f, ring));
+    } else if (pat == 1) {
+        float facet = (lc.x + lc.y > 0.0f) ? 0.88f : 1.14f;
+        motif = lerp(0.8f, 1.18f, 1.0f - smoothstep(0.25f, 0.48f, abs(lc.x) + abs(lc.y))) * facet;
+    } else if (pat == 2) {
+        float barX = abs(lc.x) < (0.14f + 0.22f * lum) ? 1.0f : 0.0f;
+        float barY = abs(lc.y) < (0.14f + 0.22f * (1.0f - lum)) ? 1.0f : 0.0f;
+        motif = 0.74f + 0.38f * max(barX, barY);
+    } else if (pat == 3) {
+        float inner = max(abs(lc.x), abs(lc.y));
+        motif = (inner > 0.22f && inner < 0.36f) ? 1.18f : 0.86f;
+    } else {
+        float crossM = 1.0f - smoothstep(0.08f, 0.16f, min(abs(lc.x - lc.y), abs(lc.x + lc.y)));
+        motif = 0.76f + 0.38f * crossM;
+    }
+
+    float bev = 1.0f + bevelAmt * ((-lc.x - lc.y) * 0.85f);
+    float3 tileCol = lerp(rgb * motif * bev, origRgb, saturate(origMix));
+    float3 outRgb = lerp(float3(groutR, groutG, groutB), tileCol, tileMask);
+    outRgb = float3(san_m(outRgb.x, 0.0f, 65000.0f), san_m(outRgb.y, 0.0f, 65000.0f), san_m(outRgb.z, 0.0f, 65000.0f));
+    return float4(outRgb * a, a);
+}
+]]
+
+local _sfx = package and package.loaded and package.loaded["aul2_lib.shared_fx"]
+if type(_sfx) ~= "table" then
+    local ok, mod = pcall(require, "aul2_lib.shared_fx")
+    if not ok and package and package.path then
+        local old = package.path
+        local dir = obj and type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""
+        if dir ~= "" then
+            package.path = old .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua"
+            ok, mod = pcall(require, "aul2_lib.shared_fx")
+            package.path = old
+        end
+    end
+    if not (ok and type(mod) == "table") and type(loadfile) == "function" then
+        local ch = loadfile("Script/aul2_lib/shared_fx.lua") or loadfile("aul2_lib/shared_fx.lua") or loadfile("../Script/aul2_lib/shared_fx.lua")
+        if type(ch) == "function" then
+            ok, mod = pcall(ch)
+            if ok and type(mod) == "table" and package and package.loaded then
+                package.loaded["aul2_lib.shared_fx"] = mod
+            end
+        end
+    end
+    _sfx = ok and type(mod) == "table" and mod or nil
+end
+if _sfx then
+    local _p = {
+        ma_tile=ma_tile, ma_size=ma_size, ma_gap=ma_gap, ma_bevel=ma_bevel, ma_quant=ma_quant, ma_orig=ma_orig,
+        ma_grout=ma_grout, ma_dir=ma_dir, ma_match=ma_match, ma_tcap=ma_tcap, ma_oklab=ma_oklab, ma_oct=ma_oct,
+        ma_padd=ma_padd, ma_seed=ma_seed
+    }
+    _sfx.run_mosaic_art(obj, _p, "ps_pc_mosaic_art")
 end

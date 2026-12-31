@@ -36,6 +36,7 @@ public:
     // Cooperative VRAM eviction (PerfOpt v2 callback) & full host clear_cache purge
     uint64_t evict_vram(int pressure_level);
     void     clear_vram_cache();
+    void     notify_settings_changed();
     void     shutdown();
 
     // Owning (AddRef'd under m_gpu_mtx) C-ABI Shared VRAM SRVs for cross-plugin zero-copy consumption.
@@ -76,11 +77,12 @@ private:
         Microsoft::WRL::ComPtr<ID3D11Texture2D>           tex;
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  srv;
         Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> uav;
-        uint32_t width    = 0;
-        uint32_t height   = 0;
-        uint64_t bytes    = 0;
-        uint64_t frame_id = 0;
-        bool     valid    = false;
+        uint32_t    width    = 0;
+        uint32_t    height   = 0;
+        DXGI_FORMAT format   = DXGI_FORMAT_UNKNOWN;
+        uint64_t    bytes    = 0;
+        uint64_t    frame_id = 0;
+        bool        valid    = false;
     };
 
     // 3-slot pinned async staging ring for fallback path when D3D12/DML zero-copy interop isn't available

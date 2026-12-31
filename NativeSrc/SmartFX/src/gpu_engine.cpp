@@ -380,6 +380,7 @@ void GpuEngine::release_shared_surface_locked(SharedSurface& surf) {
     surf.tex.Reset();
     surf.width    = 0;
     surf.height   = 0;
+    surf.format   = DXGI_FORMAT_UNKNOWN;
     surf.bytes    = 0;
     surf.frame_id = 0;
     surf.valid    = false;
@@ -456,6 +457,12 @@ void GpuEngine::clear_vram_cache() {
         m_pending_flush.store(true, std::memory_order_release);
     }
     m_ort.evict_transient_resources(true);
+}
+
+void GpuEngine::notify_settings_changed() {
+    m_ort.clear_sessions();
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    m_pending_flush.store(true, std::memory_order_release);
 }
 
 void GpuEngine::release_device_resources_locked() {
@@ -701,7 +708,7 @@ GpuEngine::History& GpuEngine::history_locked(AiOp op, int frame, uint32_t w, ui
 }
 
 bool GpuEngine::ensure_shared_surface_locked(SharedSurface& surf, uint32_t w, uint32_t h, DXGI_FORMAT fmt) {
-    if (surf.tex && surf.srv && surf.uav && surf.width == w && surf.height == h) {
+    if (surf.tex && surf.srv && surf.uav && surf.width == w && surf.height == h && surf.format == fmt) {
         return true;
     }
     release_shared_surface_locked(surf);
@@ -722,6 +729,7 @@ bool GpuEngine::ensure_shared_surface_locked(SharedSurface& surf, uint32_t w, ui
     }
     surf.width  = w;
     surf.height = h;
+    surf.format = fmt;
     surf.bytes  = bytes;
     m_vram_used_bytes += bytes;
     return true;
@@ -886,8 +894,8 @@ bool GpuEngine::run_single_onnx_tile_locked(
     uint32_t mask_mode,
     const float box_rect[4],
     const OrtRunExtras& extras) {
-    const uint32_t in_w = spec.dynamic_width ? tile.w : spec.in_width;
-    const uint32_t in_h = spec.dynamic_height ? tile.h : spec.in_height;
+    const uint32_t in_w = spec.dynamic_width  ? (std::min)(tile.w, spec.in_width)  : spec.in_width;
+    const uint32_t in_h = spec.dynamic_height ? (std::min)(tile.h, spec.in_height) : spec.in_height;
     const uint32_t in_c = spec.in_channels;
     const uint32_t in_elems = in_c * in_h * in_w;
     if (in_elems == 0) return false;
@@ -1230,8 +1238,11 @@ bool GpuEngine::run_anime4k_locked(
     uint32_t w, uint32_t h, int frame, const Anime4KParams& p) {
     if (!src_srv || !dst_uav) return false;
 
-    const uint32_t tile_sz = static_cast<uint32_t>(clamp_i(p.tile_size, 64, 1024));
-    const uint32_t tile_ov = static_cast<uint32_t>(clamp_i(p.tile_overlap, 0, 128));
+    const uint32_t max_edge = smartfx_max_infer_long_edge();
+    const uint32_t tile_sz  = static_cast<uint32_t>(clamp_i(p.tile_size, 64, static_cast<int>((std::min)(1024u, max_edge))));
+    const uint32_t tile_ov  = static_cast<uint32_t>(clamp_i(p.tile_overlap, 0, 128));
+    const DXGI_FORMAT neural_fmt = smartfx_neural_work_format();
+    const bool use_fp16_pack = g_cfg_fp16_inference.load(std::memory_order_relaxed);
 
     if (!p.onnx_path.empty()) {
         OrtRunExtras ex{};
@@ -1245,13 +1256,14 @@ bool GpuEngine::run_anime4k_locked(
     // Built-in GPU Anime4K-v4 CNN (supports optional 512px Hanning overlap-tiled 4K path too!)
     if (p.force_tiled && (w > tile_sz || h > tile_sz)) {
         const auto tiles = build_tile_grid(w, h, tile_sz, tile_sz, tile_ov);
-        ScopedTex accum     = acquire_tex_locked(w, h, DXGI_FORMAT_R32G32B32A32_FLOAT);
-        ScopedTex tile_in   = acquire_tex_locked(tile_sz, tile_sz, DXGI_FORMAT_R16G16B16A16_FLOAT);
-        ScopedTex tile_feat0 = acquire_tex_locked(tile_sz, tile_sz, DXGI_FORMAT_R16G16B16A16_FLOAT);
-        ScopedTex tile_feat1 = acquire_tex_locked(tile_sz, tile_sz, DXGI_FORMAT_R16G16B16A16_FLOAT);
-        ScopedTex tile_out   = acquire_tex_locked(tile_sz, tile_sz, DXGI_FORMAT_R16G16B16A16_FLOAT);
+        ScopedTex accum      = acquire_tex_locked(w, h, DXGI_FORMAT_R32G32B32A32_FLOAT);
+        ScopedTex tile_in    = acquire_tex_locked(tile_sz, tile_sz, m_input_format != DXGI_FORMAT_UNKNOWN ? m_input_format : DXGI_FORMAT_R16G16B16A16_FLOAT);
+        ScopedTex tile_feat0 = acquire_tex_locked(tile_sz, tile_sz, neural_fmt);
+        ScopedTex tile_feat1 = acquire_tex_locked(tile_sz, tile_sz, neural_fmt);
+        ScopedTex tile_out   = acquire_tex_locked(tile_sz, tile_sz, neural_fmt);
         const uint32_t tile_elems = 3u * tile_sz * tile_sz;
-        const uint32_t pack_h = (std::max)(div_ceil_u32((tile_elems + 1u) >> 1u, DmlOrtEngine::kPackedTexWidth), 1u);
+        const uint32_t tile_words = use_fp16_pack ? ((tile_elems + 1u) >> 1u) : tile_elems;
+        const uint32_t pack_h = (std::max)(div_ceil_u32(tile_words, DmlOrtEngine::kPackedTexWidth), 1u);
         ScopedTex packed_fp16 = acquire_tex_locked(DmlOrtEngine::kPackedTexWidth, pack_h, DXGI_FORMAT_R32_UINT);
 
         if (accum && tile_in && tile_feat0 && tile_feat1 && tile_out && packed_fp16) {
@@ -1298,7 +1310,7 @@ bool GpuEngine::run_anime4k_locked(
                 cb_p.tensor_h       = tr.h;
                 cb_p.channels       = 3u;
                 cb_p.post_mode      = 0u;
-                cb_p.is_fp16        = 1u;
+                cb_p.is_fp16        = use_fp16_pack ? 1u : 0u;
                 cb_p.packed_tex_w   = DmlOrtEngine::kPackedTexWidth;
                 cb_p.tile_x         = 0u;
                 cb_p.tile_y         = 0u;
@@ -1307,7 +1319,7 @@ bool GpuEngine::run_anime4k_locked(
                 cb_p.norm_inv_std_r = 1.0f;
                 cb_p.norm_inv_std_g = 1.0f;
                 cb_p.norm_inv_std_b = 1.0f;
-                const uint32_t words = ((3u * tr.w * tr.h) + 1u) >> 1u;
+                const uint32_t words = use_fp16_pack ? (((3u * tr.w * tr.h) + 1u) >> 1u) : (3u * tr.w * tr.h);
                 ID3D11ShaderResourceView*  psrvs[1] = { tile_out->srv.Get() };
                 ID3D11UnorderedAccessView* puavs[1] = { packed_fp16->uav.Get() };
                 dispatch_cs_groups_locked(ctx, guard, m_cs_pack_nchw.Get(), &cb_p, sizeof(cb_p),
@@ -1337,14 +1349,14 @@ bool GpuEngine::run_anime4k_locked(
         }
     }
 
-    ScopedTex feat0 = acquire_tex_locked(w, h, DXGI_FORMAT_R16G16B16A16_FLOAT);
-    ScopedTex feat1 = acquire_tex_locked(w, h, DXGI_FORMAT_R16G16B16A16_FLOAT);
+    ScopedTex feat0 = acquire_tex_locked(w, h, neural_fmt);
+    ScopedTex feat1 = acquire_tex_locked(w, h, neural_fmt);
     if (!feat0 || !feat1) return false;
 
     const int passes = clamp_i(p.passes, 1, 2);
     ScopedTex mid_tex;
     if (passes >= 2) {
-        mid_tex = acquire_tex_locked(w, h, DXGI_FORMAT_R16G16B16A16_FLOAT);
+        mid_tex = acquire_tex_locked(w, h, neural_fmt);
         if (!mid_tex) return false;
     }
 
@@ -1391,8 +1403,9 @@ bool GpuEngine::run_depth_relight_locked(
         return false;
     }
 
-    ScopedTex depth_a = acquire_tex_locked(w, h, DXGI_FORMAT_R16G16B16A16_FLOAT);
-    ScopedTex depth_b = acquire_tex_locked(w, h, DXGI_FORMAT_R16G16B16A16_FLOAT);
+    const DXGI_FORMAT neural_fmt = smartfx_neural_work_format();
+    ScopedTex depth_a = acquire_tex_locked(w, h, neural_fmt);
+    ScopedTex depth_b = acquire_tex_locked(w, h, neural_fmt);
     if (!depth_a || !depth_b) return false;
 
     bool used_onnx = false;
@@ -1442,7 +1455,7 @@ bool GpuEngine::run_depth_relight_locked(
     const float stab_str = clamp_f(p.temporal_stab, 0.0f, 0.90f);
     auto& hist = history_locked(AiOp::DepthRelight, frame, w, h, p.onnx_path, false);
     if (stab_str > 0.001f &&
-        ensure_shared_surface_locked(hist.next, w, h) &&
+        ensure_shared_surface_locked(hist.next, w, h, neural_fmt) &&
         ensure_shared_surface_locked(hist.next_guide, w, h, m_input_format)) {
         const bool seq_valid = hist.prev.valid && hist.prev_guide.valid;
         CBTemporalStab cb_t{};
@@ -1528,10 +1541,11 @@ bool GpuEngine::run_matting_locked(
         return false;
     }
 
+    const DXGI_FORMAT neural_fmt = smartfx_neural_work_format();
     ScopedTex bg_stats   = acquire_tex_locked(4u, 1u, DXGI_FORMAT_R32G32B32A32_FLOAT);
-    ScopedTex coarse_tex = acquire_tex_locked(w, h, DXGI_FORMAT_R16G16B16A16_FLOAT);
-    ScopedTex stab_tex   = acquire_tex_locked(w, h, DXGI_FORMAT_R16G16B16A16_FLOAT);
-    ScopedTex ab_tex     = acquire_tex_locked(w, h, DXGI_FORMAT_R16G16B16A16_FLOAT);
+    ScopedTex coarse_tex = acquire_tex_locked(w, h, neural_fmt);
+    ScopedTex stab_tex   = acquire_tex_locked(w, h, neural_fmt);
+    ScopedTex ab_tex     = acquire_tex_locked(w, h, neural_fmt);
     if (!bg_stats || !coarse_tex || !stab_tex || !ab_tex) return false;
 
     CBMatting cb{};
@@ -1590,7 +1604,7 @@ bool GpuEngine::run_matting_locked(
     const float stab_str = clamp_f(p.temporal_stab, 0.0f, 0.90f);
     auto& hist = history_locked(AiOp::SmartMatting, frame, w, h, p.onnx_path, p.reset_recurrent);
     if (stab_str > 0.001f &&
-        ensure_shared_surface_locked(hist.next, w, h) &&
+        ensure_shared_surface_locked(hist.next, w, h, neural_fmt) &&
         ensure_shared_surface_locked(hist.next_guide, w, h, m_input_format)) {
         const bool seq_valid = hist.prev.valid && hist.prev_guide.valid;
         CBTemporalStab cb_t{};
@@ -1659,7 +1673,7 @@ bool GpuEngine::run_denoise_locked(
         }
     }
 
-    ScopedTex guide_tex = acquire_tex_locked(w, h, DXGI_FORMAT_R16G16B16A16_FLOAT);
+    ScopedTex guide_tex = acquire_tex_locked(w, h, smartfx_neural_work_format());
     if (!guide_tex) return false;
 
     CBDenoise cb{};
@@ -1764,8 +1778,9 @@ bool GpuEngine::run_inpaint_locked(
 
     // Multi-scale GPU harmonic diffusion inpainting fallback
     const int iters = clamp_i(p.refine_iters, 1, 8);
-    ScopedTex ping = acquire_tex_locked(w, h, DXGI_FORMAT_R16G16B16A16_FLOAT);
-    ScopedTex pong = acquire_tex_locked(w, h, DXGI_FORMAT_R16G16B16A16_FLOAT);
+    const DXGI_FORMAT neural_fmt = smartfx_neural_work_format();
+    ScopedTex ping = acquire_tex_locked(w, h, neural_fmt);
+    ScopedTex pong = acquire_tex_locked(w, h, neural_fmt);
     if (!ping || !pong) return false;
 
     ID3D11ShaderResourceView* cur_est = src_srv;
@@ -1797,6 +1812,7 @@ bool GpuEngine::run_inpaint_locked(
 }
 
 bool GpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const AiCommand& cmd, int64_t owner) {
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) return false;
     if (!obj_tex || cmd.op == AiOp::None) return true;
 
     const double cpu_t0_us = qpc_now_us();

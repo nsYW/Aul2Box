@@ -5,6 +5,7 @@
 #include "aces_log_grade_dxbc.hpp"
 #include "scopes_clear_dxbc.hpp"
 #include "gpu_scopes_dxbc.hpp"
+#include "curves_wheels_grade_dxbc.hpp"
 
 namespace scio {
 
@@ -57,6 +58,21 @@ struct alignas(16) CBScopes {
     float    pad1;
 };
 static_assert(sizeof(CBScopes) == 32 && sizeof(CBScopes) % 16 == 0);
+
+struct alignas(16) CBCurvesWheelsGrade {
+    uint32_t width;
+    uint32_t height;
+    float    mix;
+    float    pad0;
+
+    float    lift[4];
+    float    gamma[4];
+    float    gain[4];
+    float    tone[4];
+
+    float    lut[256][4];
+};
+static_assert(sizeof(CBCurvesWheelsGrade) == 4176 && sizeof(CBCurvesWheelsGrade) % 16 == 0);
 
 constexpr uint32_t kSharedCbBytes = 256u;
 
@@ -159,6 +175,17 @@ uint64_t ColorGpuEngine::request_purge() {
     return freed;
 }
 
+void ColorGpuEngine::invalidate_lut_cache() noexcept {
+    try {
+        std::lock_guard<std::mutex> lk(m_gpu_mtx);
+        if (m_lut3d.srv || m_lut3d.bytes > 0) {
+            m_lut3d = CachedLut3D{};
+            m_pending_flush.store(true, std::memory_order_release);
+        }
+    } catch (...) {
+    }
+}
+
 uint64_t ColorGpuEngine::trim_cold_lru(uint64_t min_idle_ms) {
     const uint64_t now_ms = GetTickCount64();
     std::lock_guard<std::mutex> lk(m_gpu_mtx);
@@ -201,6 +228,8 @@ void ColorGpuEngine::release_device_resources_locked() {
     m_cs_aces_grade.Reset();
     m_cs_scopes_clear.Reset();
     m_cs_gpu_scopes.Reset();
+    m_cs_curves_wheels.Reset();
+    m_cb_curves.Reset();
     m_cb.Reset();
     m_device.Reset();
     m_bound_device_raw = nullptr;
@@ -226,9 +255,10 @@ bool ColorGpuEngine::ensure_device_locked(ID3D11Device* dev) {
     m_device           = dev;
     m_bound_device_raw = dev;
 
-    if (FAILED(dev->CreateComputeShader(g_aces_log_grade_dxbc, sizeof(g_aces_log_grade_dxbc), nullptr, m_cs_aces_grade.GetAddressOf())) ||
-        FAILED(dev->CreateComputeShader(g_scopes_clear_dxbc,   sizeof(g_scopes_clear_dxbc),   nullptr, m_cs_scopes_clear.GetAddressOf())) ||
-        FAILED(dev->CreateComputeShader(g_gpu_scopes_dxbc,     sizeof(g_gpu_scopes_dxbc),     nullptr, m_cs_gpu_scopes.GetAddressOf()))) {
+    if (FAILED(dev->CreateComputeShader(g_aces_log_grade_dxbc,      sizeof(g_aces_log_grade_dxbc),      nullptr, m_cs_aces_grade.GetAddressOf())) ||
+        FAILED(dev->CreateComputeShader(g_scopes_clear_dxbc,        sizeof(g_scopes_clear_dxbc),        nullptr, m_cs_scopes_clear.GetAddressOf())) ||
+        FAILED(dev->CreateComputeShader(g_gpu_scopes_dxbc,          sizeof(g_gpu_scopes_dxbc),          nullptr, m_cs_gpu_scopes.GetAddressOf())) ||
+        FAILED(dev->CreateComputeShader(g_curves_wheels_grade_dxbc, sizeof(g_curves_wheels_grade_dxbc), nullptr, m_cs_curves_wheels.GetAddressOf()))) {
         log_error(L"ColorIO: failed to create precompiled DXBC compute shaders");
         release_device_resources_locked();
         return false;
@@ -240,6 +270,12 @@ bool ColorGpuEngine::ensure_device_locked(ID3D11Device* dev) {
     cbd.BindFlags      = D3D11_BIND_CONSTANT_BUFFER;
     cbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     if (FAILED(dev->CreateBuffer(&cbd, nullptr, m_cb.GetAddressOf()))) {
+        release_device_resources_locked();
+        return false;
+    }
+
+    cbd.ByteWidth = static_cast<UINT>(sizeof(CBCurvesWheelsGrade));
+    if (FAILED(dev->CreateBuffer(&cbd, nullptr, m_cb_curves.GetAddressOf()))) {
         release_device_resources_locked();
         return false;
     }
@@ -323,13 +359,14 @@ bool ColorGpuEngine::ensure_lut3d_locked(ID3D11Device* dev, const std::wstring& 
     if (!dev || path.empty()) return false;
     FileStamp st{};
     if (!stat_file_w(path.c_str(), st)) return false;
+    const uint32_t target_grid = static_cast<uint32_t>(get_lut_grid_size());
 
-    if (m_lut3d.srv && m_lut3d.path == path && m_lut3d.stamp == st) {
+    if (m_lut3d.srv && m_lut3d.path == path && m_lut3d.stamp == st && m_lut3d.requested_grid_size == target_grid) {
         return true;
     }
 
     CubeLutData parsed;
-    if (!load_cube_lut_file(path.c_str(), parsed) || !parsed.valid || parsed.size_3d < 2u) {
+    if (!load_cube_lut_file(path.c_str(), parsed, target_grid) || !parsed.valid || parsed.size_3d < 2u) {
         return false;
     }
 
@@ -355,9 +392,10 @@ bool ColorGpuEngine::ensure_lut3d_locked(ID3D11Device* dev, const std::wstring& 
         return false;
     }
 
-    m_lut3d.path          = path;
-    m_lut3d.stamp         = st;
-    m_lut3d.size_3d       = n;
+    m_lut3d.path                = path;
+    m_lut3d.stamp               = st;
+    m_lut3d.requested_grid_size = target_grid;
+    m_lut3d.size_3d             = n;
     m_lut3d.domain_min[0] = parsed.domain_min[0];
     m_lut3d.domain_min[1] = parsed.domain_min[1];
     m_lut3d.domain_min[2] = parsed.domain_min[2];
@@ -513,7 +551,9 @@ bool ColorGpuEngine::run_aces_grade_locked(
     cb.hvs1[0]  = clamp_f(p.hvs[4], -1.0f, 2.0f);
     cb.hvs1[1]  = clamp_f(p.hvs[5], -1.0f, 2.0f);
     cb.hvs1[2]  = clamp_f(p.mix,     0.0f, 1.0f);
-    cb.lut_flags[2] = p.legacy_peak ? 1u : 0u;
+    const uint32_t ws = static_cast<uint32_t>(clamp_i((p.working_space >= 0) ? p.working_space : get_default_working_space(), 0, 2));
+    const uint32_t hdr_rolloff_bit = is_auto_hdr_tonemap_enabled() ? 8u : 0u;
+    cb.lut_flags[2] = (p.legacy_peak ? 1u : 0u) | ((ws & 3u) << 1u) | hdr_rolloff_bit;
     cb.hvs1[3]  = clamp_f(p.peak_nits, 100.0f, 10000.0f);
     if (p.legacy_peak && cb.hvs1[3] <= 105.0f &&
         (p.odt_mode == 5 || p.odt_mode == 7 || p.odt_mode == 9)) cb.hvs1[3] = 1000.0f;
@@ -796,6 +836,151 @@ bool ColorGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const 
 
     const double cpu_us = (std::max)(0.0, qpc_now_us() - cpu_t0);
     aul2box_bus::report_gpu_metrics("ColorIO", cpu_us, gpu_ms, vram_kb, draws, 0);
+    return ok;
+}
+
+bool ColorGpuEngine::run_curves_wheels_locked(
+    ID3D11DeviceContext* ctx,
+    D3D11StateGuard& guard,
+    ID3D11ShaderResourceView* src_srv,
+    ID3D11UnorderedAccessView* dst_uav,
+    uint32_t w, uint32_t h,
+    const BakedGradeSlot& baked,
+    float mix) {
+    if (!ctx || !m_cb_curves || !m_cs_curves_wheels || !src_srv || !dst_uav) return false;
+
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if (FAILED(ctx->Map(m_cb_curves.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+        return false;
+    }
+    auto* cb = static_cast<CBCurvesWheelsGrade*>(mapped.pData);
+    cb->width  = w;
+    cb->height = h;
+    cb->mix    = clamp_f(mix, 0.0f, 1.0f);
+    cb->pad0   = 0.0f;
+
+    cb->lift[0]  = baked.lift_rgb[0];
+    cb->lift[1]  = baked.lift_rgb[1];
+    cb->lift[2]  = baked.lift_rgb[2];
+    cb->lift[3]  = baked.lift_y;
+
+    cb->gamma[0] = baked.gamma_rgb[0];
+    cb->gamma[1] = baked.gamma_rgb[1];
+    cb->gamma[2] = baked.gamma_rgb[2];
+    cb->gamma[3] = baked.gamma_y;
+
+    cb->gain[0]  = baked.gain_rgb[0];
+    cb->gain[1]  = baked.gain_rgb[1];
+    cb->gain[2]  = baked.gain_rgb[2];
+    cb->gain[3]  = baked.gain_y;
+
+    cb->tone[0]  = baked.contrast;
+    cb->tone[1]  = baked.saturation;
+    cb->tone[2]  = baked.temp;
+    cb->tone[3]  = baked.tint;
+
+    for (size_t i = 0; i < 256; ++i) {
+        cb->lut[i][0] = baked.lut_r[i];
+        cb->lut[i][1] = baked.lut_g[i];
+        cb->lut[i][2] = baked.lut_b[i];
+        cb->lut[i][3] = 0.0f;
+    }
+    ctx->Unmap(m_cb_curves.Get(), 0);
+
+    ID3D11Buffer* cbs[1]             = { m_cb_curves.Get() };
+    ID3D11ShaderResourceView* srvs[1]= { src_srv };
+    ID3D11UnorderedAccessView* uavs[1]= { dst_uav };
+
+    ctx->CSSetShader(m_cs_curves_wheels.Get(), nullptr, 0);
+    ctx->CSSetConstantBuffers(0, 1, cbs);
+    ctx->CSSetShaderResources(0, 1, srvs);
+    ctx->CSSetUnorderedAccessViews(0, 1, uavs, nullptr);
+
+    ctx->Dispatch(div_ceil_u32(w, 8u), div_ceil_u32(h, 8u), 1u);
+    guard.unbind_compute_io();
+    return true;
+}
+
+bool ColorGpuEngine::execute_curves_wheels(ID3D11Texture2D* obj_tex, int frame, const BakedGradeSlot& baked, float mix) {
+    if (!obj_tex || !baked.active || mix <= 1e-4f) return true;
+
+    const double cpu_t0 = qpc_now_us();
+
+    D3D11_TEXTURE2D_DESC desc{};
+    obj_tex->GetDesc(&desc);
+    if (desc.Width == 0 || desc.Height == 0 || desc.Width > kMaxTextureDim || desc.Height > kMaxTextureDim) {
+        return false;
+    }
+    if (desc.SampleDesc.Count != 1 || desc.ArraySize != 1) {
+        log_warn(L"ColorIO: unsupported MSAA or Texture2DArray host texture skipped safely");
+        return false;
+    }
+    if (!is_supported_color_format(desc.Format)) {
+        log_warn(L"ColorIO: unsupported texture DXGI_FORMAT skipped safely");
+        return false;
+    }
+    uint64_t pixels = 0;
+    if (!checked_mul_u64(desc.Width, desc.Height, pixels) || pixels > kMaxTexturePixels) {
+        return false;
+    }
+
+    ComPtr<ID3D11Device> dev;
+    obj_tex->GetDevice(dev.GetAddressOf());
+    if (!dev) return false;
+
+    ComPtr<ID3D11DeviceContext> ctx;
+    dev->GetImmediateContext(ctx.GetAddressOf());
+    if (!ctx) return false;
+
+    bool ok = false;
+    double gpu_ms = 0.0;
+    double vram_kb = 0.0;
+
+    {
+        std::lock_guard<std::mutex> lk(m_gpu_mtx);
+        if (!ensure_device_locked(dev.Get())) {
+            return false;
+        }
+
+        D3D11StateGuard state_guard(ctx.Get());
+
+        if (m_pending_flush.exchange(false, std::memory_order_acq_rel)) {
+            state_guard.flush_vram_reclaim();
+        }
+
+        m_last_frame_id = static_cast<uint64_t>((frame >= 0) ? frame : 0);
+
+        {
+            aul2box_bus::ScopedGpuTimer gpu_zone(m_gpu_timer, dev.Get(), ctx.Get());
+
+            aul2box::FrameGraph io(dev.Get(), ctx.Get(), obj_tex, desc, desc.Format,
+                                   aul2box::TexturePass::Filter, false);
+            ScopedTex src_copy, fallback_dst;
+            if (!io.input)  src_copy     = acquire_tex_locked(dev.Get(), desc.Width, desc.Height, desc.Format);
+            if (!io.output) fallback_dst = acquire_tex_locked(dev.Get(), desc.Width, desc.Height, desc.Format);
+            if ((!io.input && !src_copy) || (!io.output && !fallback_dst)) {
+                return false;
+            }
+            if (src_copy) {
+                ctx->CopySubresourceRegion(src_copy->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
+            }
+            auto* src_srv = io.input  ? io.input  : src_copy->srv.Get();
+            auto* dst_uav = io.output ? io.output : fallback_dst->uav.Get();
+
+            ok = run_curves_wheels_locked(ctx.Get(), state_guard, src_srv, dst_uav,
+                                          desc.Width, desc.Height, baked, mix);
+            if (ok) {
+                io.commit(state_guard, fallback_dst ? fallback_dst->tex.Get() : nullptr);
+            }
+        }
+
+        gpu_ms = m_gpu_timer.last_ms();
+        m_last_gpu_ms = gpu_ms;
+        vram_kb = static_cast<double>(m_vram_used_bytes + m_lut3d.bytes) / 1024.0;
+    }
+
+    const double cpu_us = (std::max)(0.0, qpc_now_us() - cpu_t0);
+    aul2box_bus::report_gpu_metrics("ColorIO", cpu_us, gpu_ms, vram_kb, 1, 0);
     return ok;
 }
 

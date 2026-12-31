@@ -95,7 +95,7 @@ def normalize_version(raw: str) -> str:
 
 def count_sections_in_script(path: Path) -> tuple[int, int]:
     """Return (user_sections, hidden_sections) for a Script2 file."""
-    txt = path.read_text(encoding="utf-8", errors="replace")
+    txt = path.read_text(encoding="utf-8-sig", errors="replace")
     is_bundle = path.stem.startswith("@") or bool(re.search(r"(?m)^@(?!@)\S+", txt))
     if not is_bundle:
         if re.search(r"(?m)^--hidemenu\b", txt):
@@ -369,6 +369,9 @@ def build_tier(
 
     with tempfile.TemporaryDirectory(prefix=f"{pkg_id}_") as td:
         stage = Path(td)
+        # All four tiers use the on-demand modules of aul2box.lua.
+        if tier != "Complete":
+            _copy_script_dir(repo_root, stage, "aul2_lib")
 
         if tier == "PerfOpt":
             _copy_required(plugin_dir / "PerfOpt" / "PerfOpt.aux2", stage / "Plugin" / "PerfOpt" / "PerfOpt.aux2")
@@ -460,9 +463,9 @@ def build_tier(
                 f"Aul2Box Studio {version} — All {aux_count} Native Hardware D3D11/Audio/Vector .aux2 Hubs\n"
                 f"============================================================================\n"
                 f"Repository: {REPO_URL}\n"
-                f"- All {aux_count} x64 .aux2 plugins ({stats.total_dxbc} precompiled DXBC shaders, "
+                f"- All {aux_count} x64 .aux2 plugins ({stats.total_dxbc} embedded DXBC including Script2 cache shaders, "
                 f"100% official SDK, 0 hooks):\n"
-                f"  GfxCore, PerfOpt, AudioKit, Mesh3D, SmartFX, ParticleFX, CompKit, ColorIO, TextVec\n"
+                f"  {', '.join(p.stem for p in stats.aux2_files)}\n"
                 f"- Unified Core & Public SDK: Script/aul2box.lua, Script/aul2_sdk.lua, Script/aul2box_core.mod2, "
                 f"Script/@Aul2Box_Shader.anm2 ({stats.shader_hub_count} HLSL 5.0 shaders)\n"
                 f"- All {stats.companion_scripts} companion scripts: "
@@ -486,8 +489,10 @@ def build_tier(
                 if src_ld.is_dir():
                     dst_ld = docs_dst / lang_code
                     dst_ld.mkdir(parents=True, exist_ok=True)
-                    for dp in sorted(src_ld.glob("*.md")):
+                    for dp in sorted([*src_ld.glob("*.md"), *src_ld.glob("EFFECT_FIELD_DECISIONS.csv"), *src_ld.glob("CONTROLS_REVIEW.csv")]):
                         shutil.copy2(dp, dst_ld / dp.name)
+            for image in sorted((docs_dir / "assets").glob("showcase_*.png")):
+                _copy_required(image, docs_dst / "assets" / image.name)
             for rp in sorted(repo_root.glob("README*.md")):
                 _copy_required(rp, docs_dst / rp.name)
             for extra_doc in ("LICENSE", "THIRD_PARTY_LICENSES.md", "CHANGELOG.md"):
@@ -496,6 +501,18 @@ def build_tier(
                     _copy_required(ep, docs_dst / ep.name)
 
             # Copy all Script/ files cleanly (skipping forbidden extensions/names)
+            for preset in sorted((repo_root / "Preset" / "Aul2Box").glob("*.object")):
+                _copy_required(preset, stage / "Preset" / "Aul2Box" / preset.name)
+            for sample in sorted((repo_root / "Examples").glob("*.aup2")):
+                _copy_required(sample, stage / "Plugin" / "GfxCore" / "Examples" / sample.name)
+            for name in ("README.md", "Gallery.html"):
+                sample = repo_root / "Examples" / name
+                if sample.is_file():
+                    _copy_required(sample, stage / "Plugin" / "GfxCore" / "Examples" / name)
+            previews_dir = repo_root / "Examples" / "Previews"
+            if previews_dir.is_dir():
+                for gif in sorted(previews_dir.glob("*.gif")):
+                    _copy_required(gif, stage / "Plugin" / "GfxCore" / "Examples" / "Previews" / gif.name)
             for sp in sorted(script_dir.rglob("*")):
                 if sp.is_file() and sp.suffix.lower() not in FORBIDDEN_EXTS and sp.name.lower() not in FORBIDDEN_NAMES:
                     _copy_required(sp, stage / "Script" / sp.relative_to(script_dir))
@@ -515,7 +532,7 @@ def build_tier(
                 f"=========================================================\n"
                 f"Repository: {REPO_URL}\n"
                 f"Everything in one drag-and-drop installer (strict AviUtl2 8-root compliant):\n"
-                f"1. All {aux_count} x64 .aux2 native plugins ({stats.total_dxbc} precompiled DXBC) + "
+                f"1. All {aux_count} x64 .aux2 native plugins ({stats.total_dxbc} embedded DXBC including Script2 cache) + "
                 f"Script/aul2box_core.mod2\n"
                 f"2. Unified Script/aul2box.lua + Public Script/aul2_sdk.lua + "
                 f"Script/@Aul2Box_Shader.anm2 ({stats.shader_hub_count} HLSL 5.0 shaders)\n"
@@ -525,7 +542,8 @@ def build_tier(
                 f"{stats.companion_scripts} plugin companions "
                 f"({stats.total_embedded_hlsl} embedded HLSL 5.0 shaders total)\n"
                 f"4. All {stats.aul2_count} .aul2 language packs (Default / English / 简体中文 / 한국어)\n"
-                f"5. Offline CLI at Plugin/PerfOpt/Tools/perfopt_cli.py, docs at Plugin/GfxCore/Docs/"
+                f"5. Presets in Preset/Aul2Box and projects in Plugin/GfxCore/Examples/Gallery.html\n"
+                f"6. Offline CLI at Plugin/PerfOpt/Tools/perfopt_cli.py, docs at Plugin/GfxCore/Docs/"
                 + (f", and {sdk_sample_cnt} SDK samples at Plugin/GfxCore/SDK_Samples/\n" if sdk_sample_cnt else "\n")
             )
         else:

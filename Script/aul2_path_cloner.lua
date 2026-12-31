@@ -307,7 +307,16 @@ local function philox4x32_floats(c0, c1, c2, c3, k0, k1)
     local B = get_aul2box()
     if B and raw_type(B.philox4x32) == "function" then
         local r0, r1, r2, r3 = B.philox4x32(c0, c1, c2, c3, k0, k1)
-        if raw_type(r0) == "number" and raw_type(r3) == "number" then
+        if raw_type(r0) == "number" and raw_type(r1) == "number"
+            and raw_type(r2) == "number" and raw_type(r3) == "number"
+            and r0 == r0 and r1 == r1 and r2 == r2 and r3 == r3 then
+            if r0 >= 0.0 and r0 <= 1.0 and r1 >= 0.0 and r1 <= 1.0
+                and r2 >= 0.0 and r2 <= 1.0 and r3 >= 0.0 and r3 <= 1.0
+                and (r0 ~= math_floor(r0) or r1 ~= math_floor(r1)
+                    or r2 ~= math_floor(r2) or r3 ~= math_floor(r3)
+                    or (r0 == 0.0 and r1 == 0.0 and r2 == 0.0 and r3 == 0.0)) then
+                return r0, r1, r2, r3
+            end
             local inv = 1.0 / U32_MOD
             return to_u32(r0) * inv, to_u32(r1) * inv, to_u32(r2) * inv, to_u32(r3) * inv
         end
@@ -448,33 +457,19 @@ end
 
 local PathBus = {}
 
-local function rmf_double_reflection(x0, y0, z0, t0x, t0y, t0z, r0x, r0y, r0z, x1, y1, z1, t1x, t1y, t1z)
-    local v1x, v1y, v1z = x1 - x0, y1 - y0, z1 - z0
-    local c1 = v1x * v1x + v1y * v1y + v1z * v1z
-    local rLx, rLy, rLz, tLx, tLy, tLz
-    if c1 > 1e-24 then
-        local k1 = (2.0 / c1) * (v1x * r0x + v1y * r0y + v1z * r0z)
-        rLx, rLy, rLz = r0x - k1 * v1x, r0y - k1 * v1y, r0z - k1 * v1z
-        local k2 = (2.0 / c1) * (v1x * t0x + v1y * t0y + v1z * t0z)
-        tLx, tLy, tLz = t0x - k2 * v1x, t0y - k2 * v1y, t0z - k2 * v1z
-    else
-        rLx, rLy, rLz = r0x, r0y, r0z
-        tLx, tLy, tLz = t0x, t0y, t0z
+local function unpack_trs_frames(res, n)
+    if raw_type(res) ~= "table" or #res < n then return nil end
+    local frames = {}
+    for i = 1, n do
+        local f = res[i]
+        if raw_type(f) ~= "table" or not f.t or not f.r or not f.s then return nil end
+        frames[i] = {
+            tx = safe_num(f.t[1], 1), ty = safe_num(f.t[2], 0), tz = safe_num(f.t[3], 0),
+            nx = safe_num(f.r[1], 0), ny = safe_num(f.r[2], 1), nz = safe_num(f.r[3], 0),
+            bx = safe_num(f.s[1], 0), by = safe_num(f.s[2], 0), bz = safe_num(f.s[3], 1),
+        }
     end
-    local v2x, v2y, v2z = t1x - tLx, t1y - tLy, t1z - tLz
-    local c2 = v2x * v2x + v2y * v2y + v2z * v2z
-    local r1x, r1y, r1z
-    if c2 > 1e-24 then
-        local k3 = (2.0 / c2) * (v2x * rLx + v2y * rLy + v2z * rLz)
-        r1x, r1y, r1z = rLx - k3 * v2x, rLy - k3 * v2y, rLz - k3 * v2z
-    else
-        r1x, r1y, r1z = rLx, rLy, rLz
-    end
-    local d = r1x * t1x + r1y * t1y + r1z * t1z
-    r1x, r1y, r1z = vec3_norm(r1x - d * t1x, r1y - d * t1y, r1z - d * t1z)
-    local b1x, b1y, b1z = vec3_cross(t1x, t1y, t1z, r1x, r1y, r1z)
-    b1x, b1y, b1z = vec3_norm(b1x, b1y, b1z)
-    return r1x, r1y, r1z, b1x, b1y, b1z
+    return frames
 end
 
 local function compute_bishop_frames(pts_xyz, closed, init_up, obj)
@@ -484,7 +479,7 @@ local function compute_bishop_frames(pts_xyz, closed, init_up, obj)
         return { { tx = 1.0, ty = 0.0, tz = 0.0, nx = 0.0, ny = 1.0, nz = 0.0, bx = 0.0, by = 0.0, bz = 1.0 } }
     end
 
-    -- Try native aul2box_core rmf_bishop_frame(s) when available
+    -- 1. Try native aul2box_core rmf_bishop_frame(s) when available
     local core = resolve_core(obj)
     if core then
         local fn = core.rmf_bishop_frames or core.rmf_bishop_frame
@@ -496,119 +491,39 @@ local function compute_bishop_frames(pts_xyz, closed, init_up, obj)
                 flat[b + 1], flat[b + 2], flat[b + 3] = p[1], p[2], p[3]
             end
             local ok, res = pcall(fn, flat, closed and 1 or 0)
-            if ok and raw_type(res) == "table" and #res >= n then
-                local valid = true
-                local frames = {}
-                for i = 1, n do
-                    local f = res[i]
-                    if raw_type(f) == "table" and f.t and f.r and f.s then
-                        frames[i] = {
-                            tx = safe_num(f.t[1], 1), ty = safe_num(f.t[2], 0), tz = safe_num(f.t[3], 0),
-                            nx = safe_num(f.r[1], 0), ny = safe_num(f.r[2], 1), nz = safe_num(f.r[3], 0),
-                            bx = safe_num(f.s[1], 0), by = safe_num(f.s[2], 0), bz = safe_num(f.s[3], 1),
-                        }
-                    else
-                        valid = false
-                        break
-                    end
-                end
-                if valid then return frames end
-            end
+            local frames = ok and unpack_trs_frames(res, n) or nil
+            if frames then return frames end
         end
     end
 
-    -- Pure-Lua Wang Double-Reflection Bishop RMF + closed-loop holonomy twist closure
-    local T = {}
-    local cum_s = { 0.0 }
-    for i = 1, n do
-        local p0, p1
-        if closed then
-            p0 = pts_xyz[(i == 1) and n or (i - 1)]
-            p1 = pts_xyz[(i == n) and 1 or (i + 1)]
-        else
-            p0 = pts_xyz[(i == 1) and 1 or (i - 1)]
-            p1 = pts_xyz[(i == n) and n or (i + 1)]
-        end
-        local dx, dy, dz = p1[1] - p0[1], p1[2] - p0[2], p1[3] - p0[3]
-        local l2 = dx * dx + dy * dy + dz * dz
-        if l2 > 1e-24 then
-            local inv = 1.0 / math_sqrt(l2)
-            T[i] = { dx * inv, dy * inv, dz * inv }
-        elseif i > 1 then
-            T[i] = { T[i - 1][1], T[i - 1][2], T[i - 1][3] }
-        else
-            T[i] = { 1.0, 0.0, 0.0 }
-        end
-        if i > 1 then
-            local a, b = pts_xyz[i - 1], pts_xyz[i]
-            local sx, sy, sz = b[1] - a[1], b[2] - a[2], b[3] - a[3]
-            cum_s[i] = cum_s[i - 1] + math_sqrt(sx * sx + sy * sy + sz * sz)
-        end
+    -- 2. Delegate to canonical Bishop RMF in aul2_lib/curves3d.lua via aul2box
+    local B = get_aul2box()
+    if B and raw_type(B.bishop_frame) == "function" then
+        local up = (raw_type(init_up) == "table") and init_up or { 0.0, 0.0, 1.0 }
+        local ok, res = pcall(B.bishop_frame, pts_xyz, closed == true, up)
+        local frames = ok and unpack_trs_frames(res, n) or nil
+        if frames then return frames end
     end
 
-    local t0 = T[1]
+    -- 3. Minimal standalone orthonormal fallback (only if aul2box is unavailable)
+    local frames = {}
     local ux, uy, uz = 0.0, 0.0, 1.0
     if raw_type(init_up) == "table" then
-        ux = safe_num(init_up[1], 0.0)
-        uy = safe_num(init_up[2], 0.0)
-        uz = safe_num(init_up[3], 1.0)
+        ux, uy, uz = safe_num(init_up[1], 0.0), safe_num(init_up[2], 0.0), safe_num(init_up[3], 1.0)
     end
-    if math_abs(t0[1] * ux + t0[2] * uy + t0[3] * uz) > 0.94 then
-        if math_abs(t0[2]) < 0.9 then
-            ux, uy, uz = 0.0, 1.0, 0.0
-        else
-            ux, uy, uz = 1.0, 0.0, 0.0
+    for i = 1, n do
+        local p0 = pts_xyz[closed and ((i == 1) and n or (i - 1)) or ((i == 1) and 1 or (i - 1))]
+        local p1 = pts_xyz[closed and ((i == n) and 1 or (i + 1)) or ((i == n) and n or (i + 1))]
+        local tx, ty, tz = vec3_norm(p1[1] - p0[1], p1[2] - p0[2], p1[3] - p0[3])
+        local rx, ry, rz = ux, uy, uz
+        if math_abs(tx * rx + ty * ry + tz * rz) > 0.94 then
+            rx, ry, rz = (math_abs(ty) < 0.9) and 0.0 or 1.0, (math_abs(ty) < 0.9) and 1.0 or 0.0, 0.0
         end
+        local d = rx * tx + ry * ty + rz * tz
+        local nx, ny, nz = vec3_norm(rx - d * tx, ry - d * ty, rz - d * tz)
+        local bx, by, bz = vec3_norm(vec3_cross(tx, ty, tz, nx, ny, nz))
+        frames[i] = { tx = tx, ty = ty, tz = tz, nx = nx, ny = ny, nz = nz, bx = bx, by = by, bz = bz }
     end
-    local d0 = ux * t0[1] + uy * t0[2] + uz * t0[3]
-    local n0x, n0y, n0z = vec3_norm(ux - d0 * t0[1], uy - d0 * t0[2], uz - d0 * t0[3])
-    local b0x, b0y, b0z = vec3_norm(vec3_cross(t0[1], t0[2], t0[3], n0x, n0y, n0z))
-
-    local frames = {}
-    frames[1] = { tx = t0[1], ty = t0[2], tz = t0[3], nx = n0x, ny = n0y, nz = n0z, bx = b0x, by = b0y, bz = b0z }
-
-    for i = 1, n - 1 do
-        local xi, xj = pts_xyz[i], pts_xyz[i + 1]
-        local ti, tj = T[i], T[i + 1]
-        local fi = frames[i]
-        local rx, ry, rz, bx, by, bz = rmf_double_reflection(
-            xi[1], xi[2], xi[3], ti[1], ti[2], ti[3], fi.nx, fi.ny, fi.nz,
-            xj[1], xj[2], xj[3], tj[1], tj[2], tj[3]
-        )
-        frames[i + 1] = { tx = tj[1], ty = tj[2], tz = tj[3], nx = rx, ny = ry, nz = rz, bx = bx, by = by, bz = bz }
-    end
-
-    if closed and n >= 3 then
-        local xn, x1 = pts_xyz[n], pts_xyz[1]
-        local tn, t1 = T[n], T[1]
-        local fn = frames[n]
-        local rendx, rendy, rendz = rmf_double_reflection(
-            xn[1], xn[2], xn[3], tn[1], tn[2], tn[3], fn.nx, fn.ny, fn.nz,
-            x1[1], x1[2], x1[3], t1[1], t1[2], t1[3]
-        )
-        local cos_err = rendx * n0x + rendy * n0y + rendz * n0z
-        local sin_err = rendx * b0x + rendy * b0y + rendz * b0z
-        local th_err = math_atan2(sin_err, cos_err)
-        local cdx, cdy, cdz = x1[1] - xn[1], x1[2] - xn[2], x1[3] - xn[3]
-        local tot = cum_s[n] + math_sqrt(cdx * cdx + cdy * cdy + cdz * cdz)
-        if tot > 1e-12 and math_abs(th_err) > 1e-12 then
-            local inv_tot = 1.0 / tot
-            for i = 2, n do
-                local ang = -(cum_s[i] * inv_tot) * th_err
-                local ca, sa = math_cos(ang), math_sin(ang)
-                local f = frames[i]
-                local nrx = ca * f.nx + sa * f.bx
-                local nry = ca * f.ny + sa * f.by
-                local nrz = ca * f.nz + sa * f.bz
-                local d = nrx * f.tx + nry * f.ty + nrz * f.tz
-                nrx, nry, nrz = vec3_norm(nrx - d * f.tx, nry - d * f.ty, nrz - d * f.tz)
-                local nbx, nby, nbz = vec3_norm(vec3_cross(f.tx, f.ty, f.tz, nrx, nry, nrz))
-                f.nx, f.ny, f.nz = nrx, nry, nrz
-                f.bx, f.by, f.bz = nbx, nby, nbz
-            end
-        end
-    end
-
     return frames
 end
 
@@ -1107,10 +1022,12 @@ function PathBus.publish_from_alpha(obj, slot, max_pts, opts)
 
     local got_pixels = false
     if _ffi and raw_type(obj.getpixeldata) == "function" then
-        local ok, data, pw, ph = pcall(obj.getpixeldata, "object")
+        local ok, data, pw, ph = pcall(obj.getpixeldata, "object", "rgba")
         if ok and data and raw_type(pw) == "number" and raw_type(ph) == "number" and pw >= 2 and ph >= 2 then
             local raw_ptr = _ffi.cast("const uint8_t*", data)
-            -- Keep `data` pinned in this local scope until sampling finishes
+            if raw_ptr == nil then return nil end
+            local outer = _G._AUL2_PIX_PIN
+            _G._AUL2_PIX_PIN = data
             for gy = 0, gh - 1 do
                 local py = math_min(ph - 1, math_floor((gy + 0.5) * ph / gh))
                 local row_off = py * pw * 4
@@ -1119,7 +1036,8 @@ function PathBus.publish_from_alpha(obj, slot, max_pts, opts)
                     alpha_grid[gy * gw + gx + 1] = raw_ptr[row_off + px * 4 + 3] / 255.0
                 end
             end
-            got_pixels = (data ~= nil)
+            _G._AUL2_PIX_PIN = outer
+            got_pixels = true
         end
     end
 
@@ -1381,10 +1299,18 @@ local function eval_audio_weight(obj, cfg, idx, total)
     return w
 end
 
-local function sample_mask_slot(obj, slot, x, y, z)
+local function mask_record(obj, slot)
     local g = _G._AUL2_BUS
-    if raw_type(g) ~= "table" or raw_type(g.masks) ~= "table" then return 0.0, 0.0, 0.0 end
+    if raw_type(g) ~= "table" or raw_type(g.masks) ~= "table" then return nil end
     local m = g.masks[slot]
+    if raw_type(m) == "table" and raw_type(m.prepare_cpu) == "function" then
+        return m:prepare_cpu(obj)
+    end
+    return m
+end
+
+local function sample_mask_slot(obj, slot, x, y, z, m)
+    if m == nil then m = mask_record(obj, slot) end
     if raw_type(m) == "number" then return saturate(m), 0.0, 0.0 end
     if raw_type(m) ~= "table" then return 0.0, 0.0, 0.0 end
 
@@ -1432,14 +1358,14 @@ local function sample_mask_slot(obj, slot, x, y, z)
         return w, gx, gy
     end
 
-    if m.value ~= nil or m.w ~= nil then
+    if m.value ~= nil or (m.w ~= nil and m.h == nil and m.buf == nil) then
         return saturate(safe_num(m.value or m.w, 0.0)), 0.0, 0.0
     end
     return 0.0, 0.0, 0.0
 end
 
 -- Evaluate universal Field93 weight w ∈ [0, 1] and optional directional push (dx, dy, dz)
-function Field93.eval(obj, x, y, z, idx, total, cfg)
+function Field93.eval(obj, x, y, z, idx, total, cfg, prepared_mask)
     cfg = raw_type(cfg) == "table" and cfg or {}
     x = safe_num(x, 0.0)
     y = safe_num(y, 0.0)
@@ -1636,7 +1562,7 @@ function Field93.eval(obj, x, y, z, idx, total, cfg)
         -- 7 = MaskBus Slot (_G._AUL2_BUS.masks[slot])
         local slot = clamp_int(cfg.slot, 1, 32, 1)
         local gx, gy
-        w, gx, gy = sample_mask_slot(obj, slot, x, y, z)
+        w, gx, gy = sample_mask_slot(obj, slot, x, y, z, prepared_mask)
         dx, dy, dz = gx, gy, 0.0
     end
 
@@ -1689,18 +1615,158 @@ local function reorder_u(idx, count, order, seed)
     end
 end
 
-local function eval_stagger_factor(obj, idx, count, cfg)
+local function get_time_delay()
+    local B = get_aul2box()
+    if B and raw_type(B.engine) == "table" then
+        local ok_e, td = pcall(function() return B.engine.time_delay end)
+        if ok_e and raw_type(td) == "table" and raw_type(td.push_frame) == "function" then
+            return td
+        end
+        local ok_d, tdd = pcall(function() return B.engine.delay end)
+        if ok_d and raw_type(tdd) == "table" and raw_type(tdd.push_frame) == "function" then
+            return tdd
+        end
+    end
+    local loaded = package and package.loaded and package.loaded.aul2_time_delay
+    if raw_type(loaded) == "table" then
+        if raw_type(loaded.TimeDelayCore) == "table" and raw_type(loaded.TimeDelayCore.push_frame) == "function" then
+            return loaded.TimeDelayCore
+        end
+        if raw_type(loaded.push_frame) == "function" then return loaded end
+    end
+    if raw_type(require) == "function" then
+        local ok, mod = pcall(require, "aul2_time_delay")
+        if ok and raw_type(mod) == "table" then
+            if raw_type(mod.TimeDelayCore) == "table" and raw_type(mod.TimeDelayCore.push_frame) == "function" then
+                return mod.TimeDelayCore
+            end
+            if raw_type(mod.push_frame) == "function" then return mod end
+        end
+    end
+    return nil
+end
+
+Cloner.get_time_delay = get_time_delay
+
+local function map_indep_order_to_cloner(ord, rev)
+    local o = math_floor(safe_num(ord, 0.0) + 0.5)
+    local mapped = 0
+    if o == 0 then mapped = 0
+    elseif o == 1 then mapped = 1
+    elseif o == 2 or o == 8 or o == 9 or o == 10 then mapped = 2
+    elseif o == 3 then mapped = 3
+    elseif o == 4 or o == 12 then mapped = 4
+    else mapped = 0 end
+    if rev then
+        if mapped == 0 then mapped = 1
+        elseif mapped == 1 then mapped = 0
+        elseif mapped == 2 then mapped = 3
+        elseif mapped == 3 then mapped = 2 end
+    end
+    return mapped
+end
+
+local function lookup_delay_override(obj, eff_count, cur_step_f, cur_mode, cur_order, cur_sp_freq, cur_seed)
+    local step_f = clamp(safe_num(cur_step_f, 0.0), 0.0, 30.0)
+    local mode = clamp_int(cur_mode, 0, 2, 0)
+    local order = clamp_int(cur_order, 0, 4, 0)
+    local sp_freq = safe_num(cur_sp_freq, 0.0)
+    local d_seed = clamp_int(cur_seed, 0, 999999, 1)
+    local rand_f = 0.0
+    if step_f > 1e-4 or raw_type(obj) ~= "table" then
+        return step_f, mode, order, sp_freq, d_seed, rand_f, false
+    end
+    local bus = _G._AUL2_BUS
+    local ov_map = (raw_type(bus) == "table") and bus.cloner_delay_override or nil
+    if raw_type(ov_map) ~= "table" then
+        return step_f, mode, order, sp_freq, d_seed, rand_f, false
+    end
+    local sc_num = math_floor(safe_num(obj.scene_id, 0.0) + 0.5)
+    local ly_num = math_floor(safe_num(obj.layer, 0.0) + 0.5)
+    local lkey = tostring(sc_num) .. ":" .. tostring(ly_num)
+    local ov = ov_map[lkey]
+    if raw_type(ov) ~= "table" then
+        ov = ov_map[tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0)]
+    end
+    if raw_type(ov) ~= "table" then
+        return step_f, mode, order, sp_freq, d_seed, rand_f, false
+    end
+    local cur_f = safe_num(obj.frame, 0.0)
+    if raw_type(ov.frame) == "number" and ov.frame == ov.frame and math_abs(cur_f - ov.frame) > 2.0 then
+        return step_f, mode, order, sp_freq, d_seed, rand_f, false
+    end
+    local fps = math_max(1.0, safe_num(obj.framerate, 60.0))
+    local span_mode = math_floor(safe_num(ov.span, 0.0) + 0.5)
+    local signed_val
+    if span_mode == 1 then
+        signed_val = safe_num(ov.total, 0.6)
+        step_f = math_abs(signed_val) * fps / math_max(1, eff_count - 1)
+    else
+        signed_val = safe_num(ov.delay_ms, 60.0)
+        step_f = math_abs(signed_val) * 0.001 * fps
+    end
+    step_f = clamp(step_f, 0.0, 30.0)
+    if step_f <= 1e-4 then
+        return 0.0, mode, order, sp_freq, d_seed, 0.0, false
+    end
+    local rev = (ov.rev == true or safe_num(ov.rev, 0.0) >= 0.5)
+    if signed_val < 0.0 then rev = not rev end
+    order = map_indep_order_to_cloner(ov.order, rev)
+    mode = 0 -- BOTH animated pose lag + 64-frame VRAM video time-echo
+    local spr = safe_num(ov.spr, 0.0)
+    if spr > 0.0 and sp_freq <= 1e-4 then
+        sp_freq = 1.5 + (clamp(spr, 0.0, 100.0) / 100.0) * 4.5
+    end
+    if raw_type(ov.seed) == "number" and ov.seed == ov.seed then
+        d_seed = clamp_int(ov.seed, 0, 999999, d_seed)
+    end
+    local r_ms = math_max(0.0, safe_num(ov.rand, 0.0))
+    if r_ms > 1e-4 then
+        rand_f = clamp(r_ms * 0.001 * fps, 0.0, 30.0)
+    end
+    return step_f, mode, order, sp_freq, d_seed, rand_f, true
+end
+
+Cloner.resolve_delay_override = lookup_delay_override
+
+local function eval_stagger_factor(obj, idx, count, cfg, dt_sec)
     local prog = clamp(safe_num(cfg.progress, 1.0), 0.0, 1.0)
     local delay = clamp(safe_num(cfg.delay, 0.0), 0.0, 0.95)
     local order = clamp_int(cfg.delay_order, 0, 4, 0)
     local seed = clamp_int(cfg.seed, 0, 999999, 1)
 
-    -- Cross-track TimeDelayCore hook if published on _G._AUL2_BUS.delay_eval
+    if dt_sec and dt_sec > 1e-5 and prog < 0.99999 then
+        local total_t = math_max(0.25, raw_type(obj) == "table" and safe_num(obj.totaltime, 1.0) or 1.0)
+        prog = saturate(prog - dt_sec / total_t)
+    end
+
+    -- Cross-track TimeDelayCore hook (published bus or direct canonical module)
     local g = _G._AUL2_BUS
-    if delay > 1e-5 and raw_type(g) == "table" and raw_type(g.delay_eval) == "function" then
-        local ok, v = pcall(g.delay_eval, obj, idx, count, cfg)
-        if ok and raw_type(v) == "number" and v == v then
-            return clamp(v, 0.0, 2.0)
+    local delay_fn = (raw_type(g) == "table" and raw_type(g.delay_eval) == "function") and g.delay_eval or nil
+    if not delay_fn and delay > 1e-5 then
+        local ok_td, td = pcall(require, "aul2_time_delay")
+        if ok_td and raw_type(td) == "table" and raw_type(td.TimeDelayCore) == "table" then
+            delay_fn = td.TimeDelayCore.eval_stagger
+        end
+    end
+    if delay > 1e-5 and raw_type(delay_fn) == "function" then
+        local ok, v = pcall(delay_fn, obj, idx - 1, count, {
+            order = order,
+            seed = seed,
+            delay_ms = delay * 1000.0,
+            time = prog * math_max(0.25, raw_type(obj) == "table" and safe_num(obj.totaltime, 1.0) or 1.0),
+            spring_omega = (safe_num(cfg.spring_freq, 0.0) > 1e-4) and (safe_num(cfg.spring_freq, 0.0) * TWO_PI) or nil,
+            spring_zeta = (safe_num(cfg.spring_zeta, 0.0) > 1e-4) and safe_num(cfg.spring_zeta, 0.6) or nil,
+        })
+        if ok then
+            if raw_type(v) == "number" and v == v then
+                return clamp(v, 0.0, 2.0)
+            elseif raw_type(v) == "table" then
+                local sv = (safe_num(cfg.spring_freq, 0.0) > 1e-4 and raw_type(v.spring_val) == "number") and v.spring_val or v.progress
+                if raw_type(sv) == "number" and sv == sv then
+                    return clamp(sv, 0.0, 2.0)
+                end
+            end
         end
     end
 
@@ -1790,7 +1856,11 @@ function Cloner.compute_transforms(obj, cfg)
     local mask_slot = clamp_int(cfg.mask_slot, 0, 32, 0)
     local mask_combine = clamp_int(cfg.mask_combine, 0, 5, 1)
     local mask_invert = (cfg.mask_invert == true or cfg.mask_invert == 1)
-    local mask_cfg = (mask_slot > 0) and { shape = 7, slot = mask_slot, invert = mask_invert, strength = 1.0 } or nil
+    -- Prepare the CPU view just once per batch. A missing/expired mask is a no-op.
+    local field_view = f_active and fcfg.shape == 7 and mask_record(obj, fcfg.slot or 1) or false
+    if f_active and fcfg.shape == 7 and not field_view then f_active = false end
+    local mask_view = mask_slot > 0 and mask_combine ~= 0 and mask_record(obj, mask_slot)
+    local mask_cfg = mask_view and { shape = 7, slot = mask_slot, invert = mask_invert, strength = 1.0 } or nil
 
     local fx_ox = fcfg and safe_num(fcfg.ox, 0.0) or 0.0
     local fx_oy = fcfg and safe_num(fcfg.oy, 0.0) or 0.0
@@ -1834,17 +1904,71 @@ function Cloner.compute_transforms(obj, cfg)
     local obj_wy = raw_type(obj) == "table" and safe_num(obj.y, 0.0) or 0.0
     local obj_wz = raw_type(obj) == "table" and safe_num(obj.z, 0.0) or 0.0
 
-    local sc_x = safe_num(cfg.scatter_x, radius)
-    local sc_y = safe_num(cfg.scatter_y, radius)
-    local sc_z = safe_num(cfg.scatter_z, radius)
-    local sc_rot = safe_num(cfg.scatter_rot, 0.0)
-    local sc_scl = safe_num(cfg.scatter_scale, 0.0)
+    local sc_x = math_abs(safe_num(cfg.scatter_x, radius))
+    local sc_y = math_abs(safe_num(cfg.scatter_y, radius))
+    local sc_z = math_abs(safe_num(cfg.scatter_z, radius))
+    local sc_rot = math_abs(safe_num(cfg.scatter_rot, 0.0))
+    local sc_scl = math_abs(safe_num(cfg.scatter_scale, 0.0))
+
+    -- Clone Delay (TimeDelayCore x Cloner engine link: per-clone frame delay & animated pose stagger)
+    local eff_step_f, eff_d_mode, eff_d_order, eff_sp_freq, eff_d_seed, eff_rand_f, ov_applied =
+        lookup_delay_override(obj, count, cfg.clone_delay_f, cfg.clone_delay_mode, cfg.delay_order, cfg.spring_freq, cfg.delay_seed or seed)
+    if not ov_applied then
+        eff_rand_f = clamp(safe_num(cfg.clone_delay_rand_f, 0.0), 0.0, 30.0)
+        eff_d_seed = clamp_int(cfg.delay_seed, 0, 999999, seed)
+    end
+    local stagger_cfg = cfg
+    if ov_applied and (eff_d_order ~= clamp_int(cfg.delay_order, 0, 4, 0) or math_abs(eff_sp_freq - safe_num(cfg.spring_freq, 0.0)) > 1e-5) then
+        stagger_cfg = {
+            progress = cfg.progress,
+            delay = cfg.delay,
+            delay_order = eff_d_order,
+            seed = eff_d_seed,
+            spring_freq = eff_sp_freq,
+            spring_zeta = cfg.spring_zeta,
+        }
+    end
+    local dly = {
+        step_f   = eff_step_f,
+        rand_f   = eff_rand_f,
+        mode     = eff_d_mode,
+        order    = eff_d_order,
+        seed     = eff_d_seed,
+        fps      = clamp(raw_type(obj) == "table" and obj.framerate or 60.0, 1.0, 240.0),
+        t_now    = raw_type(obj) == "table" and safe_num(obj.time, 0.0) or 0.0,
+        total_t  = math_max(1e-4, raw_type(obj) == "table" and safe_num(obj.totaltime, 1.0) or 1.0),
+        has_gv   = raw_type(obj) == "table" and raw_type(obj.getvalue) == "function",
+    }
+    dly.pose_on = (dly.step_f > 1e-4) and (dly.mode == 0 or dly.mode == 2)
+    dly.time_on = (dly.step_f > 1e-4) and (dly.mode == 0 or dly.mode == 1)
+    if dly.pose_on and dly.has_gv then
+        local function gv0(k, def)
+            local ok_v, val = pcall(obj.getvalue, k, dly.t_now)
+            return (ok_v and raw_type(val) == "number" and val == val) and val or def
+        end
+        dly.bx, dly.by, dly.bz = gv0("x", 0.0), gv0("y", 0.0), gv0("z", 0.0)
+        dly.brx, dly.bry, dly.brz = gv0("rx", 0.0), gv0("ry", 0.0), gv0("rz", 0.0)
+        dly.bzm = math_max(1e-3, gv0("zoom", 100.0))
+        dly.bal = math_max(1e-3, gv0("alpha", 1.0))
+    end
 
     local items = {}
     local inv_cm1 = (count > 1) and (1.0 / (count - 1)) or 0.0
 
     for i = 1, count do
         local u = (i - 1) * inv_cm1
+        local delay_frames = 0.0
+        local dt_sec = 0.0
+        local t_delayed = dly.t_now
+        if dly.step_f > 1e-4 and count > 1 then
+            delay_frames = reorder_u(i, count, dly.order, dly.seed) * (count - 1) * dly.step_f
+            if dly.rand_f > 1e-4 then
+                local rr = philox4x32_floats(i, dly.seed, 313, 0, dly.seed + 53, 89)
+                delay_frames = delay_frames + rr * dly.rand_f
+            end
+            dt_sec = delay_frames / dly.fps
+            t_delayed = math_max(0.0, dly.t_now - dt_sec)
+        end
         local x, y, z = 0.0, 0.0, 0.0
         local rx, ry, rz = 0.0, 0.0, 0.0
         local sx, sy = base_scale, base_scale
@@ -1912,6 +2036,9 @@ function Cloner.compute_transforms(obj, cfg)
         elseif layout == 5 then
             -- 5 = PathBus Distribution
             local raw_u = trim0 + (trim1 - trim0) * u + path_offset
+            if dly.pose_on and dt_sec > 1e-5 and (math_abs(path_offset) > 1e-5 or path_loop) then
+                raw_u = raw_u - (dt_sec / dly.total_t) * (math_abs(path_offset) > 1e-5 and path_offset or 1.0)
+            end
             local sample_u
             if (path_entry and path_entry.closed) or path_loop then
                 sample_u = raw_u % 1.0
@@ -1973,24 +2100,51 @@ function Cloner.compute_transforms(obj, cfg)
             alpha = saturate(alpha + step_alpha * step_k)
         end
 
+        -- Pose / Animation stagger cascade from object timeline keyframes
+        if dly.pose_on and dt_sec > 1e-5 and dly.has_gv then
+            local function gvd(k, def)
+                local ok_v, val = pcall(obj.getvalue, k, t_delayed)
+                return (ok_v and raw_type(val) == "number" and val == val) and val or def
+            end
+            x = x + (gvd("x", dly.bx) - dly.bx)
+            y = y + (gvd("y", dly.by) - dly.by)
+            z = z + (gvd("z", dly.bz) - dly.bz)
+            rx = rx + (gvd("rx", dly.brx) - dly.brx)
+            ry = ry + (gvd("ry", dly.bry) - dly.bry)
+            rz = rz + (gvd("rz", dly.brz) - dly.brz)
+            local zr = clamp(gvd("zoom", dly.bzm) / dly.bzm, 0.0, 8.0)
+            sx, sy = sx * zr, sy * zr
+            alpha = saturate(alpha * clamp(gvd("alpha", dly.bal) / dly.bal, 0.0, 2.0))
+        end
+
         -- TimeDelay / Stagger + Spring pop-in response
-        local st_fac = eval_stagger_factor(obj, i, count, cfg)
+        local st_fac = eval_stagger_factor(obj, i, count, stagger_cfg, dly.pose_on and dt_sec or 0.0)
         if st_fac < 0.99999 then
             sx = sx * st_fac
             sy = sy * st_fac
             alpha = saturate(alpha * saturate(st_fac * 2.0))
         end
 
-        -- Field93 + MaskBus effector evaluation
+        -- Field93 + MaskBus effector evaluation (with delayed wave/noise time when pose delay is active)
         local weight = 0.0
         local fdx, fdy, fdz = 0.0, 0.0, 0.0
         if f_active then
             local wf
-            wf, fdx, fdy, fdz = Field93.eval(obj, x, y, z, i, count, fcfg)
-            weight = Field93.combine(1.0, wf, f_mode)
+            if dly.pose_on and dt_sec > 1e-5 then
+                local prev_ft = fcfg.time
+                fcfg.time = t_delayed
+                wf, fdx, fdy, fdz = Field93.eval(obj, x, y, z, i, count, fcfg, field_view)
+                fcfg.time = prev_ft
+            else
+                wf, fdx, fdy, fdz = Field93.eval(obj, x, y, z, i, count, fcfg, field_view)
+            end
+            -- Additional and maximum influence operate on the displacement
+            -- still pending in the stagger. A settled clone has none left.
+            local base = (f_mode == 2 or f_mode == 5) and (1.0 - saturate(st_fac)) or 1.0
+            weight = Field93.combine(base, wf, f_mode)
         end
         if mask_cfg then
-            local wm, mdx, mdy, mdz = Field93.eval(obj, x, y, z, i, count, mask_cfg)
+            local wm, mdx, mdy, mdz = Field93.eval(obj, x, y, z, i, count, mask_cfg, mask_view)
             if f_active then
                 weight = Field93.combine(weight, wm, mask_combine)
             else
@@ -2046,6 +2200,8 @@ function Cloner.compute_transforms(obj, cfg)
             idx = i,
             color_t = saturate(f_active and weight or u),
             weight = saturate(weight),
+            delay_frames = delay_frames,
+            t_delayed = t_delayed,
             _depth = depth,
         }
     end
@@ -2074,8 +2230,21 @@ function Cloner.draw(obj, items, opts)
 
     opts = raw_type(opts) == "table" and opts or {}
 
+    local d_step_f = clamp(safe_num(opts.clone_delay_f, 0.0), 0.0, 30.0)
+    local d_mode = clamp_int(opts.clone_delay_mode, 0, 2, 0)
+    local has_item_delay = false
+    if d_step_f <= 1e-4 and (d_mode == 0 or d_mode == 1) then
+        for i = 1, n do
+            if safe_num(items[i].delay_frames, 0.0) > 1e-4 then
+                has_item_delay = true
+                break
+            end
+        end
+    end
+    local time_echo_on = ((d_step_f > 1e-4) or has_item_delay) and (d_mode == 0 or d_mode == 1)
+
     -- Canvas-local GPU sprite batching clips inside object's w*h canvas; opt-in only via gpu_batch == "canvas"
-    if n > 128 and opts.gpu_batch == "canvas" and not opts.per_clone_time then
+    if n > 128 and opts.gpu_batch == "canvas" and not opts.per_clone_time and not time_echo_on then
         local B = get_aul2box()
         local w = safe_num(obj.w, 0.0)
         local h = safe_num(obj.h, 0.0)
@@ -2120,6 +2289,33 @@ function Cloner.draw(obj, items, opts)
     end
 
     if raw_type(obj.draw) ~= "function" then return 0 end
+
+    -- TimeDelayCore 64-frame VRAM ring integration: record current frame once, fetch per-clone delayed frame
+    local echo = nil
+    if time_echo_on and raw_type(obj.copybuffer) == "function" then
+        local td = get_time_delay()
+        if td and raw_type(td.push_frame) == "function" and raw_type(td.fetch_frame) == "function" then
+            local cur_f = math_floor(safe_num(obj.frame, 0.0) + 0.5)
+            local rkey = "cloner_"
+                .. tostring(math_floor(safe_num(obj.scene_id, 0.0))) .. "_"
+                .. tostring(math_floor(safe_num(obj.id, safe_num(obj.layer, 0.0)))) .. "_"
+                .. tostring(math_floor(safe_num(obj.effect_id, 0.0))) .. "_"
+                .. tostring(math_floor(safe_num(obj.index, 0.0)))
+            local cur_cache = "cache:__aul2_cloner_cur"
+            local saved_ok = (obj.copybuffer(cur_cache, "object") ~= false)
+            td.push_frame(obj, rkey, cur_f, 64, "object")
+            if saved_ok then
+                echo = {
+                    td = td,
+                    key = rkey,
+                    cur_f = cur_f,
+                    active_f = cur_f,
+                    cur_cache = cur_cache,
+                }
+            end
+        end
+    end
+
     local orig_sx, orig_sy = obj.sx, obj.sy
     local touched_scale = false
     local drawn = 0
@@ -2129,6 +2325,24 @@ function Cloner.draw(obj, items, opts)
         local sx = math_max(0.0, safe_num(it.sx, 1.0))
         local sy = math_max(0.0, safe_num(it.sy, 1.0))
         if a > 1e-4 and sx > 1e-5 and sy > 1e-5 then
+            if echo then
+                local df = safe_num(it.delay_frames, (safe_num(it.idx, i) - 1.0) * d_step_f)
+                local target_f = math_max(0, math_floor(echo.cur_f - df + 0.5))
+                if target_f ~= echo.active_f then
+                    if target_f == echo.cur_f then
+                        obj.copybuffer("object", echo.cur_cache)
+                        echo.active_f = echo.cur_f
+                    else
+                        local fetched = echo.td.fetch_frame(obj, echo.key, target_f, "object", { preserve_object = false })
+                        if fetched then
+                            echo.active_f = target_f
+                        elseif echo.active_f ~= echo.cur_f then
+                            obj.copybuffer("object", echo.cur_cache)
+                            echo.active_f = echo.cur_f
+                        end
+                    end
+                end
+            end
             if math_abs(sx - sy) > 1e-5 then
                 obj.sx = (orig_sx or 1.0) * sx
                 obj.sy = (orig_sy or 1.0) * sy
@@ -2143,6 +2357,9 @@ function Cloner.draw(obj, items, opts)
             end
             drawn = drawn + 1
         end
+    end
+    if echo and echo.active_f ~= echo.cur_f then
+        obj.copybuffer("object", echo.cur_cache)
     end
     if touched_scale then
         obj.sx, obj.sy = orig_sx, orig_sy

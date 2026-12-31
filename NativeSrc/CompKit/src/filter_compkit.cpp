@@ -1,6 +1,7 @@
 #include "common_compkit.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 #include "../../PublicSDK/aul2_dispatch.hpp"
+#include "../../PublicSDK/automatic_output.hpp"
 #include "command_queue.hpp"
 #include "gpu_comp_engine.hpp"
 
@@ -97,6 +98,7 @@ void* g_rsmb_items[] = {
 
 bool proc_video_rsmb(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_TRY
+    if (!g_compkit_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;
@@ -457,6 +459,7 @@ static void bind_mosh_source(FILTER_PROC_VIDEO* video, RetimeMoshParams& p) {
 
 bool proc_video_retime_mosh(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_TRY
+    if (!g_compkit_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;
@@ -522,6 +525,7 @@ void* g_svgf_items[] = {
 
 bool proc_video_svgf(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_TRY
+    if (!g_compkit_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;
@@ -572,6 +576,7 @@ void* g_stab_items[] = {
 
 bool proc_video_stabilizer(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_TRY
+    if (!g_compkit_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;
@@ -640,6 +645,7 @@ void* g_ibk_items[] = {
 
 bool proc_video_ibk(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_TRY
+    if (!g_compkit_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;
@@ -828,6 +834,7 @@ void publish_bezier_roto_anchors(FILTER_PROC_VIDEO* video, const BezierRotoData&
 
 bool proc_video_bezier_roto(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_TRY
+    if (!g_compkit_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;
@@ -916,6 +923,7 @@ void on_planar_anchor_drag(ANCHOR_SECTION* anchor) {
 
 bool proc_video_planar_track(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_TRY
+    if (!g_compkit_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;
@@ -1004,6 +1012,7 @@ void on_flare_anchor_drag(ANCHOR_SECTION* anchor) {
 
 bool proc_video_optical_flares(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_TRY
+    if (!g_compkit_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;
@@ -1089,6 +1098,7 @@ void* g_zdef_items[] = {
 
 bool proc_video_z_defocus(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_TRY
+    if (!g_compkit_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;
@@ -1122,11 +1132,18 @@ void* g_disp_items[] = { &g_disp_token, &g_disp_token_str, nullptr };
 
 int32_t parse_dispatch_token() noexcept {
     if (g_disp_token_str.value && g_disp_token_str.value[0] != L'\0') {
+        uint32_t token = 0;
+        int64_t  owner = 0;
+        if (aul2box::read_final_owner(g_disp_token_str.value, token, owner)) {
+            return static_cast<int32_t>(token);
+        }
         wchar_t* endp = nullptr;
         long long parsed = std::wcstoll(g_disp_token_str.value, &endp, 0);
-        if (endp != g_disp_token_str.value && parsed > 0 && parsed <= 0x7FFFFFFFLL) {
+        if (endp != g_disp_token_str.value && *endp == L'\0' && parsed > 0 && parsed <= 0x7FFFFFFFLL) {
             return static_cast<int32_t>(parsed);
         }
+        // A malformed non-empty token string must never consume a stale numeric track token.
+        return 0;
     }
     double v = safe_finite(g_disp_token.value, 0.0);
     if (v >= 1.0 && v <= 2147483647.0) {
@@ -1137,16 +1154,35 @@ int32_t parse_dispatch_token() noexcept {
 
 bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_TRY
-    if (!video || !video->get_image_texture2d || !g_cmd_queue || !g_gpu_engine) return true;
     int32_t tok = parse_dispatch_token();
     if (tok <= 0) return true;
     aul2_dispatch::Receipt receipt(tok);
 
+    if (!video || !video->get_image_texture2d || !g_cmd_queue || !g_gpu_engine) {
+        receipt.status = aul2_dispatch::unavailable;
+        return true;
+    }
+
+    if (!g_compkit_enabled.load(std::memory_order_relaxed)) {
+        CompGpuCommand discarded{};
+        g_cmd_queue->consume(tok, discarded);
+        receipt.status = aul2_dispatch::unavailable;
+        return true;
+    }
+
     CompGpuCommand cmd{};
-    if (!g_cmd_queue->consume(tok, cmd)) return true;
+    if (!g_cmd_queue->consume(tok, cmd)) {
+        // Expired / overflowed / already-consumed token: mark receipt unavailable cleanly
+        // so Lua fallback runs reliably and an old token can never consume a newer command.
+        receipt.status = aul2_dispatch::unavailable;
+        return true;
+    }
 
     ID3D11Texture2D* tex = video->get_image_texture2d();
-    if (!tex) return true;
+    if (!tex) {
+        receipt.status = aul2_dispatch::unavailable;
+        return true;
+    }
 
     const int frame = video->object ? video->object->frame : 0;
     const uint64_t inst_key = derive_instance_key(video, 0x10ULL + static_cast<uint64_t>(cmd.op));

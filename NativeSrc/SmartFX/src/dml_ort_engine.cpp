@@ -1084,32 +1084,69 @@ DmlOrtEngine::CachedSession* DmlOrtEngine::get_or_create_session_locked(
     probe_runtime_locked();
     if (!m_api || !m_env) return nullptr;
 
+    const bool want_dml  = g_cfg_use_directml.load(std::memory_order_relaxed);
+    const bool want_fp16 = g_cfg_fp16_inference.load(std::memory_order_relaxed);
+
+    // Optional sibling precision variant resolution (foo.onnx <-> foo_fp16.onnx / foo_fp32.onnx)
+    std::wstring resolved_path = model_path;
+    {
+        auto ends_with_ci = [](const std::wstring& s, const wchar_t* suf) -> bool {
+            const size_t sl = std::wcslen(suf);
+            if (s.size() < sl) return false;
+            return _wcsicmp(s.c_str() + (s.size() - sl), suf) == 0;
+        };
+        uint64_t probe_mt = 0, probe_sz = 0;
+        if (want_fp16) {
+            if (ends_with_ci(model_path, L"_fp32.onnx")) {
+                std::wstring cand = model_path.substr(0, model_path.size() - 10) + L"_fp16.onnx";
+                if (query_file_stamp(cand, probe_mt, probe_sz)) resolved_path = std::move(cand);
+            } else if (!ends_with_ci(model_path, L"_fp16.onnx") && ends_with_ci(model_path, L".onnx")) {
+                std::wstring cand = model_path.substr(0, model_path.size() - 5) + L"_fp16.onnx";
+                if (query_file_stamp(cand, probe_mt, probe_sz)) resolved_path = std::move(cand);
+            }
+        } else {
+            if (ends_with_ci(model_path, L"_fp16.onnx")) {
+                std::wstring cand32 = model_path.substr(0, model_path.size() - 10) + L"_fp32.onnx";
+                std::wstring cand0  = model_path.substr(0, model_path.size() - 10) + L".onnx";
+                if (query_file_stamp(cand32, probe_mt, probe_sz)) resolved_path = std::move(cand32);
+                else if (query_file_stamp(cand0, probe_mt, probe_sz)) resolved_path = std::move(cand0);
+            } else if (!ends_with_ci(model_path, L"_fp32.onnx") && ends_with_ci(model_path, L".onnx")) {
+                std::wstring cand32 = model_path.substr(0, model_path.size() - 5) + L"_fp32.onnx";
+                if (query_file_stamp(cand32, probe_mt, probe_sz)) resolved_path = std::move(cand32);
+            }
+        }
+    }
+
     uint64_t mtime = 0;
     uint64_t fsize = 0;
-    if (!query_file_stamp(model_path, mtime, fsize)) {
+    if (!query_file_stamp(resolved_path, mtime, fsize)) {
         return nullptr;
     }
 
-    const bool can_dml1 = prefer_dml1 && ensure_d3d12_bridge_locked(d3d_dev);
+    const bool can_dml1 = want_dml && prefer_dml1 && ensure_d3d12_bridge_locked(d3d_dev);
     int device_id = m_bridge_dev_id;
-    if (!can_dml1) {
+    if (want_dml && !can_dml1) {
         Microsoft::WRL::ComPtr<IDXGIAdapter1> tmp_adp;
         bool is_sw = false;
         device_id = resolve_dml_adapter_locked(d3d_dev, tmp_adp, is_sw);
+    } else if (!want_dml) {
+        device_id = -1;
     }
 
     ++m_tick;
     for (auto& cs : m_sessions) {
-        if (cs->key_path == model_path && cs->file_mtime == mtime &&
-            cs->file_size == fsize && cs->device_id == device_id &&
-            cs->using_dml1 == can_dml1 && cs->session) {
+        if (cs->key_path == model_path && cs->resolved_path == resolved_path &&
+            cs->file_mtime == mtime && cs->file_size == fsize &&
+            cs->device_id == device_id && cs->using_dml == want_dml &&
+            cs->using_dml1 == can_dml1 && cs->prefer_fp16 == want_fp16 && cs->session) {
             cs->last_tick = m_tick;
             return cs.get();
         }
     }
 
     for (auto it = m_sessions.begin(); it != m_sessions.end(); ) {
-        if ((*it)->key_path == model_path && (*it)->using_dml1 == can_dml1) {
+        if ((*it)->key_path == model_path &&
+            ((*it)->using_dml != want_dml || (*it)->prefer_fp16 != want_fp16 || (*it)->using_dml1 == can_dml1)) {
             release_session_locked(**it);
             it = m_sessions.erase(it);
         } else {
@@ -1139,24 +1176,26 @@ DmlOrtEngine::CachedSession* DmlOrtEngine::get_or_create_session_locked(
     release_status_locked(m_api->SetSessionExecutionMode(opts, ORT_SEQUENTIAL));
 
     bool using_dml1 = false;
-    if (can_dml1 && m_dml_api && m_dml_api->SessionOptionsAppendExecutionProvider_DML1 && m_dml_dev && m_d3d12_queue) {
-        OrtStatus* dml1_st = m_dml_api->SessionOptionsAppendExecutionProvider_DML1(
-            opts, m_dml_dev.Get(), m_d3d12_queue.Get());
-        if (!dml1_st) {
-            using_dml1 = true;
-        } else {
-            release_status_locked(dml1_st);
+    if (want_dml) {
+        if (can_dml1 && m_dml_api && m_dml_api->SessionOptionsAppendExecutionProvider_DML1 && m_dml_dev && m_d3d12_queue) {
+            OrtStatus* dml1_st = m_dml_api->SessionOptionsAppendExecutionProvider_DML1(
+                opts, m_dml_dev.Get(), m_d3d12_queue.Get());
+            if (!dml1_st) {
+                using_dml1 = true;
+            } else {
+                release_status_locked(dml1_st);
+            }
         }
-    }
-    if (!using_dml1 && m_h_directml && m_fn_append_dml) {
-        OrtStatus* dml_st = m_fn_append_dml(opts, device_id);
-        if (dml_st) {
-            release_status_locked(dml_st);
+        if (!using_dml1 && m_h_directml && m_fn_append_dml) {
+            OrtStatus* dml_st = m_fn_append_dml(opts, device_id);
+            if (dml_st) {
+                release_status_locked(dml_st);
+            }
         }
     }
 
     OrtSession* sess = nullptr;
-    st = m_api->CreateSession(m_env, model_path.c_str(), opts, &sess);
+    st = m_api->CreateSession(m_env, resolved_path.c_str(), opts, &sess);
     m_api->ReleaseSessionOptions(opts);
     opts = nullptr;
     if (st || !sess) {
@@ -1190,13 +1229,16 @@ DmlOrtEngine::CachedSession* DmlOrtEngine::get_or_create_session_locked(
     }
 
     auto entry = std::make_unique<CachedSession>();
-    entry->key_path   = model_path;
-    entry->file_mtime = mtime;
-    entry->file_size  = fsize;
-    entry->device_id  = device_id;
-    entry->using_dml1 = using_dml1;
-    entry->last_tick  = m_tick;
-    entry->session    = sess;
+    entry->key_path      = model_path;
+    entry->resolved_path = resolved_path;
+    entry->file_mtime    = mtime;
+    entry->file_size     = fsize;
+    entry->device_id     = device_id;
+    entry->using_dml     = want_dml;
+    entry->using_dml1    = using_dml1;
+    entry->prefer_fp16   = want_fp16;
+    entry->last_tick     = m_tick;
+    entry->session       = sess;
 
     auto inspect_io = [&](bool is_input, size_t count, std::vector<OrtTensorDesc>& out_list) -> bool {
         out_list.clear();
@@ -1300,7 +1342,8 @@ bool DmlOrtEngine::prepare_model(
     if (model_path.empty() || canvas_w == 0 || canvas_h == 0) return false;
 
     std::lock_guard<std::mutex> lk(m_mtx);
-    CachedSession* cs = get_or_create_session_locked(model_path, d3d_dev, true);
+    const bool want_dml = g_cfg_use_directml.load(std::memory_order_relaxed);
+    CachedSession* cs = get_or_create_session_locked(model_path, d3d_dev, want_dml);
     if (!cs) return false;
 
     const auto& pin  = cs->inputs[static_cast<size_t>(cs->primary_in_idx)];
@@ -1314,25 +1357,35 @@ bool DmlOrtEngine::prepare_model(
     uint32_t req_c = (pin.dims.size() >= 4 && pin.dims[1] > 0 && pin.dims[1] <= 6)
         ? static_cast<uint32_t>(pin.dims[1]) : 3u;
 
+    const uint32_t max_long_edge = smartfx_max_infer_long_edge();
+    uint32_t capped_w = canvas_w;
+    uint32_t capped_h = canvas_h;
+    const uint32_t canvas_long = (std::max)(canvas_w, canvas_h);
+    if (canvas_long > max_long_edge) {
+        const double s = static_cast<double>(max_long_edge) / static_cast<double>(canvas_long);
+        capped_w = (std::max)(16u, static_cast<uint32_t>(std::lround(static_cast<double>(canvas_w) * s)));
+        capped_h = (std::max)(16u, static_cast<uint32_t>(std::lround(static_cast<double>(canvas_h) * s)));
+    }
+
     uint32_t req_h = 0;
     uint32_t req_w = 0;
     if (fixed_h) {
         req_h = static_cast<uint32_t>(pin.dims[2]);
     } else if (allow_tiling) {
-        // Overlap-tiled 4K/8K SR: pick bounded tile size (default 512px) WITHOUT downscaling canvas!
-        const uint32_t cap = std::clamp(tile_size, 64u, 1024u);
+        // Overlap-tiled 4K/8K SR: pick bounded tile size capped by max_infer_res!
+        const uint32_t cap = std::clamp((std::min)(tile_size, max_long_edge), 64u, 1440u);
         req_h = (std::min)(canvas_h, cap);
     } else {
-        req_h = (std::min)(canvas_h, 1024u);
+        req_h = capped_h;
     }
 
     if (fixed_w) {
         req_w = static_cast<uint32_t>(pin.dims[3]);
     } else if (allow_tiling) {
-        const uint32_t cap = std::clamp(tile_size, 64u, 1024u);
+        const uint32_t cap = std::clamp((std::min)(tile_size, max_long_edge), 64u, 1440u);
         req_w = (std::min)(canvas_w, cap);
     } else {
-        req_w = (std::min)(canvas_w, 1024u);
+        req_w = capped_w;
     }
 
     out_spec = OrtModelSpec{};
@@ -1352,7 +1405,7 @@ bool DmlOrtEngine::prepare_model(
     out_spec.input_count      = static_cast<uint32_t>(cs->inputs.size());
     out_spec.output_count     = static_cast<uint32_t>(cs->outputs.size());
     out_spec.archetype        = cs->archetype;
-    out_spec.using_zerocopy   = cs->using_dml1 && m_bridge_ready;
+    out_spec.using_zerocopy   = want_dml && cs->using_dml1 && m_bridge_ready;
 
     if (cs->secondary_in_idx >= 0) {
         const auto& sin = cs->inputs[static_cast<size_t>(cs->secondary_in_idx)];
@@ -1410,6 +1463,7 @@ bool DmlOrtEngine::run_model_gpu_zerocopy(
     const OrtRunExtras& extras,
     OrtGpuRunResult& out_res) {
     out_res = OrtGpuRunResult{};
+    if (!g_cfg_use_directml.load(std::memory_order_relaxed)) return false;
     if (!d3d_dev || !d3d_ctx || model_path.empty() || in_c == 0 || in_h == 0 || in_w == 0) return false;
 
     std::lock_guard<std::mutex> lk(m_mtx);

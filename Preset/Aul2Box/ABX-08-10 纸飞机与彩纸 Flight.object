@@ -1,0 +1,15 @@
+[Object]
+frame=0,89
+[Object.0]
+effect.name=紙飛行機@Aul2Box_GFX
+個数=11
+拡散範囲=340
+サイズ=52
+[Object.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0

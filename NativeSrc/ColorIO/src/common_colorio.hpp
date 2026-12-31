@@ -148,6 +148,43 @@ extern GradeDockWindow*   g_grade_window;
 ProjectColorPrefs get_project_prefs();
 void set_project_prefs(const ProjectColorPrefs& prefs);
 
+// Live Control Center settings (hot-reloaded via Aul2Box_PluginControl)
+inline std::atomic<bool> g_colorio_enabled{ true };
+inline std::atomic<int>  g_colorio_working_space{ 0 }; // 0=ACEScg, 1=Linear sRGB, 2=Rec.709
+inline std::atomic<int>  g_colorio_lut_quality{ 1 };   // 0=17pt, 1=33pt, 2=65pt
+inline std::atomic<bool> g_colorio_auto_hdr{ true };   // 0=off, 1=HDR highlight soft roll-off
+inline std::atomic<int>  g_colorio_scope_fps{ 30 };    // 10..60
+
+inline bool is_colorio_enabled() noexcept {
+    return g_colorio_enabled.load(std::memory_order_relaxed);
+}
+
+inline int get_default_working_space() noexcept {
+    return std::clamp(g_colorio_working_space.load(std::memory_order_relaxed), 0, 2);
+}
+
+inline int get_lut_quality() noexcept {
+    return std::clamp(g_colorio_lut_quality.load(std::memory_order_relaxed), 0, 2);
+}
+
+inline int get_lut_grid_size() noexcept {
+    static constexpr int kGridSizes[3] = { 17, 33, 65 };
+    return kGridSizes[get_lut_quality()];
+}
+
+inline bool is_auto_hdr_tonemap_enabled() noexcept {
+    return g_colorio_auto_hdr.load(std::memory_order_relaxed);
+}
+
+inline int get_scope_refresh_fps() noexcept {
+    return std::clamp(g_colorio_scope_fps.load(std::memory_order_relaxed), 10, 60);
+}
+
+inline UINT get_scope_timer_ms() noexcept {
+    const UINT fps = static_cast<UINT>(get_scope_refresh_fps());
+    return (std::max)(16u, 1000u / fps);
+}
+
 inline void log_safe_dispatch(void (*fn)(LOG_HANDLE*, LPCWSTR), const wchar_t* prefix, const wchar_t* msg) noexcept {
     if (!msg) return;
     wchar_t buf[1020];

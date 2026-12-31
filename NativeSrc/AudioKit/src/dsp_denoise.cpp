@@ -145,7 +145,7 @@ void SpectralDenoiseState::process_stft_frame(Channel& ch, const SpectralDenoise
 }
 
 void SpectralDenoiseState::process_block(float* l, float* r, int n, int , const SpectralDenoiseParams& p) noexcept {
-    if (!l || n <= 0) return;
+    if (!is_audiokit_enabled() || !l || n <= 0) return;
     const bool stereo = (r != nullptr);
     simd_sanitize_input(l, n);
     if (stereo) simd_sanitize_input(r, n);

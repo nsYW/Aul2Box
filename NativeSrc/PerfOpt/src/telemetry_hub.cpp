@@ -63,6 +63,7 @@ bool TelemetryHub::is_known_suite_plugin(const std::string& name) noexcept {
 }
 
 void TelemetryHub::record_metric(const char* name, double us, double gc_kb, int draws, int readbacks) {
+    if (!is_perfopt_enabled()) return;
     const double clean_us   = std::clamp(safe_finite(us, 0.0), 0.0, 60000000.0);
     const double clean_gc   = std::clamp(safe_finite(gc_kb, 0.0), -1048576.0, 1048576.0);
     const int    clean_draw = (draws > 0) ? draws : 0;
@@ -142,6 +143,7 @@ void TelemetryHub::record_metric(const char* name, double us, double gc_kb, int 
 }
 
 void TelemetryHub::record_gpu_metric(const char* name, double cpu_us, double gpu_ms, double vram_kb, int draws, int readbacks) {
+    if (!is_perfopt_enabled()) return;
     const double clean_cpu_us = std::clamp(safe_finite(cpu_us, 0.0), 0.0, 60000000.0);
     const double clean_gpu_ms = std::clamp(safe_finite(gpu_ms, 0.0), 0.0, 60000.0);
     const double clean_vram   = std::clamp(safe_finite(vram_kb, 0.0), 0.0, 67108864.0);
@@ -471,6 +473,21 @@ void TelemetryHub::unregister_consumer(const char* name) {
         if (it != m_plugins.end()) {
             it->second.bus_registered = false;
         }
+    }
+}
+
+double TelemetryHub::total_plugin_vram_mb() const noexcept {
+    try {
+        std::lock_guard<std::mutex> lk(m_mtx);
+        double total_kb = 0.0;
+        for (const auto& kv : m_plugins) {
+            if (kv.second.vram_kb > 0.0) {
+                total_kb += kv.second.vram_kb;
+            }
+        }
+        return total_kb / 1024.0;
+    } catch (...) {
+        return 0.0;
     }
 }
 

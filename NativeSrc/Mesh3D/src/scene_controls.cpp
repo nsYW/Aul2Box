@@ -327,6 +327,7 @@ std::shared_ptr<SceneMaterial> build_material(const MaterialItems& mi) {
 
 bool control(FILTER_PROC_VIDEO* video, int mode) {
     S3D_FILTER_TRY
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) return false;
     if (mode == 1 && video) {
         publish_light_gizmo(video, g_legacy_light, &on_legacy_light_gizmo_drag);
     } else if (mode == 0 && video && sc_light_on.value) {

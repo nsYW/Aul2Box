@@ -15,7 +15,7 @@ def program(original):
     visible = check_visibility(body)
     for mode in range(3):
         for control in ("po_extra", "po_anim", "po_stack"):
-            assert (control in visible(p_defer=mode)) == (mode == 2)
+            assert (control in visible(p_defer=mode)) == (mode != 1)
     for language in ("Default", "简体中文", "English", "한국어"):
         pack = (groups.ROOT / "Language" / f"{language}.Aul2Box_Pack.aul2").read_text(encoding="utf8")
         for label in ("重ねる動き", "追加アニメファイル", "粒子ごとの式"):
@@ -680,7 +680,7 @@ obj.oy=b[1]
         local p=with_hook()
         p.po_extra,p.p_speed=mode,120
         if mode==12 then
-            p.p_burst,p.join_tl,p.tl_tr,p.tl_lk,p.tl_mesh=4,1,0,1,1
+            p.p_burst,p.join_tl,p.tl_tr,p.g_line_on,p.g_face_on=4,1,0,1,1
         end
         local _,_,a=run(.875,p,legacy)
         run(.65,p,legacy)

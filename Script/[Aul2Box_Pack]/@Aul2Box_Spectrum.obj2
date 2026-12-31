@@ -179,7 +179,7 @@
 --hide@ease_pick:bar_mode<7
 --hide@ease_pick:bar_mode==8
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:bar_mode<7
 --hide@ease_id:bar_mode==8
 --hide@ease_id:ease_mode~=1
@@ -1189,30 +1189,32 @@ return B.ring_spectrum(obj, {
 --label:Aul2Box\音図形
 --require:2003500
 --select@osc_mode:波形様式=0,履歴波形=0,発光帯波=1
---track@canvas_w:出力幅,256,3840,1280,8
---track@canvas_h:出力高,256,2160,720,8
+--track@canvas_w:出力幅,256,3840,1280,1
+--track@canvas_h:出力高,256,2160,720,1
 --trackgroup@canvas_w,canvas_h:出力寸法
 --file@vis_file:参照音声
---track@vis_gain:振幅倍率,0.1,10,1.8,0.05
+--track@vis_gain:振幅倍率,0.1,10,1.8,0.01
 --colorlist@vis_cols:始点色|中間色|終点色,0x38bdf8|0xa855f7|0xf43f5e,6,position
 --check@vis_mirror:鏡像対称,1
 --check@vis_hdr_glow:発光暈し,1
---track@vis_glow_int:発光強度,0,3,1.0,0.05
+--track@vis_glow_int:発光強度,0,3,1.0,0.01
 --hide@vis_glow_int:vis_hdr_glow==0
---track@m5_pts:解像度,32,512,240,4
+--track@m5_pts:解像度,32,512,240,1
 --track@m5_amp:波形振幅,10,600,150,1
---track@m5_thick:線太さ,1,60,4.5,0.5
---track@os_th_sub:閾値減算,0,100,0,0.5
---track@os_sharp:尖鋭化,1,6,1.0,0.05
+--track@m5_thick:線太さ,1,60,4.5,0.1
+--track@os_th_sub:閾値減算,0,100,0,0.1
+--track@os_sharp:尖鋭化,1,6,1.0,0.01
+--track@os_smooth:時間平滑化,0,95,65,1
+--track@os_lp:波形滑らか,0,10,4,1
 --check@m5_trigger:ゼロ安定,1
 --hide@m5_trigger:osc_mode>1
 --group@grp_os:オシロ設定,true
 --hide@grp_os:osc_mode~=0
 --track@m5_trails:履歴段数,1,32,14,1
 --hide@m5_trails:osc_mode~=0
---track@m5_scroll_y:縦ずらし,-120,120,18,0.5
+--track@m5_scroll_y:縦ずらし,-120,120,18,0.1
 --hide@m5_scroll_y:osc_mode~=0
---track@m5_scroll_x:横ずらし,-120,120,-8,0.5
+--track@m5_scroll_x:横ずらし,-120,120,-8,0.1
 --hide@m5_scroll_x:osc_mode~=0
 --check@m5_grid:目盛線,1
 --hide@m5_grid:osc_mode~=0
@@ -1227,7 +1229,7 @@ return B.ring_spectrum(obj, {
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:osc_mode~=1
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:osc_mode~=1
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
@@ -1247,7 +1249,8 @@ return B.ring_spectrum(obj, {
 --hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_vis_hdr_osc:
-Texture2D src : register(t0);
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
 cbuffer constant0 : register(b0) {
     float boost;
     float pulse;
@@ -1260,16 +1263,42 @@ float san_v3(float x, float lo, float hi) {
 }
 
 float4 ps_vis_hdr_osc(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    int2 ip = int2(pos.xy);
-    float4 s = src.Load(int3(ip, 0));
+    uint tw = 1u, th = 1u;
+    src.GetDimensions(tw, th);
+    float2 invSz = float2(1.0f / max((float)tw, 1.0f), 1.0f / max((float)th, 1.0f));
+    float4 s = src.SampleLevel(smp, uv, 0.0f);
     float a = san_v3(s.a, 0.0f, 1.0f);
-    if (a < 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
-    float3 rgb = max(s.rgb / a, 0.0f);
+    float3 rgb = (a > 1e-5f) ? max(s.rgb / a, 0.0f) : float3(0.0f, 0.0f, 0.0f);
+
+    // Multi-pass phosphor soft bloom halo (dual-ring 12-tap)
+    float3 glow1 = float3(0.0f, 0.0f, 0.0f);
+    float3 glow2 = float3(0.0f, 0.0f, 0.0f);
+    float ga1 = 0.0f, ga2 = 0.0f;
+    [unroll]
+    for (uint k = 0u; k < 12u; ++k) {
+        float ang = (float)k * 0.52359878f;
+        float2 d = float2(cos(ang), sin(ang));
+        float4 s1 = src.SampleLevel(smp, saturate(uv + d * 3.5f * invSz), 0.0f);
+        float4 s2 = src.SampleLevel(smp, saturate(uv + d * 9.5f * invSz), 0.0f);
+        float a1 = san_v3(s1.a, 0.0f, 1.0f);
+        float a2 = san_v3(s2.a, 0.0f, 1.0f);
+        glow1 += max(s1.rgb, 0.0f); ga1 += a1;
+        glow2 += max(s2.rgb, 0.0f); ga2 += a2;
+    }
+    glow1 /= 12.0f; ga1 /= 12.0f;
+    glow2 /= 12.0f; ga2 /= 12.0f;
+
+    float bVal = max(san_v3(boost, 0.1f, 8.0f), 0.1f);
+    float pVal = san_v3(pulse, 0.0f, 4.0f);
     float lum = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
     float hot = smoothstep(0.55f, 1.35f, lum);
-    float3 outRgb = (rgb * max(boost, 0.1f) + float3(0.35f, 0.35f, 0.42f) * hot * (0.4f + pulse)) * (1.0f + pulse * 0.25f);
-    outRgb = float3(san_v3(outRgb.x, 0.0f, 65000.0f), san_v3(outRgb.y, 0.0f, 65000.0f), san_v3(outRgb.z, 0.0f, 65000.0f));
-    return float4(outRgb * a, a);
+    float3 corePre = (rgb * bVal + float3(0.35f, 0.38f, 0.46f) * hot * (0.4f + pVal)) * (1.0f + pVal * 0.22f) * a;
+    float3 haloPre = glow1 * (0.55f + pVal * 0.25f) + glow2 * (0.32f + pVal * 0.15f);
+    float outA = saturate(max(a, max(ga1 * 0.62f, ga2 * 0.38f)));
+    if (outA < 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 outPre = corePre + haloPre * (1.0f - a * 0.45f);
+    outPre = float3(san_v3(outPre.x, 0.0f, 65000.0f), san_v3(outPre.y, 0.0f, 65000.0f), san_v3(outPre.z, 0.0f, 65000.0f));
+    return float4(outPre, outA);
 }
 ]]
 
@@ -1300,8 +1329,19 @@ local function block(kind, limit)
 end
 if not G then error("Aul2Box_Spectrum: aul2box.lua が見つかりません") end
 
-local math_abs, math_exp, math_floor, math_max, math_min, math_pi, math_sin, math_sqrt = math.abs, math.exp, math.floor, math.max, math.min, math.pi, math.sin, math.sqrt
+local math_abs, math_cos, math_exp, math_floor, math_max, math_min, math_pi, math_sin, math_sqrt = math.abs, math.cos, math.exp, math.floor, math.max, math.min, math.pi, math.sin, math.sqrt
 local TWO_PI = 2.0 * math_pi
+
+local function cr_interp(y0, y1, y2, y3, f)
+    local f2 = f * f
+    local f3 = f2 * f
+    return 0.5 * ((2.0 * y1) + (-y0 + y2) * f + (2.0 * y0 - 5.0 * y1 + 4.0 * y2 - y3) * f2 + (-y0 + 3.0 * y1 - 3.0 * y2 + y3) * f3)
+end
+
+local function hann_env(u)
+    local wv = 0.5 * (1.0 - math_cos(TWO_PI * u))
+    return (wv > 0.0) and (wv ^ 0.55) or 0.0
+end
 
 local function safe_clamp(v, lo, hi, def)
     if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
@@ -1378,36 +1418,169 @@ else
 end
 
 do
-    local w_snap = {}
+    local lp_passes = math_floor(safe_clamp(os_lp, 0, 10, 4) + 0.5)
+    local damp_ema = safe_clamp(os_smooth, 0, 95, 65) * 0.01
+    local raw_target = {}
     local np = has_pcm and #pcm_buf or 0
     if has_pcm and np >= 64 then
-        local win_len = math_min(np, math_max(osc_n, 256))
-        local trig_off = 1
-        if m5_trigger ~= 0 and np > win_len + 4 then
-            local best_i, best_slope = 1, -1.0
-            for i = 2, np - win_len do
-                local s0, s1 = (pcm_buf[i-1] or 0.0)/32768.0, (pcm_buf[i] or 0.0)/32768.0
-                if s0 <= 0.0 and s1 > 0.01 and (s1 - s0) > best_slope then best_slope = s1 - s0; best_i = i end
+        local win_len = math_min(np - 4, math_max(osc_n * 2, 512))
+        if win_len < 32 then win_len = math_min(np - 1, 32) end
+        local trig_f = 1.0
+        if m5_trigger ~= 0 and np > win_len + 8 then
+            -- Low-pass pre-filtered Schmitt trigger prevents high-frequency cymbal false-triggers
+            local max_i = np - win_len - 2
+            local mid_i = math_max(2, math_floor(max_i * 0.5))
+            local peak = 0.0
+            local lp_p = {}
+            local acc_lp = (pcm_buf[1] or 0.0) / 32768.0
+            for i = 1, np do
+                local v = (pcm_buf[i] or 0.0) / 32768.0
+                acc_lp = acc_lp * 0.78 + v * 0.22
+                lp_p[i] = acc_lp
+                local a = math_abs(acc_lp)
+                if a > peak then peak = a end
             end
-            trig_off = best_i
+            local h_lo = -math_max(0.010, peak * 0.065)
+            local h_hi =  math_max(0.010, peak * 0.065)
+            local armed = false
+            local best_f, best_dist = nil, math.huge
+            for i = 2, max_i do
+                local s0 = lp_p[i - 1]
+                local s1 = lp_p[i]
+                if s0 <= h_lo then armed = true end
+                if armed and s0 <= 0.0 and s1 > 0.0 then
+                    local ok_rise = (s1 >= h_hi)
+                    if not ok_rise then
+                        for k = i + 1, math_min(i + 8, np) do
+                            if lp_p[k] >= h_hi then ok_rise = true; break end
+                        end
+                    end
+                    if ok_rise then
+                        local frac = -s0 / math_max(s1 - s0, 1e-6)
+                        local cand = (i - 1) + frac
+                        local dist = math_abs(cand - mid_i)
+                        if dist < best_dist then best_dist = dist; best_f = cand end
+                        armed = false
+                    end
+                end
+            end
+            if best_f then
+                trig_f = best_f
+            else
+                local fb_dist = math.huge
+                for i = 2, max_i do
+                    local s0 = lp_p[i - 1]
+                    local s1 = lp_p[i]
+                    if s0 <= 0.0 and s1 > 0.0 then
+                        local cand = (i - 1) - s0 / math_max(s1 - s0, 1e-6)
+                        local dist = math_abs(cand - mid_i)
+                        if dist < fb_dist then fb_dist = dist; trig_f = cand end
+                    end
+                end
+            end
         end
-        local span_s = math_min(np - trig_off, win_len)
+        local span_s = math_min(np - 2 - trig_f, win_len)
+        if span_s < 16 then span_s = math_max(1, np - 2); trig_f = 1.0 end
+        local step_s = span_s / math_max(osc_n - 1, 1)
+        local half_k = math_max(0, math_min(6, math_floor(step_s * 0.65)))
+        local raw_s = {}
         for i = 1, osc_n do
-            local pf = trig_off + ((i-1)/math_max(osc_n-1, 1)) * span_s
-            local p0 = math_max(1, math_min(np, math_floor(pf)))
-            local p1 = math_min(np, p0 + 1)
-            local fr = pf - p0
-            local sv = ((pcm_buf[p0] or 0.0)*(1-fr) + (pcm_buf[p1] or 0.0)*fr) / 32768.0
-            w_snap[i] = G.clamp(shape_wave_v(sv * gain * 1.45), -2.2, 2.2)
+            local pf = trig_f + (i - 1) * step_s
+            if half_k >= 1 then
+                local c_idx = math_max(1, math_min(np, math_floor(pf + 0.5)))
+                local wsum, acc = 0.0, 0.0
+                for k = -half_k, half_k do
+                    local idx = math_max(1, math_min(np, c_idx + k))
+                    local wt = (half_k + 1) - math_abs(k)
+                    acc = acc + ((pcm_buf[idx] or 0.0) / 32768.0) * wt
+                    wsum = wsum + wt
+                end
+                raw_s[i] = acc / math_max(wsum, 1.0)
+            else
+                local p1 = math_max(1, math_min(np, math_floor(pf)))
+                local p0 = math_max(1, p1 - 1)
+                local p2 = math_min(np, p1 + 1)
+                local p3 = math_min(np, p1 + 2)
+                local fr = pf - p1
+                raw_s[i] = cr_interp(
+                    (pcm_buf[p0] or 0.0) / 32768.0,
+                    (pcm_buf[p1] or 0.0) / 32768.0,
+                    (pcm_buf[p2] or 0.0) / 32768.0,
+                    (pcm_buf[p3] or 0.0) / 32768.0, fr)
+            end
+        end
+        -- Multi-pass spatial Gaussian [0.25, 0.5, 0.25] low-pass smoothing
+        for _ = 1, lp_passes do
+            local tmp = {}
+            for i = 1, osc_n do
+                local s0 = raw_s[math_max(1, i - 1)]
+                local s1 = raw_s[i]
+                local s2 = raw_s[math_min(osc_n, i + 1)]
+                tmp[i] = 0.25 * s0 + 0.50 * s1 + 0.25 * s2
+            end
+            raw_s = tmp
+        end
+        local gain_scale = (mode == 0) and 0.92 or 1.25
+        for i = 1, osc_n do
+            local sv = shape_wave_v(raw_s[i] * gain * gain_scale)
+            raw_target[i] = G.clamp(sv / (1.0 + math_abs(sv) * 0.42), -1.5, 1.5)
         end
     else
         local ph0 = (m5_trigger ~= 0) and 0.0 or (t * 4.5)
         for i = 1, osc_n do
             local u = (i - 1) / math_max(osc_n - 1, 1)
             local sv = math_sin(u*TWO_PI*3 + ph0)*0.45 + math_sin(u*TWO_PI*7 - t*2.2)*0.18 + math_sin(u*TWO_PI*13 + t*5.0)*0.08
-            w_snap[i] = G.clamp(shape_wave_v(sv * gain * 0.85), -2.0, 2.0)
+            local v = shape_wave_v(sv * gain * ((mode == 0) and 0.72 or 0.85))
+            raw_target[i] = G.clamp(v / (1.0 + math_abs(v) * 0.35), -1.5, 1.5)
         end
     end
+
+    -- Frame-to-frame temporal EMA damping bound to vst lifecycle (mirrored in _G._AUL2_OSC_SMOOTH)
+    _G._AUL2_OSC_SMOOTH = _G._AUL2_OSC_SMOOTH or {}
+    _G._AUL2_OSC_SMOOTH_SEQ = (_G._AUL2_OSC_SMOOTH_SEQ or 0) + 1
+    local sm_key = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1) .. ":" .. source
+    local sm_st = vst.ema_st
+    local is_jump = (not sm_st) or (first ~= sm_st.first) or (duration ~= sm_st.duration) or (frame == 0)
+        or (math_abs(frame - (sm_st.last_frame or -999)) > 2) or (type(sm_st.cur) ~= "table") or (#sm_st.cur ~= osc_n)
+    if is_jump then
+        local n_live, oldest_k, oldest_seq = 0, nil, math.huge
+        for k, v in pairs(_G._AUL2_OSC_SMOOTH) do
+            if k ~= sm_key then
+                n_live = n_live + 1
+                local s = (type(v) == "table" and v.seq) or 0
+                if s < oldest_seq then oldest_seq = s; oldest_k = k end
+            end
+        end
+        if n_live >= 32 and oldest_k then _G._AUL2_OSC_SMOOTH[oldest_k] = nil end
+        sm_st = { last_frame = frame, first = first, duration = duration, prev = nil, cur = raw_target, seq = _G._AUL2_OSC_SMOOTH_SEQ }
+        vst.ema_st = sm_st
+        _G._AUL2_OSC_SMOOTH[sm_key] = sm_st
+    else
+        sm_st.seq = _G._AUL2_OSC_SMOOTH_SEQ
+        _G._AUL2_OSC_SMOOTH[sm_key] = sm_st
+    end
+
+    local w_snap = {}
+    local base_wave = nil
+    if not is_jump then
+        if frame == sm_st.last_frame then
+            base_wave = sm_st.prev
+        else
+            sm_st.prev = sm_st.cur
+            base_wave = sm_st.cur
+        end
+    end
+    if type(base_wave) == "table" and #base_wave == osc_n and damp_ema > 0.001 then
+        local inv_d = 1.0 - damp_ema
+        for i = 1, osc_n do
+            w_snap[i] = (base_wave[i] or 0.0) * damp_ema + raw_target[i] * inv_d
+        end
+    else
+        for i = 1, osc_n do w_snap[i] = raw_target[i] end
+    end
+    sm_st.cur = w_snap
+    sm_st.last_frame = frame
+
     G.spectrum_push(vst.wave_history, w_snap, 36, frame == vst.last_frame)
     vst.last_frame = frame
 end
@@ -1416,6 +1589,74 @@ obj.setoption("drawtarget", "tempbuffer", w, h)
 obj.clearbuffer("tempbuffer", w, h)
 local batch = G.render.color_batch()
 local add_quad = batch.quad
+
+-- Subpixel Catmull-Rom smooth polyline stroke with mitered joins and phosphor halo+core
+local function draw_smooth_wave(xs, ys, n_pts, th_base, alpha_base, pal_off, boost_v, is_primary, mirror_y_ref)
+    if n_pts < 2 then return end
+    local sub = (n_pts <= 180) and 3 or 2
+    local sx, sy, su = {}, {}, {}
+    local sn = 0
+    for i = 1, n_pts - 1 do
+        local i0 = math_max(1, i - 1)
+        local i1 = i
+        local i2 = i + 1
+        local i3 = math_min(n_pts, i + 2)
+        local x1, x2 = xs[i1], xs[i2]
+        local y0, y1, y2, y3 = ys[i0], ys[i1], ys[i2], ys[i3]
+        local u1, u2 = (i1 - 1) / (n_pts - 1), (i2 - 1) / (n_pts - 1)
+        local steps = (i == n_pts - 1) and sub or (sub - 1)
+        for s = 0, steps do
+            local f = s / sub
+            sn = sn + 1
+            sx[sn] = x1 + (x2 - x1) * f
+            sy[sn] = cr_interp(y0, y1, y2, y3, f)
+            su[sn] = u1 + (u2 - u1) * f
+        end
+    end
+    local function emit_ribbon(y_sign, y_bias, half_w, r_mul, a_mul, white_core)
+        local pnx, pny, plx, ply = nil, nil, nil, nil
+        for i = 1, sn do
+            local cx = sx[i]
+            local cy = y_sign * sy[i] + y_bias
+            local dx, dy
+            if i == 1 then
+                dx, dy = sx[2] - cx, (y_sign * sy[2] + y_bias) - cy
+            elseif i == sn then
+                dx, dy = cx - sx[sn - 1], cy - (y_sign * sy[sn - 1] + y_bias)
+            else
+                dx, dy = sx[i + 1] - sx[i - 1], (y_sign * sy[i + 1] + y_bias) - (y_sign * sy[i - 1] + y_bias)
+            end
+            local dl = math_sqrt(dx * dx + dy * dy)
+            local nx, ny = 0.0, half_w
+            if dl > 1e-4 then nx, ny = (-dy / dl) * half_w, (dx / dl) * half_w end
+            if plx ~= nil then
+                local cr, cg, cb
+                if white_core then
+                    cr, cg, cb = 1.0, 0.99, 1.0
+                else
+                    cr, cg, cb = eval_palette((su[i] * 0.78 + pal_off) % 1.0)
+                    cr, cg, cb = cr * r_mul, cg * r_mul, cb * r_mul
+                end
+                local ea = alpha_base * a_mul * (0.25 + 0.75 * hann_env(su[i]))
+                add_quad(plx - pnx, ply - pny, 0, plx + pnx, ply + pny, 0, cx + nx, cy + ny, 0, cx - nx, cy - ny, 0, cr, cg, cb, ea)
+            end
+            plx, ply, pnx, pny = cx, cy, nx, ny
+        end
+    end
+    -- Pass 1: Soft outer phosphor glow skirt
+    emit_ribbon(1.0, 0.0, th_base * 1.35, boost_v * 0.85, is_primary and 0.28 or 0.16, false)
+    -- Pass 2: Main luminous phosphor trace
+    emit_ribbon(1.0, 0.0, th_base * 0.50, boost_v, 1.0, false)
+    -- Pass 3: White-hot CRT beam core
+    if is_primary then
+        emit_ribbon(1.0, 0.0, math_max(0.65, th_base * 0.19), 1.0, 0.88, true)
+    end
+    if mirror_y_ref ~= nil then
+        emit_ribbon(-1.0, 2.0 * mirror_y_ref, th_base * 0.95, boost_v * 0.42, 0.18, false)
+        emit_ribbon(-1.0, 2.0 * mirror_y_ref, th_base * 0.48, boost_v * 0.52, 0.46, false)
+    end
+end
+
 if mode == 0 then
     local n_trails = math_floor(safe_clamp(m5_trails, 1, 32, 14))
     local sc_y, sc_x = safe_clamp(m5_scroll_y, -120.0, 120.0, 18.0), safe_clamp(m5_scroll_x, -120.0, 120.0, -8.0)
@@ -1437,61 +1678,72 @@ if mode == 0 then
         if type(snap) == "table" and #snap >= 2 then
             local age = tr - 1
             local age_u = (n_trails > 1) and (age / (n_trails - 1)) or 0.0
-            local decay_a = math_exp(-age * 0.18) * ((tr == 1) and 0.96 or 0.72)
-            local th_tr = math_max(1.0, thick_o * (1.0 - age_u * 0.55))
-            local off_x, off_y, sn, prev_x, prev_y = age * sc_x, age * sc_y, #snap, nil, nil
-            for i = 1, sn do
-                local u = (i - 1) / (sn - 1)
-                local x, y = (u - 0.5)*span_w + off_x, (snap[i] or 0.0)*amp_o + off_y
-                if prev_x ~= nil then
-                    local dx, dy = x - prev_x, y - prev_y
-                    local dl = math_sqrt(dx*dx + dy*dy)
-                    if dl > 1e-4 then
-                        local nx, ny = (-dy/dl)*(th_tr*0.5), (dx/dl)*(th_tr*0.5)
-                        local cr, cg, cb = eval_palette((u*0.75 + age_u*0.25) % 1.0)
-                        local boost = (tr == 1) and 1.35 or (0.85 * (1 - age_u*0.35))
-                        add_quad(prev_x-nx,prev_y-ny,0, prev_x+nx,prev_y+ny,0, x+nx,y+ny,0, x-nx,y-ny,0, cr*boost,cg*boost,cb*boost, decay_a)
-                        if tr == 1 then
-                            add_quad(prev_x-nx*0.38,prev_y-ny*0.38,0, prev_x+nx*0.38,prev_y+ny*0.38,0, x+nx*0.38,y+ny*0.38,0, x-nx*0.38,y-ny*0.38,0, 1,1,1, 0.85)
-                        end
-                        if vis_mirror ~= 0 and tr <= 3 then
-                            add_quad(prev_x-nx,-prev_y+2*off_y-ny,0, prev_x+nx,-prev_y+2*off_y+ny,0, x+nx,-y+2*off_y+ny,0, x-nx,-y+2*off_y-ny,0, cr*0.5,cg*0.5,cb*0.5, decay_a*0.45)
-                        end
-                    end
+            local decay_a = math_exp(-age * 0.20) * ((tr == 1) and 0.96 or 0.72)
+            local th_tr = math_max(1.1, thick_o * (1.0 - age_u * 0.48))
+            local off_x, off_y, sn_raw = age * sc_x, age * sc_y, #snap
+            local dn = math_min(sn_raw, 120)
+            local vals = {}
+            if dn < sn_raw then
+                local step = (sn_raw - 1) / math_max(dn - 1, 1)
+                for i = 1, dn do
+                    local pos = 1.0 + (i - 1) * step
+                    local i0 = math_max(1, math_min(sn_raw, math_floor(pos)))
+                    local i1 = math_min(sn_raw, i0 + 1)
+                    local fr = pos - i0
+                    vals[i] = (snap[i0] or 0.0) * (1.0 - fr) + (snap[i1] or 0.0) * fr
                 end
-                prev_x, prev_y = x, y
+            else
+                for i = 1, dn do vals[i] = snap[i] or 0.0 end
             end
+            local extra_lp = (tr == 1) and 1 or 2
+            for _ = 1, extra_lp do
+                local tmp = {}
+                for i = 1, dn do
+                    tmp[i] = 0.25 * vals[math_max(1, i - 1)] + 0.50 * vals[i] + 0.25 * vals[math_min(dn, i + 1)]
+                end
+                vals = tmp
+            end
+            local amp_hist = amp_o * 0.76 * (1.0 - age_u * 0.22)
+            local xs, ys = {}, {}
+            for i = 1, dn do
+                local u = (i - 1) / math_max(dn - 1, 1)
+                xs[i] = (u - 0.5) * span_w + off_x
+                ys[i] = vals[i] * amp_hist * hann_env(u) + off_y
+            end
+            local boost = (tr == 1) and 1.32 or (0.84 * (1.0 - age_u * 0.32))
+            draw_smooth_wave(xs, ys, dn, th_tr, decay_a, age_u * 0.25, boost, tr == 1, (vis_mirror ~= 0 and tr <= 2) and off_y or nil)
         end
     end
 else
     local layers = math_floor(safe_clamp(m3_layers, 1, 4, 2))
     local span_w = w * 0.92
     local snap = vst.wave_history[1] or {}
+    local prev_snap = vst.wave_history[2]
     local sn = #snap
-    for lay = 1, layers do
+    -- Subtle phosphor afterglow ghost from previous frame
+    if type(prev_snap) == "table" and #prev_snap >= 2 then
+        local pxs, pys = {}, {}
+        local psn = #prev_snap
+        for i = 1, psn do
+            local u = (i - 1) / (psn - 1)
+            pxs[i] = (u - 0.5) * span_w
+            pys[i] = (prev_snap[i] or 0.0) * amp_o * hann_env(u)
+        end
+        draw_smooth_wave(pxs, pys, psn, thick_o * 1.15, 0.26, 0.08, 0.85, false, (vis_mirror ~= 0) and 0.0 or nil)
+    end
+    for lay = layers, 1, -1 do
         local lay_u = (lay - 1) / math_max(layers, 1)
-        local amp_l, thick_l, alpha_l = amp_o*(1 - lay_u*0.28), math_max(1.5, thick_o*(1 - lay_u*0.25)), 0.92 - lay_u*0.22
-        local prev_x, prev_y = nil, nil
+        local amp_l, thick_l, alpha_l = amp_o*(1 - lay_u*0.26), math_max(1.5, thick_o*(1 - lay_u*0.22)), 0.94 - lay_u*0.22
+        local xs, ys = {}, {}
         for i = 1, osc_n do
             local u = (i - 1) / math_max(osc_n - 1, 1)
-            local x, env_w = (u - 0.5)*span_w, math_sin(u * math_pi)
+            local env_w = hann_env(u)
             local sv = (sn >= i and snap[i] or math_sin(u*TWO_PI*(2+lay) + t*(3.2+lay*0.7))*0.45)
-            if lay > 1 then sv = sv + math_sin(u*TWO_PI*(lay*3) + t*4.0)*0.18 end
-            local y = sv * amp_l * env_w
-            if prev_x ~= nil then
-                local dx, dy = x - prev_x, y - prev_y
-                local dl = math_sqrt(dx*dx + dy*dy)
-                if dl > 1e-4 then
-                    local nx, ny = (-dy/dl)*(thick_l*0.5), (dx/dl)*(thick_l*0.5)
-                    local cr, cg, cb = eval_palette((u + lay_u*0.25) % 1.0)
-                    add_quad(prev_x-nx,prev_y-ny,0, prev_x+nx,prev_y+ny,0, x+nx,y+ny,0, x-nx,y-ny,0, cr*1.15,cg*1.15,cb*1.15, alpha_l)
-                    if vis_mirror ~= 0 then
-                        add_quad(prev_x-nx,-prev_y-ny,0, prev_x+nx,-prev_y+ny,0, x+nx,-y+ny,0, x-nx,-y-ny,0, cr*0.55,cg*0.55,cb*0.55, alpha_l*0.55)
-                    end
-                end
-            end
-            prev_x, prev_y = x, y
+            if lay > 1 then sv = sv * 0.82 + math_sin(u*TWO_PI*(lay*2.5) + t*3.6)*0.16 end
+            xs[i] = (u - 0.5) * span_w
+            ys[i] = sv * amp_l * env_w
         end
+        draw_smooth_wave(xs, ys, osc_n, thick_l, alpha_l, lay_u * 0.22, 1.18, lay == 1, (vis_mirror ~= 0) and 0.0 or nil)
     end
 end
 
@@ -1563,7 +1815,7 @@ G.render.spectrum(obj, "ps_vis_hdr_osc", 0.25, 0, (vis_hdr_glow and vis_hdr_glow
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -2450,7 +2702,7 @@ G.render.spectrum(obj, "ps_vis_hdr_3d", pulse, 1, (v3_glow and v3_glow ~= 0) and
 --hide@ease_pick:bar_mode<7
 --hide@ease_pick:bar_mode==8
 --hide@ease_pick:ease_mode~=4
---track@ease_id:棒スペクトル・緩急番号,0,50,12,1
+--select@ease_id:棒スペクトル・緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:family_mode~=0
 --hide@ease_id:bar_mode<7
 --hide@ease_id:bar_mode==8
@@ -2512,6 +2764,10 @@ G.render.spectrum(obj, "ps_vis_hdr_3d", pulse, 1, (v3_glow and v3_glow ~= 0) and
 --hide@os_th_sub:family_mode~=1
 --track@os_sharp:尖鋭化,1,6,1.0,0.01
 --hide@os_sharp:family_mode~=1
+--track@os_smooth:時間平滑化,0,95,65,1
+--hide@os_smooth:family_mode~=1
+--track@os_lp:波形滑らか,0,10,4,1
+--hide@os_lp:family_mode~=1
 --check@m5_trigger:ゼロ安定,1
 --hide@m5_trigger:family_mode~=1
 --hide@m5_trigger:osc_mode>1
@@ -2546,7 +2802,7 @@ G.render.spectrum(obj, "ps_vis_hdr_3d", pulse, 1, (v3_glow and v3_glow ~= 0) and
 --hide@p1_ease_pick:family_mode~=1
 --hide@p1_ease_pick:osc_mode~=1
 --hide@p1_ease_pick:p1_ease_mode~=4
---track@p1_ease_id:波形オシロ・緩急番号,0,50,12,1
+--select@p1_ease_id:波形オシロ・緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@p1_ease_id:family_mode~=1
 --hide@p1_ease_id:osc_mode~=1
 --hide@p1_ease_id:p1_ease_mode~=1
@@ -2727,7 +2983,7 @@ G.render.spectrum(obj, "ps_vis_hdr_3d", pulse, 1, (v3_glow and v3_glow ~= 0) and
 --select@p2_ease_pick:3D立体波形・曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@p2_ease_pick:family_mode~=2
 --hide@p2_ease_pick:p2_ease_mode~=4
---track@p2_ease_id:3D立体波形・緩急番号,0,50,12,1
+--select@p2_ease_id:3D立体波形・緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@p2_ease_id:family_mode~=2
 --hide@p2_ease_id:p2_ease_mode~=1
 --track@p2_ease_slot:3D立体波形・緩急スロット,1,16,1,1
@@ -3757,8 +4013,19 @@ local function block(kind, limit)
 end
 if not G then error("Aul2Box_Spectrum: aul2box.lua が見つかりません") end
 
-local math_abs, math_exp, math_floor, math_max, math_min, math_pi, math_sin, math_sqrt = math.abs, math.exp, math.floor, math.max, math.min, math.pi, math.sin, math.sqrt
+local math_abs, math_cos, math_exp, math_floor, math_max, math_min, math_pi, math_sin, math_sqrt = math.abs, math.cos, math.exp, math.floor, math.max, math.min, math.pi, math.sin, math.sqrt
 local TWO_PI = 2.0 * math_pi
+
+local function cr_interp(y0, y1, y2, y3, f)
+    local f2 = f * f
+    local f3 = f2 * f
+    return 0.5 * ((2.0 * y1) + (-y0 + y2) * f + (2.0 * y0 - 5.0 * y1 + 4.0 * y2 - y3) * f2 + (-y0 + 3.0 * y1 - 3.0 * y2 + y3) * f3)
+end
+
+local function hann_env(u)
+    local wv = 0.5 * (1.0 - math_cos(TWO_PI * u))
+    return (wv > 0.0) and (wv ^ 0.55) or 0.0
+end
 
 local function safe_clamp(v, lo, hi, def)
     if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
@@ -3835,36 +4102,169 @@ else
 end
 
 do
-    local w_snap = {}
+    local lp_passes = math_floor(safe_clamp(os_lp, 0, 10, 4) + 0.5)
+    local damp_ema = safe_clamp(os_smooth, 0, 95, 65) * 0.01
+    local raw_target = {}
     local np = has_pcm and #pcm_buf or 0
     if has_pcm and np >= 64 then
-        local win_len = math_min(np, math_max(osc_n, 256))
-        local trig_off = 1
-        if m5_trigger ~= 0 and np > win_len + 4 then
-            local best_i, best_slope = 1, -1.0
-            for i = 2, np - win_len do
-                local s0, s1 = (pcm_buf[i-1] or 0.0)/32768.0, (pcm_buf[i] or 0.0)/32768.0
-                if s0 <= 0.0 and s1 > 0.01 and (s1 - s0) > best_slope then best_slope = s1 - s0; best_i = i end
+        local win_len = math_min(np - 4, math_max(osc_n * 2, 512))
+        if win_len < 32 then win_len = math_min(np - 1, 32) end
+        local trig_f = 1.0
+        if m5_trigger ~= 0 and np > win_len + 8 then
+            -- Low-pass pre-filtered Schmitt trigger prevents high-frequency cymbal false-triggers
+            local max_i = np - win_len - 2
+            local mid_i = math_max(2, math_floor(max_i * 0.5))
+            local peak = 0.0
+            local lp_p = {}
+            local acc_lp = (pcm_buf[1] or 0.0) / 32768.0
+            for i = 1, np do
+                local v = (pcm_buf[i] or 0.0) / 32768.0
+                acc_lp = acc_lp * 0.78 + v * 0.22
+                lp_p[i] = acc_lp
+                local a = math_abs(acc_lp)
+                if a > peak then peak = a end
             end
-            trig_off = best_i
+            local h_lo = -math_max(0.010, peak * 0.065)
+            local h_hi =  math_max(0.010, peak * 0.065)
+            local armed = false
+            local best_f, best_dist = nil, math.huge
+            for i = 2, max_i do
+                local s0 = lp_p[i - 1]
+                local s1 = lp_p[i]
+                if s0 <= h_lo then armed = true end
+                if armed and s0 <= 0.0 and s1 > 0.0 then
+                    local ok_rise = (s1 >= h_hi)
+                    if not ok_rise then
+                        for k = i + 1, math_min(i + 8, np) do
+                            if lp_p[k] >= h_hi then ok_rise = true; break end
+                        end
+                    end
+                    if ok_rise then
+                        local frac = -s0 / math_max(s1 - s0, 1e-6)
+                        local cand = (i - 1) + frac
+                        local dist = math_abs(cand - mid_i)
+                        if dist < best_dist then best_dist = dist; best_f = cand end
+                        armed = false
+                    end
+                end
+            end
+            if best_f then
+                trig_f = best_f
+            else
+                local fb_dist = math.huge
+                for i = 2, max_i do
+                    local s0 = lp_p[i - 1]
+                    local s1 = lp_p[i]
+                    if s0 <= 0.0 and s1 > 0.0 then
+                        local cand = (i - 1) - s0 / math_max(s1 - s0, 1e-6)
+                        local dist = math_abs(cand - mid_i)
+                        if dist < fb_dist then fb_dist = dist; trig_f = cand end
+                    end
+                end
+            end
         end
-        local span_s = math_min(np - trig_off, win_len)
+        local span_s = math_min(np - 2 - trig_f, win_len)
+        if span_s < 16 then span_s = math_max(1, np - 2); trig_f = 1.0 end
+        local step_s = span_s / math_max(osc_n - 1, 1)
+        local half_k = math_max(0, math_min(6, math_floor(step_s * 0.65)))
+        local raw_s = {}
         for i = 1, osc_n do
-            local pf = trig_off + ((i-1)/math_max(osc_n-1, 1)) * span_s
-            local p0 = math_max(1, math_min(np, math_floor(pf)))
-            local p1 = math_min(np, p0 + 1)
-            local fr = pf - p0
-            local sv = ((pcm_buf[p0] or 0.0)*(1-fr) + (pcm_buf[p1] or 0.0)*fr) / 32768.0
-            w_snap[i] = G.clamp(shape_wave_v(sv * gain * 1.45), -2.2, 2.2)
+            local pf = trig_f + (i - 1) * step_s
+            if half_k >= 1 then
+                local c_idx = math_max(1, math_min(np, math_floor(pf + 0.5)))
+                local wsum, acc = 0.0, 0.0
+                for k = -half_k, half_k do
+                    local idx = math_max(1, math_min(np, c_idx + k))
+                    local wt = (half_k + 1) - math_abs(k)
+                    acc = acc + ((pcm_buf[idx] or 0.0) / 32768.0) * wt
+                    wsum = wsum + wt
+                end
+                raw_s[i] = acc / math_max(wsum, 1.0)
+            else
+                local p1 = math_max(1, math_min(np, math_floor(pf)))
+                local p0 = math_max(1, p1 - 1)
+                local p2 = math_min(np, p1 + 1)
+                local p3 = math_min(np, p1 + 2)
+                local fr = pf - p1
+                raw_s[i] = cr_interp(
+                    (pcm_buf[p0] or 0.0) / 32768.0,
+                    (pcm_buf[p1] or 0.0) / 32768.0,
+                    (pcm_buf[p2] or 0.0) / 32768.0,
+                    (pcm_buf[p3] or 0.0) / 32768.0, fr)
+            end
+        end
+        -- Multi-pass spatial Gaussian [0.25, 0.5, 0.25] low-pass smoothing
+        for _ = 1, lp_passes do
+            local tmp = {}
+            for i = 1, osc_n do
+                local s0 = raw_s[math_max(1, i - 1)]
+                local s1 = raw_s[i]
+                local s2 = raw_s[math_min(osc_n, i + 1)]
+                tmp[i] = 0.25 * s0 + 0.50 * s1 + 0.25 * s2
+            end
+            raw_s = tmp
+        end
+        local gain_scale = (mode == 0) and 0.92 or 1.25
+        for i = 1, osc_n do
+            local sv = shape_wave_v(raw_s[i] * gain * gain_scale)
+            raw_target[i] = G.clamp(sv / (1.0 + math_abs(sv) * 0.42), -1.5, 1.5)
         end
     else
         local ph0 = (m5_trigger ~= 0) and 0.0 or (t * 4.5)
         for i = 1, osc_n do
             local u = (i - 1) / math_max(osc_n - 1, 1)
             local sv = math_sin(u*TWO_PI*3 + ph0)*0.45 + math_sin(u*TWO_PI*7 - t*2.2)*0.18 + math_sin(u*TWO_PI*13 + t*5.0)*0.08
-            w_snap[i] = G.clamp(shape_wave_v(sv * gain * 0.85), -2.0, 2.0)
+            local v = shape_wave_v(sv * gain * ((mode == 0) and 0.72 or 0.85))
+            raw_target[i] = G.clamp(v / (1.0 + math_abs(v) * 0.35), -1.5, 1.5)
         end
     end
+
+    -- Frame-to-frame temporal EMA damping bound to vst lifecycle (mirrored in _G._AUL2_OSC_SMOOTH)
+    _G._AUL2_OSC_SMOOTH = _G._AUL2_OSC_SMOOTH or {}
+    _G._AUL2_OSC_SMOOTH_SEQ = (_G._AUL2_OSC_SMOOTH_SEQ or 0) + 1
+    local sm_key = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1) .. ":" .. source
+    local sm_st = vst.ema_st
+    local is_jump = (not sm_st) or (first ~= sm_st.first) or (duration ~= sm_st.duration) or (frame == 0)
+        or (math_abs(frame - (sm_st.last_frame or -999)) > 2) or (type(sm_st.cur) ~= "table") or (#sm_st.cur ~= osc_n)
+    if is_jump then
+        local n_live, oldest_k, oldest_seq = 0, nil, math.huge
+        for k, v in pairs(_G._AUL2_OSC_SMOOTH) do
+            if k ~= sm_key then
+                n_live = n_live + 1
+                local s = (type(v) == "table" and v.seq) or 0
+                if s < oldest_seq then oldest_seq = s; oldest_k = k end
+            end
+        end
+        if n_live >= 32 and oldest_k then _G._AUL2_OSC_SMOOTH[oldest_k] = nil end
+        sm_st = { last_frame = frame, first = first, duration = duration, prev = nil, cur = raw_target, seq = _G._AUL2_OSC_SMOOTH_SEQ }
+        vst.ema_st = sm_st
+        _G._AUL2_OSC_SMOOTH[sm_key] = sm_st
+    else
+        sm_st.seq = _G._AUL2_OSC_SMOOTH_SEQ
+        _G._AUL2_OSC_SMOOTH[sm_key] = sm_st
+    end
+
+    local w_snap = {}
+    local base_wave = nil
+    if not is_jump then
+        if frame == sm_st.last_frame then
+            base_wave = sm_st.prev
+        else
+            sm_st.prev = sm_st.cur
+            base_wave = sm_st.cur
+        end
+    end
+    if type(base_wave) == "table" and #base_wave == osc_n and damp_ema > 0.001 then
+        local inv_d = 1.0 - damp_ema
+        for i = 1, osc_n do
+            w_snap[i] = (base_wave[i] or 0.0) * damp_ema + raw_target[i] * inv_d
+        end
+    else
+        for i = 1, osc_n do w_snap[i] = raw_target[i] end
+    end
+    sm_st.cur = w_snap
+    sm_st.last_frame = frame
+
     G.spectrum_push(vst.wave_history, w_snap, 36, frame == vst.last_frame)
     vst.last_frame = frame
 end
@@ -3873,6 +4273,74 @@ obj.setoption("drawtarget", "tempbuffer", w, h)
 obj.clearbuffer("tempbuffer", w, h)
 local batch = G.render.color_batch()
 local add_quad = batch.quad
+
+-- Subpixel Catmull-Rom smooth polyline stroke with mitered joins and phosphor halo+core
+local function draw_smooth_wave(xs, ys, n_pts, th_base, alpha_base, pal_off, boost_v, is_primary, mirror_y_ref)
+    if n_pts < 2 then return end
+    local sub = (n_pts <= 180) and 3 or 2
+    local sx, sy, su = {}, {}, {}
+    local sn = 0
+    for i = 1, n_pts - 1 do
+        local i0 = math_max(1, i - 1)
+        local i1 = i
+        local i2 = i + 1
+        local i3 = math_min(n_pts, i + 2)
+        local x1, x2 = xs[i1], xs[i2]
+        local y0, y1, y2, y3 = ys[i0], ys[i1], ys[i2], ys[i3]
+        local u1, u2 = (i1 - 1) / (n_pts - 1), (i2 - 1) / (n_pts - 1)
+        local steps = (i == n_pts - 1) and sub or (sub - 1)
+        for s = 0, steps do
+            local f = s / sub
+            sn = sn + 1
+            sx[sn] = x1 + (x2 - x1) * f
+            sy[sn] = cr_interp(y0, y1, y2, y3, f)
+            su[sn] = u1 + (u2 - u1) * f
+        end
+    end
+    local function emit_ribbon(y_sign, y_bias, half_w, r_mul, a_mul, white_core)
+        local pnx, pny, plx, ply = nil, nil, nil, nil
+        for i = 1, sn do
+            local cx = sx[i]
+            local cy = y_sign * sy[i] + y_bias
+            local dx, dy
+            if i == 1 then
+                dx, dy = sx[2] - cx, (y_sign * sy[2] + y_bias) - cy
+            elseif i == sn then
+                dx, dy = cx - sx[sn - 1], cy - (y_sign * sy[sn - 1] + y_bias)
+            else
+                dx, dy = sx[i + 1] - sx[i - 1], (y_sign * sy[i + 1] + y_bias) - (y_sign * sy[i - 1] + y_bias)
+            end
+            local dl = math_sqrt(dx * dx + dy * dy)
+            local nx, ny = 0.0, half_w
+            if dl > 1e-4 then nx, ny = (-dy / dl) * half_w, (dx / dl) * half_w end
+            if plx ~= nil then
+                local cr, cg, cb
+                if white_core then
+                    cr, cg, cb = 1.0, 0.99, 1.0
+                else
+                    cr, cg, cb = eval_palette((su[i] * 0.78 + pal_off) % 1.0)
+                    cr, cg, cb = cr * r_mul, cg * r_mul, cb * r_mul
+                end
+                local ea = alpha_base * a_mul * (0.25 + 0.75 * hann_env(su[i]))
+                add_quad(plx - pnx, ply - pny, 0, plx + pnx, ply + pny, 0, cx + nx, cy + ny, 0, cx - nx, cy - ny, 0, cr, cg, cb, ea)
+            end
+            plx, ply, pnx, pny = cx, cy, nx, ny
+        end
+    end
+    -- Pass 1: Soft outer phosphor glow skirt
+    emit_ribbon(1.0, 0.0, th_base * 1.35, boost_v * 0.85, is_primary and 0.28 or 0.16, false)
+    -- Pass 2: Main luminous phosphor trace
+    emit_ribbon(1.0, 0.0, th_base * 0.50, boost_v, 1.0, false)
+    -- Pass 3: White-hot CRT beam core
+    if is_primary then
+        emit_ribbon(1.0, 0.0, math_max(0.65, th_base * 0.19), 1.0, 0.88, true)
+    end
+    if mirror_y_ref ~= nil then
+        emit_ribbon(-1.0, 2.0 * mirror_y_ref, th_base * 0.95, boost_v * 0.42, 0.18, false)
+        emit_ribbon(-1.0, 2.0 * mirror_y_ref, th_base * 0.48, boost_v * 0.52, 0.46, false)
+    end
+end
+
 if mode == 0 then
     local n_trails = math_floor(safe_clamp(m5_trails, 1, 32, 14))
     local sc_y, sc_x = safe_clamp(m5_scroll_y, -120.0, 120.0, 18.0), safe_clamp(m5_scroll_x, -120.0, 120.0, -8.0)
@@ -3894,61 +4362,72 @@ if mode == 0 then
         if type(snap) == "table" and #snap >= 2 then
             local age = tr - 1
             local age_u = (n_trails > 1) and (age / (n_trails - 1)) or 0.0
-            local decay_a = math_exp(-age * 0.18) * ((tr == 1) and 0.96 or 0.72)
-            local th_tr = math_max(1.0, thick_o * (1.0 - age_u * 0.55))
-            local off_x, off_y, sn, prev_x, prev_y = age * sc_x, age * sc_y, #snap, nil, nil
-            for i = 1, sn do
-                local u = (i - 1) / (sn - 1)
-                local x, y = (u - 0.5)*span_w + off_x, (snap[i] or 0.0)*amp_o + off_y
-                if prev_x ~= nil then
-                    local dx, dy = x - prev_x, y - prev_y
-                    local dl = math_sqrt(dx*dx + dy*dy)
-                    if dl > 1e-4 then
-                        local nx, ny = (-dy/dl)*(th_tr*0.5), (dx/dl)*(th_tr*0.5)
-                        local cr, cg, cb = eval_palette((u*0.75 + age_u*0.25) % 1.0)
-                        local boost = (tr == 1) and 1.35 or (0.85 * (1 - age_u*0.35))
-                        add_quad(prev_x-nx,prev_y-ny,0, prev_x+nx,prev_y+ny,0, x+nx,y+ny,0, x-nx,y-ny,0, cr*boost,cg*boost,cb*boost, decay_a)
-                        if tr == 1 then
-                            add_quad(prev_x-nx*0.38,prev_y-ny*0.38,0, prev_x+nx*0.38,prev_y+ny*0.38,0, x+nx*0.38,y+ny*0.38,0, x-nx*0.38,y-ny*0.38,0, 1,1,1, 0.85)
-                        end
-                        if vis_mirror ~= 0 and tr <= 3 then
-                            add_quad(prev_x-nx,-prev_y+2*off_y-ny,0, prev_x+nx,-prev_y+2*off_y+ny,0, x+nx,-y+2*off_y+ny,0, x-nx,-y+2*off_y-ny,0, cr*0.5,cg*0.5,cb*0.5, decay_a*0.45)
-                        end
-                    end
+            local decay_a = math_exp(-age * 0.20) * ((tr == 1) and 0.96 or 0.72)
+            local th_tr = math_max(1.1, thick_o * (1.0 - age_u * 0.48))
+            local off_x, off_y, sn_raw = age * sc_x, age * sc_y, #snap
+            local dn = math_min(sn_raw, 120)
+            local vals = {}
+            if dn < sn_raw then
+                local step = (sn_raw - 1) / math_max(dn - 1, 1)
+                for i = 1, dn do
+                    local pos = 1.0 + (i - 1) * step
+                    local i0 = math_max(1, math_min(sn_raw, math_floor(pos)))
+                    local i1 = math_min(sn_raw, i0 + 1)
+                    local fr = pos - i0
+                    vals[i] = (snap[i0] or 0.0) * (1.0 - fr) + (snap[i1] or 0.0) * fr
                 end
-                prev_x, prev_y = x, y
+            else
+                for i = 1, dn do vals[i] = snap[i] or 0.0 end
             end
+            local extra_lp = (tr == 1) and 1 or 2
+            for _ = 1, extra_lp do
+                local tmp = {}
+                for i = 1, dn do
+                    tmp[i] = 0.25 * vals[math_max(1, i - 1)] + 0.50 * vals[i] + 0.25 * vals[math_min(dn, i + 1)]
+                end
+                vals = tmp
+            end
+            local amp_hist = amp_o * 0.76 * (1.0 - age_u * 0.22)
+            local xs, ys = {}, {}
+            for i = 1, dn do
+                local u = (i - 1) / math_max(dn - 1, 1)
+                xs[i] = (u - 0.5) * span_w + off_x
+                ys[i] = vals[i] * amp_hist * hann_env(u) + off_y
+            end
+            local boost = (tr == 1) and 1.32 or (0.84 * (1.0 - age_u * 0.32))
+            draw_smooth_wave(xs, ys, dn, th_tr, decay_a, age_u * 0.25, boost, tr == 1, (vis_mirror ~= 0 and tr <= 2) and off_y or nil)
         end
     end
 else
     local layers = math_floor(safe_clamp(m3_layers, 1, 4, 2))
     local span_w = w * 0.92
     local snap = vst.wave_history[1] or {}
+    local prev_snap = vst.wave_history[2]
     local sn = #snap
-    for lay = 1, layers do
+    -- Subtle phosphor afterglow ghost from previous frame
+    if type(prev_snap) == "table" and #prev_snap >= 2 then
+        local pxs, pys = {}, {}
+        local psn = #prev_snap
+        for i = 1, psn do
+            local u = (i - 1) / (psn - 1)
+            pxs[i] = (u - 0.5) * span_w
+            pys[i] = (prev_snap[i] or 0.0) * amp_o * hann_env(u)
+        end
+        draw_smooth_wave(pxs, pys, psn, thick_o * 1.15, 0.26, 0.08, 0.85, false, (vis_mirror ~= 0) and 0.0 or nil)
+    end
+    for lay = layers, 1, -1 do
         local lay_u = (lay - 1) / math_max(layers, 1)
-        local amp_l, thick_l, alpha_l = amp_o*(1 - lay_u*0.28), math_max(1.5, thick_o*(1 - lay_u*0.25)), 0.92 - lay_u*0.22
-        local prev_x, prev_y = nil, nil
+        local amp_l, thick_l, alpha_l = amp_o*(1 - lay_u*0.26), math_max(1.5, thick_o*(1 - lay_u*0.22)), 0.94 - lay_u*0.22
+        local xs, ys = {}, {}
         for i = 1, osc_n do
             local u = (i - 1) / math_max(osc_n - 1, 1)
-            local x, env_w = (u - 0.5)*span_w, math_sin(u * math_pi)
+            local env_w = hann_env(u)
             local sv = (sn >= i and snap[i] or math_sin(u*TWO_PI*(2+lay) + t*(3.2+lay*0.7))*0.45)
-            if lay > 1 then sv = sv + math_sin(u*TWO_PI*(lay*3) + t*4.0)*0.18 end
-            local y = sv * amp_l * env_w
-            if prev_x ~= nil then
-                local dx, dy = x - prev_x, y - prev_y
-                local dl = math_sqrt(dx*dx + dy*dy)
-                if dl > 1e-4 then
-                    local nx, ny = (-dy/dl)*(thick_l*0.5), (dx/dl)*(thick_l*0.5)
-                    local cr, cg, cb = eval_palette((u + lay_u*0.25) % 1.0)
-                    add_quad(prev_x-nx,prev_y-ny,0, prev_x+nx,prev_y+ny,0, x+nx,y+ny,0, x-nx,y-ny,0, cr*1.15,cg*1.15,cb*1.15, alpha_l)
-                    if vis_mirror ~= 0 then
-                        add_quad(prev_x-nx,-prev_y-ny,0, prev_x+nx,-prev_y+ny,0, x+nx,-y+ny,0, x-nx,-y-ny,0, cr*0.55,cg*0.55,cb*0.55, alpha_l*0.55)
-                    end
-                end
-            end
-            prev_x, prev_y = x, y
+            if lay > 1 then sv = sv * 0.82 + math_sin(u*TWO_PI*(lay*2.5) + t*3.6)*0.16 end
+            xs[i] = (u - 0.5) * span_w
+            ys[i] = sv * amp_l * env_w
         end
+        draw_smooth_wave(xs, ys, osc_n, thick_l, alpha_l, lay_u * 0.22, 1.18, lay == 1, (vis_mirror ~= 0) and 0.0 or nil)
     end
 end
 

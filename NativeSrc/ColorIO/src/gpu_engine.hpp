@@ -3,6 +3,7 @@
 #include "common_colorio.hpp"
 #include "command_queue.hpp"
 #include "cube_lut.hpp"
+#include "grade_state.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 #include "../../PublicSDK/d3d11_state_guard.hpp"
 
@@ -10,7 +11,7 @@ namespace scio {
 
 class ColorGpuEngine {
 public:
-    static constexpr uint32_t kShaderCount    = 3u;
+    static constexpr uint32_t kShaderCount    = 4u;
     static constexpr uint32_t kScopeRingSlots = 3u;
 
     ColorGpuEngine() = default;
@@ -20,6 +21,7 @@ public:
     ColorGpuEngine& operator=(const ColorGpuEngine&) = delete;
 
     bool execute_command(ID3D11Texture2D* obj_tex, int frame, const ColorGpuCommand& cmd);
+    bool execute_curves_wheels(ID3D11Texture2D* obj_tex, int frame, const BakedGradeSlot& baked, float mix);
 
     ScopeSnapshot latest_scopes() const;
 
@@ -29,6 +31,7 @@ public:
     uint64_t pool_used_bytes() const;
     uint64_t request_purge();
     uint64_t trim_cold_lru(uint64_t min_idle_ms = 10000ULL);
+    void     invalidate_lut_cache() noexcept;
     double   last_gpu_ms() const noexcept;
 
     void shutdown();
@@ -84,7 +87,8 @@ private:
     struct CachedLut3D {
         std::wstring path;
         FileStamp    stamp{};
-        uint32_t     size_3d       = 0;
+        uint32_t     requested_grid_size = 0;
+        uint32_t     size_3d             = 0;
         float        domain_min[3] = { 0.0f, 0.0f, 0.0f };
         float        domain_max[3] = { 1.0f, 1.0f, 1.0f };
         uint64_t     bytes         = 0;
@@ -118,6 +122,15 @@ private:
         uint32_t w, uint32_t h,
         const ScopesParams& p);
 
+    bool run_curves_wheels_locked(
+        ID3D11DeviceContext* ctx,
+        aul2box_bus::D3D11StateGuard& guard,
+        ID3D11ShaderResourceView* src_srv,
+        ID3D11UnorderedAccessView* dst_uav,
+        uint32_t w, uint32_t h,
+        const BakedGradeSlot& baked,
+        float mix);
+
     mutable std::mutex m_gpu_mtx;
     mutable std::mutex m_scope_mtx;
 
@@ -125,9 +138,11 @@ private:
     bool          m_device_ready     = false;
     Microsoft::WRL::ComPtr<ID3D11Device>        m_device;
     Microsoft::WRL::ComPtr<ID3D11Buffer>        m_cb;
+    Microsoft::WRL::ComPtr<ID3D11Buffer>        m_cb_curves;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_aces_grade;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_scopes_clear;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_gpu_scopes;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_curves_wheels;
 
     Microsoft::WRL::ComPtr<ID3D11Buffer>              m_scopes_buf;
     Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_scopes_uav;

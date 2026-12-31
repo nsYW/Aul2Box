@@ -200,7 +200,7 @@ bool ScopeDockWindow::create_and_register(HOST_APP_TABLE* host) {
     GetClientRect(m_hwnd, &rc);
     layout_buttons(rc.right - rc.left, rc.bottom - rc.top);
 
-    SetTimer(m_hwnd, kTimerId, kTimerMs, nullptr);
+    SetTimer(m_hwnd, kTimerId, get_scope_timer_ms(), nullptr);
 
     if (host && host->register_window_client) {
         host->register_window_client(kWindowTitle, m_hwnd);
@@ -238,6 +238,19 @@ void ScopeDockWindow::set_mode(int mode) noexcept {
 void ScopeDockWindow::request_repaint() noexcept {
     if (m_hwnd && IsWindow(m_hwnd)) {
         InvalidateRect(m_hwnd, nullptr, FALSE);
+    }
+}
+
+void ScopeDockWindow::update_refresh_rate(int fps) noexcept {
+    const UINT safe_fps = static_cast<UINT>(std::clamp(fps, 10, 60));
+    const UINT interval_ms = (std::max)(16u, 1000u / safe_fps);
+    HWND hwnd = m_hwnd;
+    if (hwnd && IsWindow(hwnd)) {
+        if (GetWindowThreadProcessId(hwnd, nullptr) == GetCurrentThreadId()) {
+            SetTimer(hwnd, kTimerId, interval_ms, nullptr);
+        } else {
+            PostMessageW(hwnd, kMsgUpdateTimer, static_cast<WPARAM>(interval_ms), 0);
+        }
     }
 }
 
@@ -309,6 +322,12 @@ LRESULT ScopeDockWindow::handle_message(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
         case WM_PAINT:
             on_paint(hwnd);
             return 0;
+
+        case kMsgUpdateTimer: {
+            const UINT interval_ms = (std::max)(16u, static_cast<UINT>(wp));
+            SetTimer(hwnd, kTimerId, interval_ms, nullptr);
+            return 0;
+        }
 
         case kMsgDestroyPanel:
             DestroyWindow(hwnd);

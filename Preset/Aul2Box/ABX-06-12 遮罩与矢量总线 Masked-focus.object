@@ -1,0 +1,32 @@
+[Object]
+frame=0,89
+[Object.0]
+effect.name=テキスト
+サイズ=165
+フォント=Yu Gothic UI
+文字色=58ddcd
+文字揃え=中央揃え[中]
+B=1
+テキスト=WAVE
+文字毎に個別オブジェクト=0
+オブジェクトの長さを自動調節=0
+[Object.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[Object.2]
+effect.name=マスクバス発行@Aul2Box_Mask
+発行スロット=Mask 1
+マスク抽出元=現在輝度
+マスク確認=オフ(配信のみ)
+元画像に適用=0
+[Object.3]
+effect.name=レンズボケ@Aul2Box_Blur
+方式=薄レンズボケ
+ボケ幅=24
+マスクバス槽=Mask 1
+マスク強度=100

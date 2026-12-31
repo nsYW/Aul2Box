@@ -30,6 +30,7 @@
 #include "filter2.h"
 #include "plugin2.h"
 #include "../../PublicSDK/automatic_output.hpp"
+#include "../../PublicSDK/aul2box_control.hpp"
 #include "../../PublicSDK/tests/d3d11_test_device.hpp"
 
 #include "pbr_main_vs_dxbc.hpp"
@@ -838,7 +839,7 @@ void check_startup() {
 }
 
 void check_events() {
-    CHECK(events[1] && events[3] && events[5],"Registered automatic group event listeners");
+    CHECK(events[1] && events[3] && events[5],"Registered scene graph event listeners for export invalidation");
     occupied=true;
     pump();
     occupied=false;
@@ -856,55 +857,36 @@ void check_events() {
     extra=false;
     editState=EDIT_HANDLE::EDIT_STATE_SAVE;
     pump();
-    CHECK(!edits,"No edit on a partially occupied, locked, hidden, excluded, filtered or exporting scene");
     editState=0;
-    fail=true;
+    // With Layer 1 empty, visible, unlocked and eligible media on Layer 2+,
+    // automatic Layer-1 Group Control insertion MUST stay disabled by default.
     pump(EVENT_TYPE::CHANGE_EDIT_STATE);
-    pump();
-    CHECK(!created && rollbacks==1 && edits==1,"Failed effect registration rolls back once");
-    fail=false;
+    pump(EVENT_TYPE::UPDATE_OBJECT);
     ++info.scene_id;
-    if (events[1]) for (int i=0;i<80;++i) events[1](nullptr);
-    CHECK(edits==1,"Notification thread does not edit the project");
+    if (events[1]) for (int i=0;i<20;++i) events[1](nullptr);
     pump(EVENT_TYPE::CHANGE_EDIT_SCENE);
-    pump();
-    CHECK(created && end==mediaEnd && edits==2,"Exactly one automatic group on an empty top layer");
-    occupied=true;
+    pump(EVENT_TYPE::UPDATE_OBJECT);
     mediaEnd=150;
-    pump();
-    CHECK(end==85 && edits==2,"Controller never extends across another top object");
-    occupied=false;
-    pump();
-    CHECK(end==150 && edits==3,"Only the new group's endpoint follows the media");
-    end=85;
-    pump();
-    CHECK(end==85 && edits==3,"Respect manual retiming and undo");
-    created=false;
-    ++info.scene_id;
-    pump(EVENT_TYPE::CHANGE_EDIT_SCENE);
-    created=false;
-    pump();
-    pump();
-    CHECK(!created && edits==4,"Manual deletion does not recreate the group");
-    ++info.scene_id;
-    pump(EVENT_TYPE::CHANGE_EDIT_SCENE);
-    CHECK(created && edits==5,"Another scene is independently eligible");
-    ++info.scene_id; // Simulate a saved bridge seen for the first time.
-    pump(EVENT_TYPE::CHANGE_EDIT_SCENE);
-    created=false;
-    pump();
-    CHECK(!created && edits==5,"A saved bridge can be removed without automatic reinsertion");
-    ++info.scene_id;
-    pump(EVENT_TYPE::CHANGE_EDIT_SCENE);
+    pump(EVENT_TYPE::UPDATE_OBJECT);
+    CHECK(!created && edits==0 && rollbacks==0,
+          "Automatic Layer-1 Group Control insertion is disabled by default (never spawns unsolicited Group Control)");
+    // Simulate a user manually adding a Group Control on Layer 1 for the
+    // downstream manual group-output and export-cache tests.
+    created=true;
+    end=mediaEnd;
 }
 } // namespace bridge_test
 
 struct MockModCall {
     std::string                                  str_arg0;
+    void*                                        data_arg0 = nullptr;
+    bool                                         has_data_arg0 = false;
+    std::vector<double>                          pos_nums;
     std::unordered_map<std::string, double>      tbl_num;
     std::unordered_map<std::string, std::string> tbl_str;
     std::unordered_map<std::string, bool>        tbl_bool;
     bool                                         arg0_is_table = false;
+    int                                          table_arg_idx = 0;
 
     int                                  res_int  = 0;
     bool                                 res_bool = false;
@@ -912,31 +894,62 @@ struct MockModCall {
     std::unordered_map<std::string, int> res_table_int;
 } g_call;
 
-int mock_get_param_num() { return (g_call.arg0_is_table || !g_call.str_arg0.empty()) ? 1 : 0; }
+int mock_get_param_num() {
+    if (g_call.has_data_arg0) {
+        if (g_call.arg0_is_table && g_call.table_arg_idx == 3) return 4;
+        return 1 + static_cast<int>(g_call.pos_nums.size());
+    }
+    return (g_call.arg0_is_table || !g_call.str_arg0.empty()) ? 1 : 0;
+}
+void* mock_get_param_data(int idx) { return (idx == 0 && g_call.has_data_arg0) ? g_call.data_arg0 : nullptr; }
+int mock_get_param_int(int idx) {
+    if (idx >= 1 && static_cast<size_t>(idx - 1) < g_call.pos_nums.size()) {
+        return static_cast<int>(std::llround(g_call.pos_nums[static_cast<size_t>(idx - 1)]));
+    }
+    return 0;
+}
+double mock_get_param_double(int idx) {
+    if (idx >= 1 && static_cast<size_t>(idx - 1) < g_call.pos_nums.size()) {
+        return g_call.pos_nums[static_cast<size_t>(idx - 1)];
+    }
+    return 0.0;
+}
+bool mock_get_param_boolean(int idx) {
+    if (idx >= 1 && static_cast<size_t>(idx - 1) < g_call.pos_nums.size()) {
+        return g_call.pos_nums[static_cast<size_t>(idx - 1)] != 0.0;
+    }
+    return false;
+}
 LPCSTR mock_get_param_string(int idx) { return (idx == 0) ? g_call.str_arg0.c_str() : nullptr; }
 int mock_get_param_table_int(int idx, LPCSTR key) {
-    if (idx != 0 || !key) return 0;
+    if (idx != g_call.table_arg_idx || !key) return 0;
     auto it = g_call.tbl_num.find(key);
     return (it != g_call.tbl_num.end()) ? static_cast<int>(it->second) : 0;
 }
 double mock_get_param_table_double(int idx, LPCSTR key) {
-    if (idx != 0 || !key) return 0.0;
+    if (idx != g_call.table_arg_idx || !key) return 0.0;
     auto it = g_call.tbl_num.find(key);
     return (it != g_call.tbl_num.end()) ? it->second : 0.0;
 }
 LPCSTR mock_get_param_table_string(int idx, LPCSTR key) {
-    if (idx != 0 || !key) return nullptr;
+    if (idx != g_call.table_arg_idx || !key) return nullptr;
     auto it = g_call.tbl_str.find(key);
     return (it != g_call.tbl_str.end()) ? it->second.c_str() : nullptr;
 }
 bool mock_get_param_table_boolean(int idx, LPCSTR key) {
-    if (idx != 0 || !key) return false;
+    if (idx != g_call.table_arg_idx || !key) return false;
     auto it = g_call.tbl_bool.find(key);
     if (it != g_call.tbl_bool.end()) return it->second;
     auto itn = g_call.tbl_num.find(key);
     return (itn != g_call.tbl_num.end()) ? (itn->second != 0.0) : false;
 }
 PARAM_TYPE mock_get_param_type(int idx) {
+    if (g_call.has_data_arg0) {
+        if (idx == 0) return PARAM_TYPE::LIGHTUSERDATA;
+        if (g_call.arg0_is_table && idx == g_call.table_arg_idx) return PARAM_TYPE::TABLE;
+        if (idx >= 1 && static_cast<size_t>(idx - 1) < g_call.pos_nums.size()) return PARAM_TYPE::NUMBER;
+        return PARAM_TYPE::NONE;
+    }
     if (idx == 0 && g_call.arg0_is_table) return PARAM_TYPE::TABLE;
     if (idx == 0 && !g_call.str_arg0.empty()) return PARAM_TYPE::STRING;
     return PARAM_TYPE::NONE;
@@ -952,6 +965,10 @@ void mock_set_error(LPCSTR msg) { g_call.last_error = msg ? msg : "unknown"; }
 SCRIPT_MODULE_PARAM make_mock_mod_param() {
     SCRIPT_MODULE_PARAM p{};
     p.get_param_num           = &mock_get_param_num;
+    p.get_param_int           = &mock_get_param_int;
+    p.get_param_double        = &mock_get_param_double;
+    p.get_param_boolean       = &mock_get_param_boolean;
+    p.get_param_data          = &mock_get_param_data;
     p.get_param_string        = &mock_get_param_string;
     p.get_param_table_int     = &mock_get_param_table_int;
     p.get_param_table_double  = &mock_get_param_table_double;
@@ -986,7 +1003,7 @@ int g_set_image_w = 0, g_set_image_h = 0;
 ID3D11Texture2D* mock_get_image_texture2d() { return g_active_tex; }
 void mock_set_image_data(const PIXEL_RGBA*, int w, int h) { g_set_image_w = w; g_set_image_h = h; }
 
-bool menu_seen=false;
+unsigned settings_menus=0, unexpected_menus=0;
 bool native_continues=true;
 int native_calls=0;
 FILTER_PLUGIN_TABLE native_source{
@@ -1189,7 +1206,10 @@ int wmain(int argc, wchar_t** argv) {
 
     HOST_APP_TABLE mock_host{};
     mock_host.set_plugin_information       = &mock_set_info;
-    mock_host.register_edit_menu=[](LPCWSTR,void (*)(EDIT_SECTION*)) {menu_seen=true;};
+    mock_host.register_edit_menu=[](LPCWSTR name,void (*fn)(EDIT_SECTION*)) {
+        if(name && fn && wcscmp(name,L"Aul2Box\\Settings\\Mesh3D Settings")==0) ++settings_menus;
+        else ++unexpected_menus;
+    };
     mock_host.register_filter_plugin       = &mock_reg_filter;
     mock_host.register_script_module       = &mock_reg_mod;
     mock_host.register_script_module_name  = &mock_reg_mod_name;
@@ -2132,8 +2152,8 @@ int wmain(int argc, wchar_t** argv) {
                 }
                 auto* layer=aul2box::automatic_output<native_source>(2012300);
                 auto* legacy=find_filter(L"GfxCore Layer Output");
-                CHECK(!menu_seen && legacy && (legacy->flag & FILTER_PLUGIN_TABLE::FLAG_HIDEMENU),
-                      "No manual menu or visible layer filter registered");
+                CHECK(settings_menus==0 && !unexpected_menus && legacy && (legacy->flag & FILTER_PLUGIN_TABLE::FLAG_HIDEMENU),
+                      "Mesh3D settings unified in Control Center, no duplicate edit menu or visible layer filter");
                 CHECK(aul2box::automatic_output<native_source>(2011700)==&native_source &&
                       layer!=&native_source && layer->items==native_source.items,
                       "Automatic output keeps the original table and version guard");
@@ -3823,6 +3843,579 @@ int wmain(int argc, wchar_t** argv) {
 
         CHECK(all_restored, "PublicSDK D3D11StateGuard restored ALL sentinel IA/VS/PS/CS/RS/OM/RTV/DSV/Viewport states cleanly");
         raw_ctx->ClearState();
+    }
+
+    // 9b. Hardware 3D Volumetric Light Rendering (Point / Directional / Spot + 3D Camera Orbit)
+    {
+        auto fn_light3d = find_mod_fn(L"render_light_3d");
+        auto fn_pub_light = find_mod_fn(L"publish_scene_light");
+        int export_count = 0;
+        if (g_host_state.mod_table && g_host_state.mod_table->functions) {
+            for (auto* f = g_host_state.mod_table->functions; f->name != nullptr; ++f) ++export_count;
+        }
+        CHECK(fn_light3d != nullptr && fn_pub_light != nullptr && export_count == 12,
+              "Resolved Mesh3D.render_light_3d & publish_scene_light and verified 12 SCRIPT_MODULE_FUNCTION exports");
+
+        if (fn_light3d) {
+            const int kLW = 256, kLH = 256;
+            std::vector<PIXEL_RGBA> buf_point(static_cast<size_t>(kLW) * kLH);
+            std::vector<PIXEL_RGBA> buf_dir(static_cast<size_t>(kLW) * kLH);
+            std::vector<PIXEL_RGBA> buf_spot_a(static_cast<size_t>(kLW) * kLH);
+            std::vector<PIXEL_RGBA> buf_spot_b(static_cast<size_t>(kLW) * kLH);
+            std::vector<PIXEL_RGBA> buf_spot_c(static_cast<size_t>(kLW) * kLH);
+            std::vector<PIXEL_RGBA> buf_vol_only(static_cast<size_t>(kLW) * kLH);
+            std::vector<PIXEL_RGBA> buf_gizmo_only(static_cast<size_t>(kLW) * kLH);
+
+            auto call_light = [&](std::vector<PIXEL_RGBA>& dst, int kind,
+                                  double lx, double ly, double lz,
+                                  double tx, double ty, double tz,
+                                  double r, double g, double b,
+                                  double intensity, double range, double cone_deg,
+                                  double cx, double cy, double cz,
+                                  double ctx, double cty, double ctz,
+                                  double cux, double cuy, double cuz, double fov,
+                                  double show_gizmo, double show_vol) -> bool {
+                g_call = MockModCall{};
+                g_call.has_data_arg0 = true;
+                g_call.data_arg0 = dst.data();
+                g_call.pos_nums = {
+                    static_cast<double>(kLW), static_cast<double>(kLH),
+                    static_cast<double>(kind),
+                    lx, ly, lz, tx, ty, tz,
+                    r, g, b, intensity, range, cone_deg,
+                    cx, cy, cz, ctx, cty, ctz, cux, cuy, cuz, fov,
+                    show_gizmo, show_vol
+                };
+                fn_light3d(&mp);
+                return g_call.res_bool;
+            };
+
+            struct RgbaStats {
+                int lit_px = 0;
+                int soft_alpha_px = 0;
+                double cx = 0.0;
+                double cy = 0.0;
+                double sum_a = 0.0;
+            };
+            auto measure = [&](const std::vector<PIXEL_RGBA>& img) {
+                RgbaStats s{};
+                double wx = 0.0, wy = 0.0;
+                for (int y = 0; y < kLH; ++y) {
+                    for (int x = 0; x < kLW; ++x) {
+                        const auto& p = img[static_cast<size_t>(y) * kLW + x];
+                        if (p.a > 8) {
+                            ++s.lit_px;
+                            if (p.a < 245) ++s.soft_alpha_px;
+                            const double w_a = static_cast<double>(p.a) / 255.0;
+                            s.sum_a += w_a;
+                            wx += w_a * static_cast<double>(x);
+                            wy += w_a * static_cast<double>(y);
+                        }
+                    }
+                }
+                if (s.sum_a > 1e-6) {
+                    s.cx = wx / s.sum_a;
+                    s.cy = wy / s.sum_a;
+                }
+                return s;
+            };
+            auto img_diff = [](const std::vector<PIXEL_RGBA>& a, const std::vector<PIXEL_RGBA>& b) {
+                double acc = 0.0;
+                for (size_t i = 0; i < a.size(); ++i) {
+                    acc += std::abs(int(a[i].r) - int(b[i].r))
+                         + std::abs(int(a[i].g) - int(b[i].g))
+                         + std::abs(int(a[i].b) - int(b[i].b))
+                         + std::abs(int(a[i].a) - int(b[i].a));
+                }
+                return acc / static_cast<double>(a.size() * 4u);
+            };
+
+            // 1. Point Light at origin
+            bool ok_pt = call_light(buf_point, 0,
+                0, 0, 0,  0, 0, 200,
+                1.0, 0.85, 0.55, 1.8, 1200.0, 45.0,
+                0, 0, -1024,  0, 0, 0,  0, -1, 0, 45.0,
+                1, 1);
+            // 2. Directional Light aiming diagonally (+X, +Y, +Z)
+            bool ok_dr = call_light(buf_dir, 1,
+                -180, -120, -80,  220, 140, 240,
+                1.0, 0.94, 0.72, 1.8, 1200.0, 45.0,
+                0, 0, -1024,  0, 0, 0,  0, -1, 0, 45.0,
+                1, 1);
+            // 3. Spot Light from left-top aiming down-right (front camera)
+            bool ok_sp_a = call_light(buf_spot_a, 2,
+                -220, -180, 0,  180, 220, 120,
+                0.55, 0.85, 1.0, 2.0, 1100.0, 48.0,
+                0, 0, -1024,  0, 0, 0,  0, -1, 0, 45.0,
+                1, 1);
+            // 4. Same Spot Light viewed from orbited right-side 3D camera (+90 deg yaw)
+            bool ok_sp_b = call_light(buf_spot_b, 2,
+                -220, -180, 0,  180, 220, 120,
+                0.55, 0.85, 1.0, 2.0, 1100.0, 48.0,
+                920, -140, -450,  0, 0, 0,  0, -1, 0, 45.0,
+                1, 1);
+            // 5. Same Spot Light viewed from opposite left-side 3D camera (-90 deg yaw)
+            bool ok_sp_c = call_light(buf_spot_c, 2,
+                -220, -180, 0,  180, 220, 120,
+                0.55, 0.85, 1.0, 2.0, 1100.0, 48.0,
+                -920, -140, -450,  0, 0, 0,  0, -1, 0, 45.0,
+                1, 1);
+            // 6. Volumetric-only vs Gizmo-only toggle check
+            bool ok_vo = call_light(buf_vol_only, 2,
+                -220, -180, 0,  180, 220, 120,
+                0.55, 0.85, 1.0, 2.0, 1100.0, 48.0,
+                0, 0, -1024,  0, 0, 0,  0, -1, 0, 45.0,
+                0, 1);
+            bool ok_go = call_light(buf_gizmo_only, 2,
+                -220, -180, 0,  180, 220, 120,
+                0.55, 0.85, 1.0, 2.0, 1100.0, 48.0,
+                0, 0, -1024,  0, 0, 0,  0, -1, 0, 45.0,
+                1, 0);
+
+            auto st_pt = measure(buf_point);
+            auto st_dr = measure(buf_dir);
+            auto st_sa = measure(buf_spot_a);
+            auto st_sb = measure(buf_spot_b);
+            auto st_sc = measure(buf_spot_c);
+            auto st_vo = measure(buf_vol_only);
+            auto st_go = measure(buf_gizmo_only);
+
+            double diff_pt_dr = img_diff(buf_point, buf_dir);
+            double diff_pt_sp = img_diff(buf_point, buf_spot_a);
+            double diff_dr_sp = img_diff(buf_dir,   buf_spot_a);
+            double diff_orb_ab = img_diff(buf_spot_a, buf_spot_b);
+            double diff_orb_bc = img_diff(buf_spot_b, buf_spot_c);
+            double diff_vo_go  = img_diff(buf_vol_only, buf_gizmo_only);
+
+            std::printf("  [INFO] Light3D GPU: pt_px=%d (soft=%d), dir_px=%d, spot_px=%d, orbit_cx=(%.1f -> %.1f / %.1f), diffs=(%.2f,%.2f,%.2f, orb=%.2f/%.2f)\n",
+                        st_pt.lit_px, st_pt.soft_alpha_px, st_dr.lit_px, st_sa.lit_px,
+                        st_sa.cx, st_sb.cx, st_sc.cx,
+                        diff_pt_dr, diff_pt_sp, diff_dr_sp, diff_orb_ab, diff_orb_bc);
+
+            CHECK(ok_pt && ok_dr && ok_sp_a && ok_sp_b && ok_sp_c && ok_vo && ok_go,
+                  "Mesh3D.render_light_3d succeeded for Point, Directional, Spot, orbit views, and mode flags");
+            CHECK(st_pt.lit_px > 1500 && st_pt.soft_alpha_px > 1000 && buf_point[0].a == 0 &&
+                  st_dr.lit_px > 800  && st_sa.lit_px > 1500 &&
+                  st_vo.lit_px > 1200 && st_go.lit_px > 200,
+                  "Point, Directional, and Spot lights render rich non-zero 3D volumetric & gizmo RGBA output with clean transparent borders");
+            CHECK(diff_pt_dr > 3.0 && diff_pt_sp > 3.0 && diff_dr_sp > 2.0 && diff_vo_go > 2.0,
+                  "Point, Directional, Spot, and Volumetric-vs-Gizmo modes produce clearly distinct 3D imagery");
+            CHECK(diff_orb_ab > 3.0 && diff_orb_bc > 3.0 && std::abs(st_sb.cx - st_sc.cx) > 15.0,
+                  "Orbiting 3D camera accurately re-projects volumetric Spot cone in true 3D perspective");
+
+            // Invalid argument safety (null pointer -> false, no crash)
+            g_call = MockModCall{};
+            g_call.has_data_arg0 = true;
+            g_call.data_arg0 = nullptr;
+            g_call.pos_nums = { 64, 64, 0, 0, 0, 0, 0, 0, 100, 1, 1, 1, 1, 800, 45, 0, 0, -1024, 0, 0, 0, 0, -1, 0, 45, 1, 1 };
+            fn_light3d(&mp);
+            CHECK(!g_call.res_bool, "Mesh3D.render_light_3d safely rejects null destination pointer");
+        }
+    }
+
+    // 9c. End-to-End 3D Spatial Light Integration (publish_scene_light -> Standalone PBR + Mesh3D Scene + Stale-Frame/Scene Isolation)
+    {
+        auto fn_pub_light = find_mod_fn(L"publish_scene_light");
+        auto fn_get_light = find_mod_fn(L"get_scene_light");
+        CHECK(fn_pub_light != nullptr && fn_get_light != nullptr,
+              "Resolved Mesh3D.publish_scene_light and Mesh3D.get_scene_light");
+
+        if (fn_pub_light && fn_get_light) {
+            struct PubLightCall {
+                int slot = 0;
+                bool has_table = true;
+                std::unordered_map<std::string, double> num;
+                std::unordered_map<std::string, bool>   boo;
+                bool res_bool = false;
+            };
+            static PubLightCall s_pub;
+            SCRIPT_MODULE_PARAM pmp{};
+            pmp.get_param_num = []() -> int { return s_pub.has_table ? 2 : 1; };
+            pmp.get_param_int = [](int idx) -> int { return (idx == 0) ? s_pub.slot : 0; };
+            pmp.get_param_double = [](int idx) -> double { return (idx == 0) ? static_cast<double>(s_pub.slot) : 0.0; };
+            pmp.get_param_type = [](int idx) -> PARAM_TYPE {
+                if (idx == 0) return PARAM_TYPE::NUMBER;
+                if (idx == 1 && s_pub.has_table) return PARAM_TYPE::TABLE;
+                return PARAM_TYPE::NONE;
+            };
+            pmp.get_param_table_int = [](int idx, LPCSTR key) -> int {
+                if (idx != 1 || !key) return 0;
+                auto it = s_pub.num.find(key);
+                return (it != s_pub.num.end()) ? static_cast<int>(std::llround(it->second)) : 0;
+            };
+            pmp.get_param_table_double = [](int idx, LPCSTR key) -> double {
+                if (idx != 1 || !key) return 0.0;
+                auto it = s_pub.num.find(key);
+                return (it != s_pub.num.end()) ? it->second : 0.0;
+            };
+            pmp.get_param_table_boolean = [](int idx, LPCSTR key) -> bool {
+                if (idx != 1 || !key) return false;
+                auto it = s_pub.boo.find(key);
+                if (it != s_pub.boo.end()) return it->second;
+                auto itn = s_pub.num.find(key);
+                return (itn != s_pub.num.end()) ? (itn->second != 0.0) : false;
+            };
+            pmp.push_result_boolean = [](bool v) { s_pub.res_bool = v; };
+
+            auto publish_slot = [&](int slot, int kind,
+                                    double lx, double ly, double lz,
+                                    double tx, double ty, double tz,
+                                    double r, double g, double b,
+                                    double intensity, double range, double cone_deg,
+                                    int scene_id, int timeline, int layer) -> bool {
+                s_pub = PubLightCall{};
+                s_pub.slot = slot;
+                s_pub.has_table = true;
+                s_pub.num["kind"]          = static_cast<double>(kind);
+                s_pub.num["lx"]            = lx;
+                s_pub.num["ly"]            = ly;
+                s_pub.num["lz"]            = lz;
+                s_pub.num["tx"]            = tx;
+                s_pub.num["ty"]            = ty;
+                s_pub.num["tz"]            = tz;
+                s_pub.num["r"]             = r;
+                s_pub.num["g"]             = g;
+                s_pub.num["b"]             = b;
+                s_pub.boo["has_color"]     = true;
+                s_pub.num["intensity"]     = intensity;
+                s_pub.num["has_intensity"] = 1.0;
+                s_pub.num["range"]         = range;
+                s_pub.num["cone_deg"]      = cone_deg;
+                s_pub.num["softness"]      = 0.35;
+                s_pub.num["has_softness"]  = 1.0;
+                s_pub.num["scene_id"]      = static_cast<double>(scene_id);
+                s_pub.num["timeline"]      = static_cast<double>(timeline);
+                s_pub.num["layer"]         = static_cast<double>(layer);
+                fn_pub_light(&pmp);
+                return s_pub.res_bool;
+            };
+            auto clear_slot = [&](int slot) -> bool {
+                s_pub = PubLightCall{};
+                s_pub.slot = slot;
+                s_pub.has_table = true;
+                s_pub.boo["clear"] = true;
+                fn_pub_light(&pmp);
+                return s_pub.res_bool;
+            };
+
+            const int saved_sc_id = sc256.id;
+            const int saved_ofr   = ob256.origin_frame;
+            const int saved_lay   = ob256.layer;
+            g_active_tex = tex_256.Get();
+
+            auto render_standalone_sphere = [&](int scene_id, int timeline) -> std::vector<Pixel4f> {
+                sc256.id = scene_id;
+                ob256.origin_frame = timeline;
+                g_call = MockModCall{};
+                g_call.arg0_is_table = true;
+                g_call.tbl_num["model_type"]        = 0.0; // Sphere
+                g_call.tbl_bool["ground_plane"]     = false;
+                g_call.tbl_bool["cast_shadows"]     = true;
+                g_call.tbl_num["cam_yaw"]           = 0.0;
+                g_call.tbl_num["cam_pitch"]         = 0.0;
+                g_call.tbl_num["cam_dist"]          = 3.4;
+                g_call.tbl_num["albedo_hex"]        = static_cast<double>(0xE0E0E0);
+                g_call.tbl_num["metallic"]          = 0.1;
+                g_call.tbl_num["roughness"]         = 0.45;
+                g_call.tbl_num["ibl_intensity"]     = 0.05;
+                g_call.tbl_num["has_ibl_intensity"] = 1.0;
+                g_call.tbl_num["key_intensity"]     = 3.8;
+                g_call.tbl_num["has_key_intensity"] = 1.0;
+                g_call.tbl_num["key_hex"]           = static_cast<double>(0xFFFFFF);
+                g_call.tbl_num["ao_strength"]       = 0.0;
+                fn_prep(&mp);
+                disp_tok_track->value = static_cast<double>(g_call.res_int);
+                f_disp->func_proc_video(&fpv256);
+                return readback_fp16(raw_ctx, tex_256.Get(), stg_256.Get(), kSW, kSH);
+            };
+
+            struct ColorSideStats {
+                int non_finite = 0;
+                double sum_r = 0.0, sum_g = 0.0, sum_b = 0.0;
+                double left_r = 0.0, right_r = 0.0;
+                double left_b = 0.0, right_b = 0.0;
+            };
+            auto measure_sides = [&](const std::vector<Pixel4f>& img) {
+                ColorSideStats s{};
+                for (uint32_t y = 0; y < kSH; ++y) {
+                    for (uint32_t x = 0; x < kSW; ++x) {
+                        const auto& px = img[static_cast<size_t>(y) * kSW + x];
+                        if (!std::isfinite(px.r) || !std::isfinite(px.g) || !std::isfinite(px.b) || !std::isfinite(px.a)) {
+                            ++s.non_finite;
+                            continue;
+                        }
+                        if (px.a > 0.5f) {
+                            s.sum_r += px.r;
+                            s.sum_g += px.g;
+                            s.sum_b += px.b;
+                            if (x < kSW / 2) { s.left_r += px.r; s.left_b += px.b; }
+                            else             { s.right_r += px.r; s.right_b += px.b; }
+                        }
+                    }
+                }
+                return s;
+            };
+            auto frame_l1 = [](const std::vector<Pixel4f>& a, const std::vector<Pixel4f>& b) {
+                double d = 0.0;
+                for (size_t i = 0; i < a.size(); ++i) {
+                    d += std::abs(a[i].r - b[i].r) + std::abs(a[i].g - b[i].g) + std::abs(a[i].b - b[i].b);
+                }
+                return d / static_cast<double>(a.size() * 3u);
+            };
+
+            // 1. Standalone PBR Model with RED light on LEFT vs BLUE light on RIGHT
+            CHECK(publish_slot(1, 0, -512, -160, -512, 0, 0, 0, 1.0, 0.0, 0.0, 2.2, 3200.0, 45.0, 88, 200, 3),
+                  "publish_scene_light accepted RED left Point light on slot 1");
+            auto img_red_left = render_standalone_sphere(88, 200);
+            auto st_rl = measure_sides(img_red_left);
+
+            CHECK(publish_slot(1, 0, +512, -160, -512, 0, 0, 0, 0.0, 0.0, 1.0, 2.2, 3200.0, 45.0, 88, 200, 3),
+                  "publish_scene_light accepted BLUE right Point light on slot 1");
+            auto img_blue_right = render_standalone_sphere(88, 200);
+            auto st_br = measure_sides(img_blue_right);
+
+            const double diff_rb = frame_l1(img_red_left, img_blue_right);
+            std::printf("  [INFO] SpatialLight PBR: red_left=(R=%.1f,B=%.1f, L=%.1f/R=%.1f), blue_right=(R=%.1f,B=%.1f, L=%.1f/R=%.1f), l1=%.4f\n",
+                        st_rl.sum_r, st_rl.sum_b, st_rl.left_r, st_rl.right_r,
+                        st_br.sum_r, st_br.sum_b, st_br.left_b, st_br.right_b, diff_rb);
+            CHECK(st_rl.non_finite == 0 && st_br.non_finite == 0 &&
+                  st_rl.sum_r > st_rl.sum_b * 2.0 && st_rl.left_r > st_rl.right_r * 1.4 &&
+                  st_br.sum_b > st_br.sum_r * 2.0 && st_br.right_b > st_br.left_b * 1.4 &&
+                  diff_rb > 0.03,
+                  "Standalone Mesh3D PBR Model responds accurately to 3D spatial light position & RGB color");
+
+            // 2. Stale-frame & cross-scene isolation (slot 1 is still BLUE on scene=88, frame=200)
+            auto img_next_frame  = render_standalone_sphere(88, 201);
+            auto img_other_scene = render_standalone_sphere(89, 200);
+            CHECK(clear_slot(1), "publish_scene_light clear=true cleared slot 1");
+            auto img_cleared     = render_standalone_sphere(88, 200);
+
+            const double leak_frame = frame_l1(img_next_frame, img_cleared);
+            const double leak_scene = frame_l1(img_other_scene, img_cleared);
+            CHECK(leak_frame < 0.005 && leak_scene < 0.005 && frame_l1(img_blue_right, img_cleared) > 0.02,
+                  "Stale-frame and cross-scene lights NEVER leak into another frame or scene");
+
+            // 3. query_scene_light fallback to external script light bank
+            CHECK(publish_slot(2, 2, -200, -300, -400, 0, 0, 0, 0.2, 0.9, 0.4, 1.5, 2400.0, 60.0, 88, 205, 5),
+                  "publish_scene_light accepted Spot light on slot 2");
+            {
+                static double s_q_args[5]{};
+                static std::unordered_map<std::string, double> s_q_out;
+                SCRIPT_MODULE_PARAM qmp{};
+                qmp.get_param_num = []() -> int { return 5; };
+                qmp.get_param_double = [](int idx) -> double { return (idx >= 0 && idx < 5) ? s_q_args[idx] : 0.0; };
+                qmp.push_result_table_double = [](LPCSTR* keys, double* vals, int num) {
+                    s_q_out.clear();
+                    for (int i = 0; i < num; ++i) s_q_out[keys[i]] = vals[i];
+                };
+                s_q_args[0] = 5.0; s_q_args[1] = 88.0; s_q_args[2] = 205.0; s_q_args[3] = 7001.0; s_q_args[4] = 0.0;
+                s_q_out.clear();
+                fn_get_light(&qmp);
+                const bool hit_ok = !s_q_out.empty() && std::abs(s_q_out["kind"] - 3.0) < 1e-4 &&
+                                    std::abs(s_q_out["layer"] - 5.0) < 1e-4 && s_q_out["g"] > 0.85 &&
+                                    std::abs(s_q_out["outer"] - 30.0) < 1e-4;
+                s_q_args[2] = 206.0;
+                s_q_out.clear();
+                fn_get_light(&qmp);
+                const bool stale_rejected = s_q_out.empty();
+                CHECK(hit_ok && stale_rejected,
+                      "Mesh3D.get_scene_light falls back to active script light and rejects stale frames");
+            }
+
+            // 4. Mesh3D Scene raytraced resolve merges active script lights
+            auto* f_scene = find_filter(L"Mesh3D Scene");
+            if (f_scene) {
+                ComPtr<ID3D11Texture2D> sc_fb, sc_stg;
+                D3D11_TEXTURE2D_DESC td{};
+                td.Width = kSW; td.Height = kSH; td.MipLevels = 1; td.ArraySize = 1;
+                td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; td.SampleDesc.Count = 1;
+                td.Usage = D3D11_USAGE_DEFAULT;
+                td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+                raw_dev->CreateTexture2D(&td, nullptr, sc_fb.GetAddressOf());
+                td.Usage = D3D11_USAGE_STAGING; td.BindFlags = 0; td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+                raw_dev->CreateTexture2D(&td, nullptr, sc_stg.GetAddressOf());
+                ComPtr<ID3D11RenderTargetView> sc_rtv;
+                raw_dev->CreateRenderTargetView(sc_fb.Get(), nullptr, sc_rtv.GetAddressOf());
+
+                g_scene_target = sc_fb.Get();
+                g_mock_camera_on = true;
+                FILTER_PROC_VIDEO sc_fpv = fpv256;
+                sc_fpv.get_camera_mode           = &mock_get_camera_mode;
+                sc_fpv.get_camera_control_object = &mock_get_camera_control_object;
+                sc_fpv.get_framebuffer_texture2d = []() -> ID3D11Texture2D* { return g_scene_target; };
+                sc_fpv.draw_poly                 = &record_mesh;
+                static EDIT_SECTION sc_edit{};
+                sc_edit.get_object_track_value = &mock_get_object_track_value;
+                sc_fpv.edit = &sc_edit;
+
+                auto* sc_env = find_track_item(f_scene, L"Scene Environment");
+                auto* sc_res = static_cast<FILTER_ITEM_CHECK*>(f_scene->items[6]);
+                auto* sc_lgt = static_cast<FILTER_ITEM_CHECK*>(f_scene->items[7]);
+                auto* sc_mat = static_cast<FILTER_ITEM_CHECK*>(f_scene->items[8]);
+                const double old_env = sc_env ? sc_env->value : 0.5;
+                if (sc_env) sc_env->value = 0.05;
+                if (sc_res) sc_res->value = true;
+                if (sc_lgt) sc_lgt->value = false;
+                if (sc_mat) sc_mat->value = false;
+
+                auto run_mesh3d_scene = [&](int timeline, double r, double g, double b) -> std::vector<Pixel4f> {
+                    const float bg[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+                    raw_ctx->ClearRenderTargetView(sc_rtv.Get(), bg);
+                    sc256.id = 88;
+                    ++sc256.rendering_id;
+                    ob256.origin_frame = timeline;
+                    ob256.layer = 1;
+                    ob256.id = 501;
+                    clear_slot(0);
+                    publish_slot(1, 1, 0, -400, -400, 0, 0, 0, r, g, b, 2.0, 3200.0, 45.0, 88, timeline, 0);
+
+                    g_call = MockModCall{};
+                    g_call.arg0_is_table = true;
+                    g_call.tbl_num["model_type"]    = 0.0;
+                    g_call.tbl_bool["host_mesh"]    = true;
+                    g_call.tbl_bool["sync_camera"]  = true;
+                    g_call.tbl_bool["ground_plane"] = false;
+                    g_call.tbl_num["albedo_hex"]    = static_cast<double>(0xE0E0E0);
+                    g_call.tbl_num["metallic"]      = 0.1;
+                    g_call.tbl_num["roughness"]     = 0.4;
+                    g_call.tbl_num["ibl_intensity"] = 0.05;
+                    g_call.tbl_num["has_ibl_intensity"] = 1.0;
+                    fn_prep(&mp);
+                    disp_tok_track->value = static_cast<double>(g_call.res_int);
+                    f_disp->func_proc_video(&sc_fpv);
+
+                    ob256.layer = 2;
+                    ob256.id = 502;
+                    f_scene->func_proc_video(&sc_fpv);
+                    return readback_fp16(raw_ctx, sc_fb.Get(), sc_stg.Get(), kSW, kSH);
+                };
+
+                auto sc_red   = run_mesh3d_scene(210, 1.0, 0.0, 0.0);
+                auto sc_green = run_mesh3d_scene(211, 0.0, 1.0, 0.0);
+                auto sr = measure_sides(sc_red);
+                auto sg = measure_sides(sc_green);
+                const double sc_diff = frame_l1(sc_red, sc_green);
+                std::printf("  [INFO] SpatialLight Mesh3D Scene: red=(R=%.1f,G=%.1f), green=(R=%.1f,G=%.1f), l1=%.4f\n",
+                            sr.sum_r, sr.sum_g, sg.sum_r, sg.sum_g, sc_diff);
+                CHECK(sr.non_finite == 0 && sg.non_finite == 0 &&
+                      sr.sum_r > sr.sum_g * 2.0 && sg.sum_g > sg.sum_r * 2.0 && sc_diff > 0.03,
+                      "Mesh3D Scene raytraced resolve illuminates models directly from published 3D spatial lights");
+
+                if (sc_env) sc_env->value = old_env;
+                g_mock_camera_on = false;
+                g_scene_target = nullptr;
+            }
+
+            clear_slot(0);
+            sc256.id = saved_sc_id;
+            ob256.origin_frame = saved_ofr;
+            ob256.layer = saved_lay;
+        }
+    }
+
+    // 9B. Hermetic Control Center Live Settings Verification (enabled, shadow_res, msaa_mode, enable_oit, max_vram_mb)
+    {
+        wchar_t ctrl_tmp_root[MAX_PATH] = {};
+        GetTempPathW(MAX_PATH, ctrl_tmp_root);
+        std::wstring cfg_dir = std::wstring(ctrl_tmp_root) + L"aul2box_test_mesh3d_" + std::to_wstring(GetCurrentProcessId());
+        CreateDirectoryW(cfg_dir.c_str(), nullptr);
+
+        CONFIG_HANDLE iso_cfg{};
+        iso_cfg.app_data_path = cfg_dir.c_str();
+        aul2box_ctrl::set_app_data_path(cfg_dir.c_str());
+        fn_cfg(&iso_cfg);
+
+        auto ctrl = reinterpret_cast<aul2box_ctrl::PluginControlFn>(GetProcAddress(hmod, "Aul2Box_PluginControl"));
+        auto fn_status = find_mod_fn(L"dispatch_status");
+        auto query_status = [&](int tok) -> int {
+            if (!fn_status) return 0;
+            static int s_q_tok = 0;
+            static int s_q_res = 0;
+            s_q_tok = tok;
+            s_q_res = 0;
+            SCRIPT_MODULE_PARAM qp{};
+            qp.get_param_num = []() -> int { return 1; };
+            qp.get_param_int = [](int idx) -> int { return idx == 0 ? s_q_tok : 0; };
+            qp.push_result_int = [](int v) { s_q_res = v; };
+            fn_status(&qp);
+            return s_q_res;
+        };
+        wchar_t status_buf[160] = {};
+        g_active_tex = tex_256.Get();
+
+        auto render_cfg_probe = [&](bool exact_oit, bool weighted_oit, float opacity = 1.0f) -> int {
+            g_call = MockModCall{};
+            g_call.arg0_is_table = true;
+            g_call.tbl_bool["cast_shadows"] = true;
+            g_call.tbl_bool["ground_plane"] = true;
+            g_call.tbl_bool["exact_oit"] = exact_oit;
+            g_call.tbl_bool["weighted_oit"] = weighted_oit;
+            g_call.tbl_num["opacity"] = opacity;
+            g_call.tbl_num["cam_dist"] = 4.0;
+            fn_prep(&mp);
+            const int tok = g_call.res_int;
+            disp_tok_track->value = static_cast<double>(tok);
+            f_disp->func_proc_video(&fpv256);
+            return tok;
+        };
+
+        // Dynamic shadow_res reallocation: 512 -> 2048 -> 1024
+        for (int s_mode : { 0, 2, 1 }) {
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginMesh3D, 2, s_mode);
+            CHECK(ctrl && ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0), "Mesh3D shadow_res reload");
+            const int tok = render_cfg_probe(false, false);
+            const int st_code = query_status(tok);
+            const auto st = analyze_frame(readback_fp16(raw_ctx, tex_256.Get(), stg_256.Get(), kSW, kSH));
+            ctrl(aul2box_ctrl::kCtrlGetStatus, 0, status_buf, 160);
+            const wchar_t* expect_sh = (s_mode == 0) ? L"Shadow 512" : (s_mode == 2 ? L"Shadow 2048" : L"Shadow 1024");
+            CHECK(st_code == aul2_dispatch::submitted && st.non_finite == 0 && st.lit_pixels > 500 &&
+                  std::wcsstr(status_buf, expect_sh) != nullptr,
+                  "Mesh3D dynamic shadow map reallocated & rendered cleanly");
+        }
+
+        // Dynamic MSAA reallocation with CheckMultisampleQualityLevels step-down: 1x -> 2x -> 8x -> 4x
+        for (int m_mode : { 0, 1, 3, 2 }) {
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginMesh3D, 1, m_mode);
+            ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+            render_cfg_probe(false, false);
+            const auto st = analyze_frame(readback_fp16(raw_ctx, tex_256.Get(), stg_256.Get(), kSW, kSH));
+            ctrl(aul2box_ctrl::kCtrlGetStatus, 0, status_buf, 160);
+            g_call = MockModCall{};
+            fn_caps(&mp);
+            const int eff_msaa = g_call.res_table_int["msaa_samples"];
+            const int req_msaa = (m_mode == 0) ? 1 : (m_mode == 1 ? 2 : (m_mode == 2 ? 4 : 8));
+            CHECK(st.non_finite == 0 && st.lit_pixels > 500 && eff_msaa >= 1 && eff_msaa <= req_msaa,
+                  "Mesh3D dynamic MSAA reallocation (1x/2x/4x/8x step-down) rendered cleanly");
+        }
+
+        // OIT gating (enable_oit=0) & VRAM budget (max_vram_mb=128)
+        aul2box_ctrl::write_setting(aul2box_ctrl::kPluginMesh3D, 3, 0);
+        aul2box_ctrl::write_setting(aul2box_ctrl::kPluginMesh3D, 4, 128);
+        ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+        ctrl(aul2box_ctrl::kCtrlGetStatus, 0, status_buf, 160);
+        CHECK(std::wcsstr(status_buf, L"OIT Off") != nullptr && std::wcsstr(status_buf, L"VRAM 128 MB") != nullptr,
+              "Mesh3D kCtrlGetStatus reports OIT Off & VRAM 128 MB");
+        render_cfg_probe(true, false, 0.5f);
+        auto st_no_oit_exact = analyze_frame(readback_fp16(raw_ctx, tex_256.Get(), stg_256.Get(), kSW, kSH));
+        render_cfg_probe(false, true, 0.5f);
+        auto st_no_oit_w = analyze_frame(readback_fp16(raw_ctx, tex_256.Get(), stg_256.Get(), kSW, kSH));
+        CHECK(st_no_oit_exact.non_finite == 0 && st_no_oit_w.non_finite == 0,
+              "Mesh3D enable_oit=0 falls back to standard alpha blending cleanly");
+
+        // Master enable=0 bypass & unavailable receipt
+        ctrl(aul2box_ctrl::kCtrlSetEnabled, 0, nullptr, 0);
+        ctrl(aul2box_ctrl::kCtrlGetStatus, 0, status_buf, 160);
+        CHECK(std::wcsstr(status_buf, L"Disabled") != nullptr, "Mesh3D kCtrlGetStatus reports Disabled");
+        const int tok_dis = render_cfg_probe(false, false);
+        CHECK(query_status(tok_dis) == aul2_dispatch::unavailable,
+              "Mesh3D disabled bypass marks dispatch receipt unavailable");
+
+        // Restore defaults and clean temp config
+        aul2box_ctrl::reset_plugin_defaults(aul2box_ctrl::kPluginMesh3D);
+        ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+        DeleteFileW((cfg_dir + L"\\Aul2Box\\settings.ini").c_str());
+        RemoveDirectoryW((cfg_dir + L"\\Aul2Box").c_str());
+        RemoveDirectoryW(cfg_dir.c_str());
     }
 
     // 10. ClearCache + Teardown + D3D11 Debug Layer & Zero COM Leak Verification

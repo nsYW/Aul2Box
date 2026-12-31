@@ -30,6 +30,13 @@ cbuffer Field : register(b0) {
     float3 colorMid; float middleSize;
     float reflectionFocalPx, historyDt, historyDrag; uint historyAction;
     uint gridFlags; float gridProgress, gridLineY, gridDiagonal;
+    uint childMotion, extraMotion; float childAmplitude, childFrequency;
+    float2 srcSize; uint useLifeLut; float _padSrc;
+};
+
+cbuffer FieldLifeLut : register(b2) {
+    float4 lifeRgbSize[65];
+    float4 lifeAlphaSpeed[65];
 };
 
 Texture2D image : register(t0);
@@ -100,6 +107,65 @@ float contactTravel(float dt,float decay) {
     return (1-decay)/max(k,1e-8);
 }
 
+// Child motion operates on the emitted point before projection, contact solving
+// and graph binning. The graph and sprite therefore share one animated position.
+void animatePoint(uint id, float4 rnd, float age, float life, float u,
+                  inout float2 p, inout float z, inout float alpha,
+                  inout float sizeFactor, inout float roll) {
+    float a=childAmplitude, w=childFrequency;
+    float t=clockSec*w;
+    float e=smoothstep(0,max(.12,min(life*.65,2.2/w)),age);
+    float k=1-e;
+    float i=float(id+1);
+    if (childMotion==1)
+        p+=.25*a*float2(sin(t*9+i*3.7),cos(t*8.3+i*5.1));
+    else if (childMotion==2)
+        alpha*=saturate(.45+.55*sin((t+rnd.x)*SV_TWO_PI));
+    else if (childMotion==3) {
+        float bounce=abs(sin((t+rnd.y)*SV_PI));
+        p.y-=bounce*a*.55;
+        sizeFactor*=.85+.3*bounce;
+    } else if (childMotion==4)
+        roll+=sin((t+rnd.z)*SV_TWO_PI)*radians(a*.6);
+    else if (childMotion==5) {
+        uint edge=(id+1u)&3u;
+        float2 delta=(canvas*.58+a*2.5)*k*k*((edge&1u)==0 ? -1.0 : 1.0);
+        p+=edge<2u ? float2(delta.x,0) : float2(0,delta.y);
+    } else if (childMotion==6) {
+        float d=(180+a*3.5)*k*k;
+        p+=turn(float2(d,0),rnd.x*SV_TWO_PI);
+        z+=(rnd.y-.5)*d*.9;
+    } else if (childMotion==7) {
+        sizeFactor*=max(.01,e+sin(e*SV_PI)*(.2+a*.006));
+        alpha*=saturate(e*2.2);
+    } else if (childMotion==8) {
+        p.y-=(180+a*3.5)*k*k;
+        roll+=(rnd.x-.5)*.8*k;
+    } else if (childMotion==9) {
+        float bounce=abs(sin(k*SV_PI*2.5))*k;
+        p.y-=bounce*(140+a*2.5);
+        sizeFactor*=.85+.25*(1-bounce);
+    } else if (childMotion==10) {
+        p*=.15+.85*e; z*=.15+.85*e;
+        sizeFactor*=max(.05,e*(1+a*.004*k));
+    } else if (childMotion==12) {
+        z+=(260+a*4)*k*k;
+        sizeFactor*=.35+.65*e;
+        alpha*=e;
+    } else if (childMotion==13)
+        p+=turn(float2(sin((age*w+2*rnd.x)*SV_PI)*(a*1.4),0),rnd.w*SV_TWO_PI);
+    else if (childMotion==15 && e<.999)
+        alpha*=lerp(sin(age*w*9.5+rnd.x*17)>=-.15 ? 1.0 : .12,1.0,e*.35);
+    float phase=age*SV_TWO_PI;
+    if (extraMotion==1) p+=turn(float2(32,0),phase);
+    else if (extraMotion==2) sizeFactor*=1+.35*sin(phase);
+    else if (extraMotion==3) roll+=radians(45.0)*sin(phase);
+    else if (extraMotion==4) {
+        float d=20+60*u;
+        p+=float2(d*cos(phase),-120*u); z+=d*sin(phase);
+    }
+}
+
 [numthreads(256,1,1)]
 void field_cs(uint id : SV_DispatchThreadID) {
     if (id>=count) return;
@@ -124,28 +190,41 @@ void field_cs(uint id : SV_DispatchThreadID) {
     }
     float u=saturate(age/life);
     float alpha=(age>=0 && age<life) ? opacity*(1-jitterAlpha*j.y) : 0;
-    if (fadeIn>0) alpha*=smoothstep(0,fadeIn,u);
-    if (fadeOut>0) alpha*=1-smoothstep(1-fadeOut,1,u);
-    float4 startKey=float4(colorA,1), endKey=float4(colorB,endSize);
-    float phase=u;
-    if (lifeCurve>=2) {
-        float4 midpoint=float4(colorMid,middleSize);
-        if (u<.5) endKey=midpoint;
-        else startKey=midpoint;
-        phase=2*u-(u>=.5 ? 1 : 0);
+    float4 lifeStyle;
+    float cumSpeedFrac=u;
+    [branch] if (useLifeLut!=0) {
+        float fp=u*64.0;
+        uint i0=min((uint)fp,63u);
+        float fr=fp-(float)i0;
+        lifeStyle=lerp(lifeRgbSize[i0],lifeRgbSize[i0+1],fr);
+        float4 asVal=lerp(lifeAlphaSpeed[i0],lifeAlphaSpeed[i0+1],fr);
+        alpha*=saturate(asVal.x);
+        cumSpeedFrac=asVal.z;
+    } else {
+        if (fadeIn>0) alpha*=smoothstep(0,fadeIn,u);
+        if (fadeOut>0) alpha*=1-smoothstep(1-fadeOut,1,u);
+        float4 startKey=float4(colorA,1), endKey=float4(colorB,endSize);
+        float phase=u;
+        if (lifeCurve>=2) {
+            float4 midpoint=float4(colorMid,middleSize);
+            if (u<.5) endKey=midpoint;
+            else startKey=midpoint;
+            phase=2*u-(u>=.5 ? 1 : 0);
+        }
+        if ((lifeCurve&1u)!=0) phase=phase*phase*(3-2*phase);
+        lifeStyle=lerp(startKey,endKey,phase);
     }
-    if ((lifeCurve&1u)!=0) phase=phase*phase*(3-2*phase);
-    float4 lifeStyle=lerp(startKey,endKey,phase);
     float3 rgb=lifeStyle.rgb;
     float3 pos=float3(0,0,(r.z-.5)*depthRange);
     float2 xy=2*r.xy-1;
     float f=(id+.5)/count;
     float sizeFactor=1;
     if (sourceMode==0) {
+        float2 sampleCanvas=all(srcSize>0) ? srcSize : canvas;
         float2 uv=r.xy;
         if (sampling!=2) {
             uint nx=sampleColumns!=0 ? min(sampleColumns,count) :
-                     clamp((uint)round(sqrt(count*canvas.x/canvas.y)),1u,count);
+                     clamp((uint)round(sqrt(count*sampleCanvas.x/max(sampleCanvas.y,1.0))),1u,count);
             uint col=id%nx;
             uint ny=(count-1-col)/nx+1;
             // Permute births within each column so a partial burst spans the image.
@@ -159,7 +238,7 @@ void field_cs(uint id : SV_DispatchThreadID) {
         float coverage=binaryAlpha!=0 ? step(.5,sampleColor.a) : saturate(sampleColor.a);
         alpha*=y>=threshold ? coverage : 0;
         sizeFactor=1+lumaSize*(2*saturate(y)-1);
-        pos.xy=(uv-.5)*canvas*sampleScale;
+        pos.xy=(uv-.5)*sampleCanvas*sampleScale;
         pos.z+=(y-.5)*lumaZ;
     } else if (sourceMode==2) pos.xy=xy*radius;
     else if (sourceMode==3) {
@@ -173,7 +252,7 @@ void field_cs(uint id : SV_DispatchThreadID) {
     float2 dir=turn(float2(1,0),direction+spread*(r.w-.5));
     float2 v0=dir*speed*(1+jitterSpeed*(2*j.z-1));
     float2 a=dir*accel+float2(wind*(1+jitterWind*xy.x),gravity*(1+jitterGravity*xy.y));
-    float t=max(age,0)*motion;
+    float t=(useLifeLut!=0 ? (age>=0 ? life*cumSpeedFrac : 0) : max(age,0))*motion;
     // Exact linear drag with a series at the removable singularity.
     float dt=drag*t;
     float h=dt<.01 ? t*(1-dt*(.5-dt/6)) : (1-exp(-dt))/max(drag,1e-6);
@@ -193,6 +272,9 @@ void field_cs(uint id : SV_DispatchThreadID) {
     float decay=exp(-attraction*t);
     p=target+rel*decay;
     vel=(vel-rel*attraction)*decay;
+    float roll=rotation*max(age,0)+jitterRot*r.z*SV_TWO_PI;
+    [branch] if ((childMotion|extraMotion)!=0 && age>=0 && age<life)
+        animatePoint(id,r,age,life,u,p,pos.z,alpha,sizeFactor,roll);
     float focal=focalPx;
     float scale=focal/max(focal+pos.z,.1*focal);
     pos.xy=p*scale+.5*canvas;
@@ -202,7 +284,7 @@ void field_cs(uint id : SV_DispatchThreadID) {
     pt.life=life; pt.age=age;
     pt.color_rgb=rgb*gain;
     pt.size=diameter*sizeFactor*lifeStyle.w*max(0,1+jitterSize*(2*j.w-1))*scale;
-    pt.col_seed=rotation*max(age,0)+jitterRot*r.z*SV_TWO_PI;
+    pt.col_seed=roll;
     pt.alpha_wt=saturate(alpha);
     if (collisionSteps!=0) {
         // Integrate only the collision residual. The emitter, force field and
@@ -384,7 +466,10 @@ void buildFieldVertex(uint v, uint inst, bool scene, inout FieldVertex o) {
             float2 axis=speedPx>.01 ? pt.vel.xy/speedPx : float2(1,0);
             local.x+=uv.x*min(speedPx*.015,pt.size*14);
             local=axis*local.x+float2(-axis.y,axis.x)*local.y;
-        } else if (sprite==3) local.y*=canvas.y/canvas.x;
+        } else if (sprite==3) {
+            float2 sprSize=all(srcSize>0) ? srcSize : canvas;
+            local.y*=sprSize.y/max(sprSize.x,1.0);
+        }
         local=turn(local,pt.col_seed);
         o.lifeFraction=materialAge(pt);
         if (scene) {

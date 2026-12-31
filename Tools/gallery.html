@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aul2Box · 预设与工程</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1250px;padding:5vw 4vw 12vw;background:#10182b;color:#f7f4df;font:16px/1.55 system-ui,sans-serif}
+h1{font-size:clamp(30px,4vw,54px);margin:.25em 0;letter-spacing:-.045em}p{margin:.5em 0;color:#c7d0e3}
+nav{position:sticky;top:0;background:#10182b;padding:18px 0;display:flex;gap:9px;flex-wrap:wrap;align-items:center;z-index:1}
+.feature{display:flex;flex-wrap:wrap;gap:12px 25px;margin:1.4em 0;font-weight:650}.feature a{color:#fdd676}
+svg{display:block}select{cursor:pointer}@media(max-width:740px){nav{position:static}td,th{padding:10px 6px}summary{min-width:140px}}
+select,input{color:inherit;background:#1c2943;border:1px solid #425474;border-radius:7px;font:inherit;padding:9px 11px;max-width:100%}
+input{flex:auto}a,strong,output{color:#58ddcd}output{min-width:55px;text-align:center}a{text-decoration-thickness:1px;text-underline-offset:4px}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{text-align:left;padding:14px 10px;border-bottom:1px solid #303f5e;vertical-align:top}
+td:first-child{white-space:nowrap;font:14px/1.6 monospace}td:nth-child(3){width:30%}tr:hover{background:#1a2642}
+small{color:#a8b7d3;display:block;font:12px/1.8 monospace;overflow-wrap:anywhere}
+div{overflow:auto}summary{cursor:pointer;color:#fdd676}details{max-width:370px;overflow-wrap:anywhere}
+td span{display:none}html[lang=zh] span[lang=zh],html[lang=ja] span[lang=ja],html[lang=en] span[lang=en],html[lang=ko] span[lang=ko]{display:inline}
+.studios span{display:none}.studios{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(195px,100%),1fr));gap:7px}
+.studios details{background:#192641;border-radius:8px;padding:12px;max-width:none}
+.studios details[open]{grid-column:1/-1}.studios a{font-size:14px}
+.studios ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:15px;padding:0;list-style:none;font-size:14px;color:#c7d0e3}
+.studios b,.studios time{display:block}.studios time{color:#58ddcd;font:13px monospace}.studios b{color:#fff4d5;margin:.2em 0}
+.replays{margin-top:16px;max-width:none}.replays span{display:none}.replays div{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));margin-top:12px}
+.replays img{display:block;width:100%;height:auto;border-radius:7px;border:1px solid #35435b;margin-bottom:6px}
+</style>
+<strong>AUL2BOX &nbsp; / &nbsp; QUICKFX</strong>
+<h1>预设与案例工程</h1>
+<p></p><p></p>
+<div class="feature"><a href="15_Motion_Studio.aup2"></a><a href="04_Shadow_and_Light.aup2"></a><a href="12_Easing.aup2"></a><a href="10_Cameras.aup2"></a><a href="16_Midpoints.aup2"></a><a href="README.md"></a></div>
+<section class="studios"><!--studios--></section>
+<details class="replays">
+<summary><span lang="zh">精选动图 · 效果示意</span><span lang="en">Selected motion studies</span><span lang="ja">エフェクトの動作例</span><span lang="ko">효과 미리보기</span></summary>
+<div>
+<a href="Previews/facets.gif"><img src="Previews/facets.gif" loading="lazy" width="640" height="360" alt="Hunyuan Particles">03　/　FACETS　·　00:26</a>
+<a href="Previews/orbit.gif"><img src="Previews/orbit.gif" loading="lazy" width="640" height="360" alt="Dynamics lab">17　/　ORBIT　·　00:08</a>
+<a href="Previews/film.gif"><img src="Previews/film.gif" loading="lazy" width="640" height="360" alt="Mesh3D">18　/　THIN FILM　·　00:08</a>
+</div>
+</details>
+<nav><input type="search" placeholder="搜索名称、编号、参数…" aria-label="Search">
+<select id="cat" aria-label="Type"><option value="">全部类型</option><option value=".anm2">动画</option><option value=".obj2">物件</option><option value=".cam2">相机</option><option value=".scn2">转场</option><option value=".tra2">缓动</option></select>
+<select id="project" aria-label="Project"><option value="">全部工程</option><!--projects--></select>
+<select id="lang" aria-label="Language"><option value="zh">简体中文</option><option value="en">English</option><option value="ja">日本語</option><option value="ko">한국어</option></select><output></output></nav>
+<div><table><thead><tr><th>工程 / 定位</th><th>样式</th><th>脚本</th><th>预设 / 参数</th></tr></thead><tbody>
+<!--rows-->
+</tbody></table></div>
+<script>
+const ui=document.querySelector.bind(document)
+const rows=Array.from(document.querySelectorAll("tbody tr"))
+const phrases={
+ zh:["预设与案例工程","按编号找到工程，在 AviUtl2 中打开并按时间码定位。QuickFX 可搜索 ABX 编号，展开文件名查看参数。联动效果请用完整工程。","帧号从 0 开始。08、13 含快速闪烁，13 还含反色与快速运动。音频分析需添加有声素材。","综合短片 · 18 秒","长阴影","51 条缓动曲线","相机轨迹","中间点对照","使用说明","搜索名称、编号、参数…","全部类型","动画","物件","相机","转场","缓动","全部工程","工程 / 定位","样式","脚本","预设 / 参数"],
+ en:["Presets and projects","Open a numbered project in AviUtl2 at the time shown. Search QuickFX by ABX ID. Expand the filename to see settings. Use the project for linked layers.","Frames start at zero. 08 and 13 contain flashing. 13 also includes fast motion and inversion. Add audio for reactive scopes.","Motion Studio · 18 s","Long shadow","51 easing curves","Camera rails","Midpoints","Guide","Search names, IDs or settings…","All types","Animation","Object","Camera","Transition","Easing","All projects","Project / time","Style","Script","Preset / settings"],
+ ja:["プリセットと作例","番号から対応するプロジェクトを AviUtl2 で開き、表示時刻に移動します。QuickFX では ABX 番号で検索できます。ファイル名を展開すると設定値が表示されます。レイヤー連携には作例を使用してください。","フレームは 0 始まりです。08と13には点滅、13には高速移動と反転もあります。音声解析には音源を追加してください。","モーション作例 · 18 秒","長投影","緩急曲線 51 種","カメラ軌道","中間点の比較","使い方","名前・番号・設定を検索…","すべての種類","アニメーション","オブジェクト","カメラ","シーンチェンジ","緩急","全プロジェクト","作例 / 時刻","スタイル","スクリプト","プリセット / 設定"],
+ ko:["프리셋 및 예제","AviUtl2에서 번호에 해당하는 프로젝트를 열고 표시된 시간으로 이동하세요. QuickFX에서 ABX 번호로 검색할 수 있습니다. 파일명을 펼치면 설정이 보입니다. 레이어 연동은 예제 프로젝트를 사용하세요.","프레임은 0부터 시작합니다. 08과 13에는 깜박임이 있고, 13에는 빠른 동작과 반전도 있습니다. 오디오 분석에는 소리를 추가하세요.","모션 예제 · 18초","긴 그림자","이징 곡선 51개","카메라 경로","중간점 비교","사용 안내","이름, 번호, 설정 검색…","모든 유형","애니메이션","오브젝트","카메라","전환","이징","전체 프로젝트","예제 / 시간","스타일","스크립트","프리셋 / 설정"]
+}
+function translate(){
+ const language=ui("#lang").value, words=phrases[language]
+ document.documentElement.lang=language
+ document.title="Aul2Box · "+words[0]
+ document.querySelectorAll("h1,p,.feature a,input,#cat option,#project option:first-child,th").forEach((el,i)=>{
+  if(el.tagName==="INPUT")el.placeholder=words[i]
+  else el.textContent=words[i]
+ })
+}
+function filter(){
+ let n=0
+ const q=ui("input").value.toLowerCase().trim(), cat=ui("#cat").value, chapter=ui("#project").value
+ for(const row of rows){
+  row.hidden=!!((cat && row.dataset.cat!==cat)||(chapter && chapter!==row.dataset.project)||!row.textContent.toLowerCase().includes(q))
+  if(!row.hidden)n++
+ }
+ ui("output").value=n+" / "+rows.length
+}
+document.addEventListener("input",filter)
+ui("#lang").addEventListener("change",translate)
+translate()
+filter()
+</script></html>

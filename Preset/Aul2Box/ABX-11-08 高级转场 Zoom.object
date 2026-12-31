@@ -1,0 +1,8 @@
+[Object]
+frame=0,26
+[Object.0]
+effect.name=複合トランジション@Aul2Box_Transition
+効果の種類=レンズスライド
+動きのプリセット=急ズームイン
+カメラの反動=弾性振動
+反動の強さ%=12

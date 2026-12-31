@@ -1,0 +1,7 @@
+[Object]
+frame=0,26
+[Object.0]
+effect.name=複合トランジション@Aul2Box_Transition
+効果の種類=モザイク切替
+モザイク切替・演出種=格子切替
+動き=X反転

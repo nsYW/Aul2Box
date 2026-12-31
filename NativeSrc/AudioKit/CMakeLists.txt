@@ -19,6 +19,7 @@ target_link_libraries(AudioKit PRIVATE
     kernel32
     user32
     gdi32
+    shell32
 )
 
 aul2_add_native_test(test_audiokit AudioKit tests/test_audiokit.cpp

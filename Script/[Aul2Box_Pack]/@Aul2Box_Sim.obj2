@@ -1,4 +1,5 @@
 @10万粒子
+--hidemenu
 --information:Aul2Box 10万粒子 (AVX2 100K粒子・Strange Attractors・渦流・Boids・SPH・JFA SDF層衝突・Bishop RMF 3D光帯・3D雨)
 --label:Aul2Box\物理生成
 --require:2003500
@@ -59,7 +60,7 @@
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -514,6 +515,7 @@ obj.setoption("drawtarget", "framebuffer")
 apply_bloom(0.25)
 
 @連結と群衆
+--hidemenu
 --information:Aul2Box 連結と群衆 (空間ハッシュPlexus・3D Boids群衆・正多面体格子線・放射バースト網・多角格子網)
 --label:Aul2Box\物理生成
 --require:2003500
@@ -607,7 +609,7 @@ apply_bloom(0.25)
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:pl_mode==0
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:pl_mode==0
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
@@ -1134,73 +1136,135 @@ else
 end
 
 local catchup = math_floor(safe_clamp(frame - st.frame, 0, 90, 0))
--- Send one simulation batch, never one native call per neighbour. Only
--- commit a complete result: a busy worker leaves the scalar state untouched.
--- Skip sparse grids where copying six planes costs more than neighbour queries.
-if catchup > 0 and n_nodes >= 128 and n_nodes * rad2 * rad >= 10 * hw * hh * hd then
-    local core = G.core and G.core()
-    local run = core and core.vm_boids_step
-    if type(run) == "function" then
-        local ok, out = pcall(run, st.px, st.py, st.pz, st.vx, st.vy, st.vz,
-            catchup, dt, rad, sep_v, ali_v, coh_v, spd_v, hw, hh, hd)
-        if ok and type(out) == "table" and #out == 6 * n_nodes then
-            local n = n_nodes
-            for i = 1, n do
-                st.px[i], st.py[i], st.pz[i] = out[i], out[n+i], out[2*n+i]
-                st.vx[i], st.vy[i], st.vz[i] = out[3*n+i], out[4*n+i], out[5*n+i]
-            end
-            st.frame = st.frame + catchup
-            catchup = 0
+local sep_r = math_max(rad * 0.65, 34.0)
+local sep_r2 = sep_r * sep_r
+local min_dist = math_max(rad * 0.36, 18.0)
+local min_dist2 = min_dist * min_dist
+local max_sp, min_sp = math_max(spd_v * 1.35, 28.0), math_max(spd_v * 0.42, 12.0)
+local max_coh = math_max(spd_v * 0.65, 28.0)
+local b_px, b_py, b_pz, b_vx, b_vy, b_vz
+local q_i, q_x, q_y, q_z, q_sx, q_sy, q_sz, q_alx, q_aly, q_alz, q_cx, q_cy, q_cz, q_nb, q_cnb
+local function boid_cb(j)
+    if j == q_i then return end
+    local dx, dy, dz = q_x - b_px[j], q_y - b_py[j], q_z - b_pz[j]
+    local d2 = dx*dx + dy*dy + dz*dz
+    if d2 < rad2 and d2 > 1e-6 then
+        if d2 < sep_r2 then
+            local d = math_sqrt(d2)
+            local inv_d = 1.0 / d
+            local push = (sep_r - d) / sep_r
+            local close_boost = (d < min_dist) and (1.0 + ((min_dist - d) / math_max(d, 4.0)) * 2.2) or 1.0
+            local mag = push * close_boost * inv_d
+            q_sx = q_sx + dx * mag
+            q_sy = q_sy + dy * mag
+            q_sz = q_sz + dz * mag
+        elseif q_cnb < 20 then
+            -- Only apply cohesion toward neighbors outside the separation bubble
+            q_cx = q_cx + b_px[j]; q_cy = q_cy + b_py[j]; q_cz = q_cz + b_pz[j]
+            q_cnb = q_cnb + 1
+        end
+        if q_nb < 28 then
+            q_alx = q_alx + b_vx[j]; q_aly = q_aly + b_vy[j]; q_alz = q_alz + b_vz[j]
+            q_nb = q_nb + 1
         end
     end
 end
-local sep_r2 = (rad * 0.42) * (rad * 0.42)
-local max_sp, min_sp = math_max(spd_v * 1.4, 25.0), math_max(spd_v * 0.35, 8.0)
-local b_px, b_py, b_pz, b_vx, b_vy, b_vz
-local q_i, q_x, q_y, q_z, q_sx, q_sy, q_sz, q_alx, q_aly, q_alz, q_cx, q_cy, q_cz, q_nb
-local function boid_cb(j)
-    if j == q_i or q_nb >= 16 then return end
-    local dx, dy, dz = q_x - b_px[j], q_y - b_py[j], q_z - b_pz[j]
+local p_i, p_x, p_y, p_z, p_dx, p_dy, p_dz
+local function push_apart_cb(j)
+    if j == p_i then return end
+    local dx, dy, dz = p_x - b_px[j], p_y - b_py[j], p_z - b_pz[j]
     local d2 = dx*dx + dy*dy + dz*dz
-    if d2 < rad2 and d2 > 1e-4 then
-        if d2 < sep_r2 then
-            local inv = 1.0 / d2
-            q_sx = q_sx + dx*inv; q_sy = q_sy + dy*inv; q_sz = q_sz + dz*inv
-        end
-        q_alx = q_alx + b_vx[j]; q_aly = q_aly + b_vy[j]; q_alz = q_alz + b_vz[j]
-        q_cx = q_cx + b_px[j]; q_cy = q_cy + b_py[j]; q_cz = q_cz + b_pz[j]
-        q_nb = q_nb + 1
+    if d2 < min_dist2 and d2 > 1e-6 then
+        local d = math_sqrt(d2)
+        local overlap = (min_dist - d) * 0.24 / d
+        p_dx = p_dx + dx * overlap
+        p_dy = p_dy + dy * overlap
+        p_dz = p_dz + dz * overlap
     end
 end
 
+local margin_x, margin_y, margin_z = hw * 0.82, hh * 0.82, hd * 0.82
 for _ = 1, catchup do
     grid:clear()
     b_px, b_py, b_pz, b_vx, b_vy, b_vz = st.px, st.py, st.pz, st.vx, st.vy, st.vz
     for i = 1, n_nodes do grid:insert(i, b_px[i], b_py[i], b_pz[i]) end
+    local sim_t = (st.frame + 1) * dt
     local ax, ay, az = {}, {}, {}
+    local sep_gain = (260.0 + spd_v * 2.4) * sep_v
+    local ali_gain = ali_v * 0.85
+    local coh_gain = coh_v * 0.22
+    local drift_amp = math_max(18.0, spd_v * 0.42)
     for i = 1, n_nodes do
         q_i, q_x, q_y, q_z = i, b_px[i], b_py[i], b_pz[i]
-        q_sx, q_sy, q_sz, q_alx, q_aly, q_alz, q_cx, q_cy, q_cz, q_nb = 0,0,0, 0,0,0, 0,0,0, 0
+        q_sx, q_sy, q_sz, q_alx, q_aly, q_alz, q_cx, q_cy, q_cz, q_nb, q_cnb = 0,0,0, 0,0,0, 0,0,0, 0,0
         grid:query_radius(q_x, q_y, rad, boid_cb, q_z)
-        local fx, fy, fz = 0, 0, 0
+        local fx, fy, fz = q_sx * sep_gain, q_sy * sep_gain, q_sz * sep_gain
         if q_nb > 0 then
             local inv_n = 1.0 / q_nb
-            fx = q_sx*sep_v*80 + (q_alx*inv_n - b_vx[i])*ali_v*1.5 + (q_cx*inv_n - q_x)*coh_v*0.9
-            fy = q_sy*sep_v*80 + (q_aly*inv_n - b_vy[i])*ali_v*1.5 + (q_cy*inv_n - q_y)*coh_v*0.9
-            fz = q_sz*sep_v*80 + (q_alz*inv_n - b_vz[i])*ali_v*1.5 + (q_cz*inv_n - q_z)*coh_v*0.9
+            fx = fx + (q_alx * inv_n - b_vx[i]) * ali_gain
+            fy = fy + (q_aly * inv_n - b_vy[i]) * ali_gain
+            fz = fz + (q_alz * inv_n - b_vz[i]) * ali_gain
         end
-        if q_x > hw then fx = fx - (q_x-hw)*4 elseif q_x < -hw then fx = fx - (q_x+hw)*4 end
-        if q_y > hh then fy = fy - (q_y-hh)*4 elseif q_y < -hh then fy = fy - (q_y+hh)*4 end
-        if q_z > hd then fz = fz - (q_z-hd)*4 elseif q_z < -hd then fz = fz - (q_z+hd)*4 end
+        if q_cnb > 0 and coh_gain > 1e-4 then
+            local inv_c = 1.0 / q_cnb
+            local cx_f = (q_cx * inv_c - q_x) * coh_gain
+            local cy_f = (q_cy * inv_c - q_y) * coh_gain
+            local cz_f = (q_cz * inv_c - q_z) * coh_gain
+            local cl = math_sqrt(cx_f*cx_f + cy_f*cy_f + cz_f*cz_f)
+            if cl > max_coh then
+                local sc = max_coh / cl
+                cx_f, cy_f, cz_f = cx_f * sc, cy_f * sc, cz_f * sc
+            end
+            fx, fy, fz = fx + cx_f, fy + cy_f, fz + cz_f
+        end
+        -- Gentle turbulent curl drift keeps the 3D plexus cloud airy and balanced
+        local tx, ty, tz = q_x * 0.0045, q_y * 0.0045, q_z * 0.0045
+        local phase = sim_t * 0.75 + sd * 0.013
+        local curl_x = math_sin(ty * 2.1 + phase) - math_cos(tz * 2.3 - phase * 0.8)
+        local curl_y = math_sin(tz * 2.1 + phase * 1.1) - math_cos(tx * 2.3 + phase * 0.7)
+        local curl_z = math_sin(tx * 1.9 - phase * 0.9) - math_cos(ty * 2.1 + phase * 0.6)
+        fx = fx + curl_x * drift_amp
+        fy = fy + curl_y * drift_amp
+        fz = fz + curl_z * drift_amp * 0.75
+
+        -- Soft elastic boundary steering inside volume
+        if q_x > margin_x then fx = fx - (q_x - margin_x) * 3.8 elseif q_x < -margin_x then fx = fx - (q_x + margin_x) * 3.8 end
+        if q_y > margin_y then fy = fy - (q_y - margin_y) * 3.8 elseif q_y < -margin_y then fy = fy - (q_y + margin_y) * 3.8 end
+        if q_z > margin_z then fz = fz - (q_z - margin_z) * 3.8 elseif q_z < -margin_z then fz = fz - (q_z + margin_z) * 3.8 end
         ax[i], ay[i], az[i] = fx, fy, fz
     end
     for i = 1, n_nodes do
-        local nvx, nvy, nvz = b_vx[i]+ax[i]*dt, b_vy[i]+ay[i]*dt, b_vz[i]+az[i]*dt
+        local nvx, nvy, nvz = b_vx[i] + ax[i] * dt, b_vy[i] + ay[i] * dt, b_vz[i] + az[i] * dt
         local sp = math_sqrt(nvx*nvx + nvy*nvy + nvz*nvz)
-        if sp > max_sp then local s = max_sp/sp; nvx,nvy,nvz = nvx*s,nvy*s,nvz*s
-        elseif sp < min_sp and sp > 1e-5 then local s = min_sp/sp; nvx,nvy,nvz = nvx*s,nvy*s,nvz*s end
+        if sp > max_sp then local s = max_sp / sp; nvx, nvy, nvz = nvx*s, nvy*s, nvz*s
+        elseif sp < min_sp and sp > 1e-5 then local s = min_sp / sp; nvx, nvy, nvz = nvx*s, nvy*s, nvz*s end
+        local npx, npy, npz = b_px[i] + nvx * dt, b_py[i] + nvy * dt, b_pz[i] + nvz * dt
+        if npx > hw then npx = hw; nvx = -math.abs(nvx) * 0.85 elseif npx < -hw then npx = -hw; nvx = math.abs(nvx) * 0.85 end
+        if npy > hh then npy = hh; nvy = -math.abs(nvy) * 0.85 elseif npy < -hh then npy = -hh; nvy = math.abs(nvy) * 0.85 end
+        if npz > hd then npz = hd; nvz = -math.abs(nvz) * 0.85 elseif npz < -hd then npz = -hd; nvz = math.abs(nvz) * 0.85 end
         b_vx[i], b_vy[i], b_vz[i] = nvx, nvy, nvz
-        b_px[i], b_py[i], b_pz[i] = b_px[i]+nvx*dt, b_py[i]+nvy*dt, b_pz[i]+nvz*dt
+        b_px[i], b_py[i], b_pz[i] = npx, npy, npz
+    end
+    -- Hard minimum inter-particle spacing push-apart prevents any clumping collapse
+    grid:clear()
+    for i = 1, n_nodes do grid:insert(i, b_px[i], b_py[i], b_pz[i]) end
+    local ox, oy, oz = {}, {}, {}
+    for i = 1, n_nodes do
+        p_i, p_x, p_y, p_z = i, b_px[i], b_py[i], b_pz[i]
+        p_dx, p_dy, p_dz = 0.0, 0.0, 0.0
+        grid:query_radius(p_x, p_y, min_dist, push_apart_cb, p_z)
+        local pl = math_sqrt(p_dx*p_dx + p_dy*p_dy + p_dz*p_dz)
+        local max_push = min_dist * 0.35
+        if pl > max_push then
+            local sc = max_push / pl
+            p_dx, p_dy, p_dz = p_dx * sc, p_dy * sc, p_dz * sc
+        end
+        ox[i], oy[i], oz[i] = p_dx, p_dy, p_dz
+    end
+    for i = 1, n_nodes do
+        b_px[i] = math_max(-hw, math_min(hw, b_px[i] + ox[i]))
+        b_py[i] = math_max(-hh, math_min(hh, b_py[i] + oy[i]))
+        b_pz[i] = math_max(-hd, math_min(hd, b_pz[i] + oz[i]))
     end
     st.frame = st.frame + 1
 end
@@ -1255,6 +1319,7 @@ if #verts >= 3 then obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.s
 finish_graph()
 
 @流体と波紋
+--hidemenu
 --information:Aul2Box 流体と波紋 (2D MacCormack流体煙霧/干渉波紋/虹彩シャボン玉/3D雪・雨/集中線)
 --label:Aul2Box\物理生成
 --require:2003500
@@ -1393,7 +1458,7 @@ finish_graph()
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:fx_kind==0
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:fx_kind==0
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
@@ -1878,6 +1943,7 @@ obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
 
 @連続体MPM
+--hidemenu
 --information:Aul2Box 連続体MPM (2D MLS-MPM液体・ゼリー・雪・砂＋統一XPBD剛体・布・軟体・破砕)
 --label:Aul2Box\物理生成
 --require:2003500

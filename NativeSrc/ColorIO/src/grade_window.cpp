@@ -10,12 +10,16 @@ namespace {
 
 constexpr float kPi = 3.14159265358979323846f;
 
+constexpr const wchar_t* kNativeGradeFilterName = L"ColorIO Curves & Wheels";
+constexpr const wchar_t* kNativeGradeDataItem   = L"ColorIOGradeData";
+
 constexpr COLORREF kColBg        = RGB(16, 19, 26);
 constexpr COLORREF kColTopBar    = RGB(20, 24, 34);
 constexpr COLORREF kColCard      = RGB(24, 29, 40);
 constexpr COLORREF kColPlotBg    = RGB(10, 12, 17);
 constexpr COLORREF kColBtnBg     = RGB(32, 39, 54);
 constexpr COLORREF kColBtnActive = RGB(36, 94, 130);
+constexpr COLORREF kColBtnBound  = RGB(28, 76, 62);
 constexpr COLORREF kColBorder    = RGB(48, 58, 76);
 constexpr COLORREF kColGrid      = RGB(34, 42, 58);
 constexpr COLORREF kColDiag      = RGB(64, 76, 98);
@@ -24,6 +28,8 @@ constexpr COLORREF kColMuted     = RGB(144, 158, 178);
 constexpr COLORREF kColCyan      = RGB(56, 189, 248);
 constexpr COLORREF kColGreen     = RGB(52, 211, 153);
 constexpr COLORREF kColAmber     = RGB(245, 158, 11);
+constexpr COLORREF kColCloseHoverBg     = RGB(178, 44, 58);
+constexpr COLORREF kColCloseHoverBorder = RGB(238, 92, 106);
 
 constexpr COLORREF kChColors[4] = {
     RGB(238, 242, 250), // Master
@@ -39,8 +45,17 @@ constexpr COLORREF kChGhostColors[4] = {
     RGB( 46, 72, 118),
 };
 
+bool rect_valid(const RECT& rc) noexcept {
+    return rc.right > rc.left && rc.bottom > rc.top;
+}
+
+bool rects_overlap(const RECT& a, const RECT& b) noexcept {
+    if (!rect_valid(a) || !rect_valid(b)) return false;
+    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
 void fill_rect_solid(HDC dc, const RECT& rc, COLORREF col) noexcept {
-    if (rc.right <= rc.left || rc.bottom <= rc.top) return;
+    if (!rect_valid(rc)) return;
     HBRUSH br = CreateSolidBrush(col);
     if (br) {
         FillRect(dc, &rc, br);
@@ -49,7 +64,7 @@ void fill_rect_solid(HDC dc, const RECT& rc, COLORREF col) noexcept {
 }
 
 void draw_frame(HDC dc, const RECT& rc, COLORREF col) noexcept {
-    if (rc.right <= rc.left || rc.bottom <= rc.top) return;
+    if (!rect_valid(rc)) return;
     HPEN pen = CreatePen(PS_SOLID, 1, col);
     HGDIOBJ op = SelectObject(dc, pen);
     HGDIOBJ ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
@@ -69,6 +84,7 @@ void draw_line(HDC dc, int x0, int y0, int x1, int y1, COLORREF col, int style =
 }
 
 void draw_pill(HDC dc, const RECT& rc, const wchar_t* text, bool active, COLORREF accent, HFONT font) noexcept {
+    if (!rect_valid(rc)) return;
     fill_rect_solid(dc, rc, active ? kColBtnActive : kColBtnBg);
     draw_frame(dc, rc, active ? accent : kColBorder);
     HGDIOBJ of = SelectObject(dc, font);
@@ -79,7 +95,7 @@ void draw_pill(HDC dc, const RECT& rc, const wchar_t* text, bool active, COLORRE
 }
 
 bool pt_in_rect(int x, int y, const RECT& rc) noexcept {
-    return x >= rc.left && x < rc.right && y >= rc.top && y < rc.bottom;
+    return rect_valid(rc) && x >= rc.left && x < rc.right && y >= rc.top && y < rc.bottom;
 }
 
 uint32_t pack_bgra(uint8_t r, uint8_t g, uint8_t b) noexcept {
@@ -92,6 +108,170 @@ uint8_t to_u8(float v) noexcept {
 
 int sc_px(int px, float dpi) noexcept {
     return static_cast<int>(std::lround(static_cast<double>(px) * dpi));
+}
+
+// Helper: safely find a live EFFECT_HANDLE matching BoundObjectTarget inside an EDIT_SECTION
+struct BoundCommitCtx {
+    BoundObjectTarget target;
+    PackedObjectGrade packed;
+    uint64_t          content_hash = 0ULL;
+    bool              found        = false;
+    bool              written      = false;
+    int               new_layer    = -1;
+    int               new_frame    = -1;
+};
+
+EFFECT_HANDLE match_effect_on_object(EDIT_SECTION* edit, OBJECT_HANDLE obj, const BoundObjectTarget& tgt) noexcept {
+    if (!edit || !obj) return nullptr;
+    if (tgt.object_id != 0 && edit->get_object_id) {
+        if (edit->get_object_id(obj) != tgt.object_id) return nullptr;
+    }
+
+    auto check_eff = [&](EFFECT_HANDLE eff) -> bool {
+        if (!eff) return false;
+        if (tgt.effect_id != 0 && edit->get_effect_id) {
+            if (edit->get_effect_id(eff) == tgt.effect_id) return true;
+        }
+        if (edit->get_effect_data_value && tgt.instance_uid != 0ULL) {
+            PackedObjectGrade probe{};
+            const int got = edit->get_effect_data_value(eff, kNativeGradeDataItem, &probe, static_cast<int>(sizeof(probe)));
+            if (got == static_cast<int>(sizeof(probe)) &&
+                probe.magic == kPackedGradeMagic &&
+                probe.instance_uid == tgt.instance_uid) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    if (edit->find_effect && !tgt.effect_name.empty()) {
+        EFFECT_HANDLE e = edit->find_effect(obj, tgt.effect_name.c_str());
+        if (check_eff(e)) return e;
+    }
+    if (edit->get_effect_list) {
+        const int n = edit->get_effect_list(obj, nullptr, 0);
+        if (n > 0 && n <= 128) {
+            std::vector<EFFECT_HANDLE> list(static_cast<size_t>(n), nullptr);
+            const int got = edit->get_effect_list(obj, list.data(), n);
+            for (int i = 0; i < got; ++i) {
+                if (check_eff(list[static_cast<size_t>(i)])) return list[static_cast<size_t>(i)];
+            }
+        }
+    } else if (edit->get_effect_handle) {
+        for (int i = 0; i < 64; ++i) {
+            EFFECT_HANDLE e = edit->get_effect_handle(obj, i);
+            if (!e) break;
+            if (check_eff(e)) return e;
+        }
+    }
+    return nullptr;
+}
+
+void edit_commit_bound_grade_cb(void* param, EDIT_SECTION* edit) {
+    try {
+        auto* ctx = static_cast<BoundCommitCtx*>(param);
+        if (!ctx || !edit || !edit->set_effect_data_value) return;
+
+        OBJECT_HANDLE matched_obj = nullptr;
+        EFFECT_HANDLE matched_eff = nullptr;
+
+        auto try_obj = [&](OBJECT_HANDLE cand) {
+            if (matched_eff || !cand) return;
+            EFFECT_HANDLE e = match_effect_on_object(edit, cand, ctx->target);
+            if (e) {
+                matched_obj = cand;
+                matched_eff = e;
+            }
+        };
+
+        if (edit->get_focus_object) {
+            try_obj(edit->get_focus_object());
+        }
+        if (!matched_eff && edit->get_selected_object_num && edit->get_selected_object) {
+            const int n = (std::min)(edit->get_selected_object_num(), 32);
+            for (int i = 0; i < n && !matched_eff; ++i) {
+                try_obj(edit->get_selected_object(i));
+            }
+        }
+        if (!matched_eff && edit->find_object && ctx->target.hint_layer >= 0 && ctx->target.hint_frame >= 0) {
+            try_obj(edit->find_object(ctx->target.hint_layer, ctx->target.hint_frame));
+        }
+        if (!matched_eff && edit->find_object && edit->info) {
+            const int max_l = (std::min)(edit->info->layer_max + 1, 64);
+            const int cur_f = edit->info->frame;
+            for (int l = 0; l < max_l && !matched_eff; ++l) {
+                try_obj(edit->find_object(l, cur_f));
+            }
+        }
+
+        if (matched_eff) {
+            ctx->found = true;
+            ctx->written = edit->set_effect_data_value(
+                matched_eff, kNativeGradeDataItem, &ctx->packed, static_cast<int>(sizeof(ctx->packed)));
+            if (matched_obj && edit->get_object_layer_frame) {
+                const OBJECT_LAYER_FRAME lf = edit->get_object_layer_frame(matched_obj);
+                ctx->new_layer = lf.layer;
+                ctx->new_frame = lf.start;
+            }
+        }
+    } catch (...) {
+    }
+}
+
+struct FocusFollowCtx {
+    bool              found = false;
+    BoundObjectTarget target;
+    PackedObjectGrade packed;
+};
+
+void read_focused_object_grade_cb(void* param, EDIT_SECTION* edit) {
+    try {
+        auto* ctx = static_cast<FocusFollowCtx*>(param);
+        if (!ctx || !edit || !edit->get_focus_object || !edit->get_effect_data_value) return;
+
+        OBJECT_HANDLE obj = edit->get_focus_object();
+        if (!obj) return;
+
+        EFFECT_HANDLE eff = nullptr;
+        if (edit->find_effect) {
+            eff = edit->find_effect(obj, kNativeGradeFilterName);
+        }
+        if (!eff) return;
+
+        // Only auto-follow if the focused filter is in Per-Object mode (mode == 0)
+        if (edit->get_effect_item_value) {
+            LPCSTR mode_s = edit->get_effect_item_value(eff, L"Mode");
+            if (mode_s && mode_s[0] != '\0' && std::strcmp(mode_s, "0") != 0 &&
+                std::strcmp(mode_s, "Per-Object Grade") != 0) {
+                return;
+            }
+        }
+
+        PackedObjectGrade packed{};
+        const int got = edit->get_effect_data_value(eff, kNativeGradeDataItem, &packed, static_cast<int>(sizeof(packed)));
+        if (got != static_cast<int>(sizeof(packed)) || packed.magic != kPackedGradeMagic) {
+            return;
+        }
+
+        ctx->found              = true;
+        ctx->packed             = packed;
+        ctx->target.active      = true;
+        ctx->target.effect_id   = edit->get_effect_id ? edit->get_effect_id(eff) : 0;
+        ctx->target.object_id   = edit->get_object_id ? edit->get_object_id(obj) : 0;
+        ctx->target.instance_uid = packed.instance_uid;
+        ctx->target.runtime_key = make_object_grade_key(ctx->target.effect_id, packed.instance_uid);
+        ctx->target.effect_name = kNativeGradeFilterName;
+        if (edit->get_object_layer_frame) {
+            const OBJECT_LAYER_FRAME lf = edit->get_object_layer_frame(obj);
+            ctx->target.hint_layer = lf.layer;
+            ctx->target.hint_frame = lf.start;
+        }
+        if (edit->get_object_name) {
+            LPCWSTR oname = edit->get_object_name(obj);
+            if (oname && oname[0] != L'\0') ctx->target.display_label = oname;
+        }
+    } catch (...) {
+    }
 }
 
 } // namespace
@@ -137,7 +317,7 @@ void GradeDockWindow::ensure_fonts(float dpi_scale) {
                            CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, face);
     };
 
-    HFONT new_title = mk(13, FW_SEMIBOLD, L"Segoe UI");
+    HFONT new_title = mk(12, FW_SEMIBOLD, L"Segoe UI");
     HFONT new_ui    = mk(11, FW_NORMAL,   L"Segoe UI");
     HFONT new_mono  = mk(10, FW_NORMAL,   L"Consolas");
 
@@ -181,7 +361,7 @@ bool GradeDockWindow::create_and_register(HOST_APP_TABLE* host) {
         kWindowClass,
         kWindowTitle,
         WS_POPUP | WS_CLIPCHILDREN,
-        CW_USEDEFAULT, CW_USEDEFAULT, 640, 420,
+        CW_USEDEFAULT, CW_USEDEFAULT, 320, 360,
         nullptr,
         nullptr,
         m_hinst,
@@ -225,12 +405,17 @@ void GradeDockWindow::shutdown() {
 }
 
 void GradeDockWindow::set_view_mode(int mode) noexcept {
-    m_view_mode.store(clamp_i(mode, kViewCurves, kViewBoth), std::memory_order_relaxed);
+    const int clamped = clamp_i(mode, kViewCurves, kViewTone);
+    m_view_mode.store(clamped, std::memory_order_relaxed);
+    if (clamped == kViewCurves || clamped == kViewWheels) {
+        m_last_single_tab = clamped;
+    }
     request_repaint();
 }
 
 void GradeDockWindow::set_active_slot(int slot_idx) noexcept {
     if (g_grade_store) {
+        g_grade_store->unbind_object();
         g_grade_store->set_active_ui_slot(slot_idx);
     }
     request_repaint();
@@ -240,143 +425,672 @@ int GradeDockWindow::active_slot() const noexcept {
     return g_grade_store ? g_grade_store->active_ui_slot() : 0;
 }
 
+void GradeDockWindow::set_status_message(const wchar_t* msg, uint64_t duration_ms) {
+    if (msg && msg[0] != L'\0') {
+        m_status_msg = msg;
+        m_status_expire_ms = GetTickCount64() + duration_ms;
+    } else {
+        m_status_msg.clear();
+        m_status_expire_ms = 0;
+    }
+    request_repaint();
+}
+
+void GradeDockWindow::do_present_on_ui_thread() noexcept {
+    HWND hwnd = m_hwnd;
+    if (!hwnd || !IsWindow(hwnd)) return;
+
+    HWND host_main = (g_edit_handle && g_edit_handle->get_host_app_window)
+                   ? g_edit_handle->get_host_app_window() : nullptr;
+
+    // Unhide any intermediate dock host container (never touch top-level host_main visibility)
+    HWND cur = GetParent(hwnd);
+    for (int depth = 0; cur && cur != host_main && depth < 6; ++depth) {
+        if (!IsWindowVisible(cur)) {
+            ShowWindow(cur, SW_SHOW);
+        }
+        cur = GetParent(cur);
+    }
+
+    HWND root = GetAncestor(hwnd, GA_ROOT);
+    if (root && root != host_main) {
+        if (IsIconic(root)) {
+            ShowWindow(root, SW_RESTORE);
+        } else if (!IsWindowVisible(root)) {
+            ShowWindow(root, SW_SHOW);
+        }
+        SetWindowPos(root, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    }
+
+    ShowWindow(hwnd, SW_SHOW);
+    BringWindowToTop(hwnd);
+    SetFocus(hwnd);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+void GradeDockWindow::present_and_focus() noexcept {
+    HWND hwnd = m_hwnd;
+    if (!hwnd || !IsWindow(hwnd)) return;
+    if (GetWindowThreadProcessId(hwnd, nullptr) == GetCurrentThreadId()) {
+        do_present_on_ui_thread();
+    } else {
+        PostMessageW(hwnd, kMsgPresentPanel, 0, 0);
+    }
+}
+
+void GradeDockWindow::do_hide_on_ui_thread() noexcept {
+    HWND hwnd = m_hwnd;
+    if (!hwnd || !IsWindow(hwnd)) return;
+
+    if (m_drag_target != DragTarget::None) {
+        m_drag_target = DragTarget::None;
+        m_drag_pt_idx = -1;
+        if (GetCapture() == hwnd) {
+            ReleaseCapture();
+        }
+    }
+    m_hover_close     = false;
+    m_mouse_tracking  = false;
+    m_cursor_in_curve = false;
+    m_hover_pt_idx    = -1;
+
+    HWND host_main = (g_edit_handle && g_edit_handle->get_host_app_window)
+                   ? g_edit_handle->get_host_app_window() : nullptr;
+
+    ShowWindow(hwnd, SW_HIDE);
+
+    // If hosted inside a dedicated single-client floating wrapper (NEVER AviUtl2's main window),
+    // hide that floating wrapper too so no empty floating frame lingers behind.
+    HWND root = GetAncestor(hwnd, GA_ROOT);
+    if (root && root != host_main && root != hwnd) {
+        HWND prev = hwnd;
+        HWND cur  = GetParent(hwnd);
+        for (int depth = 0; cur && cur != host_main && depth < 6; ++depth) {
+            bool has_other_visible_child = false;
+            for (HWND ch = GetWindow(cur, GW_CHILD); ch != nullptr; ch = GetWindow(ch, GW_HWNDNEXT)) {
+                if (ch != prev && IsWindowVisible(ch)) {
+                    has_other_visible_child = true;
+                    break;
+                }
+            }
+            if (has_other_visible_child) break;
+            ShowWindow(cur, SW_HIDE);
+            if (cur == root) break;
+            prev = cur;
+            cur  = GetParent(cur);
+        }
+    }
+
+    if (host_main && IsWindow(host_main)) {
+        SetFocus(host_main);
+    }
+}
+
+void GradeDockWindow::hide_panel() noexcept {
+    HWND hwnd = m_hwnd;
+    if (!hwnd || !IsWindow(hwnd)) return;
+    if (GetWindowThreadProcessId(hwnd, nullptr) == GetCurrentThreadId()) {
+        do_hide_on_ui_thread();
+    } else {
+        PostMessageW(hwnd, kMsgHidePanel, 0, 0);
+    }
+}
+
+bool GradeDockWindow::is_panel_visible() const noexcept {
+    HWND hwnd = m_hwnd;
+    if (!hwnd || !IsWindow(hwnd)) return false;
+    if (!IsWindowVisible(hwnd)) return false;
+    HWND host_main = (g_edit_handle && g_edit_handle->get_host_app_window)
+                   ? g_edit_handle->get_host_app_window() : nullptr;
+    HWND root = GetAncestor(hwnd, GA_ROOT);
+    if (root && root != host_main && (!IsWindowVisible(root) || IsIconic(root))) {
+        return false;
+    }
+    return true;
+}
+
+bool GradeDockWindow::toggle_panel() noexcept {
+    if (is_panel_visible()) {
+        hide_panel();
+        return false;
+    }
+    present_and_focus();
+    return true;
+}
+
+void GradeDockWindow::notify_host_focus_changed() noexcept {
+    HWND hwnd = m_hwnd;
+    if (hwnd && IsWindow(hwnd) && g_grade_store && g_grade_store->is_object_bound()) {
+        PostMessageW(hwnd, kMsgFocusChanged, 0, 0);
+    }
+}
+
+void GradeDockWindow::try_follow_focused_object() {
+    if (!g_grade_store || !g_grade_store->is_object_bound()) return;
+    if (!g_edit_handle || !g_edit_handle->call_read_section_param) return;
+
+    FocusFollowCtx ctx{};
+    if (g_edit_handle->call_read_section_param(&ctx, &read_focused_object_grade_cb) && ctx.found) {
+        const BoundObjectTarget cur = g_grade_store->bound_object();
+        if (cur.runtime_key != ctx.target.runtime_key) {
+            g_grade_store->bind_object(ctx.target, ctx.packed);
+            request_repaint();
+        }
+    }
+}
+
 void GradeDockWindow::request_repaint() noexcept {
     if (m_hwnd && IsWindow(m_hwnd)) {
         InvalidateRect(m_hwnd, nullptr, FALSE);
     }
 }
 
+void GradeDockWindow::sync_bound_object_to_host(bool immediate) {
+    if (!g_grade_store || !g_grade_store->is_object_bound()) return;
+    if (!g_edit_handle || !g_edit_handle->call_edit_section_param) return;
+
+    const uint64_t now_ms = GetTickCount64();
+    if (!immediate && now_ms >= m_last_host_sync_ms && (now_ms - m_last_host_sync_ms) < 33ULL) {
+        return;
+    }
+
+    BoundCommitCtx ctx{};
+    if (!g_grade_store->get_bound_commit_payload(ctx.target, ctx.packed, ctx.content_hash)) {
+        return;
+    }
+
+    m_last_host_sync_ms = now_ms;
+    const bool section_ok = g_edit_handle->call_edit_section_param(&ctx, &edit_commit_bound_grade_cb);
+    if (!section_ok) {
+        // Host busy (playing/exporting/dragging) -> keep has_pending_ui_edit=true for render fallback
+        return;
+    }
+
+    if (ctx.found && ctx.written) {
+        g_grade_store->mark_bound_committed(
+            ctx.target.runtime_key, ctx.packed.revision, ctx.content_hash, ctx.new_layer, ctx.new_frame);
+    } else if (!ctx.found) {
+        // Bound object or filter was deleted -> unbind safely so we never reference stale targets
+        g_grade_store->unbind_object();
+        set_status_message(tr(L"Object detached -> Slot"), 2500ULL);
+    }
+}
+
 void GradeDockWindow::notify_grade_changed(bool commit_disk) {
-    // Official AviUtl2 SDK note: EDIT_HANDLE does not expose a direct preview-invalidation
-    // callback without creating an edit transaction. Live sync occurs via GradeStateStore's
-    // atomic per-slot version polled by Lua every rendered frame (zero hooks, zero private msgs).
-    if (commit_disk && g_grade_store) {
+    if (g_grade_store && g_grade_store->is_object_bound()) {
+        sync_bound_object_to_host(commit_disk);
+    } else if (commit_disk && g_grade_store) {
         g_grade_store->save_if_dirty();
     }
     request_repaint();
 }
 
-GradeDockWindow::Layout GradeDockWindow::compute_layout(int client_w, int client_h, float dpi) const noexcept {
+GradeDockWindow::Layout GradeDockWindow::compute_layout_for(
+    int client_w, int client_h, float dpi, int requested_mode) const noexcept {
     Layout l{};
-    const int pad   = sc_px(8, dpi);
-    const int gap   = sc_px(6, dpi);
-    const int bar_h = sc_px(32, dpi);
-    const int ftr_h = sc_px(18, dpi);
+    client_w = (std::max)(client_w, 120);
+    client_h = (std::max)(client_h, 80);
+    dpi      = std::clamp(dpi, 0.5f, 4.0f);
 
-    l.top_bar = { 0, 0, client_w, bar_h + pad };
+    const float lw = static_cast<float>(client_w) / dpi;
+    const float lh = static_cast<float>(client_h) / dpi;
 
-    const int by0 = sc_px(6, dpi);
-    const int by1 = by0 + sc_px(24, dpi);
-    const int arrow_w = sc_px(22, dpi);
-    const int slot_w  = sc_px(62, dpi);
-    int x = pad;
+    const bool compact_h = (lh < 180.0f);
+    const bool narrow_w  = (lw < 350.0f);
 
-    l.btn_slot_prev = { x, by0, x + arrow_w, by1 }; x += arrow_w + 2;
-    l.rc_slot_label = { x, by0, x + slot_w,  by1 }; x += slot_w + 2;
-    l.btn_slot_next = { x, by0, x + arrow_w, by1 }; x += arrow_w + sc_px(10, dpi);
+    l.can_dual          = (lw >= 640.0f && lh >= 260.0f);
+    l.short_wide        = (!l.can_dual && lw >= 440.0f && lh < 260.0f);
+    l.need_tone_tab     = (!l.can_dual && !l.short_wide && lh < 235.0f);
+    l.single_wheel_mode = (!l.can_dual && !l.short_wide && lw < 240.0f);
+    l.show_footer       = (lh >= 180.0f);
 
-    const int exp_w = sc_px(86, dpi);
-    const int rst_w = sc_px(54, dpi);
-    l.btn_export = { client_w - pad - exp_w, by0, client_w - pad, by1 };
-    l.btn_reset  = { l.btn_export.left - gap - rst_w, by0, l.btn_export.left - gap, by1 };
-
-    const int mode_avail = (std::max)(static_cast<int>(l.btn_reset.left) - x - sc_px(8, dpi), sc_px(90, dpi));
-    const int mw = (std::min)(sc_px(68, dpi), (mode_avail - 4) / 3);
-    for (int i = 0; i < 3; ++i) {
-        l.btn_mode[i] = { x + i * (mw + 2), by0, x + i * (mw + 2) + mw, by1 };
+    int eff = clamp_i(requested_mode, kViewCurves, kViewTone);
+    if (eff == kViewBoth && !l.can_dual) {
+        eff = (m_last_single_tab == kViewWheels) ? kViewWheels : kViewCurves;
     }
+    if (eff == kViewTone && !l.need_tone_tab) {
+        eff = kViewWheels;
+    }
+    l.effective_mode = eff;
 
-    RECT area{ pad, l.top_bar.bottom + sc_px(4, dpi), client_w - pad, client_h - ftr_h - sc_px(4, dpi) };
-    l.footer = { pad, client_h - ftr_h - sc_px(2, dpi), client_w - pad, client_h - sc_px(2, dpi) };
+    const int pad       = sc_px(compact_h ? 4 : 6, dpi);
+    const int gap       = sc_px(compact_h ? 4 : 6, dpi);
+    const int top_bar_h = sc_px(compact_h ? 26 : 30, dpi);
+    const int ftr_h     = l.show_footer ? sc_px(18, dpi) : 0;
 
-    const int vm = m_view_mode.load(std::memory_order_relaxed);
-    l.show_curves = (vm == kViewCurves || vm == kViewBoth);
-    l.show_wheels = (vm == kViewWheels || vm == kViewBoth);
+    // 1. Top bar (strictly non-overlapping left -> middle tabs -> right)
+    l.top_bar = { 0, 0, client_w, top_bar_h };
+    const int by0 = sc_px(compact_h ? 3 : 4, dpi);
+    const int by1 = (std::max)(by0 + sc_px(16, dpi), top_bar_h - sc_px(compact_h ? 3 : 4, dpi));
 
-    if (l.show_curves && l.show_wheels) {
-        const int aw = area.right - area.left;
-        const int ah = area.bottom - area.top;
-        if (aw >= sc_px(500, dpi) || aw >= ah + sc_px(40, dpi)) {
-            const int c_w = static_cast<int>(aw * 0.44f);
-            l.curves_card = { area.left, area.top, area.left + c_w - gap / 2, area.bottom };
-            l.wheels_card = { l.curves_card.right + gap, area.top, area.right, area.bottom };
-        } else {
-            const int c_h = static_cast<int>(ah * 0.48f);
-            l.curves_card = { area.left, area.top, area.right, area.top + c_h - gap / 2 };
-            l.wheels_card = { area.left, l.curves_card.bottom + gap, area.right, area.bottom };
-        }
-    } else if (l.show_curves) {
-        l.curves_card = area;
+    const int arrow_w = sc_px(narrow_w ? 16 : 20, dpi);
+    const int slot_w  = sc_px(narrow_w ? 48 : (lw >= 500.0f ? 78 : 60), dpi);
+    int lx = pad;
+    l.btn_slot_prev = { lx, by0, lx + arrow_w, by1 }; lx += arrow_w + 2;
+    l.rc_slot_label = { lx, by0, lx + slot_w,  by1 }; lx += slot_w  + 2;
+    l.btn_slot_next = { lx, by0, lx + arrow_w, by1 }; lx += arrow_w + sc_px(narrow_w ? 4 : 8, dpi);
+
+    int rx = client_w - pad;
+    const int close_w   = sc_px(narrow_w ? 18 : 22, dpi);
+    const int close_gap = sc_px(narrow_w ? 3 : 6, dpi);
+    l.btn_close = { rx - close_w, by0, rx, by1 };
+    rx = l.btn_close.left - close_gap;
+
+    const bool export_in_topbar = (lw >= 420.0f);
+    if (export_in_topbar) {
+        const int exp_w = sc_px(lw >= 540.0f ? 76 : 48, dpi);
+        l.btn_export = { rx - exp_w, by0, rx, by1 };
+        rx = l.btn_export.left - gap;
+    }
+    const int rst_w = sc_px(narrow_w ? 34 : 46, dpi);
+    l.btn_reset = { rx - rst_w, by0, rx, by1 };
+    rx = l.btn_reset.left - sc_px(narrow_w ? 4 : 8, dpi);
+
+    l.tab_modes[0] = kViewCurves;
+    l.tab_modes[1] = kViewWheels;
+    if (l.can_dual) {
+        l.tab_count    = 3;
+        l.tab_modes[2] = kViewBoth;
+    } else if (l.need_tone_tab) {
+        l.tab_count    = 3;
+        l.tab_modes[2] = kViewTone;
     } else {
-        l.wheels_card = area;
+        l.tab_count = 2;
     }
 
-    // Curves card internals
-    if (l.show_curves && l.curves_card.right > l.curves_card.left + 20) {
-        const int cp = sc_px(8, dpi);
-        const int ch_y0 = l.curves_card.top + cp;
-        const int ch_y1 = ch_y0 + sc_px(22, dpi);
-        const int pill_w = sc_px(46, dpi);
-        const int small_w = sc_px(28, dpi);
-        int cx = l.curves_card.left + cp;
-        l.btn_ch[0] = { cx, ch_y0, cx + pill_w, ch_y1 }; cx += pill_w + 3;
-        for (int i = 1; i < 4; ++i) {
-            l.btn_ch[i] = { cx, ch_y0, cx + small_w, ch_y1 };
-            cx += small_w + 3;
+    const int tab_gap   = 2;
+    const int tab_avail = rx - lx;
+    if (tab_avail >= l.tab_count * sc_px(20, dpi)) {
+        const int max_tw = sc_px(64, dpi);
+        const int tw = (std::min)(max_tw, (tab_avail - (l.tab_count - 1) * tab_gap) / l.tab_count);
+        for (int i = 0; i < l.tab_count; ++i) {
+            const int tx0 = lx + i * (tw + tab_gap);
+            l.btn_tab[i] = { tx0, by0, tx0 + tw, by1 };
         }
-        const int rch_w = sc_px(58, dpi);
-        l.btn_reset_ch = { l.curves_card.right - cp - rch_w, ch_y0, l.curves_card.right - cp, ch_y1 };
-
-        const int ro_y0 = ch_y1 + sc_px(4, dpi);
-        const int ro_y1 = ro_y0 + sc_px(16, dpi);
-        l.rc_curve_readout = { l.curves_card.left + cp, ro_y0, l.curves_card.right - cp, ro_y1 };
-
-        const int avail_w = (l.curves_card.right - l.curves_card.left) - cp * 2;
-        const int avail_h = (l.curves_card.bottom - ro_y1) - cp * 2;
-        const int side = (std::max)(24, (std::min)(avail_w, avail_h));
-        const int ox = l.curves_card.left + cp + (avail_w - side) / 2;
-        const int oy = ro_y1 + sc_px(4, dpi) + (avail_h - side) / 2;
-        l.curve_plot = { ox, oy, ox + side, oy + side };
     }
 
-    // Wheels card internals
-    if (l.show_wheels && l.wheels_card.right > l.wheels_card.left + 20) {
-        const int wp = sc_px(8, dpi);
-        const int slider_h = sc_px(20, dpi);
-        const int sliders_total_h = slider_h * 4 + sc_px(12, dpi);
-        const int wheel_hdr_h = sc_px(18, dpi);
-        const int luma_bar_h  = sc_px(14, dpi);
-        const int luma_gap    = sc_px(6, dpi);
+    // Footer + optional compact Export button in narrow mode
+    const int body_bot = client_h - ftr_h - pad;
+    if (l.show_footer) {
+        const int fy0 = client_h - ftr_h - sc_px(2, dpi);
+        const int fy1 = client_h - sc_px(2, dpi);
+        if (!export_in_topbar && lw >= 210.0f) {
+            const int exp_w = sc_px(56, dpi);
+            l.btn_export = { client_w - pad - exp_w, fy0, client_w - pad, fy1 };
+            l.footer     = { pad, fy0, l.btn_export.left - sc_px(6, dpi), fy1 };
+        } else {
+            l.footer = { pad, fy0, client_w - pad, fy1 };
+        }
+    }
 
-        const int wheels_top = l.wheels_card.top + wp + wheel_hdr_h;
-        const int wheels_bot = l.wheels_card.bottom - wp - sliders_total_h - luma_bar_h - luma_gap - sc_px(6, dpi);
-        const int avail_w = (l.wheels_card.right - l.wheels_card.left) - wp * 2;
-        const int avail_h = (std::max)(wheels_bot - wheels_top, sc_px(48, dpi));
-        const int col_w = (avail_w - gap * 2) / 3;
-        const int dia = (std::max)(32, (std::min)(col_w - sc_px(6, dpi), avail_h));
+    const RECT area{ pad, top_bar_h + pad, client_w - pad, body_bot };
+    const int aw = area.right - area.left;
+    const int ah = area.bottom - area.top;
+    if (aw < 40 || ah < 40) return l;
+
+    auto layout_sliders_in_rect = [&](const RECT& box, int count, int row_pad) {
+        if (count <= 0 || !rect_valid(box)) return;
+        const int bx0 = box.left + row_pad;
+        const int bx1 = box.right - row_pad;
+        const int bw  = bx1 - bx0;
+        const int bh  = (box.bottom - box.top) - row_pad * 2;
+        if (bw < sc_px(60, dpi) || bh < count * sc_px(12, dpi)) return;
+
+        const int row_h = bh / count;
+        const int lbl_w = (std::min)(sc_px(64, dpi), bw * 32 / 100);
+        const int val_w = (std::min)(sc_px(38, dpi), bw * 22 / 100);
+
+        for (int i = 0; i < count; ++i) {
+            const int y0 = box.top + row_pad + i * row_h;
+            const int y1 = (i + 1 == count) ? (box.bottom - row_pad) : (y0 + row_h - sc_px(1, dpi));
+            l.slider_row[i] = { bx0, y0, bx1, y1 };
+            const int ty_pad = (std::min)(sc_px(3, dpi), (std::max)(1, (y1 - y0 - sc_px(6, dpi)) / 2));
+            l.slider_rc[i]  = { bx0 + lbl_w, y0 + ty_pad, bx1 - val_w, y1 - ty_pad };
+        }
+    };
+
+    auto layout_three_wheels_in_rect = [&](const RECT& box, int cp, int wheels_bot) {
+        const int hdr_h    = sc_px(compact_h ? 13 : 15, dpi);
+        const int luma_h   = sc_px(compact_h ? 10 : 12, dpi);
+        const int luma_gap = sc_px(compact_h ? 3 : 4, dpi);
+        const int hdr_gap  = sc_px(2, dpi);
+
+        const int avail_w = (box.right - box.left) - cp * 2;
+        const int w_gap   = sc_px(4, dpi);
+        const int col_w   = (avail_w - w_gap * 2) / 3;
+
+        const int w_top     = box.top + cp + hdr_h + hdr_gap;
+        const int w_avail_h = wheels_bot - w_top - luma_h - luma_gap;
+        if (col_w < sc_px(28, dpi) || w_avail_h < sc_px(28, dpi)) return;
+
+        const int dia = (std::min)(col_w - sc_px(4, dpi), w_avail_h);
+        const int extra_y = (std::max)(0, (w_avail_h - dia) / 2);
 
         for (int i = 0; i < 3; ++i) {
-            const int col_x = l.wheels_card.left + wp + i * (col_w + gap);
-            const int wx = col_x + (col_w - dia) / 2;
-            const int wy = wheels_top + (avail_h - dia) / 2;
-            l.wheel_rc[i] = { wx, wy, wx + dia, wy + dia };
-            const int ly = wy + dia + luma_gap;
-            l.wheel_luma_rc[i] = { col_x + sc_px(4, dpi), ly, col_x + col_w - sc_px(4, dpi), ly + luma_bar_h };
+            const int col_x = box.left + cp + i * (col_w + w_gap);
+            const int wy    = w_top + extra_y;
+            const int wx    = col_x + (col_w - dia) / 2;
+
+            l.wheel_hdr_rc[i]  = { col_x, wy - hdr_gap - hdr_h, col_x + col_w, wy - hdr_gap };
+            l.wheel_rc[i]      = { wx, wy, wx + dia, wy + dia };
+            const int ly       = wy + dia + luma_gap;
+            l.wheel_luma_rc[i] = { col_x + sc_px(2, dpi), ly, col_x + col_w - sc_px(2, dpi), ly + luma_h };
+        }
+    };
+
+    auto layout_single_wheel_in_rect = [&](const RECT& box, int cp, int wheels_bot) {
+        const int sel_h    = sc_px(20, dpi);
+        const int luma_h   = sc_px(12, dpi);
+        const int luma_gap = sc_px(4, dpi);
+
+        const int avail_w = (box.right - box.left) - cp * 2;
+        const int sw = (avail_w - 4) / 3;
+        const int sy0 = box.top + cp;
+        const int sy1 = sy0 + sel_h;
+        for (int i = 0; i < 3; ++i) {
+            l.btn_wheel_sel[i] = { box.left + cp + i * (sw + 2), sy0, box.left + cp + i * (sw + 2) + sw, sy1 };
         }
 
-        const int sy_base = l.wheels_card.bottom - wp - slider_h * 4;
-        const int lbl_w = sc_px(72, dpi);
-        const int val_w = sc_px(44, dpi);
-        for (int i = 0; i < 4; ++i) {
-            const int y0 = sy_base + i * slider_h;
-            const int y1 = y0 + slider_h - sc_px(2, dpi);
-            l.slider_row[i] = { l.wheels_card.left + wp, y0, l.wheels_card.right - wp, y1 };
-            l.slider_rc[i]  = { l.wheels_card.left + wp + lbl_w, y0 + sc_px(3, dpi),
-                                l.wheels_card.right - wp - val_w, y1 - sc_px(3, dpi) };
+        const int w_top     = sy1 + sc_px(6, dpi);
+        const int w_avail_h = wheels_bot - w_top - luma_h - luma_gap;
+        if (w_avail_h < sc_px(32, dpi)) return;
+
+        const int dia = (std::min)(avail_w - sc_px(8, dpi), w_avail_h);
+        const int wx  = box.left + cp + (avail_w - dia) / 2;
+        const int wy  = w_top + (w_avail_h - dia) / 2;
+        const int idx = clamp_i(m_active_wheel, 0, 2);
+
+        l.wheel_rc[idx]      = { wx, wy, wx + dia, wy + dia };
+        const int ly         = wy + dia + luma_gap;
+        l.wheel_luma_rc[idx] = { box.left + cp + sc_px(6, dpi), ly, box.right - cp - sc_px(6, dpi), ly + luma_h };
+    };
+
+    // 2. Body regimes
+    if (eff == kViewBoth && l.can_dual) {
+        // Dual View: Curves (left 44%) + Wheels & Sliders (right 56%)
+        l.show_curves  = true;
+        l.show_wheels  = true;
+        l.show_sliders = true;
+        l.slider_count = 4;
+
+        const int c_w = static_cast<int>(aw * 0.44f);
+        l.curves_card = { area.left, area.top, area.left + c_w - gap / 2, area.bottom };
+        l.wheels_card = { l.curves_card.right + gap, area.top, area.right, area.bottom };
+        l.sliders_card = l.wheels_card;
+
+        // Curves card internals
+        {
+            const int cp = sc_px(6, dpi);
+            const int ch_y0 = l.curves_card.top + cp;
+            const int ch_y1 = ch_y0 + sc_px(21, dpi);
+            const int rch_w = sc_px(54, dpi);
+            l.btn_reset_ch = { l.curves_card.right - cp - rch_w, ch_y0, l.curves_card.right - cp, ch_y1 };
+            const int ch_avail = l.btn_reset_ch.left - (l.curves_card.left + cp) - sc_px(4, dpi);
+            const int mw = (std::min)(sc_px(48, dpi), ch_avail * 38 / 100);
+            const int sw = (std::min)(sc_px(28, dpi), (ch_avail - mw - 9) / 3);
+            int cx = l.curves_card.left + cp;
+            l.btn_ch[0] = { cx, ch_y0, cx + mw, ch_y1 }; cx += mw + 3;
+            for (int i = 1; i < 4; ++i) {
+                l.btn_ch[i] = { cx, ch_y0, cx + sw, ch_y1 };
+                cx += sw + 3;
+            }
+
+            const int ro_y0 = ch_y1 + sc_px(4, dpi);
+            const int ro_y1 = ro_y0 + sc_px(15, dpi);
+            l.rc_curve_readout = { l.curves_card.left + cp, ro_y0, l.curves_card.right - cp, ro_y1 };
+
+            const int plot_top = ro_y1 + sc_px(4, dpi);
+            const int pav_w = (l.curves_card.right - l.curves_card.left) - cp * 2;
+            const int pav_h = (l.curves_card.bottom - cp) - plot_top;
+            const int side  = (std::max)(sc_px(48, dpi), (std::min)(pav_w, pav_h));
+            const int ox    = l.curves_card.left + cp + (pav_w - side) / 2;
+            const int oy    = plot_top + (std::max)(0, (pav_h - side) / 2);
+            l.curve_plot = { ox, oy, ox + side, oy + side };
         }
+
+        // Wheels card internals (3 wheels top + 4 sliders bottom)
+        {
+            const int wp = sc_px(6, dpi);
+            const int sl_h = sc_px(20, dpi);
+            const int sl_top = l.wheels_card.bottom - wp - sl_h * 4;
+            RECT sl_box{ l.wheels_card.left, sl_top - wp, l.wheels_card.right, l.wheels_card.bottom };
+            layout_sliders_in_rect(sl_box, 4, wp);
+            layout_three_wheels_in_rect(l.wheels_card, wp, sl_top - sc_px(6, dpi));
+        }
+    } else if (l.short_wide) {
+        // Short Wide Bottom Dock (e.g. 1200x120 / 1200x140):
+        // Active visual (Curves OR 3 Wheels) on left, 4 Tone Sliders in separate right column (>= 12px gap)
+        const int split_gap = sc_px(12, dpi);
+        const int right_w   = std::clamp(
+            static_cast<int>(aw * 0.34f),
+            sc_px(200, dpi),
+            (std::max)(sc_px(200, dpi), aw - sc_px(220, dpi) - split_gap));
+        const int left_right = area.right - right_w - split_gap;
+
+        const RECT left_box{ area.left, area.top, left_right, area.bottom };
+        l.sliders_card          = { left_right + split_gap, area.top, area.right, area.bottom };
+        l.show_sliders          = true;
+        l.sliders_separate_card = true;
+        l.slider_count          = 4;
+        layout_sliders_in_rect(l.sliders_card, 4, sc_px(4, dpi));
+
+        if (eff == kViewCurves) {
+            l.show_curves = true;
+            l.show_wheels = false;
+            l.curves_card = left_box;
+
+            const int cp      = sc_px(4, dpi);
+            const int strip_w = sc_px(76, dpi);
+            const int inner_h = (left_box.bottom - left_box.top) - cp * 2;
+            const int row_gap = sc_px(3, dpi);
+            const int row_h   = (std::max)(sc_px(14, dpi), (inner_h - row_gap * 2) / 3);
+
+            // Left control strip inside curves_card: Row 0 = Master, Row 1 = R/G/B, Row 2 = Reset Ch
+            const int sx0 = left_box.left + cp;
+            const int sy0 = left_box.top + cp;
+            l.btn_ch[0] = { sx0, sy0, sx0 + strip_w, sy0 + row_h };
+
+            const int r1y0 = sy0 + row_h + row_gap;
+            const int r1y1 = r1y0 + row_h;
+            const int sw   = (strip_w - 4) / 3;
+            for (int i = 0; i < 3; ++i) {
+                l.btn_ch[i + 1] = { sx0 + i * (sw + 2), r1y0, sx0 + i * (sw + 2) + sw, r1y1 };
+            }
+
+            const int r2y0 = r1y1 + row_gap;
+            const int r2y1 = (std::min)(static_cast<int>(left_box.bottom) - cp, r2y0 + row_h);
+            l.btn_reset_ch = { sx0, r2y0, sx0 + strip_w, r2y1 };
+
+            // Large Curve Plot immediately to the right of control strip
+            const int px0     = sx0 + strip_w + sc_px(6, dpi);
+            const int max_pw  = (left_box.right - cp) - px0;
+            const int plot_h  = (std::max)(sc_px(56, dpi), inner_h);
+            const int ideal_w = static_cast<int>(static_cast<float>(plot_h) * 1.45f);
+            const int plot_w  = (std::max)(sc_px(56, dpi), (std::min)(max_pw, ideal_w));
+            l.curve_plot      = { px0, sy0, px0 + plot_w, sy0 + plot_h };
+
+            // Optional readout to the right of the curve plot if generous width remains
+            const int ro_x0 = l.curve_plot.right + sc_px(8, dpi);
+            if ((left_box.right - cp) - ro_x0 >= sc_px(100, dpi)) {
+                l.rc_curve_readout = { ro_x0, sy0, left_box.right - cp, left_box.bottom - cp };
+            }
+        } else {
+            l.show_curves = false;
+            l.show_wheels = true;
+            l.wheels_card = left_box;
+            layout_three_wheels_in_rect(l.wheels_card, sc_px(4, dpi), left_box.bottom - sc_px(4, dpi));
+        }
+    } else if (eff == kViewCurves) {
+        // Compact Vertical / Square Dock — Curves Tab
+        l.show_curves = true;
+        l.show_wheels = false;
+        l.curves_card = area;
+
+        const int cp = sc_px(6, dpi);
+        const int ch_y0 = area.top + cp;
+        const int ch_y1 = ch_y0 + sc_px(20, dpi);
+        const int inner_w = aw - cp * 2;
+        const int rch_w = sc_px(inner_w >= sc_px(240, dpi) ? 52 : 34, dpi);
+        l.btn_reset_ch = { area.right - cp - rch_w, ch_y0, area.right - cp, ch_y1 };
+
+        const int ch_avail = l.btn_reset_ch.left - (area.left + cp) - sc_px(4, dpi);
+        const int mw = (std::max)(sc_px(28, dpi), (std::min)(sc_px(48, dpi), ch_avail * 36 / 100));
+        const int sw = (std::max)(sc_px(18, dpi), (std::min)(sc_px(28, dpi), (ch_avail - mw - 6) / 3));
+        int cx = area.left + cp;
+        l.btn_ch[0] = { cx, ch_y0, cx + mw, ch_y1 }; cx += mw + 2;
+        for (int i = 1; i < 4; ++i) {
+            l.btn_ch[i] = { cx, ch_y0, (std::min)(static_cast<int>(l.btn_reset_ch.left) - 2, cx + sw), ch_y1 };
+            cx += sw + 2;
+        }
+
+        int plot_top = ch_y1 + sc_px(4, dpi);
+        // Only show readout row when height leaves plenty of space (>= 150px for curve)
+        if ((area.bottom - cp) - plot_top >= sc_px(176, dpi)) {
+            l.rc_curve_readout = { area.left + cp, plot_top, area.right - cp, plot_top + sc_px(15, dpi) };
+            plot_top = l.rc_curve_readout.bottom + sc_px(4, dpi);
+        }
+
+        // Show 2 clean quick sliders (Contrast + Saturation) below curve ONLY if curve stays >= 150px tall
+        int plot_bot = area.bottom - cp;
+        const int rem_h = plot_bot - plot_top;
+        if (rem_h >= sc_px(210, dpi)) {
+            const int sl_h   = sc_px(20, dpi);
+            const int sl_top = area.bottom - cp - sl_h * 2;
+            l.show_sliders   = true;
+            l.slider_count   = 2;
+            l.sliders_card   = area;
+            RECT sl_box{ area.left, sl_top - cp, area.right, area.bottom };
+            layout_sliders_in_rect(sl_box, 2, cp);
+            plot_bot = sl_top - sc_px(6, dpi);
+        }
+
+        const int pav_w = inner_w;
+        const int pav_h = (std::max)(sc_px(56, dpi), plot_bot - plot_top);
+        const int pw = (pav_w > pav_h) ? (std::min)(pav_w, static_cast<int>(static_cast<float>(pav_h) * 1.25f)) : pav_w;
+        const int ph = (pav_w < pav_h) ? (std::min)(pav_h, static_cast<int>(static_cast<float>(pav_w) * 1.15f)) : pav_h;
+        const int ox = area.left + cp + (pav_w - pw) / 2;
+        const int oy = plot_top + (pav_h - ph) / 2;
+        l.curve_plot = { ox, oy, ox + pw, oy + ph };
+    } else if (eff == kViewWheels) {
+        // Compact Vertical / Square Dock — 3-Way Wheels Tab
+        l.show_curves = false;
+        l.show_wheels = true;
+        l.wheels_card = area;
+
+        const int cp = sc_px(6, dpi);
+        int wheels_bot = area.bottom - cp;
+        if (!l.need_tone_tab) {
+            const int sl_h   = sc_px(lh >= 320.0f ? 21 : 17, dpi);
+            const int sl_top = area.bottom - cp - sl_h * 4;
+            l.show_sliders   = true;
+            l.slider_count   = 4;
+            l.sliders_card   = area;
+            RECT sl_box{ area.left, sl_top - cp, area.right, area.bottom };
+            layout_sliders_in_rect(sl_box, 4, cp);
+            wheels_bot = sl_top - sc_px(6, dpi);
+        }
+
+        if (l.single_wheel_mode) {
+            layout_single_wheel_in_rect(l.wheels_card, cp, wheels_bot);
+        } else {
+            layout_three_wheels_in_rect(l.wheels_card, cp, wheels_bot);
+        }
+    } else {
+        // Compact Tone Sub-Tab (kViewTone, when height < 235 and narrow)
+        l.show_curves           = false;
+        l.show_wheels           = false;
+        l.show_sliders          = true;
+        l.sliders_separate_card = true;
+        l.slider_count          = 4;
+        l.sliders_card          = area;
+        layout_sliders_in_rect(l.sliders_card, 4, sc_px(6, dpi));
     }
 
     return l;
+}
+
+GradeDockWindow::Layout GradeDockWindow::compute_layout(int client_w, int client_h, float dpi) const noexcept {
+    return compute_layout_for(client_w, client_h, dpi, m_view_mode.load(std::memory_order_relaxed));
+}
+
+void GradeDockWindow::audit_layout(const Layout& lay, int client_w, int client_h, GradeLayoutAudit& out) noexcept {
+    out.width                = client_w;
+    out.height               = client_h;
+    out.effective_mode       = lay.effective_mode;
+    out.overlap_count        = 0;
+    out.out_of_bounds_count  = 0;
+    out.curve_w              = rect_valid(lay.curve_plot) ? (lay.curve_plot.right - lay.curve_plot.left) : 0;
+    out.curve_h              = rect_valid(lay.curve_plot) ? (lay.curve_plot.bottom - lay.curve_plot.top) : 0;
+    out.min_wheel_dia        = 0;
+    out.sliders_left         = rect_valid(lay.sliders_card) ? lay.sliders_card.left : 0;
+    out.left_panel_right     = lay.show_curves ? lay.curves_card.right : (lay.show_wheels ? lay.wheels_card.right : 0);
+    out.visible_slider_count = lay.show_sliders ? lay.slider_count : 0;
+
+    std::vector<RECT> items;
+    items.reserve(48);
+
+    auto add_rect = [&](const RECT& rc) {
+        if (!rect_valid(rc)) return;
+        if (rc.left < 0 || rc.top < 0 || rc.right > client_w || rc.bottom > client_h) {
+            ++out.out_of_bounds_count;
+        }
+        items.push_back(rc);
+    };
+
+    // Top bar items
+    add_rect(lay.btn_slot_prev);
+    add_rect(lay.rc_slot_label);
+    add_rect(lay.btn_slot_next);
+    for (int i = 0; i < lay.tab_count; ++i) add_rect(lay.btn_tab[i]);
+    add_rect(lay.btn_reset);
+    add_rect(lay.btn_export);
+    add_rect(lay.btn_close);
+
+    // Curves items
+    if (lay.show_curves) {
+        for (int i = 0; i < 4; ++i) add_rect(lay.btn_ch[i]);
+        add_rect(lay.btn_reset_ch);
+        add_rect(lay.rc_curve_readout);
+        add_rect(lay.curve_plot);
+    }
+
+    // Wheels items
+    if (lay.show_wheels) {
+        int min_d = 99999;
+        for (int i = 0; i < 3; ++i) {
+            add_rect(lay.btn_wheel_sel[i]);
+            add_rect(lay.wheel_hdr_rc[i]);
+            if (rect_valid(lay.wheel_rc[i])) {
+                add_rect(lay.wheel_rc[i]);
+                const int d = (std::min)(static_cast<int>(lay.wheel_rc[i].right - lay.wheel_rc[i].left),
+                                         static_cast<int>(lay.wheel_rc[i].bottom - lay.wheel_rc[i].top));
+                if (d < min_d) min_d = d;
+            }
+            add_rect(lay.wheel_luma_rc[i]);
+        }
+        out.min_wheel_dia = (min_d < 99999) ? min_d : 0;
+    }
+
+    // Sliders items
+    if (lay.show_sliders) {
+        for (int i = 0; i < lay.slider_count && i < 4; ++i) {
+            add_rect(lay.slider_row[i]);
+        }
+    }
+
+    // Footer
+    if (lay.show_footer) {
+        add_rect(lay.footer);
+    }
+
+    // Pairwise intersection audit across EVERY visible control
+    for (size_t i = 0; i < items.size(); ++i) {
+        for (size_t j = i + 1; j < items.size(); ++j) {
+            if (rects_overlap(items[i], items[j])) {
+                ++out.overlap_count;
+            }
+        }
+    }
 }
 
 void GradeDockWindow::ensure_wheel_dib(int diameter) {
@@ -415,14 +1129,12 @@ void GradeDockWindow::ensure_wheel_dib(int diameter) {
             float hr = 0.0f, hg = 0.0f, hb = 0.0f;
             hsv_to_rgb_f(hue, 1.0f, 1.0f, hr, hg, hb);
 
-            // Dark neutral studio center blending smoothly into HSV hue ring
             const float blend = std::pow(sat, 0.85f);
             const float ctr = 0.13f;
             float r = ctr + (hr * 0.86f - ctr) * blend;
             float g = ctr + (hg * 0.86f - ctr) * blend;
             float b = ctr + (hb * 0.86f - ctr) * blend;
 
-            // Subtle 50% concentric ring and crosshair guide
             if (std::abs(d - 0.5f) * rad < 0.65f ||
                 (std::abs(dx) * rad < 0.55f && d < 0.96f) ||
                 (std::abs(dy) * rad < 0.55f && d < 0.96f)) {
@@ -431,7 +1143,6 @@ void GradeDockWindow::ensure_wheel_dib(int diameter) {
                 b = b * 0.82f + 0.44f * 0.18f;
             }
 
-            // Crisp outer border anti-aliasing
             const float border_dist = std::abs(edge_px);
             if (border_dist < 1.1f) {
                 const float bt = 1.0f - border_dist / 1.1f;
@@ -450,39 +1161,81 @@ void GradeDockWindow::ensure_wheel_dib(int diameter) {
     }
 }
 
-void GradeDockWindow::draw_top_bar(HDC dc, const Layout& lay, const BakedGradeSlot& baked, float dpi) {
+void GradeDockWindow::draw_top_bar(
+    HDC dc, const Layout& lay, const BakedGradeSlot& baked,
+    const BoundObjectTarget& bound, float dpi) {
     fill_rect_solid(dc, lay.top_bar, kColTopBar);
     draw_line(dc, lay.top_bar.left, lay.top_bar.bottom - 1, lay.top_bar.right, lay.top_bar.bottom - 1, kColBorder);
 
     draw_pill(dc, lay.btn_slot_prev, L"<", false, kColCyan, m_font_ui);
     draw_pill(dc, lay.btn_slot_next, L">", false, kColCyan, m_font_ui);
 
-    fill_rect_solid(dc, lay.rc_slot_label, kColCard);
-    draw_frame(dc, lay.rc_slot_label, baked.active ? kColCyan : kColBorder);
+    fill_rect_solid(dc, lay.rc_slot_label, bound.active ? kColBtnBound : kColCard);
+    draw_frame(dc, lay.rc_slot_label, bound.active ? kColGreen : (baked.active ? kColCyan : kColBorder));
     {
-        wchar_t sbuf[48];
-        std::swprintf(sbuf, 48, L"%ls %d", tr(L"Slot"), active_slot() + 1);
+        wchar_t sbuf[64];
+        if (bound.active) {
+            if (!bound.display_label.empty()) {
+                wcsncpy_s(sbuf, bound.display_label.c_str(), _TRUNCATE);
+            } else {
+                wcsncpy_s(sbuf, tr(L"Object"), _TRUNCATE);
+            }
+        } else {
+            const int lbl_w = lay.rc_slot_label.right - lay.rc_slot_label.left;
+            if (lbl_w < sc_px(54, dpi)) {
+                std::swprintf(sbuf, 64, L"S%d", active_slot() + 1);
+            } else {
+                std::swprintf(sbuf, 64, L"%ls %d", tr(L"Slot"), active_slot() + 1);
+            }
+        }
         HGDIOBJ of = SelectObject(dc, m_font_title);
-        SetTextColor(dc, baked.active ? kColCyan : kColText);
+        SetTextColor(dc, bound.active ? kColGreen : (baked.active ? kColCyan : kColText));
         RECT trc = lay.rc_slot_label;
-        DrawTextW(dc, sbuf, -1, &trc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        trc.left += 2;
+        trc.right -= 2;
+        DrawTextW(dc, sbuf, -1, &trc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         SelectObject(dc, of);
         if (baked.active) {
-            const int d = sc_px(5, dpi);
-            RECT dot{ lay.rc_slot_label.right - d - 3, lay.rc_slot_label.top + 3,
-                      lay.rc_slot_label.right - 3, lay.rc_slot_label.top + 3 + d };
+            const int d = sc_px(4, dpi);
+            RECT dot{ lay.rc_slot_label.right - d - 2, lay.rc_slot_label.top + 2,
+                      lay.rc_slot_label.right - 2, lay.rc_slot_label.top + 2 + d };
             fill_rect_solid(dc, dot, kColGreen);
         }
     }
 
-    const int vm = m_view_mode.load(std::memory_order_relaxed);
-    const wchar_t* mode_keys[3] = { L"Curves", L"Wheels", L"Both" };
-    for (int i = 0; i < 3; ++i) {
-        draw_pill(dc, lay.btn_mode[i], tr(mode_keys[i]), vm == i, kColCyan, m_font_ui);
+    auto mode_label = [&](int m) -> const wchar_t* {
+        switch (m) {
+            case kViewCurves: return tr(L"Curves");
+            case kViewWheels: return tr(L"Wheels");
+            case kViewBoth:   return tr(L"Both");
+            case kViewTone:   return tr(L"Basic");
+            default:          return L"";
+        }
+    };
+    for (int i = 0; i < lay.tab_count; ++i) {
+        const int m = lay.tab_modes[i];
+        draw_pill(dc, lay.btn_tab[i], mode_label(m), lay.effective_mode == m, kColCyan, m_font_ui);
     }
 
-    draw_pill(dc, lay.btn_reset,  tr(L"Reset"),       false, kColAmber, m_font_ui);
-    draw_pill(dc, lay.btn_export, tr(L"Export .cube"), false, kColGreen, m_font_ui);
+    draw_pill(dc, lay.btn_reset, tr(L"Reset"), false, kColAmber, m_font_ui);
+    if (rect_valid(lay.btn_export)) {
+        const int ew = lay.btn_export.right - lay.btn_export.left;
+        draw_pill(dc, lay.btn_export, (ew >= sc_px(66, dpi)) ? tr(L"Export .cube") : L".cube",
+                  false, kColGreen, m_font_ui);
+    }
+    if (rect_valid(lay.btn_close)) {
+        fill_rect_solid(dc, lay.btn_close, m_hover_close ? kColCloseHoverBg : kColBtnBg);
+        draw_frame(dc, lay.btn_close, m_hover_close ? kColCloseHoverBorder : kColBorder);
+        const int cx = (lay.btn_close.left + lay.btn_close.right) / 2;
+        const int cy = (lay.btn_close.top  + lay.btn_close.bottom) / 2;
+        const int half = (std::max)(3, (std::min)(
+            static_cast<int>(lay.btn_close.right - lay.btn_close.left),
+            static_cast<int>(lay.btn_close.bottom - lay.btn_close.top)) / 4);
+        const int pen_w = (dpi >= 1.5f) ? 2 : 1;
+        const COLORREF x_col = m_hover_close ? RGB(255, 245, 246) : kColText;
+        draw_line(dc, cx - half, cy - half, cx + half + 1, cy + half + 1, x_col, PS_SOLID, pen_w);
+        draw_line(dc, cx + half, cy - half, cx - half - 1, cy + half + 1, x_col, PS_SOLID, pen_w);
+    }
 }
 
 void GradeDockWindow::draw_curves_panel(
@@ -495,10 +1248,11 @@ void GradeDockWindow::draw_curves_panel(
     for (int i = 0; i < 4; ++i) {
         draw_pill(dc, lay.btn_ch[i], ch_labels[i], m_active_ch == i, kChColors[i], m_font_ui);
     }
-    draw_pill(dc, lay.btn_reset_ch, tr(L"Reset Ch"), false, kColAmber, m_font_ui);
+    const int rchw = lay.btn_reset_ch.right - lay.btn_reset_ch.left;
+    draw_pill(dc, lay.btn_reset_ch, (rchw >= sc_px(44, dpi)) ? tr(L"Reset Ch") : tr(L"Reset"),
+              false, kColAmber, m_font_ui);
 
-    // Numeric coordinate readout
-    {
+    if (rect_valid(lay.rc_curve_readout)) {
         HGDIOBJ of = SelectObject(dc, m_font_mono);
         SetTextColor(dc, kColMuted);
         wchar_t rbuf[96];
@@ -506,19 +1260,19 @@ void GradeDockWindow::draw_curves_panel(
         if (m_drag_target == DragTarget::CurvePoint && m_drag_pt_idx >= 0 &&
             m_drag_pt_idx < static_cast<int>(pts.size())) {
             const auto& pt = pts[static_cast<size_t>(m_drag_pt_idx)];
-            std::swprintf(rbuf, 96, L"Pt #%d  In: %.3f  Out: %.3f",
+            std::swprintf(rbuf, 96, L"Pt #%d  In:%.3f Out:%.3f",
                           m_drag_pt_idx + 1, static_cast<double>(pt.x), static_cast<double>(pt.y));
             SetTextColor(dc, kChColors[m_active_ch]);
         } else if (m_hover_pt_idx >= 0 && m_hover_pt_idx < static_cast<int>(pts.size())) {
             const auto& pt = pts[static_cast<size_t>(m_hover_pt_idx)];
-            std::swprintf(rbuf, 96, L"Pt #%d  In: %.3f  Out: %.3f  (R-Click/Dbl: Del)",
+            std::swprintf(rbuf, 96, L"Pt #%d  In:%.3f Out:%.3f",
                           m_hover_pt_idx + 1, static_cast<double>(pt.x), static_cast<double>(pt.y));
             SetTextColor(dc, kColText);
         } else if (m_cursor_in_curve) {
-            std::swprintf(rbuf, 96, L"In: %.3f  Out: %.3f  (Click: Add Pt)",
+            std::swprintf(rbuf, 96, L"In:%.3f Out:%.3f",
                           static_cast<double>(m_cursor_in_x), static_cast<double>(m_cursor_in_y));
         } else {
-            std::swprintf(rbuf, 96, L"%ls (%zu/%d pts)", ch_labels[m_active_ch], pts.size(), kMaxCurvePoints);
+            std::swprintf(rbuf, 96, L"%ls (%zu/%d)", ch_labels[m_active_ch], pts.size(), kMaxCurvePoints);
         }
         RECT rc = lay.rc_curve_readout;
         DrawTextW(dc, rbuf, -1, &rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
@@ -532,7 +1286,6 @@ void GradeDockWindow::draw_curves_panel(
 
     fill_rect_solid(dc, plot, kColPlotBg);
 
-    // Subtle live luma/channel histogram backdrop (from GPU Scopes when available)
     if (snap.valid) {
         const std::array<uint32_t, 256>* hist = &snap.hist_y;
         COLORREF hcol = RGB(36, 44, 58);
@@ -562,14 +1315,12 @@ void GradeDockWindow::draw_curves_panel(
         if (hpen) DeleteObject(hpen);
     }
 
-    // 4x4 grid
     for (int i = 1; i <= 3; ++i) {
         const int gx = plot.left + (pw * i) / 4;
         const int gy = plot.top  + (ph * i) / 4;
         draw_line(dc, gx, plot.top, gx, plot.bottom, kColGrid, PS_SOLID);
         draw_line(dc, plot.left, gy, plot.right, gy, kColGrid, PS_SOLID);
     }
-    // Identity diagonal
     draw_line(dc, plot.left, plot.bottom - 1, plot.right - 1, plot.top, kColDiag, PS_DOT);
 
     auto draw_curve_lut = [&](const std::array<float, 256>& lut, COLORREF col, int width) {
@@ -587,7 +1338,6 @@ void GradeDockWindow::draw_curves_panel(
         if (pen) DeleteObject(pen);
     };
 
-    // Draw inactive channel ghost curves first
     for (int ch = 0; ch < kGradeChCount; ++ch) {
         if (ch == m_active_ch) continue;
         std::array<float, 256> tmp_lut{};
@@ -599,7 +1349,6 @@ void GradeDockWindow::draw_curves_panel(
         draw_curve_lut(tmp_lut, kChGhostColors[ch], 1);
     }
 
-    // Draw active channel spline
     {
         std::array<float, 256> active_lut{};
         if (m_active_ch == kGradeChMaster) {
@@ -610,7 +1359,6 @@ void GradeDockWindow::draw_curves_panel(
         draw_curve_lut(active_lut, kChColors[m_active_ch], (std::max)(2, sc_px(2, dpi)));
     }
 
-    // Draw control points for active channel
     const auto& pts = data.curves[static_cast<size_t>(m_active_ch)];
     for (size_t i = 0; i < pts.size(); ++i) {
         const int px = plot.left + static_cast<int>(std::lround(pts[i].x * static_cast<float>(pw - 1)));
@@ -640,63 +1388,70 @@ void GradeDockWindow::draw_wheels_panel(HDC dc, const Layout& lay, const GradeSl
     const wchar_t* w_names[3] = { tr(L"Lift"), tr(L"Gamma"), tr(L"Gain") };
     const WheelState* ws[3]   = { &data.lift, &data.gamma, &data.gain };
 
-    const int dia = lay.wheel_rc[0].right - lay.wheel_rc[0].left;
-    if (dia >= 16) {
+    if (lay.single_wheel_mode) {
+        for (int i = 0; i < 3; ++i) {
+            draw_pill(dc, lay.btn_wheel_sel[i], w_names[i], m_active_wheel == i, kColCyan, m_font_ui);
+        }
+    }
+
+    for (int i = 0; i < 3; ++i) {
+        const RECT& wrc = lay.wheel_rc[i];
+        if (!rect_valid(wrc)) continue;
+
+        const int dia = wrc.right - wrc.left;
+        if (dia < 16) continue;
+
         ensure_wheel_dib(dia);
 
         BITMAPINFO bmi{};
         bmi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
         bmi.bmiHeader.biWidth       = m_wheel_dib_size;
-        bmi.bmiHeader.biHeight      = -m_wheel_dib_size; // top-down DIB
+        bmi.bmiHeader.biHeight      = -m_wheel_dib_size;
         bmi.bmiHeader.biPlanes      = 1;
         bmi.bmiHeader.biBitCount    = 32;
         bmi.bmiHeader.biCompression = BI_RGB;
 
-        for (int i = 0; i < 3; ++i) {
-            const RECT& wrc = lay.wheel_rc[i];
-            // Title above wheel
-            {
-                HGDIOBJ of = SelectObject(dc, m_font_ui);
-                SetTextColor(dc, kColText);
-                RECT trc{ wrc.left - sc_px(10, dpi), wrc.top - sc_px(18, dpi), wrc.right + sc_px(10, dpi), wrc.top - sc_px(2, dpi) };
-                DrawTextW(dc, w_names[i], -1, &trc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-                SelectObject(dc, of);
-            }
+        if (rect_valid(lay.wheel_hdr_rc[i])) {
+            HGDIOBJ of = SelectObject(dc, m_font_ui);
+            SetTextColor(dc, kColText);
+            RECT trc = lay.wheel_hdr_rc[i];
+            DrawTextW(dc, w_names[i], -1, &trc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            SelectObject(dc, of);
+        }
 
-            SetDIBitsToDevice(dc, wrc.left, wrc.top, m_wheel_dib_size, m_wheel_dib_size,
-                              0, 0, 0, m_wheel_dib_size, m_wheel_dib.data(), &bmi, DIB_RGB_COLORS);
+        SetDIBitsToDevice(dc, wrc.left, wrc.top, m_wheel_dib_size, m_wheel_dib_size,
+                          0, 0, 0, m_wheel_dib_size, m_wheel_dib.data(), &bmi, DIB_RGB_COLORS);
 
-            // Puck vector & handle
-            const int cx = (wrc.left + wrc.right) / 2;
-            const int cy = (wrc.top + wrc.bottom) / 2;
-            const float rad = static_cast<float>(dia) * 0.5f - 2.0f;
-            const int px = cx + static_cast<int>(std::lround(ws[i]->dx * rad));
-            const int py = cy + static_cast<int>(std::lround(ws[i]->dy * rad));
+        const int cx = (wrc.left + wrc.right) / 2;
+        const int cy = (wrc.top + wrc.bottom) / 2;
+        const float rad = static_cast<float>(dia) * 0.5f - 2.0f;
+        const int px = cx + static_cast<int>(std::lround(ws[i]->dx * rad));
+        const int py = cy + static_cast<int>(std::lround(ws[i]->dy * rad));
 
-            if (std::abs(ws[i]->dx) > 1e-3f || std::abs(ws[i]->dy) > 1e-3f) {
-                draw_line(dc, cx, cy, px, py, RGB(230, 236, 246), PS_SOLID, 1);
-            }
+        if (std::abs(ws[i]->dx) > 1e-3f || std::abs(ws[i]->dy) > 1e-3f) {
+            draw_line(dc, cx, cy, px, py, RGB(230, 236, 246), PS_SOLID, 1);
+        }
 
-            float hue = std::atan2(-ws[i]->dy, ws[i]->dx) / (2.0f * kPi);
-            if (hue < 0.0f) hue += 1.0f;
-            const float mag = std::min(1.0f, std::sqrt(ws[i]->dx * ws[i]->dx + ws[i]->dy * ws[i]->dy));
-            float hr = 1.0f, hg = 1.0f, hb = 1.0f;
-            hsv_to_rgb_f(hue, mag, 0.92f, hr, hg, hb);
-            const COLORREF puck_col = RGB(to_u8(hr), to_u8(hg), to_u8(hb));
+        float hue = std::atan2(-ws[i]->dy, ws[i]->dx) / (2.0f * kPi);
+        if (hue < 0.0f) hue += 1.0f;
+        const float mag = (std::min)(1.0f, std::sqrt(ws[i]->dx * ws[i]->dx + ws[i]->dy * ws[i]->dy));
+        float hr = 1.0f, hg = 1.0f, hb = 1.0f;
+        hsv_to_rgb_f(hue, mag, 0.92f, hr, hg, hb);
+        const COLORREF puck_col = RGB(to_u8(hr), to_u8(hg), to_u8(hb));
 
-            const int pr = sc_px(5, dpi);
-            HBRUSH br = CreateSolidBrush(puck_col);
-            HPEN   pn = CreatePen(PS_SOLID, (std::max)(2, sc_px(2, dpi)), RGB(255, 255, 255));
-            HGDIOBJ ob = SelectObject(dc, br);
-            HGDIOBJ op = SelectObject(dc, pn);
-            Ellipse(dc, px - pr, py - pr, px + pr + 1, py + pr + 1);
-            SelectObject(dc, op);
-            SelectObject(dc, ob);
-            if (pn) DeleteObject(pn);
-            if (br) DeleteObject(br);
+        const int pr = sc_px(dia < sc_px(56, dpi) ? 4 : 5, dpi);
+        HBRUSH br = CreateSolidBrush(puck_col);
+        HPEN   pn = CreatePen(PS_SOLID, (std::max)(2, sc_px(2, dpi)), RGB(255, 255, 255));
+        HGDIOBJ ob = SelectObject(dc, br);
+        HGDIOBJ op = SelectObject(dc, pn);
+        Ellipse(dc, px - pr, py - pr, px + pr + 1, py + pr + 1);
+        SelectObject(dc, op);
+        SelectObject(dc, ob);
+        if (pn) DeleteObject(pn);
+        if (br) DeleteObject(br);
 
-            // Dedicated Luminance slider bar beneath wheel
-            const RECT& lrc = lay.wheel_luma_rc[i];
+        const RECT& lrc = lay.wheel_luma_rc[i];
+        if (rect_valid(lrc)) {
             fill_rect_solid(dc, lrc, kColPlotBg);
             draw_frame(dc, lrc, kColBorder);
 
@@ -712,17 +1467,26 @@ void GradeDockWindow::draw_wheels_panel(HDC dc, const Layout& lay, const GradeSl
             fill_rect_solid(dc, thumb, RGB(240, 245, 252));
         }
     }
+}
 
-    // 4 Fine horizontal sliders: Contrast, Saturation, Temp, Tint
+void GradeDockWindow::draw_sliders_group(HDC dc, const Layout& lay, const GradeSlotData& data, float dpi) {
+    if (!lay.show_sliders || lay.slider_count <= 0) return;
+
+    if (lay.sliders_separate_card) {
+        fill_rect_solid(dc, lay.sliders_card, kColCard);
+        draw_frame(dc, lay.sliders_card, kColBorder);
+    }
+
     const wchar_t* s_names[4] = { tr(L"Contrast"), tr(L"Saturation"), tr(L"Temp"), tr(L"Tint") };
     const float    s_vals[4]  = { data.contrast, data.saturation, data.temp, data.tint };
     const COLORREF s_pos[4]   = { kColCyan, kColGreen, RGB(245, 166, 68), RGB(74, 222, 128) };
     const COLORREF s_neg[4]   = { kColCyan, RGB(148, 163, 184), RGB(76, 158, 250), RGB(224, 98, 224) };
 
-    for (int i = 0; i < 4; ++i) {
+    const int count = (std::min)(lay.slider_count, 4);
+    for (int i = 0; i < count; ++i) {
         const RECT& row = lay.slider_row[i];
         const RECT& trk = lay.slider_rc[i];
-        if (trk.right <= trk.left + 8) continue;
+        if (!rect_valid(row) || trk.right <= trk.left + 8) continue;
 
         HGDIOBJ of = SelectObject(dc, m_font_ui);
         SetTextColor(dc, kColText);
@@ -740,14 +1504,14 @@ void GradeDockWindow::draw_wheels_panel(HDC dc, const Layout& lay, const GradeSl
             fill_rect_solid(dc, fr, (s_vals[i] >= 0.0f) ? s_pos[i] : s_neg[i]);
         }
         draw_line(dc, mid_x, trk.top + 1, mid_x, trk.bottom - 1, kColDiag);
-        RECT thumb{ tx - sc_px(3, dpi), trk.top, tx + sc_px(3, dpi) + 1, trk.bottom };
+        RECT thumb{ tx - sc_px(2, dpi), trk.top, tx + sc_px(2, dpi) + 1, trk.bottom };
         fill_rect_solid(dc, thumb, RGB(240, 245, 252));
 
         SelectObject(dc, m_font_mono);
         SetTextColor(dc, std::abs(s_vals[i]) > 1e-3f ? kColText : kColMuted);
         wchar_t vbuf[24];
         std::swprintf(vbuf, 24, L"%+.2f", static_cast<double>(s_vals[i]));
-        RECT vrc{ trk.right + sc_px(4, dpi), row.top, row.right, row.bottom };
+        RECT vrc{ trk.right + sc_px(3, dpi), row.top, row.right, row.bottom };
         DrawTextW(dc, vbuf, -1, &vrc, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
         SelectObject(dc, of);
     }
@@ -780,19 +1544,19 @@ void GradeDockWindow::on_paint(HWND hwnd) {
 
     fill_rect_solid(mem_dc, rc, kColBg);
 
-    const int slot = active_slot();
-    const GradeSlotData  data  = g_grade_store ? g_grade_store->get_slot_data(slot) : GradeSlotData{};
-    const BakedGradeSlot baked = g_grade_store ? g_grade_store->get_baked(slot)     : BakedGradeSlot{};
-    const ScopeSnapshot  snap  = g_gpu_engine  ? g_gpu_engine->latest_scopes()      : ScopeSnapshot{};
+    const BoundObjectTarget bound = g_grade_store ? g_grade_store->bound_object()     : BoundObjectTarget{};
+    const GradeSlotData     data  = g_grade_store ? g_grade_store->get_active_data()  : GradeSlotData{};
+    const BakedGradeSlot    baked = g_grade_store ? g_grade_store->get_active_baked() : BakedGradeSlot{};
+    const ScopeSnapshot     snap  = g_gpu_engine  ? g_gpu_engine->latest_scopes()     : ScopeSnapshot{};
     m_last_hist_seq = snap.frame_seq;
 
     const Layout lay = compute_layout(W, H, dpi);
-    draw_top_bar(mem_dc, lay, baked, dpi);
-    if (lay.show_curves) draw_curves_panel(mem_dc, lay, data, baked, snap, dpi);
-    if (lay.show_wheels) draw_wheels_panel(mem_dc, lay, data, dpi);
+    draw_top_bar(mem_dc, lay, baked, bound, dpi);
+    if (lay.show_curves)  draw_curves_panel(mem_dc, lay, data, baked, snap, dpi);
+    if (lay.show_wheels)  draw_wheels_panel(mem_dc, lay, data, dpi);
+    if (lay.show_sliders) draw_sliders_group(mem_dc, lay, data, dpi);
 
-    // Footer status
-    {
+    if (lay.show_footer && rect_valid(lay.footer)) {
         HGDIOBJ of = SelectObject(mem_dc, m_font_mono);
         const uint64_t now_ms = GetTickCount64();
         const bool show_msg = (!m_status_msg.empty() && now_ms < m_status_expire_ms);
@@ -800,10 +1564,17 @@ void GradeDockWindow::on_paint(HWND hwnd) {
         wchar_t status[180];
         if (show_msg) {
             wcsncpy_s(status, m_status_msg.c_str(), _TRUNCATE);
+        } else if (bound.active) {
+            std::swprintf(status, 180,
+                          L"%ls | v%llu | %ls",
+                          bound.display_label.empty() ? tr(L"Object") : bound.display_label.c_str(),
+                          static_cast<unsigned long long>(baked.version),
+                          baked.active ? L"ACTIVE" : L"NEUTRAL");
         } else {
             std::swprintf(status, 180,
-                          L"Slot %d | v%llu | %ls | L-Drag: Edit  R-Click/Dbl: Delete or Reset",
-                          slot + 1,
+                          L"%ls %d | v%llu | %ls",
+                          tr(L"Slot"),
+                          active_slot() + 1,
                           static_cast<unsigned long long>(baked.version),
                           baked.active ? L"ACTIVE" : L"NEUTRAL");
         }
@@ -821,10 +1592,13 @@ void GradeDockWindow::on_paint(HWND hwnd) {
 
 void GradeDockWindow::do_export_cube(HWND hwnd) {
     if (!g_grade_store) return;
-    const int slot = active_slot();
 
     wchar_t file_buf[MAX_PATH]{};
-    std::swprintf(file_buf, MAX_PATH, L"Aul2Box_Grade_Slot%d.cube", slot + 1);
+    if (g_grade_store->is_object_bound()) {
+        wcsncpy_s(file_buf, L"Aul2Box_Object_Grade.cube", _TRUNCATE);
+    } else {
+        std::swprintf(file_buf, MAX_PATH, L"Aul2Box_Grade_Slot%d.cube", active_slot() + 1);
+    }
 
     OPENFILENAMEW ofn{};
     ofn.lStructSize = sizeof(ofn);
@@ -836,7 +1610,7 @@ void GradeDockWindow::do_export_cube(HWND hwnd) {
     ofn.Flags       = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
 
     if (GetSaveFileNameW(&ofn)) {
-        if (g_grade_store->export_cube_lut(slot, file_buf, 33)) {
+        if (g_grade_store->export_active_cube_lut(file_buf, get_lut_grid_size())) {
             m_status_msg = std::wstring(L"Exported 33x33x33 .cube: ") + file_buf;
             m_status_expire_ms = GetTickCount64() + 5000ULL;
         } else {
@@ -849,13 +1623,13 @@ void GradeDockWindow::do_export_cube(HWND hwnd) {
 
 void GradeDockWindow::update_drag(int x, int y, const Layout& lay) {
     if (!g_grade_store || m_drag_target == DragTarget::None) return;
-    const int slot = active_slot();
-    GradeSlotData data = g_grade_store->get_slot_data(slot);
+    GradeSlotData data = g_grade_store->get_active_data();
 
     if (m_drag_target == DragTarget::CurvePoint) {
         auto& pts = data.curves[static_cast<size_t>(m_active_ch)];
         if (m_drag_pt_idx < 0 || m_drag_pt_idx >= static_cast<int>(pts.size())) return;
         const RECT& plot = lay.curve_plot;
+        if (!rect_valid(plot)) return;
         const int pw = (std::max)(static_cast<int>(plot.right - plot.left) - 1, 1);
         const int ph = (std::max)(static_cast<int>(plot.bottom - plot.top) - 1, 1);
         const float nx = std::clamp(static_cast<float>(x - plot.left) / static_cast<float>(pw), 0.0f, 1.0f);
@@ -874,13 +1648,14 @@ void GradeDockWindow::update_drag(int x, int y, const Layout& lay) {
             pts[idx].x = std::clamp(nx, lo, (std::max)(lo, hi));
             pts[idx].y = ny;
         }
-        g_grade_store->set_slot_data(slot, data, true);
+        g_grade_store->set_active_data(data, true);
         notify_grade_changed(false);
         return;
     }
 
     auto set_wheel_from_xy = [&](int w_idx, WheelState& w) {
         const RECT& rc = lay.wheel_rc[w_idx];
+        if (!rect_valid(rc)) return;
         const float cx  = static_cast<float>(rc.left + rc.right) * 0.5f;
         const float cy  = static_cast<float>(rc.top + rc.bottom) * 0.5f;
         const float rad = (std::max)(static_cast<float>(rc.right - rc.left) * 0.5f - 2.0f, 4.0f);
@@ -916,7 +1691,7 @@ void GradeDockWindow::update_drag(int x, int y, const Layout& lay) {
         default: return;
     }
 
-    g_grade_store->set_slot_data(slot, data, true);
+    g_grade_store->set_active_data(data, true);
     notify_grade_changed(false);
 }
 
@@ -929,28 +1704,39 @@ void GradeDockWindow::on_lbutton_down(HWND hwnd, int x, int y) {
 
     // Top bar interactions
     if (pt_in_rect(x, y, lay.btn_slot_prev)) {
-        set_active_slot((active_slot() + kGradeSlotCount - 1) % kGradeSlotCount);
+        if (g_grade_store->is_object_bound()) {
+            set_active_slot(active_slot());
+        } else {
+            set_active_slot((active_slot() + kGradeSlotCount - 1) % kGradeSlotCount);
+        }
         return;
     }
     if (pt_in_rect(x, y, lay.btn_slot_next)) {
-        set_active_slot((active_slot() + 1) % kGradeSlotCount);
+        if (g_grade_store->is_object_bound()) {
+            set_active_slot(active_slot());
+        } else {
+            set_active_slot((active_slot() + 1) % kGradeSlotCount);
+        }
         return;
     }
-    for (int i = 0; i < 3; ++i) {
-        if (pt_in_rect(x, y, lay.btn_mode[i])) {
-            set_view_mode(i);
+    for (int i = 0; i < lay.tab_count; ++i) {
+        if (pt_in_rect(x, y, lay.btn_tab[i])) {
+            set_view_mode(lay.tab_modes[i]);
             return;
         }
     }
     if (pt_in_rect(x, y, lay.btn_reset)) {
-        g_grade_store->reset_slot(active_slot());
-        m_status_msg = L"Slot reset to neutral";
-        m_status_expire_ms = GetTickCount64() + 2500ULL;
+        g_grade_store->reset_active();
+        set_status_message(L"Reset to neutral", 2000ULL);
         notify_grade_changed(true);
         return;
     }
     if (pt_in_rect(x, y, lay.btn_export)) {
         do_export_cube(hwnd);
+        return;
+    }
+    if (pt_in_rect(x, y, lay.btn_close)) {
+        do_hide_on_ui_thread();
         return;
     }
 
@@ -965,13 +1751,12 @@ void GradeDockWindow::on_lbutton_down(HWND hwnd, int x, int y) {
             }
         }
         if (pt_in_rect(x, y, lay.btn_reset_ch)) {
-            g_grade_store->reset_slot_channel(active_slot(), m_active_ch);
+            g_grade_store->reset_active_channel(m_active_ch);
             notify_grade_changed(true);
             return;
         }
         if (pt_in_rect(x, y, lay.curve_plot)) {
-            const int slot = active_slot();
-            GradeSlotData data = g_grade_store->get_slot_data(slot);
+            GradeSlotData data = g_grade_store->get_active_data();
             auto& pts = data.curves[static_cast<size_t>(m_active_ch)];
 
             const RECT& plot = lay.curve_plot;
@@ -1001,7 +1786,6 @@ void GradeDockWindow::on_lbutton_down(HWND hwnd, int x, int y) {
                 return;
             }
 
-            // Insert new control point (up to 16) and start dragging immediately
             if (static_cast<int>(pts.size()) < kMaxCurvePoints) {
                 const float nx = std::clamp(static_cast<float>(x - plot.left) / static_cast<float>(pw), 0.015f, 0.985f);
                 const float ny = std::clamp(1.0f - static_cast<float>(y - plot.top) / static_cast<float>(ph), 0.0f, 1.0f);
@@ -1016,7 +1800,7 @@ void GradeDockWindow::on_lbutton_down(HWND hwnd, int x, int y) {
                     for (size_t i = 0; i < pts.size(); ++i) {
                         if (std::abs(pts[i].x - nx) < 1e-4f) { inserted_idx = static_cast<int>(i); break; }
                     }
-                    g_grade_store->set_slot_data(slot, data, true);
+                    g_grade_store->set_active_data(data, true);
                     m_drag_target = DragTarget::CurvePoint;
                     m_drag_pt_idx = inserted_idx;
                     SetCapture(hwnd);
@@ -1027,8 +1811,18 @@ void GradeDockWindow::on_lbutton_down(HWND hwnd, int x, int y) {
         }
     }
 
-    // Wheels & sliders interactions
+    // Wheels interactions
     if (lay.show_wheels) {
+        if (lay.single_wheel_mode) {
+            for (int i = 0; i < 3; ++i) {
+                if (pt_in_rect(x, y, lay.btn_wheel_sel[i])) {
+                    m_active_wheel = i;
+                    request_repaint();
+                    return;
+                }
+            }
+        }
+
         static const DragTarget kWheelTargets[3] = { DragTarget::WheelLift, DragTarget::WheelGamma, DragTarget::WheelGain };
         static const DragTarget kLumaTargets[3]  = { DragTarget::LumaLift,  DragTarget::LumaGamma,  DragTarget::LumaGain };
         for (int i = 0; i < 3; ++i) {
@@ -1052,11 +1846,15 @@ void GradeDockWindow::on_lbutton_down(HWND hwnd, int x, int y) {
                 return;
             }
         }
+    }
 
+    // Sliders interactions (works in Dual, Short Wide, Compact Wheels, Compact Curves, and Tone Tab)
+    if (lay.show_sliders) {
         static const DragTarget kSliderTargets[4] = {
             DragTarget::SliderContrast, DragTarget::SliderSaturation, DragTarget::SliderTemp, DragTarget::SliderTint
         };
-        for (int i = 0; i < 4; ++i) {
+        const int count = (std::min)(lay.slider_count, 4);
+        for (int i = 0; i < count; ++i) {
             if (pt_in_rect(x, y, lay.slider_row[i])) {
                 m_drag_target = kSliderTargets[i];
                 SetCapture(hwnd);
@@ -1073,10 +1871,8 @@ void GradeDockWindow::on_rbutton_down(HWND hwnd, int x, int y) {
     GetClientRect(hwnd, &rc);
     const float dpi = query_dpi_scale(hwnd);
     const Layout lay = compute_layout(rc.right - rc.left, rc.bottom - rc.top, dpi);
-    const int slot = active_slot();
-    GradeSlotData data = g_grade_store->get_slot_data(slot);
+    GradeSlotData data = g_grade_store->get_active_data();
 
-    // Right-click interior curve point -> delete; endpoint -> reset Y
     if (lay.show_curves && pt_in_rect(x, y, lay.curve_plot)) {
         auto& pts = data.curves[static_cast<size_t>(m_active_ch)];
         const RECT& plot = lay.curve_plot;
@@ -1096,47 +1892,50 @@ void GradeDockWindow::on_rbutton_down(HWND hwnd, int x, int y) {
         if (best_idx > 0 && best_idx + 1 < static_cast<int>(pts.size())) {
             pts.erase(pts.begin() + best_idx);
             m_hover_pt_idx = -1;
-            g_grade_store->set_slot_data(slot, data, true);
+            g_grade_store->set_active_data(data, true);
             notify_grade_changed(true);
             return;
         }
         if (best_idx == 0) {
             pts.front().y = 0.0f;
-            g_grade_store->set_slot_data(slot, data, true);
+            g_grade_store->set_active_data(data, true);
             notify_grade_changed(true);
             return;
         }
         if (best_idx >= 0 && best_idx + 1 == static_cast<int>(pts.size())) {
             pts.back().y = 1.0f;
-            g_grade_store->set_slot_data(slot, data, true);
+            g_grade_store->set_active_data(data, true);
             notify_grade_changed(true);
             return;
         }
     }
 
-    // Right-click any wheel, luma bar, or slider -> reset that single control to neutral
     if (lay.show_wheels) {
         WheelState* ws[3] = { &data.lift, &data.gamma, &data.gain };
         for (int i = 0; i < 3; ++i) {
             if (pt_in_rect(x, y, lay.wheel_rc[i])) {
                 ws[i]->dx = 0.0f;
                 ws[i]->dy = 0.0f;
-                g_grade_store->set_slot_data(slot, data, true);
+                g_grade_store->set_active_data(data, true);
                 notify_grade_changed(true);
                 return;
             }
             if (pt_in_rect(x, y, lay.wheel_luma_rc[i])) {
                 ws[i]->luma = 0.0f;
-                g_grade_store->set_slot_data(slot, data, true);
+                g_grade_store->set_active_data(data, true);
                 notify_grade_changed(true);
                 return;
             }
         }
+    }
+
+    if (lay.show_sliders) {
         float* sliders[4] = { &data.contrast, &data.saturation, &data.temp, &data.tint };
-        for (int i = 0; i < 4; ++i) {
+        const int count = (std::min)(lay.slider_count, 4);
+        for (int i = 0; i < count; ++i) {
             if (pt_in_rect(x, y, lay.slider_row[i])) {
                 *sliders[i] = 0.0f;
-                g_grade_store->set_slot_data(slot, data, true);
+                g_grade_store->set_active_data(data, true);
                 notify_grade_changed(true);
                 return;
             }
@@ -1145,7 +1944,6 @@ void GradeDockWindow::on_rbutton_down(HWND hwnd, int x, int y) {
 }
 
 void GradeDockWindow::on_lbutton_dblclk(HWND hwnd, int x, int y) {
-    // Double-click behaves identically to right-click for deleting curve points and resetting wheels/sliders
     on_rbutton_down(hwnd, x, y);
 }
 
@@ -1160,6 +1958,23 @@ void GradeDockWindow::on_mouse_move(HWND hwnd, int x, int y) {
         return;
     }
 
+    if (!m_mouse_tracking) {
+        TRACKMOUSEEVENT tme{};
+        tme.cbSize    = sizeof(tme);
+        tme.dwFlags   = TME_LEAVE;
+        tme.hwndTrack = hwnd;
+        if (TrackMouseEvent(&tme)) {
+            m_mouse_tracking = true;
+        }
+    }
+
+    const bool hover_close = pt_in_rect(x, y, lay.btn_close);
+    bool need_repaint = false;
+    if (hover_close != m_hover_close) {
+        m_hover_close = hover_close;
+        need_repaint  = true;
+    }
+
     if (lay.show_curves && pt_in_rect(x, y, lay.curve_plot) && g_grade_store) {
         const RECT& plot = lay.curve_plot;
         const int pw = (std::max)(static_cast<int>(plot.right - plot.left) - 1, 1);
@@ -1168,7 +1983,7 @@ void GradeDockWindow::on_mouse_move(HWND hwnd, int x, int y) {
         m_cursor_in_x = std::clamp(static_cast<float>(x - plot.left) / static_cast<float>(pw), 0.0f, 1.0f);
         m_cursor_in_y = std::clamp(1.0f - static_cast<float>(y - plot.top) / static_cast<float>(ph), 0.0f, 1.0f);
 
-        const GradeSlotData data = g_grade_store->get_slot_data(active_slot());
+        const GradeSlotData data = g_grade_store->get_active_data();
         const auto& pts = data.curves[static_cast<size_t>(m_active_ch)];
         const int hit_r = sc_px(11, dpi);
         int best_idx = -1;
@@ -1182,10 +1997,13 @@ void GradeDockWindow::on_mouse_move(HWND hwnd, int x, int y) {
             if (d2 <= best_d2) { best_d2 = d2; best_idx = static_cast<int>(i); }
         }
         m_hover_pt_idx = best_idx;
-        request_repaint();
+        need_repaint = true;
     } else if (m_cursor_in_curve || m_hover_pt_idx >= 0) {
         m_cursor_in_curve = false;
         m_hover_pt_idx = -1;
+        need_repaint = true;
+    }
+    if (need_repaint) {
         request_repaint();
     }
 }
@@ -1276,6 +2094,16 @@ LRESULT GradeDockWindow::handle_message(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
             on_mouse_move(hwnd, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
             return 0;
 
+        case WM_MOUSELEAVE:
+            m_mouse_tracking = false;
+            if (m_hover_close || m_cursor_in_curve || m_hover_pt_idx >= 0) {
+                m_hover_close     = false;
+                m_cursor_in_curve = false;
+                m_hover_pt_idx    = -1;
+                request_repaint();
+            }
+            return 0;
+
         case WM_LBUTTONUP:
             on_lbutton_up(hwnd);
             return 0;
@@ -1292,6 +2120,32 @@ LRESULT GradeDockWindow::handle_message(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
         case WM_PAINT:
             on_paint(hwnd);
             return 0;
+
+        case kMsgPresentPanel:
+            do_present_on_ui_thread();
+            return 0;
+
+        case kMsgHidePanel:
+            do_hide_on_ui_thread();
+            return 0;
+
+        case WM_CLOSE:
+            do_hide_on_ui_thread();
+            return 0;
+
+        case kMsgFocusChanged:
+            try_follow_focused_object();
+            return 0;
+
+        case kMsgQueryLayout: {
+            auto* out = reinterpret_cast<GradeLayoutAudit*>(lp);
+            if (!out) return 0;
+            const int w = (out->width > 0) ? out->width : 320;
+            const int h = (out->height > 0) ? out->height : 320;
+            const Layout lay = compute_layout_for(w, h, 1.0f, out->requested_mode);
+            audit_layout(lay, w, h, *out);
+            return (out->overlap_count == 0 && out->out_of_bounds_count == 0) ? 1 : 0;
+        }
 
         case kMsgDestroyPanel:
             DestroyWindow(hwnd);

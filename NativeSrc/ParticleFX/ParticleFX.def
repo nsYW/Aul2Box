@@ -8,3 +8,4 @@ EXPORTS
     RegisterPlugin
     Aul2Box_GetAovMeta
     ParticleFX_AcquireForeground
+    Aul2Box_PluginControl

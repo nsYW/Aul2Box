@@ -4,6 +4,17 @@
 
 namespace saudio {
 
+struct MirSettings {
+    int  bpm_min          = 60;
+    int  bpm_max          = 220;
+    bool prefer_high_bpm  = false;
+    int  beat_sensitivity = 100;
+    int  cache_limit_mb   = 16;
+};
+
+void set_mir_settings(const MirSettings& s) noexcept;
+MirSettings get_mir_settings() noexcept;
+
 struct TempoSummary {
     double bpm = 0.0;
     double phase = 0.0;
@@ -13,6 +24,7 @@ struct TempoSummary {
 
 TempoSummary cached_tempo(const std::wstring& path, int track, CACHE_HANDLE* cache);
 void clear_tempo_cache() noexcept;
+void get_cache_stats(size_t& resident_bytes, size_t& entries, size_t& last_decode_bytes) noexcept;
 
 struct BeatAnalysisResult {
     bool               ok           = false;

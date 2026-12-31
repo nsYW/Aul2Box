@@ -256,3 +256,5 @@ PerfOpt_ProfilerHUD=PerfOpt リアルタイム性能HUD＆ベンチマーク
 [Menu]
 PerfOpt Audit Timeline=PerfOpt タイムライン負荷監査
 PerfOpt Performance Monitor=PerfOpt パフォーマンスモニター
+Aul2Box\PerfOpt Audit Timeline=Aul2Box\タイムライン性能診断
+Aul2Box: PerfOpt Audit Timeline=Aul2Box: タイムライン性能診断

@@ -21,7 +21,7 @@
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -212,7 +212,7 @@ obj.draw()
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -592,7 +592,7 @@ obj.draw()
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -857,7 +857,7 @@ obj.draw()
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -1411,7 +1411,7 @@ obj.draw()
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -1871,7 +1871,7 @@ obj.draw()
 --hide@whp_chroma:sub_mode~=1
 --track@whp_zoom_amt:倍率強度,0.2,4,1.6,0.05
 --hide@whp_zoom_amt:sub_mode~=1
---select@whp_response:パンの反動=0,反動なし=0,跳ね返り=1,弾性振動=2
+--select@whp_response:パンの反動=0,反動なし=0,跳ね返り=1,弾性振動=2,慣性パン=3
 --hide@whp_response:sub_mode~=1
 --track@whp_kick:パン反動の強さ%,0,30,8,0.1
 --hide@whp_kick:sub_mode~=1
@@ -1949,7 +1949,7 @@ obj.draw()
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -2489,7 +2489,7 @@ local ez = math_floor(clamp(tr_ease, 0, 4, 2))
 local t, offset, motionTime, reboundSpeed
 if sm == 1 and B and B.whip_motion then
     t, offset, motionTime, reboundSpeed = B.whip_motion(raw, function(u) return apply_ease(u, ez) end,
-        ease_mode == 1 and ease_id, whp_response, whp_kick, whp_tail, ease_mode == 2 and ease_slot, obj)
+        ease_mode == 1 and ease_id, whp_response, whp_kick, whp_tail, ease_mode == 2 and ease_slot, obj, true)
 else
     t, offset = clamp(apply_ease(raw, ez), 0, 1, raw), 0
 end
@@ -2586,7 +2586,7 @@ obj.draw()
 --track@ls_strength:動きの強さ,0,200,100,1
 --track@ls_speed:加速の鋭さ,0,200,100,1
 --track@ls_blend:境界のぼかし,0,100,10,0.1
---select@ls_response:カメラの反動=0,反動なし=0,跳ね返り=1,弾性振動=2
+--select@ls_response:カメラの反動=0,反動なし=0,跳ね返り=1,弾性振動=2,慣性パン=3
 --track@ls_kick:反動の強さ%,0,30,8,0.1
 --hide@ls_kick:ls_response==0
 --track@ls_tail:反動の時間%,10,50,40,0.1
@@ -2625,7 +2625,7 @@ obj.draw()
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -2699,41 +2699,49 @@ float4 renderLayer(Texture2D source, float2 p, float phase, float twist, float j
     float2 direction = velocity + 0.25f * r;
     float2 rgb = splitPx * direction * rsqrt(max(dot(direction, direction), 1e-6f)) / canvas;
     float2 trail = velocity * shutter;
-    int count = (int)clamp(ceil(length(trail)), 1.0f, tapLimit);
-    float2 stepUV = trail / (float(count) * canvas);
-    float2 first = uv - (0.5f * (count - 1)) * stepUV;
-    if (count > 1) first += jitter * stepUV;
+    int count = (int)clamp(ceil(length(trail)), 1.0f, max(1.0f, tapLimit));
 
+    // Integrate over the actual camera arc. A single rotation/scale step
+    // advances every tap, so the loop needs no trigonometry or exponentials.
+    float dt = shutter / count;
+    float start = count > 1 ? (jitter - 0.5f * (count - 1)) * dt : 0.0f;
+    float2 stepUV = travel * dt;
+    float2 origin = pivot + (phase + start) * travel;
+    float angular = spin + twist;
+    float a, b;
+    sincos(angular * start, a, b);
+    float2 radial = float2(b*r.x - a*r.y, a*r.x + b*r.y) * exp2(start * zoom);
+    sincos(angular * dt, a, b);
+    float2 advance = float2(b, a) * exp2(dt * zoom);
     float4 acc = 0.0f;
+    float mass = 0.0f;
     [loop] for (int i = 0; i < count; ++i) {
-        float2 q = first + i * stepUV;
+        float2 q = origin + radial / canvas;
+        float z = (2.0f * i + 1.0f) / count - 1.0f;
+        float tap = 1.0f - 0.8f * z * z;
         float4 c = source.SampleLevel(smp, border(q), 0);
         [branch] if (abs(splitPx) > 0.01f) {
             float4 cr = source.SampleLevel(smp, border(q + rgb), 0);
             float4 cb = source.SampleLevel(smp, border(q - rgb), 0);
             c = float4(cr.r, c.g, cb.b, max(c.a, max(cr.a, cb.a)));
         }
-        acc += c;
+        acc += tap * c;
+        mass += tap;
+        origin += stepUV;
+        radial = radial * advance.x + float2(-radial.y, radial.x) * advance.y;
     }
-    return acc / count;
+    return acc / max(1e-6f, mass);
 }
 
 float4 scn_lens_slide(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float2 p = (uv - pivot) * canvas;
     float r2 = 4.0f * dot(p, p) / max(dot(canvas, canvas), 1.0f);
     float2 mapped = lensMap(p, r2);
-    // On plain pan presets tie the edge stretch to the signed recoil displacement.
-    if (lensType < 1.5f && abs(distortion) < 1e-6f && abs(cameraOffset) > .0001f && wipe > 0) {
-        float along = dot(mapped, axis);
-        float x = 2.0f * along / max(1.0f, dot(abs(axis), canvas));
-        float k = min(1.8f, 9.0f * abs(cameraOffset) * wipe);
-        float q = abs(k * x);
-        if (q > .001f) mapped += along * axis * (atan(q) / q - 1.0f);
-    }
     float twist = swirl / (1.0f + 5.0f * r2);
     float span = max(1.0f, dot(abs(axis), canvas));
     float seam = dot(mapped + (pivot - 0.5f) * canvas, axis) / span;
-    float feather = max(blendWidth, 0.5f * fwidth(seam) + 1e-5f);
+    float exposureWidth = shutter * (0.5f + blendWidth);
+    float feather = max(length(float2(blendWidth, exposureWidth)), 0.5f * fwidth(seam) + 1e-5f);
     float cut = (progress - 0.5f) * (1.0f + 2.0f * blendWidth);
     float mixB = smoothstep(-feather, feather, cut - wipe * seam);
     mixB = lerp(progress, mixB, weight);
@@ -2812,13 +2820,19 @@ local function camera_phase(u)
     if ease_mode ~= 0 and B and B.motion_ease then
         return B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
     end
-    local k = 1 + (style[11] - 1) * clamp(ls_speed, 0, 200, 100) * 0.01
+    local speed = clamp(ls_speed, 0, 200, 100) * 0.01
+    local glide = ls_response == 3 and math.min(1, clamp(ls_kick, 0, 30, 8) * 0.125) or 0
+    -- A stronger centre pull for chained shots. Keep the linear end of the
+    -- speed slider, explicit easing curves and the non-glide presets intact.
+    local boost = 1 + glide * (0.55 + 1.35 * math.max(0, speed - 1)^2)
+    local k = 1 + (style[11] - 1) * speed * boost
     local a, b = u ^ k, (1 - u) ^ k
-    return a / (a + b)
+    local phase = a / (a + b)
+    return phase, k * phase * (1 - phase) / math.max(1e-9, u * (1 - u))
 end
-local t, offset, motionTime, reboundSpeed
+local t, offset, motionTime, reboundSpeed, glideRate
 if B and B.whip_motion then
-    t, offset, motionTime, reboundSpeed = B.whip_motion(raw, camera_phase, ease_mode == 1 and ease_id,
+    t, offset, motionTime, reboundSpeed, glideRate = B.whip_motion(raw, camera_phase, ease_mode == 1 and ease_id,
         ls_response, ls_kick, ls_tail, ease_mode == 2 and ease_slot, obj)
 else
     t, offset, motionTime = clamp(camera_phase(raw), 0, 1, raw), 0, raw
@@ -2864,6 +2878,9 @@ if lens == 4 then
         local duration = automatic and 1 or clamp(ls_span, 1, 100, 100) * 0.01
         local u = math.min(1, math.abs(2 * (clock == 1 and t or motionTime or raw) - 1) / duration)
         envelope = math.max((1 - u*u)^2, recoil)
+        if automatic and glideRate and distance > 0 then
+            envelope = math.sqrt(envelope * pulse)
+        end
     end
     local fov = automatic and style[13] or clamp(ls_fov, 0, 175, 125)
     local fit = automatic and 0 or clamp(ls_fit, 0, 100, 0) * 0.01
@@ -2880,7 +2897,14 @@ end
 local twist = math.rad(style[7] + clamp(ls_twist, -720, 720, 0)) * pulse * weight
 local tiles = math.max(0.125, 1.0 + (style[8] + clamp(ls_tile, -6, 8, 0)) * pulse * weight)
 local rgb = (style[9] + clamp(ls_rgb, -128, 128, 0)) * pulse * weight
-local shutter = ls_samples == 0 and 0 or style[10] * clamp(ls_trail, 0, 250, 100) * 0.01 * pulse
+-- Expose in camera space. A faster crossing needs a longer integration
+-- arc, while adjacent shots must meet with clear first and last frames.
+local exposure = pulse
+if glideRate then
+    local edge = math.min(1, 8 * math.min(raw, 1 - raw))
+    exposure = math.min(2.5, glideRate / 2.25) * edge * edge * (3 - 2 * edge)
+end
+local shutter = ls_samples == 0 and 0 or math.min(0.32, style[10] * clamp(ls_trail, 0, 250, 100) * 0.01 * exposure)
 
 local a, b = "object", "framebuffer"
 _abpx(obj,"scn_lens_slide", "object", {a, b}, {
@@ -2898,12 +2922,12 @@ obj.draw()
 --information:Aul2Box 複合トランジション
 --label:Aul2Box\切替演出
 --require:2003500
---select@family_mode:効果の種類=6,多帯域切替=0,網点ディザ切=1,シャッター切=2,3D回転切替=3,モザイク切替=4,波紋と閃光切=5,レンズスライド=6,フェード演出=7
+--select@family_mode:効果の種類=6,多帯域切替=0,網点ディザ切=1,シャッター切=2,3D回転切替=3,モザイク切替=4,波紋と閃光切=5,レンズスライド=6,フェード演出=7,多層スライド切替=8
 --group@grp_easing:動きの緩急,false
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -3221,7 +3245,7 @@ obj.draw()
 --track@whp_zoom_amt:倍率強度,0.2,4,1.6,0.01
 --hide@whp_zoom_amt:family_mode~=5
 --hide@whp_zoom_amt:p5_sub_mode~=1
---select@whp_response:パンの反動=0,反動なし=0,跳ね返り=1,弾性振動=2
+--select@whp_response:パンの反動=0,反動なし=0,跳ね返り=1,弾性振動=2,慣性パン=3
 --hide@whp_response:family_mode~=5
 --hide@whp_response:p5_sub_mode~=1
 --track@whp_kick:パン反動の強さ%,0,30,8,0.1
@@ -3337,7 +3361,7 @@ obj.draw()
 --hide@ls_speed:family_mode~=6
 --track@ls_blend:境界のぼかし,0,100,10,0.1
 --hide@ls_blend:family_mode~=6
---select@ls_response:カメラの反動=0,反動なし=0,跳ね返り=1,弾性振動=2
+--select@ls_response:カメラの反動=0,反動なし=0,跳ね返り=1,弾性振動=2,慣性パン=3
 --hide@ls_response:family_mode~=6
 --track@ls_kick:反動の強さ%,0,30,8,0.1
 --hide@ls_kick:family_mode~=6
@@ -3455,6 +3479,250 @@ obj.draw()
 --track@tr_fd_parts:スライド分割数,1,1000,20,1
 --hide@tr_fd_parts:family_mode~=7
 --hide@tr_fd_parts:tr_fd_fx~=6
+--group@grp_page8:多層スライド切替,true
+--hide@grp_page8:family_mode~=8
+--select@ml_shape:スライド形状=0,直線帯=0,円多角=1,扇幕=2,斜め楔=3,交互帯滑走=4
+--hide@ml_shape:family_mode~=8
+--track@ml_layers:スライド層数,2,20,6,1
+--hide@ml_layers:family_mode~=8
+--track@ml_ang:スライド角度,-360,360,25,0.1
+--hide@ml_ang:family_mode~=8
+--track@ml_ang2:スライド副角,-360,360,-25,0.1
+--hide@ml_ang2:family_mode~=8
+--hide@ml_ang2:ml_shape~=3
+--track@ml_stag:スライド時差%,0,90,45,0.1
+--hide@ml_stag:family_mode~=8
+--select@ml_ease:スライド緩急=2,直線=0,滑らか=1,3次緩急=2,指数出=3,弾み=4
+--hide@ml_ease:family_mode~=8
+--hide@ml_ease:ease_mode~=0
+--colorlist@ml_cols:スライド色1|スライド色2|スライド色3|スライド色4,0x0f172a|0x38bdf8|0xa855f7|0xf43f5e,8,position
+--hide@ml_cols:family_mode~=8
+--track@ml_border:境界アクセント幅,0,40,4,0.1
+--hide@ml_border:family_mode~=8
+--color@ml_bcol:境界アクセント色,0xffffff
+--hide@ml_bcol:family_mode~=8
+--track@ml_shadow:層間ドロップ影,0,100,35,1
+--hide@ml_shadow:family_mode~=8
+--check@ml_rev:スライド反転,0
+--hide@ml_rev:family_mode~=8
+
+--[[pixelshader@scn_multilayer_slide:
+Texture2D texA : register(t0);
+Texture2D texB : register(t1);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float modeId;
+    float prog;
+    float nLayers;
+    float ang1;
+    float ang2;
+    float stagger;
+    float easeId;
+    float borderPx;
+    float shadowAmt;
+    float revFlag;
+    float borderR;
+    float borderG;
+    float borderB;
+    float nStops;
+    float4 stopCol[8];
+};
+
+float sf_mls(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float eval_ease_mls(float u, int ez) {
+    float t = saturate(u);
+    float res = t;
+    if (ez == 1) {
+        res = t * t * (3.0f - 2.0f * t);
+    } else if (ez == 2) {
+        res = (t < 0.5f) ? (4.0f * t * t * t) : (1.0f - 0.5f * pow(max(-2.0f * t + 2.0f, 1e-6f), 3.0f));
+    } else if (ez == 3) {
+        res = (t >= 0.9999f) ? 1.0f : (1.0f - exp2(-10.0f * t));
+    } else if (ez == 4) {
+        float c1 = 1.70158f;
+        float c3 = c1 + 1.0f;
+        float tm = t - 1.0f;
+        res = saturate(1.0f + c3 * tm * tm * tm + c1 * tm * tm);
+    }
+    return res;
+}
+
+float3 sample_pal_mls(float u) {
+    float t = saturate(u);
+    int nS = clamp((int)floor(sf_mls(nStops, 1.0f, 8.0f) + 0.5f), 1, 8);
+    if (nS <= 1 || t <= stopCol[0].a) return clamp(stopCol[0].rgb, 0.0f, 4.0f);
+    float3 res = stopCol[nS - 1].rgb;
+    [unroll]
+    for (int k = 0; k < 7; ++k) {
+        if (k + 1 < nS) {
+            float p0 = stopCol[k].a;
+            float p1 = stopCol[k + 1].a;
+            if (t >= p0 && t <= p1) {
+                float f = (p1 - p0 > 1e-5f) ? saturate((t - p0) / (p1 - p0)) : 0.0f;
+                res = lerp(stopCol[k].rgb, stopCol[k + 1].rgb, f);
+            }
+        }
+    }
+    return clamp(res, 0.0f, 4.0f);
+}
+
+float sd_hex_mls(float2 p, float r) {
+    float2 q = abs(p);
+    return max(q.x * 0.8660254f + q.y * 0.5f, q.y) - r;
+}
+
+float4 scn_multilayer_slide(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float W = max(sf_mls(width, 1.0f, 8192.0f), 1.0f);
+    float H = max(sf_mls(height, 1.0f, 8192.0f), 1.0f);
+    float pRaw = sf_mls(prog, 0.0f, 1.0f);
+    int mId = clamp((int)floor(sf_mls(modeId, 0.0f, 4.0f) + 0.5f), 0, 4);
+    uint nL = (uint)clamp((int)floor(sf_mls(nLayers, 2.0f, 20.0f) + 0.5f), 2, 20);
+    int ez = clamp((int)floor(sf_mls(easeId, 0.0f, 4.0f) + 0.5f), 0, 4);
+    float stag = sf_mls(stagger, 0.0f, 0.90f);
+    float bPx = sf_mls(borderPx, 0.0f, 40.0f);
+    float shA = sf_mls(shadowAmt, 0.0f, 1.0f);
+    float revSgn = (revFlag > 0.5f) ? -1.0f : 1.0f;
+    float a1 = sf_mls(ang1, -6.3f, 6.3f);
+    float a2 = sf_mls(ang2, -6.3f, 6.3f);
+    float3 bCol = float3(sf_mls(borderR, 0.0f, 2.0f), sf_mls(borderG, 0.0f, 2.0f), sf_mls(borderB, 0.0f, 2.0f));
+
+    float4 cA = texA.SampleLevel(smp, uv, 0.0f);
+    float4 cB = texB.SampleLevel(smp, uv, 0.0f);
+    float aA = sf_mls(cA.a, 0.0f, 1.0f);
+    float aB = sf_mls(cB.a, 0.0f, 1.0f);
+    float3 rgbA = (aA > 1e-5f) ? clamp(cA.rgb / aA, 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    float3 rgbB = (aB > 1e-5f) ? clamp(cB.rgb / aB, 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+
+    float2 rel = pos.xy - float2(W * 0.5f, H * 0.5f);
+    float diag = sqrt(W * W + H * H);
+    float2 dir1 = float2(cos(a1), sin(a1)) * revSgn;
+    float2 dir2 = float2(cos(a2), sin(a2)) * revSgn;
+    float2 nrm1 = float2(-dir1.y, dir1.x);
+    float proj1 = dot(rel, dir1);
+    float perp1 = dot(rel, nrm1);
+    float span1 = abs(W * 0.5f * dir1.x) + abs(H * 0.5f * dir1.y) + 2.0f;
+    float spanP = abs(W * 0.5f * nrm1.x) + abs(H * 0.5f * nrm1.y) + 2.0f;
+
+    // Mode 4: Multi-strip staggered alternating slide wipe directly between Scene A & Scene B
+    if (mId == 4) {
+        float bandW = (spanP * 2.0f) / (float)nL;
+        float bf = (perp1 + spanP) / max(bandW, 1.0f);
+        uint bi = (uint)clamp(floor(bf), 0.0f, (float)(nL - 1u));
+        float uf = (float)bi / max((float)nL - 1.0f, 1.0f);
+        float lp = eval_ease_mls((pRaw - uf * stag) / max(1.0f - stag, 0.05f), ez);
+        float altSgn = ((bi & 1u) == 0u) ? 1.0f : -1.0f;
+        float pAlong = proj1 * altSgn;
+        float edge = lerp(-span1, span1, lp);
+        float dist = pAlong - edge;
+
+        float covB = 1.0f - smoothstep(-1.2f, 1.2f, dist);
+        float3 outRgb = lerp(rgbA, rgbB, covB);
+        float outA = lerp(aA, aB, covB);
+
+        // Leading colored accent ribbon + accent border + drop shadow
+        float ribbonW = max(bPx * 3.5f, 10.0f) * sin(lp * 3.14159265f);
+        if (ribbonW > 0.5f && lp > 0.005f && lp < 0.995f) {
+            float ribMask = smoothstep(-1.2f, 1.2f, dist) * (1.0f - smoothstep(ribbonW - 1.2f, ribbonW + 1.2f, dist));
+            float3 palC = sample_pal_mls(uf);
+            outRgb = lerp(outRgb, palC, ribMask);
+            outA = max(outA, ribMask);
+            if (bPx > 0.25f) {
+                float bMask = 1.0f - smoothstep(bPx * 0.5f - 0.8f, bPx * 0.5f + 0.8f, abs(dist));
+                outRgb = lerp(outRgb, bCol, bMask);
+                outA = max(outA, bMask);
+            }
+            float shDist = dist - ribbonW;
+            if (shDist > 0.0f && shDist < 28.0f && shA > 1e-4f) {
+                outRgb *= (1.0f - exp(-shDist * 0.14f) * 0.38f * shA);
+            }
+        }
+        float3 pre4 = clamp(outRgb, 0.0f, 65000.0f) * saturate(outA);
+        return float4(sf_mls(pre4.r, 0.0f, 65000.0f), sf_mls(pre4.g, 0.0f, 65000.0f), sf_mls(pre4.b, 0.0f, 65000.0f), sf_mls(outA, 0.0f, 1.0f));
+    }
+
+    // Modes 0..3: Multi-layer staggered curtains (0..nL-2 palette layers, nL-1 reveals Scene B)
+    float3 outPre = rgbA * aA;
+    float outA = aA;
+    float denomL = max((float)nL - 1.0f, 1.0f);
+    for (uint li = 0u; li < 20u; ++li) {
+        if (li < nL) {
+            float uf = (float)li / denomL;
+            float delay = uf * stag;
+            float lp = eval_ease_mls((pRaw - delay) / max(1.0f - stag, 0.05f), ez);
+            float cov = 0.0f;
+            float shdD = 1e6f;
+            if (mId == 0) {
+                float edge = lerp(-span1, span1, lp);
+                cov = 1.0f - smoothstep(edge - 1.2f, edge + 1.2f, proj1);
+                shdD = proj1 - edge;
+            } else if (mId == 1) {
+                float rad = lp * diag * 0.62f;
+                float dShape = ((li & 1u) == 0u)
+                    ? (length(rel) - rad)
+                    : sd_hex_mls(float2(rel.x * cos(a1) - rel.y * sin(a1), rel.x * sin(a1) + rel.y * cos(a1)), rad * 0.92f);
+                cov = 1.0f - smoothstep(-1.2f, 1.2f, dShape);
+                shdD = dShape;
+            } else if (mId == 2) {
+                float ang = (abs(rel.x) + abs(rel.y) > 1e-4f) ? atan2(rel.y, rel.x) : 0.0f;
+                float uAng = frac(((ang - a1) * revSgn) / 6.2831853f);
+                float fanCov = 1.0f - smoothstep(lp - 0.008f, lp + 0.008f, uAng);
+                float curtEdge = lp * span1;
+                float curtCov = 1.0f - smoothstep(curtEdge - 1.2f, curtEdge + 1.2f, abs(proj1));
+                cov = ((li & 1u) == 0u) ? fanCov : curtCov;
+                shdD = ((li & 1u) == 0u) ? ((uAng - lp) * max(length(rel), 40.0f)) : (abs(proj1) - curtEdge);
+            } else {
+                float p1 = dot(rel, dir1);
+                float p2 = dot(rel, dir2);
+                float s2 = abs(W * 0.5f * dir2.x) + abs(H * 0.5f * dir2.y) + 2.0f;
+                float e1 = lerp(-span1, span1, lp);
+                float e2 = lerp(-s2, s2, lp);
+                float cA2 = 1.0f - smoothstep(e1 - 1.2f, e1 + 1.2f, p1);
+                float cB2 = 1.0f - smoothstep(e2 - 1.2f, e2 + 1.2f, p2);
+                cov = saturate(cA2 * cB2);
+                shdD = max(p1 - e1, p2 - e2);
+            }
+
+            if (shdD > 0.0f && shdD < 28.0f && outA > 1e-4f && lp > 0.005f && lp < 0.995f && shA > 1e-4f) {
+                float dropSh = exp(-shdD * 0.14f) * 0.36f * shA;
+                outPre *= (1.0f - dropSh);
+            }
+
+            if (cov > 1e-4f) {
+                float la = cov;
+                float3 layerCol;
+                if (li == nL - 1u) {
+                    layerCol = rgbB;
+                    la = cov * aB;
+                    if (bPx > 0.25f && lp > 0.005f && lp < 0.995f) {
+                        float bLine = 1.0f - smoothstep(bPx - 0.8f, bPx + 0.8f, max(-shdD, 0.0f));
+                        layerCol = lerp(layerCol, bCol, bLine);
+                        la = max(la, cov * bLine);
+                    }
+                } else {
+                    float edgeSheen = exp(-abs(shdD) * 0.38f) * 0.12f;
+                    layerCol = sample_pal_mls(uf) + float3(edgeSheen, edgeSheen, edgeSheen);
+                    if (bPx > 0.25f && lp > 0.005f && lp < 0.995f) {
+                        float bLine = 1.0f - smoothstep(bPx - 0.8f, bPx + 0.8f, max(-shdD, 0.0f));
+                        layerCol = lerp(layerCol, bCol, bLine * 0.85f);
+                    }
+                }
+                outPre = layerCol * la + outPre * (1.0f - cov);
+                outA = saturate(la + outA * (1.0f - cov));
+            }
+        }
+    }
+
+    if (outA <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 finalPre = clamp(outPre / outA, 0.0f, 65000.0f) * outA;
+    return float4(sf_mls(finalPre.r, 0.0f, 65000.0f), sf_mls(finalPre.g, 0.0f, 65000.0f), sf_mls(finalPre.b, 0.0f, 65000.0f), sf_mls(outA, 0.0f, 1.0f));
+}
+]]
 
 --[[pixelshader@scn_classic_slide:
 Texture2D sceneA : register(t0);
@@ -3505,6 +3773,98 @@ float4 scn_classic_slide(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
     return outC;
 }
 ]]
+
+if family_mode == 8 then
+    return (function()
+        local _abgpu = package and package.loaded and package.loaded.aul2box
+        if not _abgpu then local ok, m = pcall(require, "aul2box"); if ok then _abgpu = m end end
+        local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
+        local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o, ...) return o.pixelshader(...) end
+        local em = (ease_mode == 4) and 1 or ease_mode
+        local eid = (ease_mode == 4) and ease_pick or ease_id
+        local math_floor, math_min = math.floor, math.min
+        local DEG2RAD = math.pi / 180.0
+
+        local function clamp_n(v, lo, hi, def)
+            if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def or lo end
+            if v < lo then return lo elseif v > hi then return hi end
+            return v
+        end
+        local function hex_rgb01(col, dr, dg, db)
+            local c = tonumber(col)
+            if not c or c ~= c then return dr, dg, db end
+            c = math_floor(c) % 16777216
+            if c < 0 then c = c + 16777216 end
+            return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
+        end
+
+        local raw_p = clamp_n(obj.getvalue("scenechange"), 0.0, 1.0, 0.5)
+        local ez = math_floor(clamp_n(ml_ease, 0, 4, 2) + 0.5)
+        local prog = raw_p
+        if em ~= 0 and _abgpu and _abgpu.motion_ease then
+            prog = clamp_n(_abgpu.motion_ease(obj, raw_p, em, eid, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2), 0.0, 1.0, raw_p)
+            ez = 0
+        end
+        local w, h = obj.w, obj.h
+        if not w or not h or w <= 0 or h <= 0 or prog <= 1e-4 then obj.draw(); return end
+        if prog >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
+
+        local defs = { 0x0f172a, 0x38bdf8, 0xa855f7, 0xf43f5e }
+        local stops = {}
+        local n_stops = 0
+        if type(ml_cols) == "table" and #ml_cols > 0 then
+            n_stops = math_min(8, #ml_cols)
+            for i = 1, n_stops do
+                local it = ml_cols[i]
+                local cv = (type(it) == "table" and it.col) or defs[((i - 1) % #defs) + 1]
+                local pv = (type(it) == "table" and type(it.pos) == "number") and it.pos or ((n_stops > 1) and ((i - 1) / (n_stops - 1)) or 0.0)
+                local r, g, b = hex_rgb01(cv, 0.2, 0.7, 0.95)
+                stops[i] = { r = r, g = g, b = b, pos = clamp_n(pv, 0.0, 1.0, 0.0) }
+            end
+            for i = 2, n_stops do
+                local key = stops[i]
+                local j = i - 1
+                while j >= 1 and stops[j].pos > key.pos do
+                    stops[j + 1] = stops[j]
+                    j = j - 1
+                end
+                stops[j + 1] = key
+            end
+        else
+            n_stops = #defs
+            for i = 1, n_stops do
+                local r, g, b = hex_rgb01(defs[i], 0.2, 0.7, 0.95)
+                stops[i] = { r = r, g = g, b = b, pos = (i - 1) / (n_stops - 1) }
+            end
+        end
+
+        local br, bg, bb = hex_rgb01(ml_bcol, 1.0, 1.0, 1.0)
+        local cb = {
+            w, h,
+            math_floor(clamp_n(ml_shape, 0, 4, 0) + 0.5),
+            prog,
+            math_floor(clamp_n(ml_layers, 2, 20, 6) + 0.5),
+            clamp_n(ml_ang, -360.0, 360.0, 25.0) * DEG2RAD,
+            clamp_n(ml_ang2, -360.0, 360.0, -25.0) * DEG2RAD,
+            clamp_n(ml_stag, 0.0, 90.0, 45.0) * 0.01,
+            ez,
+            clamp_n(ml_border, 0.0, 40.0, 4.0),
+            clamp_n(ml_shadow, 0.0, 100.0, 35.0) * 0.01,
+            (ml_rev ~= 0) and 1.0 or 0.0,
+            br, bg, bb,
+            n_stops
+        }
+        for si = 1, 8 do
+            local st = stops[math_min(si, n_stops)]
+            cb[#cb + 1] = st.r
+            cb[#cb + 1] = st.g
+            cb[#cb + 1] = st.b
+            cb[#cb + 1] = st.pos
+        end
+        _abpx(obj, "scn_multilayer_slide", "object", { "object", "framebuffer" }, cb, "copy", "clamp")
+        obj.draw()
+    end)()
+end
 
 if family_mode == 7 then
     -- The outgoing scene fades directly over the incoming framebuffer.
@@ -4312,7 +4672,7 @@ local ez = math_floor(clamp(tr_ease, 0, 4, 2))
 local t, offset, motionTime, reboundSpeed
 if sm == 1 and B and B.whip_motion then
     t, offset, motionTime, reboundSpeed = B.whip_motion(raw, function(u) return apply_ease(u, ez) end,
-        ease_mode == 1 and ease_id, whp_response, whp_kick, whp_tail, ease_mode == 2 and ease_slot, obj)
+        ease_mode == 1 and ease_id, whp_response, whp_kick, whp_tail, ease_mode == 2 and ease_slot, obj, true)
 else
     t, offset = clamp(apply_ease(raw, ez), 0, 1, raw), 0
 end
@@ -4499,13 +4859,19 @@ local function camera_phase(u)
     if ease_mode ~= 0 and B and B.motion_ease then
         return B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
     end
-    local k = 1 + (style[11] - 1) * clamp(ls_speed, 0, 200, 100) * 0.01
+    local speed = clamp(ls_speed, 0, 200, 100) * 0.01
+    local glide = ls_response == 3 and math.min(1, clamp(ls_kick, 0, 30, 8) * 0.125) or 0
+    -- A stronger centre pull for chained shots. Keep the linear end of the
+    -- speed slider, explicit easing curves and the non-glide presets intact.
+    local boost = 1 + glide * (0.55 + 1.35 * math.max(0, speed - 1)^2)
+    local k = 1 + (style[11] - 1) * speed * boost
     local a, b = u ^ k, (1 - u) ^ k
-    return a / (a + b)
+    local phase = a / (a + b)
+    return phase, k * phase * (1 - phase) / math.max(1e-9, u * (1 - u))
 end
-local t, offset, motionTime, reboundSpeed
+local t, offset, motionTime, reboundSpeed, glideRate
 if B and B.whip_motion then
-    t, offset, motionTime, reboundSpeed = B.whip_motion(raw, camera_phase, ease_mode == 1 and ease_id,
+    t, offset, motionTime, reboundSpeed, glideRate = B.whip_motion(raw, camera_phase, ease_mode == 1 and ease_id,
         ls_response, ls_kick, ls_tail, ease_mode == 2 and ease_slot, obj)
 else
     t, offset, motionTime = clamp(camera_phase(raw), 0, 1, raw), 0, raw
@@ -4551,6 +4917,9 @@ if lens == 4 then
         local duration = automatic and 1 or clamp(ls_span, 1, 100, 100) * 0.01
         local u = math.min(1, math.abs(2 * (clock == 1 and t or motionTime or raw) - 1) / duration)
         envelope = math.max((1 - u*u)^2, recoil)
+        if automatic and glideRate and distance > 0 then
+            envelope = math.sqrt(envelope * pulse)
+        end
     end
     local fov = automatic and style[13] or clamp(ls_fov, 0, 175, 125)
     local fit = automatic and 0 or clamp(ls_fit, 0, 100, 0) * 0.01
@@ -4567,7 +4936,14 @@ end
 local twist = math.rad(style[7] + clamp(ls_twist, -720, 720, 0)) * pulse * weight
 local tiles = math.max(0.125, 1.0 + (style[8] + clamp(ls_tile, -6, 8, 0)) * pulse * weight)
 local rgb = (style[9] + clamp(ls_rgb, -128, 128, 0)) * pulse * weight
-local shutter = ls_samples == 0 and 0 or style[10] * clamp(ls_trail, 0, 250, 100) * 0.01 * pulse
+-- Expose in camera space. A faster crossing needs a longer integration
+-- arc, while adjacent shots must meet with clear first and last frames.
+local exposure = pulse
+if glideRate then
+    local edge = math.min(1, 8 * math.min(raw, 1 - raw))
+    exposure = math.min(2.5, glideRate / 2.25) * edge * edge * (3 - 2 * edge)
+end
+local shutter = ls_samples == 0 and 0 or math.min(0.32, style[10] * clamp(ls_trail, 0, 250, 100) * 0.01 * exposure)
 
 local a, b = "object", "framebuffer"
 _abpx(obj,"scn_lens_slide@レンズスライド@Aul2Box_Transition", "object", {a, b}, {

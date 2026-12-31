@@ -1,0 +1,479 @@
+﻿category,pack,section,key,Default_JA,zh_CN,English,ko_KR,source
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\3D図形,Aul2Box\3D図形,Aul2Box\3D图形,Aul2Box\3D Models,Aul2Box\3D 도형,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\3D配置,Aul2Box\3D配置,Aul2Box\3D排布,Aul2Box\3D Layout,Aul2Box\3D 배치,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\ぼかし,Aul2Box\ぼかし,Aul2Box\模糊与发光,Aul2Box\Blur & Glow,Aul2Box\블러·발광,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\イージング,Aul2Box\イージング,Aul2Box\缓动曲线,Aul2Box\Easing,Aul2Box\이징 곡선,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\カメラ,Aul2Box\カメラ,Aul2Box\摄像机,Aul2Box\Camera,Aul2Box\카메라,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\スタイル,Aul2Box\画像処理とスタイル,Aul2Box\图像处理与风格,Aul2Box\Image Processing & Stylize,Aul2Box\이미지 처리 및 스타일,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\マスク合成,Aul2Box\マスク合成,Aul2Box\遮罩与混合,Aul2Box\Mask & Comp,Aul2Box\마스크·합성,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\レイヤ連携,Aul2Box\レイヤ連携,Aul2Box\图层联动,Aul2Box\Layer Bus,Aul2Box\레이어 연동,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\レンズ変形,Aul2Box\変形・レンズ,Aul2Box\变形与扭曲,Aul2Box\Deform & Warp,Aul2Box\변형·왜곡,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\便利機能,Aul2Box\便利機能,Aul2Box\实用工具,Aul2Box\Utilities,Aul2Box\편의 기능,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\光とGI,Aul2Box\光とGI,Aul2Box\光效与全局光照,Aul2Box\Light & GI,Aul2Box\조명·GI,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\切替演出,Aul2Box\切替演出,Aul2Box\转场效果,Aul2Box\Transitions,Aul2Box\전환 연출,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\動き演出,Aul2Box\動き演出,Aul2Box\运动与动画,Aul2Box\Motion FX,Aul2Box\모션 연출,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\取色点群,Aul2Box\取色点群,Aul2Box\取色点群,Aul2Box\Color & Dots,Aul2Box\색추출·점군,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\図形生成,Aul2Box\図形生成,Aul2Box\图形生成,Aul2Box\Shape Gen,Aul2Box\도형 생성,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\変形,Aul2Box\物理と変形,Aul2Box\物理与变形,Aul2Box\Physics & Deformation,Aul2Box\물리 및 변형,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\文字図形,Aul2Box\文字図形,Aul2Box\文字图形,Aul2Box\3D Text,Aul2Box\텍스트 도형,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\文字演出,Aul2Box\文字演出,Aul2Box\文字动效,Aul2Box\Text FX,Aul2Box\텍스트 연출,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\曲線パス,Aul2Box\曲線パス,Aul2Box\曲线路径,Aul2Box\Splines,Aul2Box\곡선 패스,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\物理生成,Aul2Box\物理生成,Aul2Box\物理模拟,Aul2Box\Physics Sim,Aul2Box\물리 시뮬,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\破壊分割,Aul2Box\破壊分割,Aul2Box\破碎与切割,Aul2Box\Fracture,Aul2Box\파괴·분할,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\粒子,Aul2Box\粒子システム,Aul2Box\粒子系统,Aul2Box\Particle System,Aul2Box\파티클 시스템,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\色調補正,Aul2Box\色調補正,Aul2Box\色彩校正,Aul2Box\Color Grade,Aul2Box\색조 보정,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\音図形,Aul2Box\音図形,Aul2Box\音频图形,Aul2Box\Audio Vis,Aul2Box\오디오 도형,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\音連動,Aul2Box\音連動,Aul2Box\音频联动,Aul2Box\Audio React,Aul2Box\오디오 연동,Menu Category
+0_Category_Folder,Aul2Box_Plugins,Effect,ColorIO\Color,ColorIO\ACESカラーグレーディング,调色与读写\ACES 调色,ColorIO\ACES Color Grading,ColorIO\ACES 색보정,Menu Category
+0_Category_Folder,Aul2Box_Plugins,Effect,ParticleFX\GPU Volumetric & 1M Particles,ParticleFX\GPUボリューム＆100万粒子,粒子烟云\GPU 粒子与体积云火,ParticleFX\GPU Volumetric & 1M Particles,ParticleFX\GPU 볼류메트릭·100만 파티클,Menu Category
+0_Category_Folder,Aul2Box_Plugins,Effect,SmartFX\NeuralFX,SmartFX\ニューラルFX,智能图像\智能增强与抠像,SmartFX\NeuralFX,SmartFX\NeuralFX,Menu Category
+0_Category_Folder,Aul2Box_Plugins,Effect,TextVec\Vector & MTSDF Motion,TextVec\ベクター＆MTSDFモーション,矢量与文字\SVG/Lottie 与文字,TextVec\Vector & MTSDF Motion,TextVec\벡터·MTSDF 모션,Menu Category
+0_Category_Folder,PerfOpt,Effect,PerfOpt\プロファイラ・最適化,PerfOpt\プロファイラ・最適化,性能优化\性能分析与监控,PerfOpt\Profiler & Optimization,PerfOpt\프로파일러·최적화,Menu Category
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,3D螺旋軌道@Aul2Box_Layout3D,3D螺旋・多角柱曲面,3D螺旋与多棱柱曲面,3D Helix & Prism Surface,3D 나선 & 다각기둥 곡면,@Aul2Box_Layout3D.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,3D貼付立体@Aul2Box_Layout3D,3D貼付立体,3D 立体贴图,3D Mapped Solid,3D맵핑입체,@Aul2Box_Layout3D.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,統一クローン配列@Aul2Box_Layout3D,クローン・パス配列,克隆与路径阵列,Cloner & Path Array,클론 & 패스 배열,@Aul2Box_Layout3D.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,追従目標点@Aul2Box_Layout3D,追従目標点,追踪目标点,Track Target,추적 목표점,@Aul2Box_Layout3D.anm2
+1_Animation_Filter / Aul2Box\光效与全局光照,Aul2Box_Pack,Effect,2D間接光@Aul2Box_Light,2D間接光,2D 全局光照,2D Global Illum,2D간접광,@Aul2Box_Light.anm2
+1_Animation_Filter / Aul2Box\光效与全局光照,Aul2Box_Pack,Effect,3D光源@Aul2Box_Light,3D空間光源 (レイヤ),3D空间光源,3D Light (Layer),3D 공간 광원 (레이어),@Aul2Box_Light.anm2
+1_Animation_Filter / Aul2Box\光效与全局光照,Aul2Box_Pack,Effect,3D材質光@Aul2Box_Light,3D材質光・再照明,3D材质光照,3D Material & Relight,3D 재질 조명,@Aul2Box_Light.anm2
+1_Animation_Filter / Aul2Box\光效与全局光照,Aul2Box_Pack,Effect,体積光線@Aul2Box_Light,体積光線,体积光线,Volumetric Rays,체적광선,@Aul2Box_Light.anm2
+1_Animation_Filter / Aul2Box\光效与全局光照,Aul2Box_Pack,Effect,光刃@Aul2Box_Light,光刃とエネルギー輪郭,光剑与能量描边,Energy Stroke,광검과 에너지 윤곽,@Aul2Box_Light.anm2
+1_Animation_Filter / Aul2Box\图像处理与风格,Aul2Box_Pack,Effect,タイル配置@Aul2Box_Lens,タイル配置,平铺镜像,Motion Tile,모션 타일,@Aul2Box_Lens.anm2
+1_Animation_Filter / Aul2Box\图像处理与风格,Aul2Box_Pack,Effect,アートスタイル@Aul2Box_Stylize,アートスタイル,艺术风格化,Art Styles,아트 스타일,@Aul2Box_Stylize.anm2
+1_Animation_Filter / Aul2Box\图像处理与风格,Aul2Box_Pack,Effect,モザイク画@Aul2Box_Stylize,モザイク画,马赛克画,Mosaic Art,모자이크 아트,@Aul2Box_Stylize.anm2
+1_Animation_Filter / Aul2Box\图像处理与风格,Aul2Box_Pack,Effect,ランダムフィルタ@Aul2Box_Stylize,ランダムフィルタ,随机触发滤镜,Random Trigger Filter,랜덤 트리거 필터,@Aul2Box_Stylize.anm2
+1_Animation_Filter / Aul2Box\图像处理与风格,Aul2Box_Pack,Effect,低ポリ幾何@Aul2Box_Stylize,低ポリ幾何,低多边形几何,Low-Poly & Tile,로우폴리 기하,@Aul2Box_Stylize.anm2
+1_Animation_Filter / Aul2Box\图像处理与风格,Aul2Box_Pack,Effect,信号グリッチ@Aul2Box_Stylize,信号グリッチ,数字故障,Digital Glitches,디지털 글리치,@Aul2Box_Stylize.anm2
+1_Animation_Filter / Aul2Box\图像处理与风格,Aul2Box_Pack,Effect,前フレーム差@Aul2Box_Stylize,前フレーム差,帧间差分,Frame Diff,프레임차분,@Aul2Box_Stylize.anm2
+1_Animation_Filter / Aul2Box\图像处理与风格,Aul2Box_Pack,Effect,等高線@Aul2Box_Stylize,等高線,等高线地形,Contour Lines,등고선,@Aul2Box_Stylize.anm2
+1_Animation_Filter / Aul2Box\图层联动,Aul2Box_Pack,Effect,2D投影追従@Aul2Box_LayerBus,2D投影追従,2D投影追踪,3D-to-2D Track,2D 투영 추종,@Aul2Box_LayerBus.anm2
+1_Animation_Filter / Aul2Box\图层联动,Aul2Box_Pack,Effect,レイヤ連動駆動@Aul2Box_LayerBus,レイヤ連動駆動,图层参数联动,Layer Link Driver,레이어 연동 구동,@Aul2Box_LayerBus.anm2
+1_Animation_Filter / Aul2Box\图层联动,Aul2Box_Pack,Effect,レイヤ連結線@Aul2Box_LayerBus,レイヤ連結線,图层连线,Layer Connector,레이어 연결선,@Aul2Box_LayerBus.anm2
+1_Animation_Filter / Aul2Box\图层联动,Aul2Box_Pack,Effect,共有バッファ@Aul2Box_LayerBus,共有バッファ,共享缓冲,Shared Buffer,공유 버퍼,@Aul2Box_LayerBus.anm2
+1_Animation_Filter / Aul2Box\图层联动,Aul2Box_Pack,Effect,範囲変化@Aul2Box_LayerBus,範囲変化,按距离联动,Proximity Field,범위 변화,@Aul2Box_LayerBus.anm2
+1_Animation_Filter / Aul2Box\实用工具,Aul2Box_Pack,Effect,BPM同期MAD@Aul2Box_Audio,BPM同期,BPM 同步,BPM Sync,BPM 동기화,@Aul2Box_Audio.anm2
+1_Animation_Filter / Aul2Box\实用工具,Aul2Box_Pack,Effect,時間置換@Aul2Box_Motion,時間置換,时间置换,Time Displacement,시간 변위,@Aul2Box_Motion.anm2
+1_Animation_Filter / Aul2Box\实用工具,Aul2Box_Pack,Effect,4対3端埋め@Aul2Box_Utility,4対3端埋め,竖屏与 4:3 画面补边,Pillarbox Fill,4대3 여백채움,@Aul2Box_Utility.anm2
+1_Animation_Filter / Aul2Box\实用工具,Aul2Box_Pack,Effect,XY微調整@Aul2Box_Utility,XY微調整,XY 坐标微调,XY Transform,XY미세조정,@Aul2Box_Utility.anm2
+1_Animation_Filter / Aul2Box\实用工具,Aul2Box_Pack,Effect,アンカー位置調整@Aul2Box_Utility,アンカー位置調整,锚点定位工具,Anchor Position Tool,앵커 위치 조정,@Aul2Box_Utility.anm2
+1_Animation_Filter / Aul2Box\实用工具,Aul2Box_Pack,Effect,スロット切替@Aul2Box_Utility,スロット切替,媒体轮播切换,Slot Switcher,슬롯 전환,@Aul2Box_Utility.anm2
+1_Animation_Filter / Aul2Box\实用工具,Aul2Box_Pack,Effect,ドット拡大@Aul2Box_Utility,ドット拡大,像素整数放大,Pixel Upscale,도트확대,@Aul2Box_Utility.anm2
+1_Animation_Filter / Aul2Box\实用工具,Aul2Box_Pack,Effect,中点無視設定@Aul2Box_Utility,中点無視設定,中间点规则槽,Midpoint Ignore Config,중간점 무시 설정,@Aul2Box_Utility.anm2
+1_Animation_Filter / Aul2Box\实用工具,Aul2Box_Pack,Effect,画面フィット@Aul2Box_Utility,画面フィット,画面适配,Fit to Screen,화면 맞춤,@Aul2Box_Utility.anm2
+1_Animation_Filter / Aul2Box\实用工具,Aul2Box_Pack,Effect,間引と素数@Aul2Box_Utility,コマ落とし定格,抽帧定格,Posterize Time,프레임 드롭,@Aul2Box_Utility.anm2
+1_Animation_Filter / Aul2Box\文字动效,Aul2Box_Pack,Effect,TA空間場@Aul2Box_Text,空間効果場,空间效应场,Spatial Effect Field,공간 이펙트 필드,@Aul2Box_Text.anm2
+1_Animation_Filter / Aul2Box\文字动效,Aul2Box_Pack,Effect,文字グリッチ@Aul2Box_Text,文字グリッチ,文字故障,Text Glitch,텍스트 글리치,@Aul2Box_Text.anm2
+1_Animation_Filter / Aul2Box\文字动效,Aul2Box_Pack,Effect,文字ビート@Aul2Box_Text,文字ビート,文字节拍,Text Beat Sync,문자비트,@Aul2Box_Text.anm2
+1_Animation_Filter / Aul2Box\文字动效,Aul2Box_Pack,Effect,文字標準アニメ@Aul2Box_Text,文字標準アニメ,标准文字动画,Standard Text Animator,표준 텍스트 애니메이션,@Aul2Box_Text.anm2
+1_Animation_Filter / Aul2Box\模糊与发光,Aul2Box_Pack,Effect,CAS鮮鋭化@Aul2Box_Blur,CAS鮮鋭化,智能锐化,Contrast Adaptive Sharpen,스마트 샤픈,@Aul2Box_Blur.anm2
+1_Animation_Filter / Aul2Box\模糊与发光,Aul2Box_Pack,Effect,エッジ保持@Aul2Box_Blur,表面・エッジ保持ぼかし,表面模糊 / 磨皮去噪,Surface & Edge-Preserve Blur,표면 & 엣지 보존 블러,@Aul2Box_Blur.anm2
+1_Animation_Filter / Aul2Box\模糊与发光,Aul2Box_Pack,Effect,レンズボケ@Aul2Box_Blur,ガウス＆レンズボケ,高斯与镜头模糊,Gaussian & Lens Blur,가우시안 & 렌즈 보케,@Aul2Box_Blur.anm2
+1_Animation_Filter / Aul2Box\模糊与发光,Aul2Box_Pack,Effect,光条星芒@Aul2Box_Blur,光条星芒,多线星芒,Star Glint,별빛 광망,@Aul2Box_Blur.anm2
+1_Animation_Filter / Aul2Box\模糊与发光,Aul2Box_Pack,Effect,動感ブラー@Aul2Box_Blur,動感ブラー,动感模糊,Motion Blur,모션 블러,@Aul2Box_Blur.anm2
+1_Animation_Filter / Aul2Box\模糊与发光,Aul2Box_Pack,Effect,抗閃光発光@Aul2Box_Blur,抗閃光発光,高级发光,Anti-Flicker Bloom,안티플리커 블룸,@Aul2Box_Blur.anm2
+1_Animation_Filter / Aul2Box\模糊与发光,Aul2Box_Pack,Effect,畳み込み核@Aul2Box_Blur,ボックスぼかし＆畳み込み核,方框模糊与卷积,Box Blur & Convolution,박스 블러 & 컨볼루션,@Aul2Box_Blur.anm2
+1_Animation_Filter / Aul2Box\模糊与发光,Aul2Box_Pack,Effect,領域内処理@Aul2Box_Blur,領域内処理,区域内滤波,Region Blur/Mos,영역 내 처리,@Aul2Box_Blur.anm2
+1_Animation_Filter / Aul2Box\物理与变形,Aul2Box_Pack,Effect,燃焼と溶解@Aul2Box_Fracture,燃焼と溶解,燃烧与溶解,Burn & Melt,연소·용해,@Aul2Box_Fracture.anm2
+1_Animation_Filter / Aul2Box\物理与变形,Aul2Box_Pack,Effect,破片と崩壊@Aul2Box_Fracture,破片と崩壊,碎片与破坏,Shatter and Collapse,파편과 붕괴,@Aul2Box_Fracture.anm2
+1_Animation_Filter / Aul2Box\物理与变形,Aul2Box_Pack,Effect,パペット@Aul2Box_Lens,パペット,木偶变形,Puppet Pin,퍼펫 핀 변형,@Aul2Box_Lens.anm2
+1_Animation_Filter / Aul2Box\物理与变形,Aul2Box_Pack,Effect,レンズ歪み@Aul2Box_Lens,レンズ歪み,镜头畸变,Lens Distortion,렌즈 왜곡,@Aul2Box_Lens.anm2
+1_Animation_Filter / Aul2Box\物理与变形,Aul2Box_Pack,Effect,ワープ統合出力@Aul2Box_Lens,ワープ統合出力,无损扭曲链 / UV 场,Lossless Warp Chain,무손실 워프 체인 / UV 필드,@Aul2Box_Lens.anm2
+1_Animation_Filter / Aul2Box\物理与变形,Aul2Box_Pack,Effect,伸縮と変形@Aul2Box_Lens,伸縮と変形,伸缩与变形,Stretch & Kaleid,신축과 변형,@Aul2Box_Lens.anm2
+1_Animation_Filter / Aul2Box\物理与变形,Aul2Box_Pack,Effect,光学波紋@Aul2Box_Lens,光学波紋,光学波纹,Optics & Ripple,광학파문,@Aul2Box_Lens.anm2
+1_Animation_Filter / Aul2Box\物理与变形,Aul2Box_Pack,Effect,四点透視@Aul2Box_Lens,四点透視,四点透视,4-Point Warp,4점투시,@Aul2Box_Lens.anm2
+1_Animation_Filter / Aul2Box\物理与变形,Aul2Box_Pack,Effect,流体力場バス@Aul2Box_Lens,流体力場バス,统一噪声与流体力场,Field & Fluid Bus,통합 노이즈·유체 역장 버스,@Aul2Box_Lens.anm2
+1_Animation_Filter / Aul2Box\物理与变形,Aul2Box_Pack,Effect,液化ブラシ@Aul2Box_Lens,液化・画像モーフ,液化与图像形变,Liquify & Image Morph,액화 및 이미지 모프,@Aul2Box_Lens.anm2
+1_Animation_Filter / Aul2Box\物理与变形,Aul2Box_Pack,Effect,等角変形@Aul2Box_Lens,等角変形,共形变形,Conformal Warp,등각 변형,@Aul2Box_Lens.anm2
+1_Animation_Filter / Aul2Box\物理与变形,Aul2Box_Pack,Effect,輝度伸縮光@Aul2Box_Lens,輝度伸縮光,亮度光柱拉伸,Luma Ray Extrude,휘도 신축광,@Aul2Box_Lens.anm2
+1_Animation_Filter / Aul2Box\物理与变形,Aul2Box_Pack,Effect,風揺れ布@Aul2Box_Lens,風揺れ布,风吹布料,Wind & Flag 3D,바람결 천,@Aul2Box_Lens.anm2
+1_Animation_Filter / Aul2Box\物理与变形,Aul2Box_Pack,Effect,引き延ばし@Aul2Box_Stylize,引き延ばし,像素拉伸,Pixel Stretch,픽셀 늘이기,@Aul2Box_Stylize.anm2
+1_Animation_Filter / Aul2Box\物理模拟,Aul2Box_Pack,Effect,2D剛体@Aul2Box_Physics2D,2D剛体,2D刚体,2D Rigid Body,2D강체,@Aul2Box_Physics2D.anm2
+1_Animation_Filter / Aul2Box\粒子系统,Aul2Box_Pack,Effect,粒子化崩解@Aul2Box_Particle,粒子化崩壊,粒子化崩解,Particle Shatter,파티클 붕괴,@Aul2Box_Particle.anm2
+1_Animation_Filter / Aul2Box\粒子系统,Aul2Box_Pack,Effect,粒子本体@Aul2Box_Particle,総合パーティクル,混元粒子,Hunyuan Particles,혼원 입자,@Aul2Box_Particle.anm2
+1_Animation_Filter / Aul2Box\色彩校正,Aul2Box_Pack,Effect,3DLUT@Aul2Box_Color,3DLUT,3D LUT 调色,3D LUT & Match,3DLUT보정,@Aul2Box_Color.anm2
+1_Animation_Filter / Aul2Box\色彩校正,Aul2Box_Pack,Effect,グラデ地図@Aul2Box_Color,グラデ地図,渐变映射,Gradient Map,그라데이션 맵,@Aul2Box_Color.anm2
+1_Animation_Filter / Aul2Box\色彩校正,Aul2Box_Pack,Effect,シネマ調色@Aul2Box_Color,シネマ調色,电影调色,Cinema Grade,시네마 색보정,@Aul2Box_Color.anm2
+1_Animation_Filter / Aul2Box\色彩校正,Aul2Box_Pack,Effect,ディザ二値@Aul2Box_Color,ディザ二値,抖动二值化,Dither Binarize,디더 이진화,@Aul2Box_Color.anm2
+1_Animation_Filter / Aul2Box\色彩校正,Aul2Box_Pack,Effect,ハレーション@Aul2Box_Color,ハレーション,胶片光晕,Film Halation,필름 할레이션,@Aul2Box_Color.anm2
+1_Animation_Filter / Aul2Box\色彩校正,Aul2Box_Pack,Effect,減色と形態@Aul2Box_Color,減色と形態,减色与形态学处理,Quant & Morph,감색·형태학,@Aul2Box_Color.anm2
+1_Animation_Filter / Aul2Box\色彩校正,Aul2Box_Pack,Effect,環境馴染み@Aul2Box_Color,環境馴染み,环境融合光,Env Match & Wrap,환경 융합,@Aul2Box_Color.anm2
+1_Animation_Filter / Aul2Box\色彩校正,Aul2Box_Pack,Effect,自動補正@Aul2Box_Color,自動補正,自动影调校正,Auto Tone/Grain,자동 보정,@Aul2Box_Color.anm2
+1_Animation_Filter / Aul2Box\色彩校正,Aul2Box_Pack,Effect,色取得@Aul2Box_Color,パレット抽出と再着色,调色板提取与换色,Extract Palette & Recolor,팔레트 추출과 색상 변경,@Aul2Box_Color.anm2
+1_Animation_Filter / Aul2Box\色彩校正,Aul2Box_Pack,Effect,色域ミキサ@Aul2Box_Color,色域ミキサ,色域混合器,Channel & Hue,색역 믹서,@Aul2Box_Color.anm2
+1_Animation_Filter / Aul2Box\运动与动画,Aul2Box_Pack,Effect,カード折紙@Aul2Box_Motion,カード折紙,卡片翻转与折纸,Card & Origami,카드·종이접기,@Aul2Box_Motion.anm2
+1_Animation_Filter / Aul2Box\运动与动画,Aul2Box_Pack,Effect,パズル組替@Aul2Box_Motion,パズル組替,拼图重组动效,Puzzle & Burst,퍼즐 재조합,@Aul2Box_Motion.anm2
+1_Animation_Filter / Aul2Box\运动与动画,Aul2Box_Pack,Effect,入場と分割@Aul2Box_Motion,入場と分割,预制转场,Entrance and Split Animation,등장 및 분할 애니메이션,@Aul2Box_Motion.anm2
+1_Animation_Filter / Aul2Box\运动与动画,Aul2Box_Pack,Effect,動的グリッド@Aul2Box_Motion,分割画面と自動配置,分屏与拼贴排版,Split Screen and Layout,화면 분할 및 배치,@Aul2Box_Motion.anm2
+1_Animation_Filter / Aul2Box\运动与动画,Aul2Box_Pack,Effect,周回と軌道@Aul2Box_Motion,周回と軌道,环绕与轨迹,Orbit & Path FX,주회와 궤도,@Aul2Box_Motion.anm2
+1_Animation_Filter / Aul2Box\运动与动画,Aul2Box_Pack,Effect,塗りと分割@Aul2Box_Motion,塗りと分割,涂抹与裂开,Paint and Split,칠하기와 분할,@Aul2Box_Motion.anm2
+1_Animation_Filter / Aul2Box\运动与动画,Aul2Box_Pack,Effect,巻物と渦3D@Aul2Box_Motion,巻物と渦3D,3D卷轴与漩涡,3D Scroll/Vortex,3D 두루마리·와류,@Aul2Box_Motion.anm2
+1_Animation_Filter / Aul2Box\运动与动画,Aul2Box_Pack,Effect,弾幕と追向@Aul2Box_Motion,弾幕と追向,弹幕与朝向,Barrage & Aim,탄막과 추향,@Aul2Box_Motion.anm2
+1_Animation_Filter / Aul2Box\运动与动画,Aul2Box_Pack,Effect,形状分割@Aul2Box_Motion,形状分割,物件分割＋,Object Split+,오브젝트 분할＋,@Aul2Box_Motion.anm2
+1_Animation_Filter / Aul2Box\运动与动画,Aul2Box_Pack,Effect,枠と輪郭@Aul2Box_Motion,枠・輪郭とトリムパス,边框与修剪路径,"Frame, Outline & Trim Path",테두리·윤곽 및 트림 패스,@Aul2Box_Motion.anm2
+1_Animation_Filter / Aul2Box\运动与动画,Aul2Box_Pack,Effect,残像遅延@Aul2Box_Motion,残像遅延,残影,Echo Trail,잔상 지연,@Aul2Box_Motion.anm2
+1_Animation_Filter / Aul2Box\运动与动画,Aul2Box_Pack,Effect,独立遅延@Aul2Box_Motion,独立化遅延,独立化延迟,Individual Delay,개별 오브젝트 지연,@Aul2Box_Motion.anm2
+1_Animation_Filter / Aul2Box\运动与动画,Aul2Box_Pack,Effect,硝子と斜影@Aul2Box_Motion,硝子と斜影,磨砂与斜影,Glass & Hatch,간유리사영,@Aul2Box_Motion.anm2
+1_Animation_Filter / Aul2Box\运动与动画,Aul2Box_Pack,Effect,空間パス曲線@Aul2Box_Motion,空間パス曲線,空间路径曲线,Spatial Path Curve,공간 경로 곡선,@Aul2Box_Motion.anm2
+1_Animation_Filter / Aul2Box\运动与动画,Aul2Box_Pack,Effect,軸分離イージング@Aul2Box_Motion,軸分離イージング,属性轴分离缓动,Separate Axis Easing,축 분리 이징,@Aul2Box_Motion.anm2
+1_Animation_Filter / Aul2Box\遮罩与混合,Aul2Box_Pack,Effect,マスクと切り抜き@Aul2Box_Mask,マスクと切り抜き,遮罩与裁剪,Masks and Cropping,마스크와 자르기,@Aul2Box_Mask.anm2
+1_Animation_Filter / Aul2Box\遮罩与混合,Aul2Box_Pack,Effect,マスクバス発行@Aul2Box_Mask,マスクバス発行,遮罩与矢量总线,Mask & SDF Bus,마스크·SDF 버스,@Aul2Box_Mask.anm2
+1_Animation_Filter / Aul2Box\遮罩与混合,Aul2Box_Pack,Effect,影とリム光@Aul2Box_Mask,影とリム光,阴影与轮廓光,Shadow & Rim,그림자림광,@Aul2Box_Mask.anm2
+1_Animation_Filter / Aul2Box\遮罩与混合,Aul2Box_Pack,Effect,滑らか縁取@Aul2Box_Mask,滑らか縁取,柔滑SDF描边,Smooth SDF Edge,매끈 외곽선,@Aul2Box_Mask.anm2
+1_Animation_Filter / Aul2Box\遮罩与混合,Aul2Box_Pack,Effect,筆跡マスク@Aul2Box_Mask,筆跡マスク,笔迹路径遮罩,Brush Path Mask,필적 마스크,@Aul2Box_Mask.anm2
+1_Animation_Filter / Aul2Box\遮罩与混合,Aul2Box_Pack,Effect,背景差分抜@Aul2Box_Mask,背景差分抜,背景差分抠像,BG Diff Keyer,배경 차분 키,@Aul2Box_Mask.anm2
+1_Animation_Filter / Aul2Box\遮罩与混合,Aul2Box_Pack,Effect,高度合成@Aul2Box_Mask,高度合成,高级混合,Pro Blend Alpha,고급합성,@Aul2Box_Mask.anm2
+1_Animation_Filter / GfxCore,Aul2Box_Pack,Effect,音声パネル@Aul2Box_Audio,AudioKit 音声連動,AudioKit 音画联动,AudioKit Audio Response,AudioKit 오디오 연동,@Aul2Box_Audio.anm2
+2_Custom_Object / Aul2Box\3D图形,Aul2Box_Pack,Effect,3D空間光源@Aul2Box_GFX,3D空間光源 (独立オブジェクト),3D空间光源,3D Light (Object),3D 공간 광원 (독립 오브젝트),@Aul2Box_GFX.obj2
+2_Custom_Object / Aul2Box\3D图形,Aul2Box_Pack,Effect,3Dトンネル@Aul2Box_Model3D,3Dトンネル,3D赛博隧道,3D Cyber Tunnel,3D 터널,@Aul2Box_Model3D.obj2
+2_Custom_Object / Aul2Box\3D图形,Aul2Box_Pack,Effect,立体モデル@Aul2Box_Model3D,立体モデル,三维模型,3D Models and Primitives,3D 모델과 기본 도형,@Aul2Box_Model3D.obj2
+2_Custom_Object / Aul2Box\图形生成,Aul2Box_Pack,Effect,インク飛沫@Aul2Box_GFX,インク飛沫,墨水飞溅,Ink Splatter,잉크 비말,@Aul2Box_GFX.obj2
+2_Custom_Object / Aul2Box\图形生成,Aul2Box_Pack,Effect,スマート矢印@Aul2Box_GFX,パス・スマート矢印,路径与智能箭头,Path & Smart Arrow,경로 및 스마트 화살표,@Aul2Box_GFX.obj2
+2_Custom_Object / Aul2Box\图形生成,Aul2Box_Pack,Effect,レンズフレア光源@Aul2Box_GFX,光学フレア,光学耀斑,Optical Flares,광학 플레어,@Aul2Box_GFX.obj2
+2_Custom_Object / Aul2Box\图形生成,Aul2Box_Pack,Effect,分岐稲妻@Aul2Box_GFX,分岐稲妻,分支闪电,Branch Lightning,분기 번개,@Aul2Box_GFX.obj2
+2_Custom_Object / Aul2Box\图形生成,Aul2Box_Pack,Effect,動的図形@Aul2Box_GFX,動く図形,动态图形,Animated Shapes,움직이는 도형,@Aul2Box_GFX.obj2
+2_Custom_Object / Aul2Box\图形生成,Aul2Box_Pack,Effect,時計と図表@Aul2Box_GFX,時計・タイマー・図表,时钟、计时器与图表,"Clock, Timer & Charts",시계·타이머·차트,@Aul2Box_GFX.obj2
+2_Custom_Object / Aul2Box\图形生成,Aul2Box_Pack,Effect,紙飛行機@Aul2Box_GFX,紙飛行機,纸飞机与彩纸,Paper & Confetti,종이비행기,@Aul2Box_GFX.obj2
+2_Custom_Object / Aul2Box\图形生成,Aul2Box_Pack,Effect,集中線@Aul2Box_GFX,集中線,集中线,Speedlines,집중선,@Aul2Box_GFX.obj2
+2_Custom_Object / Aul2Box\图形生成,Aul2Box_Pack,Effect,魔法陣HUD@Aul2Box_GFX,魔法陣,魔法阵,Magic Circle,마법진,@Aul2Box_GFX.obj2
+2_Custom_Object / Aul2Box\文字图形,Aul2Box_Pack,Effect,ネオン面取字@Aul2Box_Text3D,ネオン面取字,霓虹倒角字,Neon Bevel Text,네온베벨자,@Aul2Box_Text3D.obj2
+2_Custom_Object / Aul2Box\文字图形,Aul2Box_Pack,Effect,打鍵変換@Aul2Box_Text3D,打鍵変換,打字与字符转换,IME Typewriter,타건 변환,@Aul2Box_Text3D.obj2
+2_Custom_Object / Aul2Box\文字图形,Aul2Box_Pack,Effect,立体文字@Aul2Box_Text3D,立体文字,3D立体字,3D PBR Text,입체문자,@Aul2Box_Text3D.obj2
+2_Custom_Object / Aul2Box\曲线路径,Aul2Box_Pack,Effect,ベジェ曲線エディタ@Aul2Box_Spline,ベジェ曲線エディタ,贝塞尔曲线图,Bézier Curve Editor,베지어 곡선 편집기,@Aul2Box_Spline.obj2
+2_Custom_Object / Aul2Box\物理模拟,Aul2Box_Pack,Effect,2D物理場@Aul2Box_PhysicsWorld,2D物理場,2D物理场,2D Physics World,2D물리장,@Aul2Box_PhysicsWorld.obj2
+2_Custom_Object / Aul2Box\音频图形,Aul2Box_Pack,Effect,音声ビジュアライザー@Aul2Box_Spectrum,音声ビジュアライザー,音频可视化,Audio Visualizer,오디오 시각화,@Aul2Box_Spectrum.obj2
+3_Camera / Aul2Box\摄像机,Aul2Box_Pack,Effect,カメラ揺れ@Aul2Box_Camera,カメラ揺れ,镜头震动,Camera Shake,카메라 흔들림,@Aul2Box_Camera.cam2
+3_Camera / Aul2Box\摄像机,Aul2Box_Pack,Effect,基準点カメラ逆算@Aul2Box_Camera,基準点カメラ逆算,参考点反求摄像机,3D Landmark Camera Solve,기준점 카메라 역산,@Aul2Box_Camera.cam2
+3_Camera / Aul2Box\摄像机,Aul2Box_Pack,Effect,平行カメラ@Aul2Box_Camera,平行カメラ,平行摄像机,Ortho Camera,평행 카메라,@Aul2Box_Camera.cam2
+3_Camera / Aul2Box\摄像机,Aul2Box_Pack,Effect,空間曲線カメラ@Aul2Box_Camera,空間曲線カメラ,空间曲线与拆轴摄像机,Spatial Curve Camera,공간 곡선 카메라,@Aul2Box_Camera.cam2
+3_Camera / Aul2Box\摄像机,Aul2Box_Pack,Effect,自動追従@Aul2Box_Camera,自動追従,自动追踪,Auto Follow Cam,자동추적,@Aul2Box_Camera.cam2
+3_Camera / Aul2Box\摄像机,Aul2Box_Pack,Effect,螺旋カメラ@Aul2Box_Camera,螺旋カメラ,螺旋摄像机,Helix Camera,나선 카메라,@Aul2Box_Camera.cam2
+4_Transition / Aul2Box\转场效果,Aul2Box_Pack,Effect,複合トランジション@Aul2Box_Transition,複合トランジション,高级转场,Advanced Transitions,고급 전환,@Aul2Box_Transition.scn2
+5_Trackbar_Easing / Aul2Box\缓动曲线,Aul2Box_Pack,Effect,かんたん緩急@Aul2Box_Ease,かんたん緩急,常用缓动,Quick easing,간편 완급,@Aul2Box_Ease.tra2
+5_Trackbar_Easing / Aul2Box\缓动曲线,Aul2Box_Pack,Effect,スマート補間@Aul2Box_Ease,スマート補間,智能跨段缓动,Smart Midpoint Interp,스마트 구간 보간,@Aul2Box_Ease.tra2
+5_Trackbar_Easing / Aul2Box\缓动曲线,Aul2Box_Pack,Effect,間引と音連動@Aul2Box_Ease,間引と音連動,定格抽帧与音频联动,Step & Audio,스텝음연동,@Aul2Box_Ease.tra2
+6_Native_Plugin,Aul2Box_Plugins,Effect,GfxCore,GfxCore,GfxCore,GfxCore,GfxCore,Aul2Box_Plugins.aul2
+6_Native_Plugin,Aul2Box_Plugins,Effect,AudioKit,AudioKit,音频处理,AudioKit,AudioKit,Aul2Box_Plugins.aul2
+6_Native_Plugin,Aul2Box_Plugins,Effect,Mesh3D,Mesh3D,3D渲染,Mesh3D,Mesh3D,Aul2Box_Plugins.aul2
+6_Native_Plugin,Aul2Box_Plugins,Effect,SmartFX,SmartFX,智能图像,SmartFX,SmartFX,Aul2Box_Plugins.aul2
+6_Native_Plugin,Aul2Box_Plugins,Effect,ParticleFX,ParticleFX,粒子烟云,ParticleFX,ParticleFX,Aul2Box_Plugins.aul2
+6_Native_Plugin,Aul2Box_Plugins,Effect,CompKit,CompKit,混合与光流,CompKit,CompKit,Aul2Box_Plugins.aul2
+6_Native_Plugin,Aul2Box_Plugins,Effect,ColorIO,ColorIO,调色与读写,ColorIO,ColorIO,Aul2Box_Plugins.aul2
+6_Native_Plugin,Aul2Box_Plugins,Effect,TextVec,TextVec,矢量与文字,TextVec,TextVec,Aul2Box_Plugins.aul2
+6_Native_Plugin,Aul2Box_Plugins,Effect,ColorIO_ACES,ColorIO ACES 2.0 シネマグレード,ColorIO ACES 2.0 电影调色与示波器桥接,ColorIO ACES 2.0 Cinema Grading,ColorIO ACES 2.0 시네마 색보정,Aul2Box_Plugins.aul2
+6_Native_Plugin,Aul2Box_Plugins,Effect,CompKit_ProFX,CompKit ProFX 統合VFXスイート,CompKit 影视级光流与混合特效集成,CompKit ProFX Unified VFX Suite,CompKit ProFX 통합 VFX 스위트,Aul2Box_Plugins.aul2
+6_Native_Plugin,Aul2Box_Plugins,Effect,Mesh3D_HardwarePBR,Mesh3D ハードウェアPBR 3Dブリッジ,Mesh3D 三维模型渲染（PBR）,Mesh3D Hardware PBR 3D Bridge,Mesh3D 하드웨어 PBR 3D 브리지,Aul2Box_Plugins.aul2
+6_Native_Plugin,Aul2Box_Plugins,Effect,ParticleFX_GPU,ParticleFX GPU 100万粒子＆3DボリュームFX,ParticleFX GPU 百万粒子与 3D 体积特效,ParticleFX GPU Particles & Volumetrics,ParticleFX GPU 파티클·볼류메트릭,Aul2Box_Plugins.aul2
+6_Native_Plugin,Aul2Box_Plugins,Effect,SmartFX_NeuralFX,SmartFX ニューラルFX統合スイート,SmartFX 神经网络视觉特效集成,SmartFX NeuralFX Unified Suite,SmartFX NeuralFX 통합 스위트,Aul2Box_Plugins.aul2
+6_Native_Plugin,Aul2Box_Plugins,Effect,TextVec_Motion,TextVec ベクター・MTSDF・シェイプ統合,TextVec 矢量动画、可变字体与形状图层集成,"TextVec SVG/Lottie, MTSDF & Shapes",TextVec SVG/Lottie·MTSDF·셰이프,Aul2Box_Plugins.aul2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,AudioKit.aux2,AudioKit ネイティブ音声DSP＆AMVビート自動化スイート,AudioKit 原生音频 DSP 与 AMV 节拍自动化套件,AudioKit Native Audio DSP & AMV Automator,AudioKit 네이티브 오디오 DSP·AMV 비트 자동화,AudioKit.aux2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,AudioKit DSP & AMV Automator,AudioKit 音声DSP＆AMVオートメーター,AudioKit 音频 DSP 与 AMV 自动化,AudioKit DSP & AMV Automator,AudioKit 오디오 DSP·AMV 오토메이터,AudioKit.aux2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,"AudioKit Studio DSP Suite (8-Band EQ / LR4 Dynamics + Sidechain / FFT Conv Reverb / Spectral De-Noise / WSOLA), Live MIR Bus & EBU R128 LUFS Meter v1.0.0",AudioKit スタジオDSPスイート (8バンドEQ/LR4ダイナミクス+サイドチェイン/FFT畳み込みリバーブ/スペクトルノイズ除去/WSOLA)・ライブMIRバス＆EBU R128 LUFSメーター v1.0.0,AudioKit 专业音频 DSP 套件 (8段参量均衡/LR4动态+侧链/FFT卷积混响/频谱降噪/WSOLA)、实时 MIR 总线与 EBU R128 LUFS 响度表 v1.0.0,"AudioKit Studio DSP Suite (8-Band EQ / LR4 Dynamics + Sidechain / FFT Conv Reverb / Spectral De-Noise / WSOLA), Live MIR Bus & EBU R128 LUFS Meter v1.0.0","AudioKit 스튜디오 DSP 스위트 (8밴드 EQ/LR4 다이내믹스+사이드체인/FFT 컨볼루션 리버브/스펙트럼 디노이즈/WSOLA), 라이브 MIR 버스 및 EBU R128 LUFS 미터 v1.0.0",AudioKit.aux2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,AudioKit Parametric EQ & Tilt,AudioKit パラメトリックEQ＆チルト,AudioKit 8 段参数均衡与频谱倾斜,AudioKit Parametric EQ & Tilt,AudioKit 파라메트릭 EQ·틸트,AudioKit.aux2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,AudioKit Dynamics & LUFS,AudioKit マルチバンド圧縮＆LUFSリミッター,AudioKit 三段动态压缩与 LUFS 响度限制,AudioKit Dynamics & LUFS,AudioKit 멀티밴드 컴프·LUFS 리미터,AudioKit.aux2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,AudioKit Hadamard FDN Reverb,AudioKit Hadamard FDNリバーブ,AudioKit 8 通道 Hadamard FDN 混响,AudioKit Hadamard FDN Reverb,AudioKit Hadamard FDN 리버브,AudioKit.aux2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,AudioKit Pitch & Vocal Tools,AudioKit ピッチ変換＆ボーカル処理,AudioKit WSOLA 变调与人声提取/消音工具,AudioKit Pitch & Vocal Tools,AudioKit 피치 변환·보컬 도구,AudioKit.aux2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,AudioKit Spectral De-Noise,AudioKit スペクトルノイズ除去,AudioKit STFT 频谱降噪,AudioKit Spectral De-Noise,AudioKit 스펙트럼 디노이즈,AudioKit.aux2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,AudioKit LUFS & MIR Meter,音声ラウドネス＆拍メーター,音频响度与节拍表,Audio Loudness & Beat Meter,오디오 라우드니스·비트 미터,AudioKit.aux2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,AudioKit: Auto-Detect BPM & Set Grid,AudioKit: BPM自動検出＆グリッド設定,音频处理: 自动检测 BPM 并设置网格,AudioKit: Auto-Detect BPM & Set Grid,AudioKit: BPM 자동 검출·그리드 설정,AudioKit.aux2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,AudioKit: Auto-Mark Beats on Timeline,AudioKit: タイムラインへビート自動マーク,音频处理: 在时间轴自动标记节拍,AudioKit: Auto-Mark Beats on Timeline,AudioKit: 타임라인에 비트 자동 마크,AudioKit.aux2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,AudioKit: Auto-Mark Drum Hits,AudioKit: ドラムの打点を自動マーク,音频处理: 自动标记鼓点,AudioKit: Auto-Mark Drum Hits,AudioKit: 드럼 타격점 자동 표시,AudioKit.aux2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,AudioKit: Add Beat Midpoints to Selection,AudioKit: 選択オブジェクトに拍ごとの中間点を追加,音频处理: 按节拍为选中对象添加中间点,AudioKit: Add Beat Midpoints to Selection,AudioKit: 선택한 오브젝트에 비트별 중간점 추가,AudioKit.aux2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,AudioKit\Auto-Detect BPM & Set Grid,AudioKit\BPM自動検出＆グリッド設定,音频处理\自动检测 BPM 并设置网格,AudioKit\Auto-Detect BPM & Set Grid,AudioKit\BPM 자동 검출·그리드 설정,AudioKit.aux2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,AudioKit\Auto-Mark Beats on Timeline,AudioKit\タイムラインへビート自動マーク,音频处理\在时间轴自动标记节拍,AudioKit\Auto-Mark Beats on Timeline,AudioKit\타임라인에 비트 자동 마크,AudioKit.aux2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,AudioKit\Auto-Mark Drum Hits,AudioKit\ドラムの打点を自動マーク,音频处理\自动标记鼓点,AudioKit\Auto-Mark Drum Hits,AudioKit\드럼 타격점 자동 표시,AudioKit.aux2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,AudioKit\Add Beat Midpoints to Selection,AudioKit\選択オブジェクトに拍ごとの中間点を追加,音频处理\按节拍为选中对象添加中间点,AudioKit\Add Beat Midpoints to Selection,AudioKit\선택한 오브젝트에 비트별 중간점 추가,AudioKit.aux2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,AudioKit\Mark Kick Hits,AudioKit\キックをマーク,音频处理\标记底鼓,AudioKit\Mark Kick Hits,AudioKit\킥 표시,AudioKit.aux2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,AudioKit\Mark Snare Hits,AudioKit\スネアをマーク,音频处理\标记军鼓,AudioKit\Mark Snare Hits,AudioKit\스네어 표시,AudioKit.aux2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,AudioKit\Mark Hi-Hat Hits,AudioKit\ハイハットをマーク,音频处理\标记踩镲,AudioKit\Mark Hi-Hat Hits,AudioKit\하이햇 표시,AudioKit.aux2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,AudioKit\Add Kick Midpoints,AudioKit\キックに合わせて中間点を追加,音频处理\按底鼓添加中间点,AudioKit\Add Kick Midpoints,AudioKit\킥에 맞춰 중간점 추가,AudioKit.aux2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,AudioKit\Add Snare Midpoints,AudioKit\スネアに合わせて中間点を追加,音频处理\按军鼓添加中间点,AudioKit\Add Snare Midpoints,AudioKit\스네어에 맞춰 중간점 추가,AudioKit.aux2
+6_Native_Plugin / AudioKit.aux2,Aul2Box_Plugins,AudioKit.aux2,AudioKit\Add Hi-Hat Midpoints,AudioKit\ハイハットに合わせて中間点を追加,音频处理\按踩镲添加中间点,AudioKit\Add Hi-Hat Midpoints,AudioKit\하이햇에 맞춰 중간점 추가,AudioKit.aux2
+6_Native_Plugin / Mesh3D.aux2,Aul2Box_Plugins,Mesh3D.aux2,Mesh3D.aux2,Mesh3D ハードウェアD3D11 4xMSAA PBR 3Dエンジン,Mesh3D 硬件级 DirectX 11 4xMSAA PBR 三维引擎,Mesh3D Hardware DirectX 11 4xMSAA PBR Engine,Mesh3D 하드웨어 DirectX 11 4xMSAA PBR 엔진,Mesh3D.aux2
+6_Native_Plugin / Mesh3D.aux2,Aul2Box_Plugins,Mesh3D.aux2,Mesh3D Hardware D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engine v1.0.0,Mesh3D ハードウェアD3D11 4xMSAA PBR・HDRI IBL・PCSS・XeGTAO・512ボーン/VMDエンジン v1.0.0,Mesh3D 硬件 D3D11 4xMSAA PBR、HDRI IBL、PCSS、XeGTAO 与 512 骨骼/VMD 引擎 v1.0.0,Mesh3D Hardware D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engine v1.0.0,Mesh3D 하드웨어 D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512본/VMD 엔진 v1.0.0,Mesh3D.aux2
+6_Native_Plugin / Mesh3D.aux2,Aul2Box_Plugins,Mesh3D.aux2,Mesh3D PBR Model,Mesh3D PBR 3Dモデル,Mesh3D 硬件 PBR 三维模型,Mesh3D PBR Model,Mesh3D PBR 모델,Mesh3D.aux2
+6_Native_Plugin / Mesh3D.aux2,Aul2Box_Plugins,Mesh3D.aux2,Mesh3D Scene,Mesh3D シーン,Mesh3D 场景,Mesh3D Scene,Mesh3D 장면,Mesh3D.aux2
+6_Native_Plugin / SmartFX.aux2,Aul2Box_Plugins,SmartFX.aux2,SmartFX.aux2,SmartFX ローカルGPU AI視覚処理ハブ,SmartFX 零云端本地 GPU AI 视觉处理枢纽,SmartFX Zero-Cloud On-Device GPU AI Hub,SmartFX 제로클라우드 온디바이스 GPU AI 허브,SmartFX.aux2
+6_Native_Plugin / SmartFX.aux2,Aul2Box_Plugins,SmartFX.aux2,SmartFX Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub v1.0.0,SmartFX ゼロコピーD3D11/D3D12 DirectML ニューラル映像VFXハブ v1.0.0,SmartFX 零拷贝 D3D11/D3D12 DirectML 神经网络视频特效枢纽 v1.0.0,SmartFX Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub v1.0.0,SmartFX 제로카피 D3D11/D3D12 DirectML 뉴럴 영상 VFX 허브 v1.0.0,SmartFX.aux2
+6_Native_Plugin / SmartFX.aux2,Aul2Box_Plugins,SmartFX.aux2,SmartFX Anime4K-v4 SuperRes,SmartFX Anime4K-v4 超解像・線画復元,SmartFX Anime4K-v4 超分辨率与线稿修复,SmartFX Anime4K-v4 SuperRes,SmartFX Anime4K-v4 초해상,SmartFX.aux2
+6_Native_Plugin / SmartFX.aux2,Aul2Box_Plugins,SmartFX.aux2,SmartFX Depth & 3D Relight,SmartFX 単眼深度＆3Dリライティング,SmartFX 单目深度估计与 3D 重打光,SmartFX Depth & 3D Relight,SmartFX 깊이·3D 리라이팅,SmartFX.aux2
+6_Native_Plugin / SmartFX.aux2,Aul2Box_Plugins,SmartFX.aux2,SmartFX Smart Matting,SmartFX スマート前景マッティング,SmartFX 智能前景抠像 (引导滤波),SmartFX Smart Matting,SmartFX 스마트 매팅,SmartFX.aux2
+6_Native_Plugin / SmartFX.aux2,Aul2Box_Plugins,SmartFX.aux2,SmartFX RIFE Frame Interp,SmartFX RIFE フレーム補間,SmartFX RIFE 光流补帧,SmartFX RIFE Frame Interp,SmartFX RIFE 프레임 보간,SmartFX.aux2
+6_Native_Plugin / SmartFX.aux2,Aul2Box_Plugins,SmartFX.aux2,SmartFX LaMa Inpaint,SmartFX LaMa AI修復,SmartFX LaMa 智能修补,SmartFX LaMa Inpaint,SmartFX LaMa AI 인페인트,SmartFX.aux2
+6_Native_Plugin / ParticleFX.aux2,Aul2Box_Plugins,ParticleFX.aux2,ParticleFX.aux2,ParticleFX GPU 100万粒子＆3DボリュームFXエンジン,ParticleFX GPU 百万粒子与 3D 体积光效引擎,ParticleFX GPU 1M-Particle & 3D Volumetric Engine,ParticleFX GPU 100만 파티클·3D 볼류메트릭 엔진,ParticleFX.aux2
+6_Native_Plugin / ParticleFX.aux2,Aul2Box_Plugins,ParticleFX.aux2,"ParticleFX GPU 1M-Particle, Depth Collision, Half-Res Clouds & 256^2 RGB MLS-MPM Engine v1.0.0",ParticleFX GPU 100万粒子・深度衝突・半解像度ボリューム雲＆256x256 RGB MLS-MPMエンジン v1.0.0,ParticleFX GPU 百万粒子、深度碰撞、半分辨率体积云与 256x256 RGB MLS-MPM 引擎 v1.0.0,"ParticleFX GPU 1M-Particle, Depth Collision, Half-Res Clouds & 256^2 RGB MLS-MPM Engine v1.0.0","ParticleFX GPU 100만 파티클, 깊이 충돌, 반해상도 볼류메트릭 구름 및 256x256 RGB MLS-MPM 엔진 v1.0.0",ParticleFX.aux2
+6_Native_Plugin / ParticleFX.aux2,Aul2Box_Plugins,ParticleFX.aux2,ParticleFX 3D Volumetric Clouds,ParticleFX 3Dボリュメトリック雲,ParticleFX 3D 体积云海 (Nubis),ParticleFX 3D Volumetric Clouds,ParticleFX 3D 볼류메트릭 구름,ParticleFX.aux2
+6_Native_Plugin / ParticleFX.aux2,Aul2Box_Plugins,ParticleFX.aux2,ParticleFX 3D Volumetric Fire & Smoke,ParticleFX 3Dボリュメトリック炎・煙・霧,ParticleFX 3D 体积火焰、浓烟与丁达尔雾,ParticleFX 3D Volumetric Fire & Smoke,ParticleFX 3D 볼류메트릭 화염·연기,ParticleFX.aux2
+6_Native_Plugin / CompKit.aux2,Aul2Box_Plugins,CompKit.aux2,CompKit.aux2,CompKit GPUオプティカルフロー＆合成VFXスイート,CompKit GPU 光流与影视级混合特效套件,CompKit GPU Optical Flow & Pro Compositing Suite,CompKit GPU 옵티컬 플로우·프로 합성 스위트,CompKit.aux2
+6_Native_Plugin / CompKit.aux2,Aul2Box_Plugins,CompKit.aux2,CompKit,CompKit,CompKit 影视混合套件,CompKit,CompKit,CompKit.aux2
+6_Native_Plugin / CompKit.aux2,Aul2Box_Plugins,CompKit.aux2,CompKit GPU Optical Flow VFX & Pro Compositing Suite v1.0.0 (34 Precompiled DXBC cs_5_0),CompKit GPUオプティカルフローVFX＆プロ合成スイート v1.0.0 (34種事前コンパイルDXBC),CompKit GPU 金字塔光流视觉特效与专业混合套件 v1.0.0 (34 组预编译 DXBC 计算着色器),CompKit GPU Optical Flow VFX & Pro Compositing Suite v1.0.0 (34 Precompiled DXBC cs_5_0),CompKit GPU 옵티컬 플로우 VFX·프로 합성 스위트 v1.0.0 (사전 컴파일 DXBC cs_5_0 34종),CompKit.aux2
+6_Native_Plugin / CompKit.aux2,Aul2Box_Plugins,CompKit.aux2,CompKit RSMB Motion Blur,CompKit RSMB オプティカルフロー残像ブラー,CompKit RSMB 光流运动模糊,CompKit RSMB Motion Blur,CompKit RSMB 모션 블러,CompKit.aux2
+6_Native_Plugin / CompKit.aux2,Aul2Box_Plugins,CompKit.aux2,CompKit Temporal Denoise & Deflicker,CompKit SVGF 時間軸ノイズ除去・フリッカー軽減,CompKit SVGF 时域降噪与去闪烁,CompKit Temporal Denoise & Deflicker,CompKit 시간축 디노이즈·디플리커,CompKit.aux2
+6_Native_Plugin / CompKit.aux2,Aul2Box_Plugins,CompKit.aux2,CompKit Planar Stabilizer,CompKit 平面オプティカルフロー手ぶれ補正,CompKit 平面光流视频增稳器,CompKit Planar Stabilizer,CompKit 평면 스태빌라이저,CompKit.aux2
+6_Native_Plugin / CompKit.aux2,Aul2Box_Plugins,CompKit.aux2,CompKit Bezier Roto Mask,CompKit ベジェロトマスク,CompKit 交互式贝塞尔转描遮罩,CompKit Bezier Roto Mask,CompKit 베지어 로토 마스크,CompKit.aux2
+6_Native_Plugin / CompKit.aux2,Aul2Box_Plugins,CompKit.aux2,CompKit 4-Point Planar Tracker,CompKit 4点平面トラッカー,CompKit 4 点平面追踪器,CompKit 4-Point Planar Tracker,CompKit 4점 평면 트래커,CompKit.aux2
+6_Native_Plugin / ColorIO.aux2,Aul2Box_Plugins,ColorIO.aux2,ColorIO.aux2,ColorIO ACES 2.0・GPUスコープ＆ネイティブHDR入出力,ColorIO ACES 2.0 调色、GPU 示波器与原生 HDR 读写套件,"ColorIO ACES 2.0 Grading, GPU Scopes & Native HDR I/O",ColorIO ACES 2.0 색보정·GPU 스코프·네이티브 HDR 입출력,ColorIO.aux2
+6_Native_Plugin / ColorIO.aux2,Aul2Box_Plugins,ColorIO.aux2,ColorIO ACES 2.0 & Native HDR Suite,ColorIO ACES 2.0＆ネイティブHDRスイート,ColorIO ACES 2.0 与原生 HDR 套件,ColorIO ACES 2.0 & Native HDR Suite,ColorIO ACES 2.0·네이티브 HDR 스위트,ColorIO.aux2
+6_Native_Plugin / ColorIO.aux2,Aul2Box_Plugins,ColorIO.aux2,ColorIO Wide-Gamut ACEScg + ACES 2.0 JMh DRT + .cube 3D LUT + Async GPU Scopes + EXR ZIP/Tiled/AOV v1.0.0,ColorIO 広色域ACEScg＋ACES 2.0 JMh DRT＋.cube 3D LUT＋非同期GPUスコープ＋EXR ZIP/Tiled/AOV v1.0.0,ColorIO 广色域 ACEScg + ACES 2.0 JMh DRT + .cube 3D LUT + 异步 GPU 示波器 + EXR ZIP/Tiled/AOV 读写 v1.0.0,ColorIO Wide-Gamut ACEScg + ACES 2.0 JMh DRT + .cube 3D LUT + Async GPU Scopes + EXR ZIP/Tiled/AOV v1.0.0,ColorIO 광색역 ACEScg + ACES 2.0 JMh DRT + .cube 3D LUT + 비동기 GPU 스코프 + EXR ZIP/Tiled/AOV v1.0.0,ColorIO.aux2
+6_Native_Plugin / ColorIO.aux2,Aul2Box_Plugins,ColorIO.aux2,ColorIO Video Scopes,ColorIO ビデオスコープ,视频示波器,ColorIO Video Scopes,ColorIO 비디오 스코프,ColorIO.aux2
+6_Native_Plugin / ColorIO.aux2,Aul2Box_Plugins,ColorIO.aux2,"ColorIO Native HDR Image Reader (EXR ZIP/Tiled/AOV, HDR, PFM)","ColorIO ネイティブHDR画像リーダー (EXR ZIP/Tiled/AOV, HDR, PFM)","ColorIO 原生线性 HDR 图像读取器 (EXR ZIP/分块/AOV, HDR, PFM)","ColorIO Native HDR Image Reader (EXR ZIP/Tiled/AOV, HDR, PFM)","ColorIO 네이티브 HDR 이미지 리더 (EXR ZIP/Tiled/AOV, HDR, PFM)",ColorIO.aux2
+6_Native_Plugin / ColorIO.aux2,Aul2Box_Plugins,ColorIO.aux2,"ColorIO Native HDR Image Exporter (EXR ZIP/ZIPS/RLE, HDR, PFM)","ColorIO ネイティブHDR画像エクスポーター (EXR ZIP/ZIPS/RLE, HDR, PFM)","ColorIO 原生线性 HDR 图像导出器 (EXR ZIP/ZIPS/RLE, HDR, PFM)","ColorIO Native HDR Image Exporter (EXR ZIP/ZIPS/RLE, HDR, PFM)","ColorIO 네이티브 HDR 이미지 내보내기 (EXR ZIP/ZIPS/RLE, HDR, PFM)",ColorIO.aux2
+6_Native_Plugin / ColorIO.aux2,Aul2Box_Plugins,ColorIO.aux2,ColorIO HDR Image (.exr/.hdr/.pfm),ColorIO HDR画像 (.exr/.hdr/.pfm),ColorIO 原生 HDR 图像 (.exr/.hdr/.pfm),ColorIO HDR Image (.exr/.hdr/.pfm),ColorIO HDR 이미지 (.exr/.hdr/.pfm),ColorIO.aux2
+6_Native_Plugin / ColorIO.aux2,Aul2Box_Plugins,ColorIO.aux2,Aul2Box Grading Panel,Aul2Box 調色パネル,Aul2Box 调色台,Aul2Box Grading Panel,Aul2Box 그레이딩 패널,ColorIO.aux2
+6_Native_Plugin / ColorIO.aux2,Aul2Box_Plugins,ColorIO.aux2,ColorIO Curves & Wheels,トーンカーブ＆三色ホイール,色调曲线与三色轮,Tone Curves & Color Wheels,톤 커브 & 컬러 휠,ColorIO.aux2
+6_Native_Plugin / TextVec.aux2,Aul2Box_Plugins,TextVec.aux2,TextVec.aux2,TextVec ネイティブSVG/Lottie＆MTSDFタイポグラフィエンジン,TextVec 原生 SVG/Lottie 矢量与 MTSDF 可变字体引擎,TextVec Native SVG/Lottie & MTSDF Typography Engine,TextVec 네이티브 SVG/Lottie·MTSDF 타이포그래피 엔진,TextVec.aux2
+6_Native_Plugin / TextVec.aux2,Aul2Box_Plugins,TextVec.aux2,TextVec SVG/Lottie + DirectWrite Variable Fonts & Analytical MTSDF Engine v1.0.0,TextVec SVG/Lottie＋DirectWrite可変フォント＆解析MTSDFエンジン v1.0.0,TextVec 原生 SVG/Lottie 矢量动效、DirectWrite 可变字体与解析 4 通道 MTSDF 排版引擎 v1.0.0,TextVec SVG/Lottie + DirectWrite Variable Fonts & Analytical MTSDF Engine v1.0.0,TextVec SVG/Lottie + DirectWrite 가변 글꼴·해석 MTSDF 엔진 v1.0.0,TextVec.aux2
+6_Native_Plugin / TextVec.aux2,Aul2Box_Plugins,TextVec.aux2,TextVec SVG & Lottie,TextVec SVG＆Lottieベクター,TextVec SVG 与 Lottie 矢量动画,TextVec SVG & Lottie,TextVec SVG & Lottie,TextVec.aux2
+6_Native_Plugin / TextVec.aux2,Aul2Box_Plugins,TextVec.aux2,TextVec Rich MTSDF Text,TextVec 可変フォント＆MTSDFテキスト,TextVec 可变字体与 MTSDF 矢量文字,TextVec Rich MTSDF Text,TextVec 리치 MTSDF 텍스트,TextVec.aux2
+6_Native_Plugin / TextVec.aux2,Aul2Box_Plugins,TextVec.aux2,TextVec Shape Layer,TextVec シェイプレイヤー,TextVec 动态图形形状图层,TextVec Shape Layer,TextVec 셰이프 레이어,TextVec.aux2
+6_Native_Plugin,GfxCore,Effect,GfxCore_Render,GfxCore 間接光とフィルム,GfxCore 间接光与胶片调色,GfxCore Lighting and Film,GfxCore 간접광 및 필름,GfxCore.aul2
+6_Native_Plugin,GfxCore,Effect,GfxCore,GfxCore,GfxCore,GfxCore,GfxCore,GfxCore.aul2
+6_Native_Plugin / GfxCore.aux2,GfxCore,GfxCore.aux2,GfxCore.aux2,GfxCore ゼロコピーHDR GPUハブ,图形引擎 GPU 扩展,GfxCore Zero-Copy HDR GPU Hub,GfxCore 제로카피 HDR GPU 허브,GfxCore.aux2
+6_Native_Plugin / GfxCore.aux2,GfxCore,GfxCore.aux2,GfxCore Zero-Copy HDR GPU Hub v1.0.0,GfxCore ゼロコピーHDR GPUハブ v1.0.0,GfxCore 零拷贝 HDR GPU 计算核心 v1.0.0,GfxCore Zero-Copy HDR GPU Hub v1.0.0,GfxCore 제로카피 HDR GPU 허브 v1.0.0,GfxCore.aux2
+6_Native_Plugin / GfxCore.aux2,GfxCore,GfxCore.aux2,GfxCore Zero-Copy HDR GPU Dispatch Bridge v1.0.0,GfxCore ゼロコピーHDR GPUディスパッチブリッジ v1.0.0,GfxCore 零拷贝 HDR GPU 调度桥接 v1.0.0,GfxCore Zero-Copy HDR GPU Dispatch Bridge v1.0.0,GfxCore 제로카피 HDR GPU 디스패치 브리지 v1.0.0,GfxCore.aux2
+6_Native_Plugin,PerfOpt,Effect,GfxCore,GfxCore,GfxCore,GfxCore,GfxCore,PerfOpt.aul2
+6_Native_Plugin,PerfOpt,Effect,PerfOpt,PerfOpt,性能优化,PerfOpt,PerfOpt,PerfOpt.aul2
+6_Native_Plugin,PerfOpt,Effect,PerfOpt_ProfilerHUD,PerfOpt リアルタイム性能HUD＆ベンチマーク,PerfOpt 实时性能分析 HUD 与基准测试,PerfOpt Live Profiler HUD & Benchmark,PerfOpt 실시간 성능 HUD·벤치마크,PerfOpt.aul2
+6_Native_Plugin / PerfOpt.aux2,PerfOpt,PerfOpt.aux2,PerfOpt.aux2,PerfOpt ゼロフック高速化＆プロファイラハブ,性能优化核心扩展,PerfOpt Zero-Hook Performance & Profiler Hub,PerfOpt 제로훅 고속화·프로파일러 허브,PerfOpt.aux2
+6_Native_Plugin / PerfOpt.aux2,PerfOpt,PerfOpt.aux2,PerfOpt Performance Suite,PerfOpt パフォーマンススイート,性能优化套件,PerfOpt Performance Suite,PerfOpt 퍼포먼스 스위트,PerfOpt.aux2
+6_Native_Plugin / PerfOpt.aux2,PerfOpt,PerfOpt.aux2,"PerfOpt Zero-Hook Official-SDK Performance Accelerator, Hardware GPU Profiler & Cooperative VRAM Governor v1.0.0",PerfOpt ゼロフック公式SDK高速化エンジン・ハードウェアGPUプロファイラ＆協調VRAM管理 v1.0.0,PerfOpt 零钩子官方 SDK 性能加速引擎、硬件 GPU 分析器与协同显存管理器 v1.0.0,"PerfOpt Zero-Hook Official-SDK Performance Accelerator, Hardware GPU Profiler & Cooperative VRAM Governor v1.0.0","PerfOpt 제로훅 공식 SDK 성능 가속기, 하드웨어 GPU 프로파일러 및 협력 VRAM 관리자 v1.0.0",PerfOpt.aux2
+6_Native_Plugin / PerfOpt.aux2,PerfOpt,PerfOpt.aux2,PerfOpt Audit Timeline,PerfOpt タイムライン負荷監査,时间轴性能检查,PerfOpt Audit Timeline,PerfOpt 타임라인 부하 감사,PerfOpt.aux2
+6_Native_Plugin / PerfOpt.aux2,PerfOpt,PerfOpt.aux2,PerfOpt Performance Monitor,PerfOpt パフォーマンスモニター,实时性能监控面板,PerfOpt Performance Monitor,PerfOpt 성능 모니터,PerfOpt.aux2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,AudioKit: Auto-Detect BPM & Set Grid,AudioKit: BPM自動検出＆グリッド設定,音频处理: 自动检测 BPM 并设置网格,AudioKit: Auto-Detect BPM & Set Grid,AudioKit: BPM 자동 검출·그리드 설정,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,AudioKit: Auto-Mark Beats on Timeline,AudioKit: タイムラインへビート自動マーク,音频处理: 在时间轴自动标记节拍,AudioKit: Auto-Mark Beats on Timeline,AudioKit: 타임라인에 비트 자동 마크,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,AudioKit: Auto-Mark Drum Hits,AudioKit: ドラムの打点を自動マーク,音频处理: 自动标记鼓点,AudioKit: Auto-Mark Drum Hits,AudioKit: 드럼 타격점 자동 표시,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,AudioKit: Add Beat Midpoints to Selection,AudioKit: 選択オブジェクトに拍ごとの中間点を追加,音频处理: 按节拍为选中对象添加中间点,AudioKit: Add Beat Midpoints to Selection,AudioKit: 선택한 오브젝트에 비트별 중간점 추가,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,AudioKit\Auto-Detect BPM & Set Grid,AudioKit\BPM自動検出＆グリッド設定,音频处理\自动检测 BPM 并设置网格,AudioKit\Auto-Detect BPM & Set Grid,AudioKit\BPM 자동 검출·그리드 설정,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,AudioKit\Auto-Mark Beats on Timeline,AudioKit\タイムラインへビート自動マーク,音频处理\在时间轴自动标记节拍,AudioKit\Auto-Mark Beats on Timeline,AudioKit\타임라인에 비트 자동 마크,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,AudioKit\Auto-Mark Drum Hits,AudioKit\ドラムの打点を自動マーク,音频处理\自动标记鼓点,AudioKit\Auto-Mark Drum Hits,AudioKit\드럼 타격점 자동 표시,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,AudioKit\Add Beat Midpoints to Selection,AudioKit\選択オブジェクトに拍ごとの中間点を追加,音频处理\按节拍为选中对象添加中间点,AudioKit\Add Beat Midpoints to Selection,AudioKit\선택한 오브젝트에 비트별 중간점 추가,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,AudioKit\Mark Kick Hits,AudioKit\キックをマーク,音频处理\标记底鼓,AudioKit\Mark Kick Hits,AudioKit\킥 표시,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,AudioKit\Mark Snare Hits,AudioKit\スネアをマーク,音频处理\标记军鼓,AudioKit\Mark Snare Hits,AudioKit\스네어 표시,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,AudioKit\Mark Hi-Hat Hits,AudioKit\ハイハットをマーク,音频处理\标记踩镲,AudioKit\Mark Hi-Hat Hits,AudioKit\하이햇 표시,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,AudioKit\Add Kick Midpoints,AudioKit\キックに合わせて中間点を追加,音频处理\按底鼓添加中间点,AudioKit\Add Kick Midpoints,AudioKit\킥에 맞춰 중간점 추가,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,AudioKit\Add Snare Midpoints,AudioKit\スネアに合わせて中間点を追加,音频处理\按军鼓添加中间点,AudioKit\Add Snare Midpoints,AudioKit\스네어에 맞춰 중간점 추가,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,AudioKit\Add Hi-Hat Midpoints,AudioKit\ハイハットに合わせて中間点を追加,音频处理\按踩镲添加中间点,AudioKit\Add Hi-Hat Midpoints,AudioKit\하이햇에 맞춰 중간점 추가,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,AudioKit,AudioKit,音频节拍工具,AudioKit,AudioKit,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Auto-Detect BPM & Set Grid,BPM自動検出＆グリッド設定,自动检测 BPM 并设置网格,Auto-Detect BPM & Set Grid,BPM 자동 검출·그리드 설정,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Auto-Mark Beats on Timeline,タイムラインへビート自動マーク,在时间轴自动标记节拍,Auto-Mark Beats on Timeline,타임라인에 비트 자동 마크,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Auto-Mark Drum Hits,ドラムの打点を自動マーク,自动标记鼓点,Auto-Mark Drum Hits,드럼 타격점 자동 표시,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Add Beat Midpoints to Selection,選択オブジェクトに拍ごとの中間点を追加,按节拍为选中对象添加中间点,Add Beat Midpoints to Selection,선택한 오브젝트에 비트별 중간점 추가,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Mark Kick Hits,キックをマーク,标记底鼓,Mark Kick Hits,킥 표시,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Mark Snare Hits,スネアをマーク,标记军鼓,Mark Snare Hits,스네어 표시,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Mark Hi-Hat Hits,ハイハットをマーク,标记踩镲,Mark Hi-Hat Hits,하이햇 표시,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Add Kick Midpoints,キックに合わせて中間点を追加,按底鼓添加中间点,Add Kick Midpoints,킥에 맞춰 중간점 추가,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Add Snare Midpoints,スネアに合わせて中間点を追加,按军鼓添加中间点,Add Snare Midpoints,스네어에 맞춰 중간점 추가,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Add Hi-Hat Midpoints,ハイハットに合わせて中間点を追加,按踩镲添加中间点,Add Hi-Hat Midpoints,하이햇에 맞춰 중간점 추가,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,ColorIO Video Scopes,ColorIO ビデオスコープ,视频示波器,ColorIO Video Scopes,ColorIO 비디오 스코프,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,ColorIO Native HDR Image Exporter (EXR/HDR/PFM),ColorIO ネイティブHDR画像出力 (EXR/HDR/PFM),HDR 图像导出 (EXR/HDR/PFM),ColorIO Native HDR Image Exporter (EXR/HDR/PFM),ColorIO 네이티브 HDR 이미지 내보내기 (EXR/HDR/PFM),Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box Grading Panel,Aul2Box 調色パネル,Aul2Box 调色台,Aul2Box Grading Panel,Aul2Box 그레이딩 패널,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box QuickFX,Aul2Box クイック検索,Aul2Box 极速搜索,Aul2Box QuickFX Search,Aul2Box 빠른 검색,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,AudioKit LUFS & MIR Meter,音声ラウドネス＆拍メーター,音频响度与节拍表,Audio Loudness & Beat Meter,오디오 라우드니스·비트 미터,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\AudioKit\Auto-Detect BPM & Set Grid,Aul2Box\AudioKit\BPM自動検出とグリッド設定,Aul2Box\音频节拍工具\自动检测BPM并设置网格,Aul2Box\AudioKit\Auto-Detect BPM & Set Grid,Aul2Box\AudioKit\BPM 자동 감지 및 그리드 설정,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\AudioKit\Auto-Mark Beats on Timeline,Aul2Box\AudioKit\拍位置を自動マーク,Aul2Box\音频节拍工具\自动在时间轴标记节拍,Aul2Box\AudioKit\Auto-Mark Beats on Timeline,Aul2Box\AudioKit\타임라인 비트 자동 마크,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\AudioKit\Auto-Mark Drum Hits,Aul2Box\AudioKit\ドラム打撃を自動マーク,Aul2Box\音频节拍工具\自动标记鼓点瞬间,Aul2Box\AudioKit\Auto-Mark Drum Hits,Aul2Box\AudioKit\드럼 타격 자동 마크,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\AudioKit\Add Beat Midpoints to Selection,Aul2Box\AudioKit\選択オブジェクトに拍中間点を追加,Aul2Box\音频节拍工具\为选中物件添加节拍中间点,Aul2Box\AudioKit\Add Beat Midpoints to Selection,Aul2Box\AudioKit\선택 오브젝트에 비트 중간점 추가,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\AudioKit\Mark Kick Hits,Aul2Box\AudioKit\キック位置をマーク,Aul2Box\音频节拍工具\标记底鼓位置,Aul2Box\AudioKit\Mark Kick Hits,Aul2Box\AudioKit\킥 위치 마크,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\AudioKit\Mark Snare Hits,Aul2Box\AudioKit\スネア位置をマーク,Aul2Box\音频节拍工具\标记军鼓位置,Aul2Box\AudioKit\Mark Snare Hits,Aul2Box\AudioKit\스네어 위치 마크,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\AudioKit\Mark Hi-Hat Hits,Aul2Box\AudioKit\ハイハット位置をマーク,Aul2Box\音频节拍工具\标记踩镲位置,Aul2Box\AudioKit\Mark Hi-Hat Hits,Aul2Box\AudioKit\하이햇 위치 마크,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\AudioKit\Add Kick Midpoints,Aul2Box\AudioKit\キック中間点を追加,Aul2Box\音频节拍工具\添加底鼓中间点,Aul2Box\AudioKit\Add Kick Midpoints,Aul2Box\AudioKit\킥 중간점 추가,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\AudioKit\Add Snare Midpoints,Aul2Box\AudioKit\スネア中間点を追加,Aul2Box\音频节拍工具\添加军鼓中间点,Aul2Box\AudioKit\Add Snare Midpoints,Aul2Box\AudioKit\스네어 중간점 추가,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\AudioKit\Add Hi-Hat Midpoints,Aul2Box\AudioKit\ハイハット中間点を追加,Aul2Box\音频节拍工具\添加踩镲中间点,Aul2Box\AudioKit\Add Hi-Hat Midpoints,Aul2Box\AudioKit\하이햇 중간점 추가,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\Control Center,Aul2Box\コントロールセンター,Aul2Box\插件总控台,Aul2Box\Control Center,Aul2Box\컨트롤 센터,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box Control Center,Aul2Box コントロールセンター,Aul2Box 插件总控台,Aul2Box Control Center,Aul2Box 컨트롤 센터,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\Settings\AudioKit Settings,Aul2Box\プラグイン設定\AudioKit オーディオ,Aul2Box\插件设置\AudioKit 音频引擎,Aul2Box\Plugin Settings\AudioKit Audio Engine,Aul2Box\플러그인 설정\AudioKit 오디오 엔진,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\Settings\ColorIO Settings,Aul2Box\プラグイン設定\ColorIO カラー管理,Aul2Box\插件设置\ColorIO 色彩管理,Aul2Box\Plugin Settings\ColorIO Color Management,Aul2Box\플러그인 설정\ColorIO 컬러 관리,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\Settings\CompKit Settings,Aul2Box\プラグイン設定\CompKit 合成・光流,Aul2Box\插件设置\CompKit 合成光流,Aul2Box\Plugin Settings\CompKit Optical Flow,Aul2Box\플러그인 설정\CompKit 합성 광류,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\Settings\GfxCore Settings,Aul2Box\プラグイン設定\GfxCore 描画コア,Aul2Box\插件设置\GfxCore 图形核心,Aul2Box\Plugin Settings\GfxCore Graphics Core,Aul2Box\플러그인 설정\GfxCore 그래픽 코어,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\Settings\Mesh3D Settings,Aul2Box\プラグイン設定\Mesh3D 3Dレンダラ,Aul2Box\插件设置\Mesh3D 3D渲染引擎,Aul2Box\Plugin Settings\Mesh3D 3D Renderer,Aul2Box\플러그인 설정\Mesh3D 3D 렌더러,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\Settings\ParticleFX Settings,Aul2Box\プラグイン設定\ParticleFX GPU粒子,Aul2Box\插件设置\ParticleFX 粒子物理,Aul2Box\Plugin Settings\ParticleFX GPU Particles,Aul2Box\플러그인 설정\ParticleFX GPU 파티클,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\Settings\PerfOpt Settings,Aul2Box\プラグイン設定\PerfOpt 性能・VRAM,Aul2Box\插件设置\PerfOpt 性能与显存,Aul2Box\Plugin Settings\PerfOpt Performance,Aul2Box\플러그인 설정\PerfOpt 성능 및 VRAM,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\Settings\QuickFX Settings,Aul2Box\プラグイン設定\QuickFX 高速検索,Aul2Box\插件设置\QuickFX 极速搜索,Aul2Box\Plugin Settings\QuickFX Launcher,Aul2Box\플러그인 설정\QuickFX 빠른 검색,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\Settings\SmartFX Settings,Aul2Box\プラグイン設定\SmartFX AI推論,Aul2Box\插件设置\SmartFX 智能AI,Aul2Box\Plugin Settings\SmartFX Neural FX,Aul2Box\플러그인 설정\SmartFX 스마트 AI,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\Settings\TextVec Settings,Aul2Box\プラグイン設定\TextVec ベクター文字,Aul2Box\插件设置\TextVec 矢量文字,Aul2Box\Plugin Settings\TextVec Vector Text,Aul2Box\플러그인 설정\TextVec 벡터 텍스트,Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\QuickFX 极速搜索 (效果与预设),Aul2Box\QuickFX 高速検索 (エフェクト・プリセット),Aul2Box\QuickFX 极速搜索 · 效果与预设,Aul2Box\QuickFX Launcher (Effects & Presets),Aul2Box\QuickFX 빠른 검색 (이펙트 및 프리셋),Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,Aul2Box_Plugins,Menu,Aul2Box\保存当前物件为预设 (.object),Aul2Box\選択オブジェクトをプリセット保存 (.object),Aul2Box\保存当前物件为预设,Aul2Box\Save Selected Object as Preset (.object),Aul2Box\선택 오브젝트를 프리셋으로 저장 (.object),Aul2Box_Plugins.aul2
+7_TopBar_And_Menus,GfxCore,Menu,GfxCore Lens Studio,GfxCore レンズエディター,GfxCore 镜片编辑器,GfxCore Lens Studio,GfxCore 렌즈 편집기,GfxCore.aul2
+7_TopBar_And_Menus,GfxCore,Menu,Aul2Box\GfxCore Lens Studio,Aul2Box\レンズフレア編集スタジオ,Aul2Box\镜头耀斑编辑器,Aul2Box\GfxCore Lens Studio,Aul2Box\렌즈 플레어 스튜디오,GfxCore.aul2
+7_TopBar_And_Menus,PerfOpt,Menu,PerfOpt Audit Timeline,PerfOpt タイムライン負荷監査,时间轴性能检查,PerfOpt Audit Timeline,PerfOpt 타임라인 부하 감사,PerfOpt.aul2
+7_TopBar_And_Menus,PerfOpt,Menu,PerfOpt Performance Monitor,PerfOpt パフォーマンスモニター,实时性能监控面板,PerfOpt Performance Monitor,PerfOpt 성능 모니터,PerfOpt.aul2
+7_TopBar_And_Menus,PerfOpt,Menu,Aul2Box\PerfOpt Audit Timeline,Aul2Box\タイムライン性能診断,Aul2Box\时间轴性能体检,Aul2Box\PerfOpt Audit Timeline,Aul2Box\타임라인 성능 진단,PerfOpt.aul2
+7_TopBar_And_Menus,PerfOpt,Menu,Aul2Box: PerfOpt Audit Timeline,Aul2Box: タイムライン性能診断,Aul2Box: 时间轴性能体检,Aul2Box: PerfOpt Audit Timeline,Aul2Box: 타임라인 성능 진단,PerfOpt.aul2
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Aul2Box Control Center Window Title,Aul2Box コントロールセンター — 全プラグイン統合管理と設定,Aul2Box 插件总控台 · 全插件管控与设置,Aul2Box Control Center — Unified Plugin Manager & Settings,Aul2Box 컨트롤 센터 — 전체 플러그인 통합 관리 및 설정,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Sidebar Brand,Aul2Box 総括パネル,Aul2Box 总控台,Aul2Box Hub,Aul2Box 컨트롤 센터,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Sidebar Subtitle,全10ネイティブプラグイン管理,全 10 个原生插件集中管控,All 10 Native Plugins,10개 네이티브 플러그인 통합 관리,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Tab Overview,◈  システム総覧,◈  总览仪表盘,◈  Overview,◈  전체 개요,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Overview Header,Aul2Box プラグイン総括コントロールセンター,Aul2Box 插件总控台 · 系统总览,Aul2Box Unified Plugin Control Center,Aul2Box 통합 플러그인 컨트롤 센터,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Overview Summary Hint,読み込み済み · カードを選択して設定を表示,已加载 · 点击卡片查看设置,loaded · select a card to view its settings,로드됨 · 카드를 선택해 설정 보기,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Status Beat Settings,読み込み済み · 拍解析設定のみ反映,已加载 · 仅节拍分析设置生效,Loaded · beat analysis settings only,로드됨 · 박자 분석 설정만 적용,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Status Settings Only,読み込み済み · 設定は保存のみ,已加载 · 当前版本仅保存设置,Loaded · settings saved only,로드됨 · 현재 버전은 설정만 저장,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Saved only,[保存のみ],[仅保存],[Saved only],[저장만],ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Live Status Prefix,リアルタイム状態:,实时状态:,Live Status:,실시간 상태:,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Status Loaded Active,読込済 · 稼働中,已加载 · 运行中,Loaded · Active,로드됨 · 실행 중,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Status Loaded Disabled,読込済 · 停止中,已加载 · 已停用,Loaded · Disabled,로드됨 · 비활성화됨,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Status Not Loaded,未読込のプラグインDLL,未加载此插件 DLL,Plugin DLL not loaded,플러그인 DLL이 로드되지 않음,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Toggle On,有効,已开启,Enabled,켜짐,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Toggle Off,無効,已关闭,Disabled,꺼짐,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Btn Evict All,全VRAM・キャッシュ解放,一键释放全部显存与缓存,Evict All Caches,전체 VRAM·캐시 해제,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Btn Open QuickFX,高速検索を開く,打开极速搜索,Open QuickFX,빠른 검색 열기,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Btn Refresh Status,状態更新,刷新状态,Refresh,상태 새로고침,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Btn Open INI,settings.ini を開く,打开 settings.ini,Open settings.ini,settings.ini 열기,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Btn Reset All,全初期化,全部重置,Reset All,전체 초기화,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Btn Reset Plugin,この設定を初期化,恢复本插件默认,Reset Plugin,이 설정 초기화,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Btn Save Apply,設定を保存,保存设置,Save Settings,설정 저장,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Footer Hint,すべての設定は保存後すぐにリアルタイム反映されます。Escで閉じます。,全部设置保存后立即实时生效，按 Esc 关闭。,All settings apply live on save. Press Esc to close.,모든 설정은 저장 즉시 실시간으로 반영됩니다. Esc로 닫습니다.,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Toast Saved Live,保存し、対応項目を反映しました,已保存并应用支持的项目,Saved and applied supported settings for,지원되는 항목을 저장하고 적용했습니다,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Toast Saved File,設定を settings.ini に保存しました,已写入 settings.ini,Saved to settings.ini for,settings.ini에 저장했습니다,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Toast Write Failed,一部の設定を保存できませんでした。書き込み権限を確認してください。,部分设置未能写入，请检查 settings.ini 的写入权限。,Some settings could not be saved. Check write access to settings.ini.,일부 설정을 저장하지 못했습니다. settings.ini 쓰기 권한을 확인하세요.,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Toast Reset Plugin,既定値へ復元しました:,已恢复默认设置:,Reset to defaults:,기본값으로 복원됨:,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Toast Evicted All,全プラグインのキャッシュ解放を実行しました,已向全部已加载插件执行显存与缓存回收,Evicted caches across loaded plugins,로드된 모든 플러그인 캐시 해제 완료,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Toast Reset All,全10プラグインの設定を既定値へ戻しました,已恢复全部 10 个插件的默认设置,Reset all 10 plugins to defaults,전체 10개 플러그인 설정을 기본값으로 복원함,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Toast Opened INI,設定ファイル settings.ini を開きました,已打开配置文件 settings.ini,Opened settings.ini,settings.ini 설정 파일을 열었습니다,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Toast Refreshed All,全10プラグインのリアルタイム状態を更新しました,已刷新全部 10 个插件实时状态,Refreshed live status for all 10 plugins,전체 10개 플러그인의 실시간 상태를 새로고침함,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Toast Action Done,アクションを実行しました,快捷操作已执行,Action executed,작업을 실행했습니다,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Toast Action Failed,プラグイン未読込または操作非対応です,该插件未加载或暂不支持此操作,Plugin not loaded or action unavailable,플러그인이 로드되지 않았거나 지원되지 않는 작업입니다,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,BPM,BPM,BPM,BPM,BPM,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,%,%,%,%,%,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,MB,MB,MB,MB,MB,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,FPS,FPS,FPS,FPS,FPS,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Hz,Hz,Hz,Hz,Hz,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,k,千粒,千粒,k,천개,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,steps,回,步,steps,단계,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,items,件,项,items,항목,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,glyphs,字,字,glyphs,글자,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,AudioKit Audio Engine,AudioKit オーディオ,AudioKit 音频引擎,AudioKit Audio Engine,AudioKit 오디오 엔진,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,"Auto BPM, beat & drum markers, loudness meter and live audio bus",自動BPM解析・拍/ドラムマーカー・ラウドネスメーター・音声バス,自动 BPM 拍速、鼓点与节拍打标、响度表与音频总线,"Auto BPM, beat & drum markers, loudness meter and live audio bus","자동 BPM 분석, 비트·드럼 마커, 라우드니스 미터 및 오디오 버스",ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Auto-Detect BPM & Grid,BPM自動検出・グリッド,检测 BPM 并设网格,Auto-Detect BPM,BPM 자동 감지,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Clear Beat Cache,拍キャッシュ消去,清空节拍缓存,Clear Beat Cache,비트 캐시 삭제,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,ColorIO Color Management,ColorIO カラー管理,ColorIO 色彩管理,ColorIO Color Management,ColorIO 컬러 관리,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,"ACES filmic grading, interactive curves & wheels, video scopes",ACESシネマ調色・対話カーブ＆カラーホイール・ビデオ計測器,ACES 电影级调色、交互曲线与色轮面板、专业示波器,"ACES filmic grading, interactive curves & wheels, video scopes","ACES 시네마 색보정, 인터랙티브 커브·컬러 휠, 비디오 스코프",ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Open Curves & Wheels,カーブ・色輪を開く,打开曲线与色轮,Open Curves Panel,커브·컬러 휠 열기,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Clear LUT Cache,LUTキャッシュ解放,释放 LUT 缓存,Clear LUT Cache,LUT 캐시 해제,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,CompKit Optical Flow,CompKit 合成・光流,CompKit 合成光流,CompKit Optical Flow,CompKit 합성 광류,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,"Optical flow RSMB motion blur, stabilizer and compositing",オプティカルフローRSMBブラー・手ブレ補正・高度合成,光流运动模糊 RSMB、画面稳定与多图层高级合成,"Optical flow RSMB motion blur, stabilizer and compositing","옵티컬 플로우 RSMB 모션 블러, 스태빌라이저 및 고급 합성",ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Clear Flow Cache,光流キャッシュ解放,清理光流缓存,Clear Flow Cache,광류 캐시 해제,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,GfxCore Graphics Core,GfxCore 描画コア,GfxCore 图形核心,GfxCore Graphics Core,GfxCore 그래픽 코어,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,"GPU rendering pipeline, Lens Studio flares and STBN blue noise",GPUコア描画・レンズフレアスタジオ・STBNブルーノイズ,GPU 核心渲染管线、透镜编辑器、光学耀斑与蓝噪声,"GPU rendering pipeline, Lens Studio flares and STBN blue noise","GPU 렌더링 파이프라인, 렌즈 스튜디오 플레어 및 STBN 블루노이즈",ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Open Lens Studio,レンズスタジオを開く,打开透镜编辑器,Open Lens Studio,렌즈 스튜디오 열기,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Clear GPU Pool,GPUプール解放,释放 GPU 纹理池,Clear GPU Pool,GPU 풀 해제,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Mesh3D 3D Renderer,Mesh3D 3Dレンダラ,Mesh3D 3D渲染,Mesh3D 3D Renderer,Mesh3D 3D 렌더러,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,"Hardware PBR 3D models, real-time shadows and volumetric lighting",ハードウェアPBR 3Dモデル・リアルタイム影・ボリューメトリック光,硬件 PBR 3D 模型、实时光照阴影与体积光引擎,"Hardware PBR 3D models, real-time shadows and volumetric lighting","하드웨어 PBR 3D 모델, 실시간 그림자 및 볼류메트릭 조명",ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Clear 3D VRAM,3D VRAM解放,释放 3D 显存,Clear 3D VRAM,3D VRAM 해제,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,ParticleFX GPU Particles,ParticleFX GPU粒子,ParticleFX 粒子物理,ParticleFX GPU Particles,ParticleFX GPU 파티클,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,"GPU compute shader particle physics, force fields and 3D blending",GPUコンピュート粒子物理・フォースフィールド・3D深度合成,GPU 计算着色器粒子系统、力场与前景深度融合,"GPU compute shader particle physics, force fields and 3D blending","GPU 컴퓨트 파티클 물리, 포스 필드 및 3D 깊이 합성",ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Clear Particle VRAM,粒子VRAM解放,释放粒子显存,Clear Particle VRAM,파티클 VRAM 해제,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,PerfOpt Performance,PerfOpt 性能・VRAM,PerfOpt 性能显存,PerfOpt Performance,PerfOpt 성능·VRAM,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,"Cooperative VRAM eviction bus, frame profiler and timeline audit",協調VRAM回収バス・フレーム計測パネル・タイムライン診断,全局显存协作回收总线、帧耗时监控与时间线体检,"Cooperative VRAM eviction bus, frame profiler and timeline audit","협업 VRAM 회수 버스, 프레임 프로파일러 및 타임라인 진단",ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Audit Timeline,タイムライン診断,运行时间线体检,Audit Timeline,타임라인 진단,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Evict All Caches,全キャッシュ解放,释放全部显存缓存,Evict All Caches,전체 캐시 해제,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,QuickFX Launcher,QuickFX 高速検索,QuickFX 极速搜索,QuickFX Launcher,QuickFX 빠른 검색,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,AE FX Console effect/preset launcher and unified Control Center,AE FX Console風エフェクト/プリセット検索と統合総括パネル,AE FX Console 风格效果与预设极速搜索及总控台,AE FX Console effect/preset launcher and unified Control Center,AE FX Console 스타일 이펙트·프리셋 빠른 검색 및 통합 컨트롤 센터,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Open QuickFX Search,高速検索を開く,打开极速搜索框,Open QuickFX Search,빠른 검색 열기,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Rebuild Index,インデックス再構築,刷新效果索引,Rebuild Index,인덱스 재구축,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,SmartFX Neural FX,SmartFX AI推論,SmartFX 智能AI,SmartFX Neural FX,SmartFX 스마트 AI,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,"Monocular depth estimation, smart matting and Anime4K upscaling",単眼深度推定・スマート人物切り抜き・Anime4K超解像,神经网络单目景深、智能人像抠像与 Anime4K 超分,"Monocular depth estimation, smart matting and Anime4K upscaling","단안 깊이 추정, 스마트 매팅 및 Anime4K 업스케일링",ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Clear AI VRAM,AI推論VRAM解放,释放 AI 推理显存,Clear AI VRAM,AI VRAM 해제,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,TextVec Vector Text,TextVec ベクター文字,TextVec 矢量文字,TextVec Vector Text,TextVec 벡터 텍스트,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,"TrueType glyph outlines, CJK stroke splitting and MTSDF engine",TrueType輪郭抽出・漢字筆画分解・MTSDFベクター描画,TrueType 字形矢量轮廓、汉字笔画拆分与 MTSDF 引擎,"TrueType glyph outlines, CJK stroke splitting and MTSDF engine","TrueType 글리프 윤곽, 한자 획 분리 및 MTSDF 렌더링 엔진",ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Clear Glyph Cache,字形キャッシュ消去,清空字形缓存,Clear Glyph Cache,글리프 캐시 삭제,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Enable AudioKit Engine,オーディオエンジン有効,启用音频引擎,Enable AudioKit Engine,오디오 엔진 활성화,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Master switch for live audio bus and automatic beat analysis,音声バスと自動ビート解析のマスタースイッチ,总控音频总线与自动节拍分析开关,Master switch for live audio bus and automatic beat analysis,오디오 버스 및 자동 비트 분석 마스터 스위치,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Auto-BPM Search Min,自動BPM検索 下限,自动检测 BPM 下限,Auto-BPM Search Min,자동 BPM 검색 하한,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Minimum tempo considered during automatic BPM detection,BPM自動検出時の最低テンポ,自动检测拍速时的最低搜索 BPM,Minimum tempo considered during automatic BPM detection,자동 BPM 감지 시 검색할 최소 템포,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Auto-BPM Search Max,自動BPM検索 上限,自动检测 BPM 上限,Auto-BPM Search Max,자동 BPM 검색 상한,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Maximum tempo for automatic BPM detection (covers fast anime/OtoMAD),BPM自動検出時の最高テンポ（高速アニメ曲・音MAD対応）,自动检测拍速时的最高搜索 BPM，覆盖高速动画曲与音MAD,Maximum tempo for automatic BPM detection (covers fast anime/OtoMAD),자동 BPM 감지 시 검색할 최대 템포 (고속 애니·음MAD 대응),ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Prefer Fast Double-Time BPM,高速テンポ優先,优先高速节拍倍率,Prefer Fast Double-Time BPM,고속 배속 BPM 우선,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Prefer 120-220 BPM metrical level over half-time on fast tracks,高速曲で半拍ではなく120〜220 BPM側を優先してロック,高速曲风中优先锁定 120 至 220 BPM 而非半拍,Prefer 120-220 BPM metrical level over half-time on fast tracks,빠른 곡에서 하프타임 대신 120-220 BPM 배율을 우선 선택,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Transient Sensitivity,アタック感度,鼓点瞬态灵敏度,Transient Sensitivity,드럼 트랜지언트 감도,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Adjust drum/onset detection sensitivity (100% is balanced),ドラム・アタック検出の感度（標準100%）,调节起音与底鼓检测灵敏度，100% 为标准,Adjust drum/onset detection sensitivity (100% is balanced),드럼 및 어택 감지 감도 조절 (100% 표준),ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,MIR Analysis Cache Cap,音声解析キャッシュ上限,音频分析缓存上限,MIR Analysis Cache Cap,오디오 분석 캐시 상한,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Maximum RAM budget for cached audio beat and envelope analysis,波形・ビート解析キャッシュの最大メモリ上限,限制预分析波形与节拍缓存占用的最大内存,Maximum RAM budget for cached audio beat and envelope analysis,파형·비트 분석 캐시가 사용하는 최대 메모리 상한,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Enable ColorIO Engine,カラー管理エンジン有効,启用色彩管理引擎,Enable ColorIO Engine,컬러 관리 엔진 활성화,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Master switch for ACES color grading and scopes modules,ACESカラーグレーディングと計測器のマスタースイッチ,控制 ColorIO 调色与示波器模块开关,Master switch for ACES color grading and scopes modules,ACES 컬러 그레이딩 및 스코프 마스터 스위치,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Default Working Space,既定作業色空間,默认色彩工作空间,Default Working Space,기본 작업 색공간,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Default linear color working space for grading and LUTs,調色・LUT計算で既定使用するリニア色空間,调色与 LUT 运算默认使用的线性色彩空间,Default linear color working space for grading and LUTs,색보정 및 LUT 연산에 기본 적용되는 선형 색공간,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,ACEScg Wide Gamut|Linear sRGB|Rec.709 Standard,ACEScg 広色域|Linear sRGB|Rec.709 標準,ACEScg 广色域|Linear sRGB|Rec.709 标准,ACEScg Wide Gamut|Linear sRGB|Rec.709 Standard,ACEScg 광색역|Linear sRGB|Rec.709 표준,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,3D LUT Grid Precision,3D LUT格子精度,3D LUT 采样精度,3D LUT Grid Precision,3D LUT 격자 정밀도,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Higher grid size eliminates banding with slightly more VRAM,高精度ほど階調滑らか（わずかにVRAM増）,更高网格精度可消除色彩断层，略微增加显存,Higher grid size eliminates banding with slightly more VRAM,격자가 높을수록 밴딩이 줄어들며 VRAM이 약간 증가합니다,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Fast 17pt|Standard 33pt|Cinema 65pt,高速 17点|標準 33点|シネマ 65点,极速 17 点|标准 33 点|电影级 65 点,Fast 17pt|Standard 33pt|Cinema 65pt,고속 17점|표준 33점|시네마 65점,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,HDR Highlight Roll-off,HDRハイライト保護,HDR 高光滚降保护,HDR Highlight Roll-off,HDR 하이라이트 롤오프,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Protect bright highlights from hard clipping in HDR workflows,HDR編集時の白飛びクリップを滑らかにロールオフ保護,防止超亮高光区域硬截断发白,Protect bright highlights from hard clipping in HDR workflows,HDR 작업 시 밝은 하이라이트 클리핑 방지,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Scope Refresh Rate,スコープ更新レート,示波器刷新帧率,Scope Refresh Rate,스코프 갱신 속도,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Maximum refresh rate for the docked video scopes panel,ビデオ計測器ドックの最大更新レート,色彩示波器停靠面板的最大刷新率,Maximum refresh rate for the docked video scopes panel,비디오 스코프 도킹 패널의 최대 갱신 FPS,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Enable CompKit Engine,合成・光流エンジン有効,启用高级合成引擎,Enable CompKit Engine,합성·광류 엔진 활성화,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Master switch for optical flow motion blur and compositing,光流ブラーと合成アクセラレータのマスタースイッチ,控制光流运动模糊与合成加速模块,Master switch for optical flow motion blur and compositing,옵티컬 플로우 모션 블러 및 합성 가속 마스터 스위치,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Optical Flow Quality,光流計算品質,光流计算品质,Optical Flow Quality,옵티컬 플로우 품질,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Iteration precision for RSMB and inter-frame motion vectors,RSMBとフレーム間動きベクトルの反復精度,调节 RSMB 与帧间光流向量的迭代精度,Iteration precision for RSMB and inter-frame motion vectors,RSMB 및 프레임 간 모션 벡터 반복 정밀도,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Fast Preview|Balanced|Cinema High,高速プレビュー|標準バランス|シネマ高精度,高速预览|标准平衡|电影级高精度,Fast Preview|Balanced|Cinema High,고속 프리뷰|표준 균형|시네마 고정밀,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Flow Cache Budget,光流キャッシュ予算,光流缓存预算,Flow Cache Budget,광류 캐시 예산,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Maximum GPU memory for cached inter-frame motion vectors,動きベクトル再利用キャッシュの最大VRAM上限,帧间运动向量复用缓存的最大显存上限,Maximum GPU memory for cached inter-frame motion vectors,모션 벡터 재사용 캐시의 최대 VRAM 상한,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,FP16 Half-Float Vectors,FP16半精度高速化,FP16 半精度加速,FP16 Half-Float Vectors,FP16 반정밀도 가속,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Store optical flow fields in FP16 for 2x speed and half VRAM,16bit浮動小数点で光流を保持しVRAM半減・高速化,使用 16 位浮点光流纹理，显存减半且更快,Store optical flow fields in FP16 for 2x speed and half VRAM,16비트 부동소수점으로 저장해 VRAM 절감 및 고속화,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Enable GfxCore Engine,描画コアエンジン有効,启用图形核心引擎,Enable GfxCore Engine,그래픽 코어 엔진 활성화,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,"Master switch for GPU bloom, lens flares and core shaders",GPUブルーム・レンズフレア・コアシェーダの総括スイッチ,控制 GPU 辉光、透镜耀斑与核心着色器,"Master switch for GPU bloom, lens flares and core shaders","GPU 블룸, 렌즈 플레어 및 코어 셰이더 마스터 스위치",ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,RGBA16F HDR Precision,RGBA16F HDR精度,RGBA16F HDR 精度,RGBA16F HDR Precision,RGBA16F HDR 정밀도,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Prefer 16-bit half-float targets to prevent color banding,16bit半精度ターゲットを優先してバンディングを防止,优先使用 16 位半浮点渲染目标避免色彩断层,Prefer 16-bit half-float targets to prevent color banding,16비트 반정밀도 타깃을 우선 사용해 밴딩 방지,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Bloom & Optics Quality,ブルーム・光学品質,辉光与光学品质,Bloom & Optics Quality,블룸 및 광학 품질,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Sampling tier for Dual Kawase bloom and optical lens flares,Dual Kawaseグローと光学フレアのサンプル品質,控制双 Kawase 辉光与光学耀斑采样档位,Sampling tier for Dual Kawase bloom and optical lens flares,Dual Kawase 블룸 및 광학 플레어 샘플링 등급,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Fast Preview|Standard|Cinema High,高速プレビュー|標準|シネマ高サンプル,极速预览|标准平衡|电影级高采样,Fast Preview|Standard|Cinema High,고속 프리뷰|표준|시네마 고품질,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,STBN Blue-Noise Dither,STBN青色ノイズディザ,蓝噪声 STBN 防断层,STBN Blue-Noise Dither,STBN 블루노이즈 디더,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Apply spatiotemporal blue-noise dithering in dark gradients,暗部グラデーションの色段差を時空間ブルーノイズで低減,启用时空蓝噪声抖动消除渐变暗部色带,Apply spatiotemporal blue-noise dithering in dark gradients,어두운 그라데이션의 밴딩을 시공간 블루노이즈로 완화,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,GPU Frame Pool Cap,GPUフレームプール上限,GPU 帧池显存上限,GPU Frame Pool Cap,GPU 프레임 풀 상한,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Maximum VRAM retained by GfxCore internal texture pool,GfxCore内部テクスチャプールの最大保持VRAM,限制 GfxCore 内部纹理池缓存的最大显存,Maximum VRAM retained by GfxCore internal texture pool,GfxCore 내부 텍스처 풀이 유지할 최대 VRAM,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Enable Mesh3D Engine,3Dレンダラ有効,启用 3D 硬件渲染,Enable Mesh3D Engine,3D 하드웨어 렌더러 활성화,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Master switch for hardware PBR 3D models and volumetric lighting,ハードウェアPBR 3Dモデルとボリューメトリック光の総括スイッチ,控制硬件 PBR 3D 模型与体积光渲染模块,Master switch for hardware PBR 3D models and volumetric lighting,하드웨어 PBR 3D 모델 및 볼류메트릭 조명 마스터 스위치,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Hardware MSAA,ハードウェア MSAA,硬件 MSAA 抗锯齿,Hardware MSAA,하드웨어 MSAA,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Multisample anti-aliasing level for 3D geometry edges,3Dエッジのマルチサンプルアンチエイリアス倍率,3D 几何边缘多重采样抗锯齿倍率,Multisample anti-aliasing level for 3D geometry edges,3D 지오메트리 외곽선 멀티샘플 안티에일리어싱 배율,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Off 1x|2x MSAA|4x MSAA|8x MSAA,無効 1x|2x MSAA|4x MSAA|8x MSAA,关闭 1x|2x MSAA|4x MSAA|8x MSAA,Off 1x|2x MSAA|4x MSAA|8x MSAA,끄기 1x|2x MSAA|4x MSAA|8x MSAA,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Shadow Map Resolution,シャドウマップ解像度,阴影贴图分辨率,Shadow Map Resolution,섀도우 맵 해상도,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Real-time 3D shadow map resolution tier,3Dリアルタイム投影シャドウの解像度ランク,3D 实时投射阴影贴图的分辨率档位,Real-time 3D shadow map resolution tier,실시간 3D 그림자 맵 해상도 등급,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,512 Fast|1024 Standard|2048 Sharp,512 高速|1024 標準|2048 高精細,512 极速|1024 标准|2048 锐利,512 Fast|1024 Standard|2048 Sharp,512 고속|1024 표준|2048 선명,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Order-Independent Transp.,半透明 OIT 並べ替え,半透明 OIT 排序,Order-Independent Transp.,반투명 OIT 정렬,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Enable OIT sorting for accurate glass and particle blending,ガラスや半透明粒子の前後重なりを正確に描画,启用与次序无关的透明渲染，修复玻璃与粒子遮挡,Enable OIT sorting for accurate glass and particle blending,유리·파티클의 반투명 겹침을 정확하게 정렬 렌더링,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,3D VRAM Cache Cap,3D VRAMキャッシュ上限,3D 显存缓存上限,3D VRAM Cache Cap,3D VRAM 캐시 상한,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,"Maximum VRAM for cached 3D meshes, textures and IBL cubemaps",3Dメッシュ・テクスチャ・IBLキューブマップのVRAM上限,限制网格、贴图与 IBL 环境贴图的最大显存,"Maximum VRAM for cached 3D meshes, textures and IBL cubemaps",3D 메시·텍스처·IBL 큐브맵 캐시의 최대 VRAM,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Enable ParticleFX Engine,GPU粒子エンジン有効,启用 GPU 粒子引擎,Enable ParticleFX Engine,GPU 파티클 엔진 활성화,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Master switch for GPU compute particle simulation and fields,GPUコンピュート粒子と物理場の総括スイッチ,控制 GPU 百万级粒子计算与物理场加速,Master switch for GPU compute particle simulation and fields,GPU 컴퓨트 파티클 및 물리장 마스터 스위치,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Max Active Particles,最大アクティブ粒子数,单系统粒子数上限,Max Active Particles,최대 활성 파티클 수,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Maximum particle count per GPU emitter (in thousands),1エミッタあたりの最大粒子数（千単位）,单个 GPU 粒子发射器允许的最大活跃粒子数,Maximum particle count per GPU emitter (in thousands),단일 GPU 이미터당 최대 활성 파티클 수 (천 단위),ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Physics Substeps,物理サブステップ数,物理积分步数,Physics Substeps,물리 서브스텝 수,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Simulation substeps per frame for fast collision accuracy,高速衝突や力場計算の1フレームあたり分割回数,高速粒子与碰撞解算的每帧子步数,Simulation substeps per frame for fast collision accuracy,고속 충돌 및 역학 계산의 프레임당 분할 횟수,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,GPU Depth Sorting,GPU 深度ソート,GPU 深度排序,GPU Depth Sorting,GPU 깊이 정렬,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Sort translucent particles on GPU for clean alpha compositing,半透明粒子の重なりをGPU側で深度ソートして滑らかに合成,对半透明粒子执行 GPU 深度排序提升叠加质感,Sort translucent particles on GPU for clean alpha compositing,반투명 파티클을 GPU에서 깊이 정렬해 깔끔하게 합성,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Enable PerfOpt Manager,性能・VRAM管理を有効,启用性能与显存管家,Enable PerfOpt Manager,성능·VRAM 매니저 활성화,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Monitor frame timing and coordinate cooperative VRAM eviction,フレーム時間計測と全プラグイン協調VRAM回収の総括スイッチ,监控帧耗时并在显存吃紧时自动协调释放缓存,Monitor frame timing and coordinate cooperative VRAM eviction,프레임 시간 측정 및 전체 플러그인 협업 VRAM 회수 스위치,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Global VRAM Budget,全体協調 VRAM 予算,全局协作显存预算,Global VRAM Budget,전역 협업 VRAM 예산,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Trigger cooperative eviction when total plugin VRAM exceeds limit,全プラグイン合計VRAMが超過した際に自動回収を発動,所有插件缓存合计超过此阈值时触发智能回收,Trigger cooperative eviction when total plugin VRAM exceeds limit,전체 플러그인 VRAM 합계가 초과되면 자동 회수를 실행,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Auto Cooperative Eviction,自動協調キャッシュ回収,自动显存回收,Auto Cooperative Eviction,자동 협업 캐시 회수,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Automatically reclaim idle caches from all plugins under pressure,メモリ圧迫時に待機中キャッシュを各プラグインから自動解放,显存压力升高时自动通知各插件释放闲置缓存,Automatically reclaim idle caches from all plugins under pressure,메모리 압박 시 각 플러그인의 유휴 캐시를 자동 해제,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Telemetry Refresh Rate,計測パネル更新頻度,监控面板刷新频率,Telemetry Refresh Rate,모니터 갱신 주기,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Sampling update frequency for the docked profiler panel,パフォーマンス計測ドックパネルの更新レート,性能监控停靠面板的统计采样刷新频率,Sampling update frequency for the docked profiler panel,성능 프로파일러 도킹 패널의 통계 갱신 주파수,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Enable QuickFX Launcher,高速検索ランチャー有効,启用极速搜索插件,Enable QuickFX Launcher,빠른 검색 런처 활성화,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Master switch for QuickFX effect and preset console,QuickFXエフェクト・プリセット高速検索の総括スイッチ,总控 QuickFX 快捷搜索与预设面板功能,Master switch for QuickFX effect and preset console,QuickFX 이펙트·프리셋 빠른 검색 마스터 스위치,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Enable Shortcut Hotkey,ショートカットキー有効,启用快捷键唤起,Enable Shortcut Hotkey,단축키 호출 활성화,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Open QuickFX popup with Ctrl+Shift+Space or Alt+Q in AviUtl2,AviUtl2上で Ctrl+Shift+Space または Alt+Q で高速検索を起動,在 AviUtl2 中按 Ctrl+Shift+Space 或 Alt+Q 唤起极速搜索,Open QuickFX popup with Ctrl+Shift+Space or Alt+Q in AviUtl2,AviUtl2에서 Ctrl+Shift+Space 또는 Alt+Q로 빠른 검색 호출,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Default Filter Tab,起動時の既定タブ,打开时默认分类,Default Filter Tab,열기 시 기본 탭,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Active category tab when opening the QuickFX launcher,高速検索ポップアップ起動時に選択される初期カテゴリ,唤起极速搜索窗口时默认选中的标签页,Active category tab when opening the QuickFX launcher,빠른 검색 팝업을 열 때 기본 선택되는 카테고리 탭,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,All|Effects|Objects|Presets|Plugins,すべて|効果|オブジェクト|プリセット|プラグイン,全部|效果|物件|预设|插件,All|Effects|Objects|Presets|Plugins,전체|효과|오브젝트|프리셋|플러그인,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Include Hidden Legacy,非表示の旧スクリプトも含める,搜索包含隐藏旧脚本,Include Hidden Legacy,숨겨진 구 스크립트 포함,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Show hidden legacy compatibility scripts inside search results,互換用 --hidemenu 旧スクリプトも検索結果に表示,勾选后可在搜索结果中搜到已收纳的兼容旧脚本,Show hidden legacy compatibility scripts inside search results,호환용으로 숨겨진 구 스크립트도 검색 결과에 표시,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Max Visible Results,最大表示件数,最大显示条目数,Max Visible Results,최대 표시 항목 수,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Maximum number of matching items displayed per search,検索リストに一度に表示する最大ヒット件数,搜索列表单次展示的最多结果条数,Maximum number of matching items displayed per search,검색 목록에 한 번에 표시할 최대 결과 수,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Enable SmartFX Engine,AI推論エンジン有効,启用智能 AI 引擎,Enable SmartFX Engine,스마트 AI 엔진 활성화,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,"Master switch for neural depth, matting and super-resolution",深度推定・人物切り抜き・超解像AIの総括スイッチ,控制景深估计、人像抠像与超分模型推理,"Master switch for neural depth, matting and super-resolution","깊이 추정, 인물 매팅 및 초해상도 AI 마스터 스위치",ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,DirectML GPU Acceleration,DirectML GPU高速化,DirectML GPU 加速,DirectML GPU Acceleration,DirectML GPU 가속,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Prefer GPU inference via DirectML (turn off to force CPU),DirectMLによるGPU推論を優先（オフでCPU強制）,优先使用显卡 DirectML 推理，关闭则强制 CPU,Prefer GPU inference via DirectML (turn off to force CPU),DirectML GPU 추론 우선 사용 (끄면 CPU 강제),ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,FP16 Half Inference,FP16 半精度推論,FP16 半精度推理,FP16 Half Inference,FP16 반정밀도 추론,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Run neural inference in FP16 for 2x throughput and half VRAM,FP16半精度推論により速度向上とVRAM半減を実現,开启后推理速度翻倍且显存占用减半,Run neural inference in FP16 for 2x throughput and half VRAM,FP16 반정밀도 추론으로 속도 향상 및 VRAM 절감,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Max Inference Resolution,最大内部推論解像度,最大内部推理分辨率,Max Inference Resolution,최대 내부 추론 해상도,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Maximum internal long-edge resolution fed into neural models,AIモデル入力時の長辺最大解像度ランク,限制送入神经网络的内部长边分辨率档位,Maximum internal long-edge resolution fed into neural models,신경망 모델에 입력할 내부 최대 긴 변 해상도 등급,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,512 Fast|720 Smooth|1080 Standard|1440 High,512 高速|720 軽快|1080 標準|1440 高精細,512 极速|720 流畅|1080 标准|1440 高清,512 Fast|720 Smooth|1080 Standard|1440 High,512 고속|720 부드러움|1080 표준|1440 고화질,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Enable TextVec Engine,ベクター文字エンジン有効,启用矢量文字引擎,Enable TextVec Engine,벡터 텍스트 엔진 활성화,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,"Master switch for glyph contours, stroke splitting and MTSDF",字形輪郭・筆画分解・MTSDF文字描画の総括スイッチ,控制字形轮廓提取、笔画拆分与 MTSDF 渲染,"Master switch for glyph contours, stroke splitting and MTSDF","글리프 윤곽 추출, 획 분리 및 MTSDF 렌더링 마스터 스위치",ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Max Cached Glyphs,字形キャッシュ上限,字形缓存条目上限,Max Cached Glyphs,최대 캐시 글리프 수,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Maximum number of parsed vector glyphs and stroke maps kept in RAM,RAM上に保持する解析済みベクター字形・筆画マップの上限,最多缓存的已解析矢量字形与笔画数量,Maximum number of parsed vector glyphs and stroke maps kept in RAM,RAM에 보관할 파싱된 벡터 글리프 및 획 맵 최대 수,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Stroke Split Precision,筆画分解精度,笔画拆解精度,Stroke Split Precision,획 분리 정밀도,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Detail level for skeleton thinning and CJK stroke decomposition,漢字の細線化骨格と輪郭筆画分解の細かさ,控制汉字骨架细化与轮廓拆分细腻程度,Detail level for skeleton thinning and CJK stroke decomposition,한자 골격 세선화 및 윤곽 획 분리의 정밀도,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Fast|Balanced|Ultra Fine,高速|標準バランス|超高精細,极速|标准平衡|超精细,Fast|Balanced|Ultra Fine,고속|표준 균형|초정밀,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,MTSDF Atlas Tile Size,MTSDF アトラス解像度,MTSDF 贴图分辨率,MTSDF Atlas Tile Size,MTSDF 아틀라스 크기,ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,Distance-field tile resolution per glyph for sharp scaling,1文字あたりの距離場タイル解像度（拡大耐性）,无损矢量文字距离场单字图集尺寸,Distance-field tile resolution per glyph for sharp scaling,글자당 거리장 타일 해상도 (확대 선명도),ControlCenter
+8_Control_Center,Aul2Box_Plugins,Aul2Box_ControlCenter,32 px|48 px|64 px,32 px|48 px|64 px,32 像素|48 像素|64 像素,32 px|48 px|64 px,32 px|48 px|64 px,ControlCenter

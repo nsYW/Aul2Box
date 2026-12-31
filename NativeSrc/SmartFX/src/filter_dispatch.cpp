@@ -27,9 +27,10 @@ int32_t parse_dispatch_token() noexcept {
     if (g_disp_token_str.value && g_disp_token_str.value[0] != L'\0') {
         wchar_t* endp = nullptr;
         long long parsed = std::wcstoll(g_disp_token_str.value, &endp, 0);
-        if (endp != g_disp_token_str.value && parsed > 0 && parsed <= 0x7FFFFFFFLL) {
+        if (endp != g_disp_token_str.value && !*endp && parsed > 0 && parsed <= 0x7FFFFFFFLL) {
             return static_cast<int32_t>(parsed);
         }
+        return 0;
     }
     double v = safe_finite(g_disp_token.value, 0.0);
     if (v >= 1.0 && v <= 2147483647.0) {
@@ -40,17 +41,36 @@ int32_t parse_dispatch_token() noexcept {
 
 bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     SAI_FILTER_TRY
-    if (!video || !video->get_image_texture2d || !g_cmd_queue || !g_gpu_engine) return true;
+    if (!video) return true;
 
     int32_t tok = parse_dispatch_token();
     if (tok <= 0) return true;
     aul2_dispatch::Receipt receipt(tok);
 
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) {
+        if (g_cmd_queue) {
+            AiCommand discarded{};
+            g_cmd_queue->consume(tok, discarded);
+        }
+        receipt.status = aul2_dispatch::unavailable;
+        return true;
+    }
+    if (!video->get_image_texture2d || !g_cmd_queue || !g_gpu_engine) {
+        receipt.status = aul2_dispatch::unavailable;
+        return true;
+    }
+
     AiCommand cmd{};
-    if (!g_cmd_queue->consume(tok, cmd)) return true;
+    if (!g_cmd_queue->consume(tok, cmd)) {
+        receipt.status = aul2_dispatch::unavailable;
+        return true;
+    }
 
     ID3D11Texture2D* tex = video->get_image_texture2d();
-    if (!tex) return true;
+    if (!tex) {
+        receipt.status = aul2_dispatch::unavailable;
+        return true;
+    }
 
     int frame = (video->object) ? video->object->frame : 0;
     receipt.status = aul2_dispatch::failed;
@@ -84,6 +104,7 @@ void* g_a4k_items[] = {
 
 bool proc_video_anime4k(FILTER_PROC_VIDEO* video) {
     SAI_FILTER_TRY
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;
@@ -152,6 +173,7 @@ void* g_dep_items[] = {
 
 bool proc_video_depth_relight(FILTER_PROC_VIDEO* video) {
     SAI_FILTER_TRY
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;
@@ -227,6 +249,7 @@ void* g_mat_items[] = {
 
 bool proc_video_matting(FILTER_PROC_VIDEO* video) {
     SAI_FILTER_TRY
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;
@@ -276,6 +299,7 @@ void* g_den_items[] = {
 
 bool proc_video_denoise(FILTER_PROC_VIDEO* video) {
     SAI_FILTER_TRY
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;
@@ -312,6 +336,7 @@ void* g_rife_items[] = {
 
 bool proc_video_frame_interp(FILTER_PROC_VIDEO* video) {
     SAI_FILTER_TRY
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;
@@ -360,6 +385,7 @@ void* g_inp_items[] = {
 
 bool proc_video_inpaint(FILTER_PROC_VIDEO* video) {
     SAI_FILTER_TRY
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;

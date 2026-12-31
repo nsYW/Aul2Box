@@ -1,0 +1,32 @@
+[Object]
+frame=0,89
+[Object.0]
+effect.name=テキスト
+サイズ=104
+フォント=Yu Gothic UI
+文字色=f7f4df
+文字揃え=中央揃え[中]
+B=1
+テキスト=K I N E T I C
+文字毎に個別オブジェクト=0
+オブジェクトの長さを自動調節=0
+[Object.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[Object.2]
+effect.name=TA空間場@Aul2Box_Text
+場種別=球面波紋
+影響範囲=190
+影響強度=120
+拡大影響=60
+[Object.3]
+effect.name=文字標準アニメ@Aul2Box_Text
+影響場連携=場スロット参照
+場スロットID=1
+適用単位=文字単位
+演出スタイル=波揺れ律動

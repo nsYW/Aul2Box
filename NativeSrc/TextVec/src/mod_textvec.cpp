@@ -2,6 +2,7 @@
 #include "../../PublicSDK/aul2_dispatch.hpp"
 #include "../../PublicSDK/aul2_params.hpp"
 #include "vector_types.hpp"
+#include "stroke_split.hpp"
 #include "gpu_renderer.hpp"
 
 // Script Module Bridge ("TextVec")
@@ -42,6 +43,269 @@ int tbl_i_any(SCRIPT_MODULE_PARAM* p, int idx, const char* key, int def) noexcep
 
 bool tbl_b_opt(SCRIPT_MODULE_PARAM* p, int idx, const char* key, bool def) noexcept {
     return aul2_params::table_bool(p, idx, key, def);
+}
+
+double param_double_opt(SCRIPT_MODULE_PARAM* p, int idx, double def) noexcept {
+    if (!Args::numeric(p, idx) || !p->get_param_double) return def;
+    const double v = p->get_param_double(idx);
+    return std::isfinite(v) ? v : def;
+}
+
+std::string param_str_opt(SCRIPT_MODULE_PARAM* p, int idx, const char* def = "") {
+    if (!Args::present(p, idx) || !p->get_param_string) return def ? std::string(def) : std::string{};
+    if (Args::typed(p)) {
+        const auto t = p->get_param_type(idx);
+        if (t == PARAM_TYPE::NIL || t == PARAM_TYPE::NONE) {
+            return def ? std::string(def) : std::string{};
+        }
+    }
+    LPCSTR s = p->get_param_string(idx);
+    return (s && s[0] != '\0') ? std::string(s) : (def ? std::string(def) : std::string{});
+}
+
+void normalize_rgb_u8(double r, double g, double b, uint8_t& out_r, uint8_t& out_g, uint8_t& out_b) noexcept {
+    if (!std::isfinite(r)) r = 0.0;
+    if (!std::isfinite(g)) g = 0.0;
+    if (!std::isfinite(b)) b = 0.0;
+    if (r >= 0.0 && g >= 0.0 && b >= 0.0 &&
+        r <= 1.0 && g <= 1.0 && b <= 1.0 &&
+        (r > 0.0 || g > 0.0 || b > 0.0)) {
+        r *= 255.0;
+        g *= 255.0;
+        b *= 255.0;
+    }
+    out_r = static_cast<uint8_t>(std::clamp(static_cast<int>(std::llround(r)), 0, 255));
+    out_g = static_cast<uint8_t>(std::clamp(static_cast<int>(std::llround(g)), 0, 255));
+    out_b = static_cast<uint8_t>(std::clamp(static_cast<int>(std::llround(b)), 0, 255));
+}
+
+bool host_has_meta_table(const SCRIPT_MODULE_PARAM* p) noexcept {
+    return g_host_version.load(std::memory_order_relaxed) >= 2005200 &&
+           p != nullptr && p->push_result_meta_table != nullptr;
+}
+
+struct StrokeResultHolder {
+    std::shared_ptr<const StrokeSplitData> data;
+};
+
+void stroke_result_gc(SCRIPT_MODULE_PARAM* p) {
+    SVEC_MOD_TRY
+    delete static_cast<StrokeResultHolder*>(p ? p->userdata : nullptr);
+    SVEC_MOD_CATCH(p)
+}
+
+void stroke_result_len(SCRIPT_MODULE_PARAM* p) {
+    SVEC_MOD_TRY
+    auto* h = static_cast<StrokeResultHolder*>(p ? p->userdata : nullptr);
+    if (p && p->push_result_int) {
+        p->push_result_int((h && h->data) ? static_cast<int>(h->data->units.size()) : 0);
+    }
+    SVEC_MOD_CATCH(p)
+}
+
+extern META_METHOD_FUNCTION g_stroke_result_meta[];
+
+void stroke_result_index(SCRIPT_MODULE_PARAM* p) {
+    SVEC_MOD_TRY
+    auto* h = static_cast<StrokeResultHolder*>(p ? p->userdata : nullptr);
+    if (!h || !h->data || !p || !p->get_param_num || p->get_param_num() < 2) return;
+    const auto& d = *h->data;
+
+    bool is_num_key = false;
+    if (Args::typed(p)) {
+        is_num_key = (p->get_param_type(1) == PARAM_TYPE::NUMBER);
+    } else if (p->get_param_string) {
+        LPCSTR ks = p->get_param_string(1);
+        is_num_key = (!ks || ks[0] == '\0' || (ks[0] >= '0' && ks[0] <= '9') || ks[0] == '-');
+    } else {
+        is_num_key = true;
+    }
+
+    if (is_num_key) {
+        const int idx = (p->get_param_int ? p->get_param_int(1) : 0) - 1;
+        if (idx >= 0 && idx < static_cast<int>(d.units.size()) && p->push_result_table_double) {
+            const auto& u = d.units[static_cast<size_t>(idx)];
+            static LPCSTR kUnitKeys[10] = {
+                "id", "char_idx", "cx", "cy", "min_x", "min_y", "max_x", "max_y", "w", "h"
+            };
+            double vals[10] = {
+                static_cast<double>(u.id),
+                static_cast<double>(u.char_idx),
+                static_cast<double>(u.cx),
+                static_cast<double>(u.cy),
+                static_cast<double>(u.min_x),
+                static_cast<double>(u.min_y),
+                static_cast<double>(u.max_x),
+                static_cast<double>(u.max_y),
+                static_cast<double>(u.w),
+                static_cast<double>(u.h)
+            };
+            p->push_result_table_double(kUnitKeys, vals, 10);
+        }
+        return;
+    }
+
+    LPCSTR key = p->get_param_string ? p->get_param_string(1) : nullptr;
+    if (!key) return;
+    if (std::strcmp(key, "units") == 0) {
+        if (host_has_meta_table(p)) {
+            p->push_result_meta_table(g_stroke_result_meta, new StrokeResultHolder{ h->data });
+        } else if (p->push_result_array_double) {
+            p->push_result_array_double(d.flat_meta.empty() ? nullptr : const_cast<double*>(d.flat_meta.data()),
+                                        static_cast<int>(d.flat_meta.size()));
+        }
+    } else if (std::strcmp(key, "count") == 0) {
+        if (p->push_result_int) p->push_result_int(static_cast<int>(d.units.size()));
+    } else if (std::strcmp(key, "w") == 0 || std::strcmp(key, "text_w") == 0) {
+        if (p->push_result_double) p->push_result_double(static_cast<double>(d.text_w));
+    } else if (std::strcmp(key, "h") == 0 || std::strcmp(key, "text_h") == 0) {
+        if (p->push_result_double) p->push_result_double(static_cast<double>(d.text_h));
+    } else if (std::strcmp(key, "min_x") == 0) {
+        if (p->push_result_double) p->push_result_double(static_cast<double>(d.min_x));
+    } else if (std::strcmp(key, "min_y") == 0) {
+        if (p->push_result_double) p->push_result_double(static_cast<double>(d.min_y));
+    } else if (std::strcmp(key, "max_x") == 0) {
+        if (p->push_result_double) p->push_result_double(static_cast<double>(d.max_x));
+    } else if (std::strcmp(key, "max_y") == 0) {
+        if (p->push_result_double) p->push_result_double(static_cast<double>(d.max_y));
+    } else if (std::strcmp(key, "flat") == 0) {
+        if (p->push_result_array_double) {
+            p->push_result_array_double(d.flat_meta.empty() ? nullptr : const_cast<double*>(d.flat_meta.data()),
+                                        static_cast<int>(d.flat_meta.size()));
+        }
+    }
+    SVEC_MOD_CATCH(p)
+}
+
+META_METHOD_FUNCTION g_stroke_result_meta[] = {
+    { "__index", &stroke_result_index },
+    { "__len",   &stroke_result_len },
+    { "__gc",    &stroke_result_gc },
+    { nullptr,   nullptr }
+};
+
+void mod_split_text_strokes(SCRIPT_MODULE_PARAM* p) {
+    SVEC_MOD_TRY
+    if (!g_gpu_renderer) {
+        if (p && p->set_error) p->set_error("TextVec: plugin not initialized");
+        return;
+    }
+
+    const std::string text_utf8 = param_str_opt(p, 0, "");
+    const std::string font_utf8 = param_str_opt(p, 1, "Microsoft YaHei");
+    const float font_size       = clamp_f(static_cast<float>(param_double_opt(p, 2, 96.0)), 8.0f, 1024.0f);
+    const float weight          = clamp_f(static_cast<float>(param_double_opt(p, 3, 400.0)), 100.0f, 950.0f);
+    const bool  italic          = Args::boolean(p, 4, false);
+    const int   split_mode      = clamp_i(Args::integer(p, 5, 0), 0, 2);
+
+    auto data = g_gpu_renderer->split_text_strokes_cpu(
+        utf8_to_wide(text_utf8),
+        utf8_to_wide(font_utf8),
+        font_size,
+        weight,
+        italic,
+        split_mode);
+    if (!data) {
+        data = std::make_shared<StrokeSplitData>();
+    }
+
+    if (host_has_meta_table(p)) {
+        p->push_result_meta_table(g_stroke_result_meta, new StrokeResultHolder{ data });
+    } else if (p && p->push_result_array_double) {
+        p->push_result_array_double(
+            data->flat_meta.empty() ? nullptr : const_cast<double*>(data->flat_meta.data()),
+            static_cast<int>(data->flat_meta.size()));
+    }
+    if (p && p->push_result_double) {
+        p->push_result_double(static_cast<double>(data->text_w));
+        p->push_result_double(static_cast<double>(data->text_h));
+    }
+    SVEC_MOD_CATCH(p)
+}
+
+void mod_render_stroke_units(SCRIPT_MODULE_PARAM* p) {
+    SVEC_MOD_TRY
+    if (!g_gpu_renderer) {
+        if (p && p->set_error) p->set_error("TextVec: plugin not initialized");
+        return;
+    }
+
+    auto* dst_rgba = static_cast<uint8_t*>(p && p->get_param_data ? p->get_param_data(0) : nullptr);
+    const int w    = Args::integer(p, 1, 0);
+    const int h    = Args::integer(p, 2, 0);
+    if (!dst_rgba || w <= 0 || h <= 0 || w > static_cast<int>(kMaxCanvasDim) || h > static_cast<int>(kMaxCanvasDim)) {
+        if (p && p->push_result_boolean) p->push_result_boolean(false);
+        return;
+    }
+
+    const std::string text_utf8 = param_str_opt(p, 3, "");
+    const std::string font_utf8 = param_str_opt(p, 4, "Microsoft YaHei");
+    const float font_size       = clamp_f(static_cast<float>(param_double_opt(p, 5, 96.0)), 8.0f, 1024.0f);
+    const float weight          = clamp_f(static_cast<float>(param_double_opt(p, 6, 400.0)), 100.0f, 950.0f);
+    const bool  italic          = Args::boolean(p, 7, false);
+    const int   split_mode      = clamp_i(Args::integer(p, 8, 0), 0, 2);
+
+    uint8_t base_r = 255, base_g = 255, base_b = 255;
+    normalize_rgb_u8(
+        param_double_opt(p, 9,  255.0),
+        param_double_opt(p, 10, 255.0),
+        param_double_opt(p, 11, 255.0),
+        base_r, base_g, base_b);
+
+    std::vector<StrokeUnitTransform> xforms;
+    if (is_param_table(p, 12) && p->get_param_array_num && p->get_param_array_double) {
+        const int arr_n = p->get_param_array_num(12);
+        if (arr_n > 0) {
+            int stride = 9;
+            if (p->get_param_table_int && p->get_param_table_int(12, "stride") == 6) {
+                stride = 6;
+            }
+            const int unit_n = clamp_i(arr_n / stride, 0, 4096);
+            xforms.reserve(static_cast<size_t>(unit_n));
+            for (int i = 0; i < unit_n; ++i) {
+                const int b = i * stride;
+                StrokeUnitTransform xf{};
+                xf.dx      = safe_finite_f(p->get_param_array_double(12, b + 0), 0.0f);
+                xf.dy      = safe_finite_f(p->get_param_array_double(12, b + 1), 0.0f);
+                xf.rot_deg = safe_finite_f(p->get_param_array_double(12, b + 2), 0.0f);
+                xf.sx      = safe_finite_f(p->get_param_array_double(12, b + 3), 1.0f);
+                xf.sy      = safe_finite_f(p->get_param_array_double(12, b + 4), 1.0f);
+                xf.alpha   = clamp_f(safe_finite_f(p->get_param_array_double(12, b + 5), 1.0f), 0.0f, 1.0f);
+                if (stride == 9) {
+                    const double ur = p->get_param_array_double(12, b + 6);
+                    const double ug = p->get_param_array_double(12, b + 7);
+                    const double ub = p->get_param_array_double(12, b + 8);
+                    if (std::isfinite(ur) && ur >= 0.0 &&
+                        std::isfinite(ug) && ug >= 0.0 &&
+                        std::isfinite(ub) && ub >= 0.0) {
+                        xf.has_color_override = true;
+                        normalize_rgb_u8(ur, ug, ub, xf.r, xf.g, xf.b);
+                    }
+                }
+                xforms.push_back(xf);
+            }
+        }
+    }
+
+    const float origin_x = safe_finite_f(param_double_opt(p, 13, 0.0), 0.0f);
+    const float origin_y = safe_finite_f(param_double_opt(p, 14, 0.0), 0.0f);
+
+    const bool ok = g_gpu_renderer->render_stroke_units_cpu(
+        dst_rgba, w, h,
+        utf8_to_wide(text_utf8),
+        utf8_to_wide(font_utf8),
+        font_size,
+        weight,
+        italic,
+        split_mode,
+        base_r, base_g, base_b,
+        xforms.empty() ? nullptr : xforms.data(),
+        xforms.size(),
+        origin_x,
+        origin_y);
+
+    if (p && p->push_result_boolean) p->push_result_boolean(ok);
+    SVEC_MOD_CATCH(p)
 }
 
 void mod_prepare_svg_lottie(SCRIPT_MODULE_PARAM* p) {
@@ -272,7 +536,6 @@ void mod_get_file_info(SCRIPT_MODULE_PARAM* p) {
 
 void mod_clear_cache(SCRIPT_MODULE_PARAM* p) {
     SVEC_MOD_TRY
-    if (g_cmd_queue)    g_cmd_queue->clear();
     if (g_gpu_renderer) g_gpu_renderer->clear_cache();
     if (p && p->push_result_boolean) p->push_result_boolean(true);
     SVEC_MOD_CATCH(p)
@@ -293,8 +556,11 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
     int colrv1_ok = (g_gpu_renderer && g_gpu_renderer->colrv1_available())  ? 1 : 0;
     int bakes     = g_gpu_renderer ? g_gpu_renderer->atlas_bake_count()     : 0;
     int evicts    = g_gpu_renderer ? g_gpu_renderer->atlas_evict_count()    : 0;
-    int svg_tess  = g_gpu_renderer ? g_gpu_renderer->svg_tess_count()       : 0;
-    int svg_hits  = g_gpu_renderer ? g_gpu_renderer->svg_cache_hits()       : 0;
+    int svg_tess  = g_gpu_renderer ? g_gpu_renderer->svg_tess_count()            : 0;
+    int svg_hits  = g_gpu_renderer ? g_gpu_renderer->svg_cache_hits()            : 0;
+    int strokes   = g_gpu_renderer ? g_gpu_renderer->cached_stroke_split_count() : 0;
+    const uint32_t tile_sz   = active_mtsdf_tile_size();
+    const uint32_t tile_grid = kMtsdfAtlasSize / tile_sz;
 
     static LPCSTR kKeys[] = {
         "api_version",
@@ -316,7 +582,8 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         "atlas_bakes",
         "atlas_evictions",
         "svg_tess_count",
-        "svg_cache_hits"
+        "svg_cache_hits",
+        "cached_stroke_splits"
     };
     int vals[] = {
         static_cast<int>(kApiVersion),
@@ -327,9 +594,9 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         vf_ok,
         colr_ok,
         colrv1_ok,
-        static_cast<int>(kMtsdfTileSize),
+        static_cast<int>(tile_sz),
         static_cast<int>(kMtsdfAtlasSize),
-        static_cast<int>((kMtsdfAtlasSize / kMtsdfTileSize) * (kMtsdfAtlasSize / kMtsdfTileSize)),
+        static_cast<int>(tile_grid * tile_grid),
         (host_v >= kVerHideMenu) ? 1 : 0,
         (host_v >= kVerFileDrop) ? 1 : 0,
         vram_kb,
@@ -338,21 +605,24 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         bakes,
         evicts,
         svg_tess,
-        svg_hits
+        svg_hits,
+        strokes
     };
     p->push_result_table_int(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));
     SVEC_MOD_CATCH(p)
 }
 
 SCRIPT_MODULE_FUNCTION g_svec_mod_functions[] = {
-    { L"dispatch_status", &aul2_dispatch::query },
-    { L"prepare_svg_lottie", &mod_prepare_svg_lottie },
-    { L"prepare_mtsdf_text", &mod_prepare_mtsdf_text },
-    { L"prepare_shape",      &mod_prepare_shape },
-    { L"get_file_info",      &mod_get_file_info },
-    { L"clear_cache",        &mod_clear_cache },
-    { L"get_capabilities",   &mod_get_capabilities },
-    { nullptr,               nullptr }
+    { L"dispatch_status",     &aul2_dispatch::query },
+    { L"prepare_svg_lottie",  &mod_prepare_svg_lottie },
+    { L"prepare_mtsdf_text",  &mod_prepare_mtsdf_text },
+    { L"prepare_shape",       &mod_prepare_shape },
+    { L"get_file_info",       &mod_get_file_info },
+    { L"clear_cache",         &mod_clear_cache },
+    { L"get_capabilities",    &mod_get_capabilities },
+    { L"split_text_strokes",  &mod_split_text_strokes },
+    { L"render_stroke_units", &mod_render_stroke_units },
+    { nullptr,                nullptr }
 };
 
 }

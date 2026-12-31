@@ -4,6 +4,7 @@
 #include "svg_engine.hpp"
 #include "lottie_engine.hpp"
 #include "typo_mtsdf.hpp"
+#include "stroke_split.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 #include "../../PublicSDK/d3d11_state_guard.hpp"
 
@@ -21,10 +22,41 @@ public:
 
     FileInfoSummary get_file_info_cpu(const std::wstring& path);
 
+    std::shared_ptr<const StrokeSplitData> split_text_strokes_cpu(
+        const std::wstring& text,
+        const std::wstring& font_name,
+        float               font_size,
+        float               weight,
+        bool                italic,
+        int                 split_mode);
+
+    bool render_stroke_units_cpu(
+        uint8_t*                   dst_rgba,
+        int                        w,
+        int                        h,
+        const std::wstring&        text,
+        const std::wstring&        font_name,
+        float                      font_size,
+        float                      weight,
+        bool                       italic,
+        int                        split_mode,
+        uint8_t                    base_r,
+        uint8_t                    base_g,
+        uint8_t                    base_b,
+        const StrokeUnitTransform* xforms,
+        size_t                     xform_count,
+        float                      origin_x = 0.0f,
+        float                      origin_y = 0.0f);
+
+    int cached_stroke_split_count() const noexcept;
+
     bool render(ID3D11Texture2D* target_tex, const VectorRequest& req);
 
     // Cache purge (sets pending hazard-unbind + Flush() and releases transient pools)
     void clear_cache();
+
+    // Hot-apply Control Center settings (atlas tile size flush & glyph cache LRU trim)
+    void apply_settings();
 
     // Cooperative memory eviction for PerfOpt v2 Bus (returns estimated freed bytes)
     uint64_t evict_memory(bool hard);
@@ -47,8 +79,7 @@ public:
     bool     colrv1_available() noexcept;
 
 private:
-    static constexpr uint32_t kAtlasGrid       = kMtsdfAtlasSize / kMtsdfTileSize;
-    static constexpr uint32_t kAtlasSlots      = kAtlasGrid * kAtlasGrid; // 1024 slots on 2048x2048
+    static constexpr uint32_t kMaxAtlasSlots   = kMtsdfMaxAtlasSlots; // up to 4096 slots on 2048x2048 @ 32px
     static constexpr size_t   kMaxMaskDepth    = 4;
     static constexpr size_t   kMaxStaticMeshes = 16;
 
@@ -76,11 +107,12 @@ private:
         uint64_t stamp_lo   = 0;
         uint32_t width      = 0;
         uint32_t height     = 0;
+        uint32_t precision  = 1;
         uint32_t fbits[14]  = {};
 
         bool operator==(const StaticMeshKey& o) const noexcept {
             return src_hash == o.src_hash && stamp_hi == o.stamp_hi && stamp_lo == o.stamp_lo &&
-                   width == o.width && height == o.height &&
+                   width == o.width && height == o.height && precision == o.precision &&
                    std::memcmp(fbits, o.fbits, sizeof(fbits)) == 0;
         }
     };
@@ -93,6 +125,7 @@ private:
             mix(k.stamp_hi);
             mix(k.stamp_lo);
             mix((static_cast<uint64_t>(k.width) << 32u) | k.height);
+            mix(k.precision);
             for (uint32_t b : k.fbits) mix(b);
             return static_cast<size_t>(h);
         }
@@ -148,6 +181,7 @@ private:
     void release_device_resources_locked();
 
     void atlas_reset_lru_locked();
+    void atlas_trim_to_cap_locked(uint32_t max_entries);
     void lru_detach_locked(uint32_t slot_idx) noexcept;
     void lru_push_front_locked(uint32_t slot_idx) noexcept;
     void lru_touch_locked(uint32_t slot_idx) noexcept;
@@ -181,11 +215,12 @@ private:
         int&                     out_draws);
 
     bool bake_mtsdf_glyph_locked(
-        ID3D11DeviceContext*           ctx,
-        D3D11StateGuard&               guard,
-        const MtsdfGlyphGeometry&      geom,
-        std::array<bool, kAtlasSlots>& pinned,
-        AtlasSlot&                     out_slot);
+        ID3D11DeviceContext*              ctx,
+        D3D11StateGuard&                  guard,
+        const MtsdfGlyphGeometry&         geom,
+        std::array<bool, kMaxAtlasSlots>& pinned,
+        uint32_t                          effective_cap,
+        AtlasSlot&                        out_slot);
 
     bool render_mtsdf_text_locked(
         ID3D11DeviceContext*    ctx,
@@ -201,7 +236,8 @@ private:
     std::unordered_map<uint64_t, CachedInlineSvg>     m_svg_text_cache;
     std::unordered_map<std::wstring, CachedLottie>    m_lottie_cache;
 
-    TypographyEngine m_typo;
+    TypographyEngine  m_typo;
+    StrokeSplitEngine m_stroke_split;
 
     mutable std::mutex        m_gpu_mtx;
     std::atomic<bool>         m_pending_flush{ false };
@@ -279,11 +315,14 @@ private:
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_seg_srv;
     size_t                                            m_seg_cap = 0;
 
+    uint32_t                                      m_atlas_tile_size = 48;
+    uint32_t                                      m_atlas_grid      = kMtsdfAtlasSize / 48;
+    uint32_t                                      m_atlas_slots     = (kMtsdfAtlasSize / 48) * (kMtsdfAtlasSize / 48);
     uint64_t                                      m_atlas_bytes = 0;
     std::unordered_map<uint64_t, AtlasSlot>       m_atlas_map;
-    std::array<uint64_t, kAtlasSlots>             m_slot_owner{};
-    std::array<int32_t, kAtlasSlots>              m_lru_prev{};
-    std::array<int32_t, kAtlasSlots>              m_lru_next{};
+    std::array<uint64_t, kMaxAtlasSlots>          m_slot_owner{};
+    std::array<int32_t, kMaxAtlasSlots>           m_lru_prev{};
+    std::array<int32_t, kMaxAtlasSlots>           m_lru_next{};
     int32_t                                       m_lru_head = -1;
     int32_t                                       m_lru_tail = -1;
     std::vector<uint32_t>                         m_free_slots;

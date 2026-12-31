@@ -226,7 +226,8 @@ double contour_signed_area_approx(const PathSubContour& c) noexcept {
     return 0.5 * a;
 }
 
-std::shared_ptr<MtsdfGlyphGeometry> build_mtsdf_geometry(uint64_t key, const std::vector<PathSubContour>& contours) {
+std::shared_ptr<MtsdfGlyphGeometry> build_mtsdf_geometry(
+    uint64_t key, const std::vector<PathSubContour>& contours, uint32_t tile_size) {
     auto g = std::make_shared<MtsdfGlyphGeometry>();
     g->key = key;
     if (contours.empty()) return g;
@@ -327,13 +328,14 @@ std::shared_ptr<MtsdfGlyphGeometry> build_mtsdf_geometry(uint64_t key, const std
         ++cid;
     }
 
-    const float tile_f = static_cast<float>(kMtsdfTileSize);
-    const float inner  = tile_f - 2.0f * kMtsdfPxRange;
-    const float gw     = max_x - min_x;
-    const float gh     = max_y - min_y;
-    const float span   = (std::max)((std::max)(gw, gh), kRefEmSize * 0.72f);
+    const float tile_f   = static_cast<float>(tile_size);
+    const float px_range = active_mtsdf_px_range(tile_size);
+    const float inner    = tile_f - 2.0f * px_range;
+    const float gw       = max_x - min_x;
+    const float gh       = max_y - min_y;
+    const float span     = (std::max)((std::max)(gw, gh), kRefEmSize * 0.72f);
     const float unit_per_tex = (std::max)(span / inner, 1e-4f);
-    const float pad_u  = kMtsdfPxRange * unit_per_tex;
+    const float pad_u    = px_range * unit_per_tex;
 
     const float cx = 0.5f * (min_x + max_x);
     const float cy = 0.5f * (min_y + max_y);
@@ -474,14 +476,19 @@ void apply_per_char_animators(const MtsdfTextRequest& req, ShapedTextLayout& lay
 
 class MtsdfTextRenderer final : public IDWriteTextRenderer1 {
 public:
-    IDWriteFactory2*                                                   factory2   = nullptr;
-    IDWriteFactory4*                                                   factory4   = nullptr;
-    IDWriteFactory8*                                                   factory8   = nullptr;
-    const MtsdfTextRequest*                                            req        = nullptr;
-    std::unordered_map<uint64_t, std::shared_ptr<MtsdfGlyphGeometry>>* geom_cache = nullptr;
-    ShapedTextLayout*                                                  out_layout = nullptr;
-    uint32_t                                                           next_char_cursor = 0;
-    DWRITE_GLYPH_ORIENTATION_ANGLE                                     cur_orient = DWRITE_GLYPH_ORIENTATION_ANGLE_0_DEGREES;
+    using GeomCacheMap = std::unordered_map<uint64_t, TypographyEngine::GeomCacheEntry>;
+
+    IDWriteFactory2*            factory2   = nullptr;
+    IDWriteFactory4*            factory4   = nullptr;
+    IDWriteFactory8*            factory8   = nullptr;
+    const MtsdfTextRequest*     req        = nullptr;
+    std::list<uint64_t>*        geom_lru   = nullptr;
+    GeomCacheMap*               geom_cache = nullptr;
+    uint32_t                    tile_size  = 48u;
+    size_t                      cache_max  = 2048u;
+    ShapedTextLayout*           out_layout = nullptr;
+    uint32_t                    next_char_cursor = 0;
+    DWRITE_GLYPH_ORIENTATION_ANGLE cur_orient = DWRITE_GLYPH_ORIENTATION_ANGLE_0_DEGREES;
 
     ULONG STDMETHODCALLTYPE AddRef() noexcept override { return 1; }
     ULONG STDMETHODCALLTYPE Release() noexcept override { return 1; }
@@ -691,7 +698,10 @@ private:
         uint64_t key = compute_glyph_key(face, gid, wq, wdq, slq, is_sideways != FALSE, is_rtl);
         auto it = geom_cache->find(key);
         if (it != geom_cache->end()) {
-            return it->second;
+            if (geom_lru) {
+                geom_lru->splice(geom_lru->begin(), *geom_lru, it->second.lru_it);
+            }
+            return it->second.geom;
         }
         OutlineGeometrySink sink;
         HRESULT hr = face->GetGlyphRunOutline(
@@ -705,15 +715,20 @@ private:
             &sink);
         std::shared_ptr<MtsdfGlyphGeometry> geom;
         if (SUCCEEDED(hr) && !sink.oom && !sink.contours.empty()) {
-            geom = build_mtsdf_geometry(key, sink.contours);
+            geom = build_mtsdf_geometry(key, sink.contours, tile_size);
         } else {
             geom = std::make_shared<MtsdfGlyphGeometry>();
             geom->key = key;
         }
-        if (geom_cache->size() >= 8192) {
-            geom_cache->clear();
+        if (geom_lru) {
+            while (geom_cache->size() >= cache_max && !geom_lru->empty()) {
+                const uint64_t old_k = geom_lru->back();
+                geom_lru->pop_back();
+                geom_cache->erase(old_k);
+            }
+            geom_lru->push_front(key);
+            (*geom_cache)[key] = TypographyEngine::GeomCacheEntry{ geom, geom_lru->begin() };
         }
-        (*geom_cache)[key] = geom;
         return geom;
     }
 
@@ -1213,6 +1228,139 @@ public:
     }
 };
 
+// Per-glyph DirectWrite Bezier outline extractor preserving 1-based logical character index
+class StrokeOutlineTextRenderer final : public IDWriteTextRenderer {
+public:
+    std::vector<ExtractedGlyphContours>* out_glyphs      = nullptr;
+    const std::vector<uint32_t>*         utf16_to_cp_idx = nullptr;
+    float                                req_weight      = 400.0f;
+    bool                                 req_italic      = false;
+
+    ULONG STDMETHODCALLTYPE AddRef() noexcept override { return 1; }
+    ULONG STDMETHODCALLTYPE Release() noexcept override { return 1; }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) noexcept override {
+        if (!ppv) return E_POINTER;
+        if (riid == __uuidof(IUnknown) ||
+            riid == __uuidof(IDWritePixelSnapping) ||
+            riid == __uuidof(IDWriteTextRenderer)) {
+            *ppv = static_cast<IDWriteTextRenderer*>(this);
+            return S_OK;
+        }
+        *ppv = nullptr;
+        return E_NOINTERFACE;
+    }
+    HRESULT STDMETHODCALLTYPE IsPixelSnappingDisabled(void*, BOOL* d) noexcept override { if (d) *d = TRUE; return S_OK; }
+    HRESULT STDMETHODCALLTYPE GetCurrentTransform(void*, DWRITE_MATRIX* m) noexcept override {
+        if (m) { m->m11 = 1; m->m12 = 0; m->m21 = 0; m->m22 = 1; m->dx = 0; m->dy = 0; }
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetPixelsPerDip(void*, FLOAT* p) noexcept override { if (p) *p = 1.0f; return S_OK; }
+    HRESULT STDMETHODCALLTYPE DrawUnderline(void*, FLOAT, FLOAT, DWRITE_UNDERLINE const*, IUnknown*) noexcept override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE DrawStrikethrough(void*, FLOAT, FLOAT, DWRITE_STRIKETHROUGH const*, IUnknown*) noexcept override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE DrawInlineObject(void*, FLOAT, FLOAT, IDWriteInlineObject*, BOOL, BOOL, IUnknown*) noexcept override { return S_OK; }
+
+    HRESULT STDMETHODCALLTYPE DrawGlyphRun(
+        void*, FLOAT baselineOriginX, FLOAT baselineOriginY, DWRITE_MEASURING_MODE,
+        DWRITE_GLYPH_RUN const* run, DWRITE_GLYPH_RUN_DESCRIPTION const* desc, IUnknown*) override
+    {
+        try {
+            if (!run || !run->fontFace || run->glyphCount == 0 || !out_glyphs) return S_OK;
+
+            ComPtr<IDWriteFontFace> active_face = run->fontFace;
+            ComPtr<IDWriteFontFace5> face5;
+            if (SUCCEEDED(run->fontFace->QueryInterface(IID_PPV_ARGS(face5.GetAddressOf()))) && face5 && face5->HasVariations()) {
+                ComPtr<IDWriteFontResource> font_res;
+                if (SUCCEEDED(face5->GetFontResource(font_res.GetAddressOf())) && font_res) {
+                    DWRITE_FONT_AXIS_VALUE axes[3] = {
+                        { DWRITE_FONT_AXIS_TAG_WEIGHT, clamp_f(req_weight, 100.0f, 950.0f) },
+                        { DWRITE_FONT_AXIS_TAG_ITALIC, req_italic ? 1.0f : 0.0f },
+                        { DWRITE_FONT_AXIS_TAG_SLANT,  req_italic ? -12.0f : 0.0f }
+                    };
+                    ComPtr<IDWriteFontFace5> varied;
+                    if (SUCCEEDED(font_res->CreateFontFace(run->fontFace->GetSimulations(), axes, 3, varied.GetAddressOf())) && varied) {
+                        active_face = varied;
+                    }
+                }
+            }
+
+            const bool is_rtl = ((run->bidiLevel & 1u) != 0u);
+            float pen_x = 0.0f;
+
+            for (UINT32 i = 0; i < run->glyphCount; ++i) {
+                const uint16_t gid = run->glyphIndices[i];
+                const float adv = run->glyphAdvances ? run->glyphAdvances[i] : 0.0f;
+                const float ox  = run->glyphOffsets ? run->glyphOffsets[i].advanceOffset  : 0.0f;
+                const float oy  = run->glyphOffsets ? run->glyphOffsets[i].ascenderOffset : 0.0f;
+
+                const float gx = baselineOriginX + pen_x + (is_rtl ? -ox : ox);
+                const float gy = baselineOriginY - oy;
+
+                uint32_t char_idx = i + 1u;
+                if (desc && utf16_to_cp_idx && !utf16_to_cp_idx->empty()) {
+                    UINT32 utf16_pos = desc->textPosition;
+                    if (desc->clusterMap && desc->stringLength > 0) {
+                        bool found = false;
+                        for (UINT32 u = 0; u < desc->stringLength; ++u) {
+                            if (desc->clusterMap[u] == i) {
+                                utf16_pos = desc->textPosition + u;
+                                found = true;
+                                break;
+                            }
+                        }
+                        if (!found) {
+                            utf16_pos = desc->textPosition + (std::min)(i, desc->stringLength - 1u);
+                        }
+                    } else {
+                        utf16_pos = desc->textPosition + i;
+                    }
+                    if (utf16_pos < utf16_to_cp_idx->size()) {
+                        char_idx = (*utf16_to_cp_idx)[utf16_pos];
+                    } else {
+                        char_idx = utf16_to_cp_idx->back();
+                    }
+                }
+
+                OutlineGeometrySink sink;
+                HRESULT hr = active_face->GetGlyphRunOutline(
+                    run->fontEmSize,
+                    &gid,
+                    nullptr,
+                    nullptr,
+                    1,
+                    run->isSideways,
+                    is_rtl ? TRUE : FALSE,
+                    &sink);
+                if (SUCCEEDED(hr) && !sink.oom && !sink.contours.empty()) {
+                    ExtractedGlyphContours eg{};
+                    eg.char_index = char_idx;
+                    eg.contours.reserve(sink.contours.size());
+                    for (auto& c : sink.contours) {
+                        for (auto& s : c.segs) {
+                            s.p0.x += gx; s.p0.y += gy;
+                            s.p1.x += gx; s.p1.y += gy;
+                            if (s.kind == SegKind::Quad || s.kind == SegKind::Cubic) {
+                                s.p2.x += gx; s.p2.y += gy;
+                            }
+                            if (s.kind == SegKind::Cubic) {
+                                s.p3.x += gx; s.p3.y += gy;
+                            }
+                        }
+                        eg.contours.push_back(std::move(c));
+                    }
+                    out_glyphs->push_back(std::move(eg));
+                }
+
+                pen_x += is_rtl ? -adv : adv;
+            }
+            return S_OK;
+        } catch (const std::bad_alloc&) {
+            return E_OUTOFMEMORY;
+        } catch (...) {
+            return E_FAIL;
+        }
+    }
+};
+
 }
 
 struct TypographyEngine::Impl {
@@ -1284,6 +1432,8 @@ bool TypographyEngine::ensure_initialized() noexcept {
 void TypographyEngine::shutdown() noexcept {
     std::lock_guard<std::mutex> lk(m_mtx);
     m_geom_cache.clear();
+    m_geom_lru.clear();
+    m_cached_tile_size = 0;
     if (m_impl) {
         m_impl->factory8.Reset();
         m_impl->factory6.Reset();
@@ -1307,6 +1457,31 @@ void TypographyEngine::shutdown() noexcept {
 void TypographyEngine::clear_cache() {
     std::lock_guard<std::mutex> lk(m_mtx);
     m_geom_cache.clear();
+    m_geom_lru.clear();
+}
+
+void TypographyEngine::enforce_cache_limit_locked(uint32_t tile_size) {
+    if (m_cached_tile_size != tile_size) {
+        m_geom_cache.clear();
+        m_geom_lru.clear();
+        m_cached_tile_size = tile_size;
+    }
+    const size_t cap = active_glyph_cache_max();
+    while (m_geom_cache.size() > cap && !m_geom_lru.empty()) {
+        const uint64_t old_k = m_geom_lru.back();
+        m_geom_lru.pop_back();
+        m_geom_cache.erase(old_k);
+    }
+}
+
+void TypographyEngine::enforce_cache_limit() {
+    std::lock_guard<std::mutex> lk(m_mtx);
+    enforce_cache_limit_locked(active_mtsdf_tile_size());
+}
+
+size_t TypographyEngine::cached_geom_count() const noexcept {
+    std::lock_guard<std::mutex> lk(m_mtx);
+    return m_geom_cache.size();
 }
 
 bool TypographyEngine::shape_text(
@@ -1443,12 +1618,18 @@ bool TypographyEngine::shape_text(
         out_layout.line_count = (std::max)(metrics.lineCount, 1u);
     }
 
+    const uint32_t cur_tile_sz = active_mtsdf_tile_size();
+    enforce_cache_limit_locked(cur_tile_sz);
+
     MtsdfTextRenderer renderer;
     renderer.factory2   = m_impl->factory2.Get();
     renderer.factory4   = m_impl->factory4.Get();
     renderer.factory8   = m_impl->factory8.Get();
     renderer.req        = &req;
+    renderer.geom_lru   = &m_geom_lru;
     renderer.geom_cache = &m_geom_cache;
+    renderer.tile_size  = cur_tile_sz;
+    renderer.cache_max  = active_glyph_cache_max();
     renderer.out_layout = &out_layout;
 
     layout->Draw(nullptr, &renderer, 0.0f, 0.0f);
@@ -1464,6 +1645,10 @@ bool TypographyEngine::shape_text(
 }
 
 void TypographyEngine::shape_fallback_vector_text(const MtsdfTextRequest& req, float max_width_px, ShapedTextLayout& out_layout) {
+    const uint32_t cur_tile_sz = active_mtsdf_tile_size();
+    const size_t   cache_max   = active_glyph_cache_max();
+    enforce_cache_limit_locked(cur_tile_sz);
+
     const float sz = clamp_f(req.font_size, 12.0f, 512.0f);
     const float em_scale = sz / kRefEmSize;
     const float step_adv = sz * 0.72f + req.tracking;
@@ -1495,7 +1680,8 @@ void TypographyEngine::shape_fallback_vector_text(const MtsdfTextRequest& req, f
         auto it = m_geom_cache.find(key);
         std::shared_ptr<MtsdfGlyphGeometry> geom;
         if (it != m_geom_cache.end()) {
-            geom = it->second;
+            m_geom_lru.splice(m_geom_lru.begin(), m_geom_lru, it->second.lru_it);
+            geom = it->second.geom;
         } else {
             PathSubContour c;
             c.closed = true;
@@ -1504,8 +1690,14 @@ void TypographyEngine::shape_fallback_vector_text(const MtsdfTextRequest& req, f
             c.segs.push_back({ SegKind::Line, { 6.0f + w, -h }, { 6.0f + w, 0.0f }, {}, {} });
             c.segs.push_back({ SegKind::Line, { 6.0f + w, 0.0f }, { 6.0f, 0.0f }, {}, {} });
             c.segs.push_back({ SegKind::Line, { 6.0f, 0.0f }, { 6.0f, -h }, {}, {} });
-            geom = build_mtsdf_geometry(key, { c });
-            m_geom_cache[key] = geom;
+            geom = build_mtsdf_geometry(key, { c }, cur_tile_sz);
+            while (m_geom_cache.size() >= cache_max && !m_geom_lru.empty()) {
+                const uint64_t old_k = m_geom_lru.back();
+                m_geom_lru.pop_back();
+                m_geom_cache.erase(old_k);
+            }
+            m_geom_lru.push_front(key);
+            m_geom_cache[key] = GeomCacheEntry{ geom, m_geom_lru.begin() };
         }
         PlacedMtsdfGlyph pg{};
         pg.glyph_key  = key;
@@ -1523,6 +1715,117 @@ void TypographyEngine::shape_fallback_vector_text(const MtsdfTextRequest& req, f
         if (req.vertical) pen_y += step_adv;
         else              pen_x += step_adv;
     }
+}
+
+bool TypographyEngine::extract_text_glyph_contours(
+    const std::wstring&                  text,
+    const std::wstring&                  font_family,
+    float                                font_size,
+    float                                weight,
+    bool                                 italic,
+    std::vector<ExtractedGlyphContours>& out_glyphs,
+    float&                               out_layout_w,
+    float&                               out_layout_h)
+{
+    out_glyphs.clear();
+    out_layout_w = 0.0f;
+    out_layout_h = 0.0f;
+    if (text.empty()) return true;
+
+    const float sz = clamp_f(font_size, 8.0f, 1024.0f);
+    const float wght = clamp_f(weight, 100.0f, 950.0f);
+
+    // Map each UTF-16 code unit offset to a 1-based Unicode codepoint index
+    std::vector<uint32_t> utf16_to_cp(text.size(), 1u);
+    uint32_t cp_idx = 0u;
+    for (size_t i = 0; i < text.size(); ++i) {
+        const wchar_t wc = text[i];
+        const bool is_low_surr = (wc >= 0xDC00 && wc <= 0xDFFF && i > 0 && text[i - 1] >= 0xD800 && text[i - 1] <= 0xDBFF);
+        if (!is_low_surr) ++cp_idx;
+        utf16_to_cp[i] = cp_idx;
+    }
+
+    if (ensure_initialized()) {
+        std::lock_guard<std::mutex> lk(m_mtx);
+        if (m_impl && m_impl->factory) {
+            const wchar_t* fam = font_family.empty() ? L"Microsoft YaHei" : font_family.c_str();
+            ComPtr<IDWriteTextFormat> fmt;
+
+            if (m_impl->factory6) {
+                DWRITE_FONT_AXIS_VALUE axes[3] = {
+                    { DWRITE_FONT_AXIS_TAG_WEIGHT, wght },
+                    { DWRITE_FONT_AXIS_TAG_ITALIC, italic ? 1.0f : 0.0f },
+                    { DWRITE_FONT_AXIS_TAG_SLANT,  italic ? -12.0f : 0.0f }
+                };
+                ComPtr<IDWriteTextFormat3> fmt3;
+                if (SUCCEEDED(m_impl->factory6->CreateTextFormat(fam, nullptr, axes, 3, sz, L"zh-cn", fmt3.GetAddressOf())) && fmt3) {
+                    fmt = fmt3;
+                }
+            }
+            if (!fmt) {
+                auto dw_w = static_cast<DWRITE_FONT_WEIGHT>(clamp_i(static_cast<int>(std::llround(wght)), 100, 950));
+                auto dw_s = italic ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL;
+                if (FAILED(m_impl->factory->CreateTextFormat(fam, nullptr, dw_w, dw_s, DWRITE_FONT_STRETCH_NORMAL, sz, L"zh-cn", fmt.GetAddressOf())) || !fmt) {
+                    if (FAILED(m_impl->factory->CreateTextFormat(L"Microsoft YaHei", nullptr, dw_w, dw_s, DWRITE_FONT_STRETCH_NORMAL, sz, L"zh-cn", fmt.GetAddressOf())) || !fmt) {
+                        m_impl->factory->CreateTextFormat(L"Segoe UI", nullptr, dw_w, dw_s, DWRITE_FONT_STRETCH_NORMAL, sz, L"en-us", fmt.GetAddressOf());
+                    }
+                }
+            }
+
+            if (fmt) {
+                fmt->SetReadingDirection(DWRITE_READING_DIRECTION_LEFT_TO_RIGHT);
+                fmt->SetFlowDirection(DWRITE_FLOW_DIRECTION_TOP_TO_BOTTOM);
+                fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                fmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+                fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+
+                ComPtr<IDWriteTextLayout> layout;
+                if (SUCCEEDED(m_impl->factory->CreateTextLayout(
+                        text.c_str(), static_cast<UINT32>(text.size()),
+                        fmt.Get(), 16384.0f, 8192.0f, layout.GetAddressOf())) && layout) {
+                    DWRITE_TEXT_METRICS tm{};
+                    if (SUCCEEDED(layout->GetMetrics(&tm))) {
+                        out_layout_w = tm.widthIncludingTrailingWhitespace;
+                        out_layout_h = tm.height;
+                    }
+
+                    StrokeOutlineTextRenderer rend;
+                    rend.out_glyphs      = &out_glyphs;
+                    rend.utf16_to_cp_idx = &utf16_to_cp;
+                    rend.req_weight      = wght;
+                    rend.req_italic      = italic;
+                    layout->Draw(nullptr, &rend, 0.0f, 0.0f);
+                    return true;
+                }
+            }
+        }
+    }
+
+    // Fallback geometric block contours if DirectWrite is unavailable
+    float pen_x = 0.0f;
+    float pen_y = 0.0f;
+    const float line_h = sz * 1.2f;
+    for (size_t i = 0; i < text.size(); ++i) {
+        const wchar_t ch = text[i];
+        if (ch == L'\n') { pen_x = 0.0f; pen_y += line_h; continue; }
+        if (ch == L' ' || ch == L'\t') { pen_x += sz * 0.45f; continue; }
+        PathSubContour c;
+        c.closed = true;
+        const float gw = sz * 0.65f, gh = sz * 0.78f;
+        const float x0 = pen_x + sz * 0.06f, y0 = pen_y;
+        c.segs.push_back({ SegKind::Line, { x0, y0 }, { x0 + gw, y0 }, {}, {} });
+        c.segs.push_back({ SegKind::Line, { x0 + gw, y0 }, { x0 + gw, y0 + gh }, {}, {} });
+        c.segs.push_back({ SegKind::Line, { x0 + gw, y0 + gh }, { x0, y0 + gh }, {}, {} });
+        c.segs.push_back({ SegKind::Line, { x0, y0 + gh }, { x0, y0 }, {}, {} });
+        ExtractedGlyphContours eg{};
+        eg.char_index = utf16_to_cp[i];
+        eg.contours.push_back(std::move(c));
+        out_glyphs.push_back(std::move(eg));
+        pen_x += sz * 0.78f;
+    }
+    out_layout_w = pen_x;
+    out_layout_h = pen_y + line_h;
+    return !out_glyphs.empty();
 }
 
 bool extract_svg_text_contours(

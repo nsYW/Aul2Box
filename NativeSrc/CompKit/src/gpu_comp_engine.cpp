@@ -286,6 +286,25 @@ static_assert(sizeof(CBLaplacian) == 64 && (sizeof(CBLaplacian) % 16) == 0);
 
 } // namespace
 
+uint64_t CompGpuEngine::flow_cache_budget_bytes() const noexcept {
+    const int mb = std::clamp(g_compkit_flow_cache_mb.load(std::memory_order_relaxed), 32, 512);
+    return static_cast<uint64_t>(mb) * 1024ULL * 1024ULL;
+}
+
+DXGI_FORMAT CompGpuEngine::flow_texture_format() const noexcept {
+    return g_compkit_use_fp16.load(std::memory_order_relaxed)
+        ? DXGI_FORMAT_R16G16_FLOAT
+        : DXGI_FORMAT_R32G32_FLOAT;
+}
+
+void CompGpuEngine::trim_to_budget() {
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    const uint64_t freed = evict_lru_to_budget_locked(0ULL, 0ULL);
+    if (freed > 0ULL) {
+        m_pending_flush.store(true, std::memory_order_release);
+    }
+}
+
 uint64_t CompGpuEngine::vram_used_bytes() const {
     std::lock_guard<std::mutex> lk(m_gpu_mtx);
     return m_vram_used_bytes;
@@ -744,8 +763,9 @@ bool CompGpuEngine::create_gpu_tex_locked(uint32_t w, uint32_t h, DXGI_FORMAT fm
 
 uint64_t CompGpuEngine::evict_lru_to_budget_locked(uint64_t incoming_bytes, uint64_t protect_instance_key) {
     uint64_t freed = 0ULL;
+    const uint64_t budget = flow_cache_budget_bytes();
 
-    while (m_vram_used_bytes + incoming_bytes > kVramBudgetBytes) {
+    while (m_vram_used_bytes + incoming_bytes > budget) {
         size_t   pool_victim = static_cast<size_t>(-1);
         uint64_t pool_oldest = (std::numeric_limits<uint64_t>::max)();
         for (size_t i = 0; i < m_pool.size(); ++i) {
@@ -1017,27 +1037,43 @@ bool CompGpuEngine::compute_flow_pair_locked(
     uint32_t  coarse_w = 0u;
     uint32_t  coarse_h = 0u;
 
-    static constexpr uint32_t kLevelIters[kPyrLevels] = { 2u, 3u, 4u, 5u };
-    static constexpr uint32_t kLevelRad[kPyrLevels]   = { 1u, 2u, 2u, 2u };
-    static constexpr float    kLevelMaxD[kPyrLevels]  = { 64.0f, 32.0f, 16.0f, 8.0f };
+    const int qual = std::clamp(g_compkit_flow_quality.load(std::memory_order_relaxed), 0, 2);
+    const DXGI_FORMAT flow_fmt = flow_texture_format();
 
-    for (int lvl = static_cast<int>(kPyrLevels) - 1; lvl >= 0; --lvl) {
+    static constexpr uint32_t kLevelItersByQual[3][kPyrLevels] = {
+        { 1u, 2u, 3u, 3u }, // 0 = Fast Preview
+        { 2u, 3u, 4u, 5u }, // 1 = Balanced (default)
+        { 4u, 5u, 6u, 7u }, // 2 = Cinema High
+    };
+    static constexpr uint32_t kLevelRadByQual[3][kPyrLevels] = {
+        { 1u, 1u, 2u, 2u },
+        { 1u, 2u, 2u, 2u },
+        { 2u, 2u, 2u, 2u },
+    };
+    static constexpr int kStartLevelByQual[3] = {
+        static_cast<int>(kPyrLevels) - 2, // 3 pyramid levels for Fast
+        static_cast<int>(kPyrLevels) - 1, // 4 pyramid levels for Balanced
+        static_cast<int>(kPyrLevels) - 1, // 4 pyramid levels for Cinema High
+    };
+    static constexpr float kLevelMaxD[kPyrLevels] = { 64.0f, 32.0f, 16.0f, 8.0f };
+
+    for (int lvl = kStartLevelByQual[qual]; lvl >= 0; --lvl) {
         const uint32_t lw = src_slot.pyr[lvl].width;
         const uint32_t lh = src_slot.pyr[lvl].height;
 
-        ScopedTex raw_flow = acquire_tex_locked(lw, lh, DXGI_FORMAT_R16G16_FLOAT, protect_key);
-        ScopedTex raw_conf = acquire_tex_locked(lw, lh, DXGI_FORMAT_R16_FLOAT,    protect_key);
+        ScopedTex raw_flow = acquire_tex_locked(lw, lh, flow_fmt, protect_key);
+        ScopedTex raw_conf = acquire_tex_locked(lw, lh, DXGI_FORMAT_R16_FLOAT, protect_key);
         if (!raw_flow || !raw_conf) return false;
 
         CBFlow cbf{};
         cbf.width        = lw;
         cbf.height       = lh;
         cbf.has_coarse   = coarse_flow ? 1u : 0u;
-        cbf.iters        = kLevelIters[lvl];
+        cbf.iters        = kLevelItersByQual[qual][lvl];
         cbf.scale_x      = coarse_flow ? (static_cast<float>(lw) / static_cast<float>((std::max)(coarse_w, 1u))) : 2.0f;
         cbf.scale_y      = coarse_flow ? (static_cast<float>(lh) / static_cast<float>((std::max)(coarse_h, 1u))) : 2.0f;
         cbf.max_disp     = (std::max)(kLevelMaxD[lvl], 0.35f * static_cast<float>((std::max)(lw, lh)));
-        cbf.patch_rad    = kLevelRad[lvl];
+        cbf.patch_rad    = kLevelRadByQual[qual][lvl];
         cbf.reg_lambda   = 1.2e-3f;
         cbf.smooth_sigma = 0.08f;
 
@@ -1060,8 +1096,8 @@ bool CompGpuEngine::compute_flow_pair_locked(
         ID3D11UnorderedAccessView* out_conf_uav = final_conf_uav;
 
         if (!is_finest) {
-            smooth_flow = acquire_tex_locked(lw, lh, DXGI_FORMAT_R16G16_FLOAT, protect_key);
-            smooth_conf = acquire_tex_locked(lw, lh, DXGI_FORMAT_R16_FLOAT,    protect_key);
+            smooth_flow = acquire_tex_locked(lw, lh, flow_fmt, protect_key);
+            smooth_conf = acquire_tex_locked(lw, lh, DXGI_FORMAT_R16_FLOAT, protect_key);
             if (!smooth_flow || !smooth_conf) return false;
             out_flow_uav = smooth_flow->gpu.uav.Get();
             out_conf_uav = smooth_conf->gpu.uav.Get();
@@ -1091,24 +1127,29 @@ bool CompGpuEngine::compute_optical_flow_locked(
     TemporalInstance& inst, bool has_prev, uint32_t w, uint32_t h, int frame) {
 
     const double t0 = qpc_now_ms();
+    const DXGI_FORMAT flow_fmt = flow_texture_format();
 
-    if (!m_shared_flow || m_shared_flow.width != w || m_shared_flow.height != h) {
+    if (!m_shared_flow || m_shared_flow.width != w || m_shared_flow.height != h || m_shared_flow.format != flow_fmt) {
+        const bool had_old = static_cast<bool>(m_shared_flow);
         uint64_t old_b = m_shared_flow.bytes + m_shared_conf.bytes;
         m_vram_used_bytes = (m_vram_used_bytes >= old_b) ? (m_vram_used_bytes - old_b) : 0ULL;
         m_shared_flow.reset();
         m_shared_conf.reset();
         m_has_flow_meta = false;
 
-        uint64_t need = static_cast<uint64_t>(w) * h * 6ULL;
+        const uint64_t need = static_cast<uint64_t>(w) * h * (bytes_per_pixel(flow_fmt) + 2ULL);
         evict_lru_to_budget_locked(need, inst.key);
 
-        if (!create_gpu_tex_locked(w, h, DXGI_FORMAT_R16G16_FLOAT, m_shared_flow) ||
+        if (!create_gpu_tex_locked(w, h, flow_fmt, m_shared_flow) ||
             !create_gpu_tex_locked(w, h, DXGI_FORMAT_R16_FLOAT, m_shared_conf)) {
             m_shared_flow.reset();
             m_shared_conf.reset();
             return false;
         }
         m_vram_used_bytes += m_shared_flow.bytes + m_shared_conf.bytes;
+        if (had_old) {
+            m_pending_flush.store(true, std::memory_order_release);
+        }
     }
 
     if (!has_prev) {
@@ -1240,8 +1281,9 @@ bool CompGpuEngine::run_rsmb_locked(
 
     const uint32_t tile_w = div_ceil_u32(w, 16u);
     const uint32_t tile_h = div_ceil_u32(h, 16u);
-    ScopedTex tile_a = acquire_tex_locked(tile_w, tile_h, DXGI_FORMAT_R16G16_FLOAT, inst_key);
-    ScopedTex tile_b = acquire_tex_locked(tile_w, tile_h, DXGI_FORMAT_R16G16_FLOAT, inst_key);
+    const DXGI_FORMAT flow_fmt = flow_texture_format();
+    ScopedTex tile_a = acquire_tex_locked(tile_w, tile_h, flow_fmt, inst_key);
+    ScopedTex tile_b = acquire_tex_locked(tile_w, tile_h, flow_fmt, inst_key);
     if (!tile_a || !tile_b) return false;
 
     CBRsmb cb{};
@@ -1355,8 +1397,8 @@ bool CompGpuEngine::run_retime_mosh_locked(
         ScopedTex flow_0to1, conf_0to1;
         bool has_bidir = false;
         if (has_prev && prev_slot.color) {
-            flow_0to1 = acquire_tex_locked(w, h, DXGI_FORMAT_R16G16_FLOAT, inst->key);
-            conf_0to1 = acquire_tex_locked(w, h, DXGI_FORMAT_R16_FLOAT,    inst->key);
+            flow_0to1 = acquire_tex_locked(w, h, flow_texture_format(), inst->key);
+            conf_0to1 = acquire_tex_locked(w, h, DXGI_FORMAT_R16_FLOAT, inst->key);
             if (flow_0to1 && conf_0to1 &&
                 compute_flow_pair_locked(ctx, guard, prev_slot, curr_slot,
                                          flow_0to1->gpu.uav.Get(), conf_0to1->gpu.uav.Get(), inst->key, w, h)) {
@@ -1460,10 +1502,11 @@ bool CompGpuEngine::run_retime_mosh_locked(
     cb.basis_y=std::sin(radians)/mag;
 
     auto& ring = inst->mosh_vectors;
+    const DXGI_FORMAT flow_fmt = flow_texture_format();
     // One spare slice permits a same-frame redraw without losing the oldest vector.
     constexpr uint32_t windows[] = {3,5,10,15, 0,0,0,0, 3,5,10};
     const uint32_t window = profile >= 29 && profile <= 39 ? windows[profile - 29] : 0;
-    if (ring.capacity && (!window || ring.capacity != window + 1)) {
+    if (ring.capacity && (!window || ring.capacity != window + 1 || ring.format != flow_fmt)) {
         m_vram_used_bytes -= (std::min)(m_vram_used_bytes, ring.bytes);
         ring = {};
     }
@@ -1509,14 +1552,16 @@ bool CompGpuEngine::run_retime_mosh_locked(
         if (window) {
             if (!ring.texture) {
                 // Preserve all requested frames. Only reduce spatial resolution
-                // when FP16 flow alone would take over a quarter of the budget.
+                // when flow history alone would take over a quarter of the budget.
+                const uint64_t bpp = bytes_per_pixel(flow_fmt);
+                const uint64_t budget = flow_cache_budget_bytes();
                 D3D11_TEXTURE2D_DESC desc{};
                 desc.Width = w; desc.Height = h; desc.ArraySize = window + 1;
                 desc.MipLevels = 1; desc.SampleDesc.Count = 1;
-                desc.Format = DXGI_FORMAT_R16G16_FLOAT;
+                desc.Format = flow_fmt;
                 desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-                auto size = [&] { return 4ULL * desc.Width * desc.Height * desc.ArraySize; };
-                while (size() > kVramBudgetBytes / 4) {
+                auto size = [&] { return bpp * desc.Width * desc.Height * desc.ArraySize; };
+                while (size() > budget / 4 && (desc.Width > 16u || desc.Height > 16u)) {
                     desc.Width = (desc.Width + 1) / 2;
                     desc.Height = (desc.Height + 1) / 2;
                 }
@@ -1526,6 +1571,7 @@ bool CompGpuEngine::run_retime_mosh_locked(
                     FAILED(m_device->CreateShaderResourceView(fresh.texture.Get(), nullptr, fresh.srv.GetAddressOf())) ||
                     FAILED(m_device->CreateUnorderedAccessView(fresh.texture.Get(), nullptr, fresh.uav.GetAddressOf())))
                     return false;
+                fresh.format = flow_fmt;
                 fresh.width = desc.Width; fresh.height = desc.Height;
                 fresh.capacity = desc.ArraySize;
                 fresh.bytes = size();
@@ -2270,8 +2316,8 @@ bool CompGpuEngine::run_planar_track_locked(
         const FrameSlot& curr_slot = inst->slots[inst->curr_idx];
         const FrameSlot& prev_slot = inst->slots[1 - inst->curr_idx];
 
-        ScopedTex flow_0to1 = acquire_tex_locked(w, h, DXGI_FORMAT_R16G16_FLOAT, inst->key);
-        ScopedTex conf_0to1 = acquire_tex_locked(w, h, DXGI_FORMAT_R16_FLOAT,    inst->key);
+        ScopedTex flow_0to1 = acquire_tex_locked(w, h, flow_texture_format(), inst->key);
+        ScopedTex conf_0to1 = acquire_tex_locked(w, h, DXGI_FORMAT_R16_FLOAT, inst->key);
         if (flow_0to1 && conf_0to1 &&
             compute_flow_pair_locked(ctx, guard, prev_slot, curr_slot,
                                      flow_0to1->gpu.uav.Get(), conf_0to1->gpu.uav.Get(), inst->key, w, h)) {
@@ -2588,7 +2634,7 @@ bool CompGpuEngine::run_smartvector_uv_locked(
         return true;
     }
 
-    ScopedTex bwd_flow = acquire_tex_locked(w, h, DXGI_FORMAT_R16G16_FLOAT, inst->key);
+    ScopedTex bwd_flow = acquire_tex_locked(w, h, flow_texture_format(),    inst->key);
     ScopedTex bwd_conf = acquire_tex_locked(w, h, DXGI_FORMAT_R16_FLOAT,    inst->key);
     ScopedTex adv_uv   = acquire_tex_locked(w, h, DXGI_FORMAT_R32G32_FLOAT, inst->key);
     ScopedTex adv_conf = acquire_tex_locked(w, h, DXGI_FORMAT_R16_FLOAT,    inst->key);
@@ -2811,6 +2857,7 @@ bool CompGpuEngine::run_laplacian_blend_locked(
 
 bool CompGpuEngine::execute_command(
     ID3D11Texture2D* obj_tex, uint64_t instance_key, int frame, double fps, const CompGpuCommand& cmd) {
+    if (!g_compkit_enabled.load(std::memory_order_relaxed)) return false;
     if (!obj_tex || cmd.op == CompOp::None) return false;
 
     ensure_bus_registered();
@@ -2848,6 +2895,10 @@ bool CompGpuEngine::execute_command(
     std::lock_guard<std::mutex> lk(m_gpu_mtx);
     if (!ensure_device_locked(dev.Get())) {
         return false;
+    }
+
+    if (m_vram_used_bytes > flow_cache_budget_bytes()) {
+        evict_lru_to_budget_locked(0ULL, eff_key);
     }
 
     m_frame_draws = 0;

@@ -47,6 +47,7 @@ aul2_compile_hlsl(GfxCore "shaders/kuwahara_aniso.hlsl" cs_5_0 cs_tensor_v "g_ku
 aul2_compile_hlsl(GfxCore "shaders/sprite_batch.hlsl" vs_5_0 sprite_vs "g_sprite_vs_dxbc" "sprite_vs_dxbc.hpp")
 aul2_compile_hlsl(GfxCore "shaders/sprite_batch.hlsl" ps_5_0 sprite_ps "g_sprite_ps_dxbc" "sprite_ps_dxbc.hpp")
 aul2_compile_hlsl(GfxCore "shaders/sprite_batch.hlsl" ps_5_0 sprite_color_ps "g_sprite_color_ps_dxbc" "sprite_color_ps_dxbc.hpp")
+aul2_compile_hlsl(GfxCore "shaders/lens_stack_cinema.hlsl" ps_5_0 aul2_lens_stack "g_lens_stack_cinema_ps_dxbc" "lens_stack_cinema_dxbc.hpp")
 
 aul2_configure_native_binary(GfxCore ".aux2" "${CMAKE_SOURCE_DIR}/Plugin/GfxCore/GfxCore.aux2")
 

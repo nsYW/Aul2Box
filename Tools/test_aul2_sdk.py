@@ -101,7 +101,7 @@ B.opt.gpu_fast = function(op, params)
     return true, "perfopt_native"
 end
 B.frame_audio_level = function(o, band) return 0.65 end
-B.media_tempo = function(o) return 128 end
+B.media_tempo = function(o) return 0, 128 end
 """
 
                 # Verify sample behavior on default controls (fuzz_mode == 0)
@@ -208,6 +208,10 @@ assert(aul2.has("fx") == true and aul2.has("audio") == true)
 
 -- Verify edit-view camera_mode == 2 sync via Mesh3D.get_depth_camera
 local o = __aul2_make_obj(3, 60, 0.1, 1.0, false)
+B.media_tempo = function(_, src, layer) return layer or 0, src == 2 and 220 or 128 end
+assert(aul2.audio.bpm(o) == 128 and aul2.audio.bpm(o, 2, 17) == 220)
+B.media_tempo = function() return 17.5, 0/0 end
+assert(aul2.audio.bpm(o) == nil)
 o.scene_id, o.frame, o.frame_s = 0, 3, 0
 o.getinfo = function(k) return k == "rendering_id" and 42 or false end
 o.getoption = function(k)

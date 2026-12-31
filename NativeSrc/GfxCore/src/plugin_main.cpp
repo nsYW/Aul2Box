@@ -3,6 +3,7 @@
 #include "gpu_engine.hpp"
 #include "frame_pool.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
+#include "../../PublicSDK/aul2box_control.hpp"
 
 #include "../../PublicSDK/automatic_output.hpp"
 
@@ -10,10 +11,11 @@ namespace gfxcore {
 namespace lens { void menu(EDIT_SECTION*); }
 
 std::atomic<DWORD> g_host_version{ 0 };
-LOG_HANDLE*        g_logger     = nullptr;
-CONFIG_HANDLE*     g_config     = nullptr;
-CACHE_HANDLE*      g_cache      = nullptr;
-HMODULE            g_dll_module = nullptr;
+LOG_HANDLE*        g_logger      = nullptr;
+CONFIG_HANDLE*     g_config      = nullptr;
+CACHE_HANDLE*      g_cache       = nullptr;
+EDIT_HANDLE*       g_edit_handle = nullptr;
+HMODULE            g_dll_module  = nullptr;
 
 // Explicit heap singletons: NEVER destroyed inside static destructors or DllMain!
 // Allocated in InitializePlugin() and deterministically torn down in UninitializePlugin().
@@ -22,6 +24,28 @@ GpuEngine*                        g_gpu_engine   = nullptr;
 aul2box_bus::ScopedMemoryConsumer* g_bus_consumer = nullptr;
 static std::mutex                  g_bus_reg_mtx;
 
+// Live settings (reloaded hot via Aul2Box_PluginControl)
+std::atomic<bool> g_gfxcore_enabled{ true };
+std::atomic<bool> g_gfxcore_hdr_fp16{ true };
+std::atomic<int>  g_gfxcore_bloom_quality{ 1 };
+std::atomic<bool> g_gfxcore_stbn_dither{ true };
+std::atomic<int>  g_gfxcore_vram_pool_mb{ 256 };
+
+static void reload_gfxcore_settings() noexcept {
+    g_gfxcore_enabled.store(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginGfxCore, 0) != 0, std::memory_order_relaxed);
+    g_gfxcore_hdr_fp16.store(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginGfxCore, 1) != 0, std::memory_order_relaxed);
+    g_gfxcore_bloom_quality.store(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginGfxCore, 2), std::memory_order_relaxed);
+    g_gfxcore_stbn_dither.store(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginGfxCore, 3) != 0, std::memory_order_relaxed);
+    g_gfxcore_vram_pool_mb.store(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginGfxCore, 4), std::memory_order_relaxed);
+    try {
+        frame_pool.trim_to_budget();
+        if (g_gpu_engine) {
+            g_gpu_engine->trim_to_budget();
+        }
+    } catch (...) {
+    }
+}
+
 extern SCRIPT_MODULE_TABLE g_gfxcore_mod_table;
 extern FILTER_PLUGIN_TABLE g_filter_dispatch;
 extern FILTER_PLUGIN_TABLE g_filter_radiance_gi;
@@ -29,9 +53,6 @@ extern FILTER_PLUGIN_TABLE g_filter_cinematic_post;
 
 static uint64_t on_bus_evict(int pressure_level, void*) noexcept {
     try {
-        if (pressure_level >= aul2box_bus::kPressureCrit && g_cmd_queue) {
-            g_cmd_queue->clear();
-        }
         const auto scratch = pressure_level>=aul2box_bus::kPressureWarn ? frame_pool.purge() : 0ULL;
         return scratch + (g_gpu_engine ? g_gpu_engine->evict_vram(pressure_level) : 0ULL);
     } catch (...) {
@@ -52,14 +73,11 @@ void ensure_bus_registered() noexcept {
 
 static void on_clear_cache(EDIT_SECTION* ) {
     try {
-        if (g_cmd_queue) {
-            g_cmd_queue->clear();
-        }
         if (g_gpu_engine) {
             g_gpu_engine->clear_vram_cache();
         }
         frame_pool.purge();
-        log_info(L"GfxCore: VRAM pool & command queue cleared");
+        log_info(L"GfxCore: VRAM pool cleared");
     } catch (...) {
     }
 }
@@ -86,6 +104,52 @@ extern "C" void InitializeLogger(LOG_HANDLE* logger) {
 
 extern "C" void InitializeConfig(CONFIG_HANDLE* config) {
     gfxcore::g_config = config;
+    if (config && config->app_data_path) {
+        aul2box_ctrl::set_app_data_path(config->app_data_path);
+    }
+    gfxcore::reload_gfxcore_settings();
+}
+
+extern "C" bool Aul2Box_PluginControl(int cmd, int arg, wchar_t* out_buf, int out_cap) {
+    try {
+        switch (cmd) {
+        case aul2box_ctrl::kCtrlGetStatus: {
+            static constexpr const wchar_t* kQual[] = { L"Fast", L"Standard", L"Cinema" };
+            const bool en   = gfxcore::g_gfxcore_enabled.load(std::memory_order_relaxed);
+            const bool hdr  = gfxcore::g_gfxcore_hdr_fp16.load(std::memory_order_relaxed);
+            const int  q    = std::clamp(gfxcore::g_gfxcore_bloom_quality.load(std::memory_order_relaxed), 0, 2);
+            const int  pool = gfxcore::g_gfxcore_vram_pool_mb.load(std::memory_order_relaxed);
+            wchar_t buf[160] = {};
+            swprintf_s(buf, L"%s | %s | Bloom %s | Pool %d MB",
+                       en ? L"Active" : L"Disabled", hdr ? L"RGBA16F" : L"RGBA8", kQual[q], pool);
+            aul2box_ctrl::write_status_str(out_buf, out_cap, buf);
+            return true;
+        }
+        case aul2box_ctrl::kCtrlReloadSettings:
+            gfxcore::reload_gfxcore_settings();
+            aul2box_ctrl::write_status_str(out_buf, out_cap, L"GfxCore settings reloaded");
+            return true;
+        case aul2box_ctrl::kCtrlEvictCache:
+            gfxcore::on_bus_evict(aul2box_bus::kPressureCrit, nullptr);
+            aul2box_ctrl::write_status_str(out_buf, out_cap, L"GfxCore GPU pool & VRAM cleared");
+            return true;
+        case aul2box_ctrl::kCtrlOpenUI:
+            if (gfxcore::g_edit_handle && gfxcore::g_edit_handle->call_edit_section) {
+                gfxcore::g_edit_handle->call_edit_section(&gfxcore::lens::menu);
+                aul2box_ctrl::write_status_str(out_buf, out_cap, L"GfxCore Lens Studio opened");
+                return true;
+            }
+            return false;
+        case aul2box_ctrl::kCtrlSetEnabled:
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginGfxCore, 0, arg ? 1 : 0);
+            gfxcore::reload_gfxcore_settings();
+            return true;
+        default:
+            return false;
+        }
+    } catch (...) {
+        return false;
+    }
 }
 
 extern "C" void InitializeCache(CACHE_HANDLE* cache) {
@@ -142,6 +206,7 @@ extern "C" void UninitializePlugin() {
             }
         }
         if (gfxcore::g_cmd_queue) {
+            // In-flight dispatch tokens survive cache eviction. Cancel them only at shutdown.
             gfxcore::g_cmd_queue->clear();
             delete gfxcore::g_cmd_queue;
             gfxcore::g_cmd_queue = nullptr;
@@ -151,6 +216,7 @@ extern "C" void UninitializePlugin() {
             delete gfxcore::g_gpu_engine;
             gfxcore::g_gpu_engine = nullptr;
         }
+        gfxcore::g_edit_handle = nullptr;
     } catch (...) {
     }
 }
@@ -191,6 +257,10 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             host->set_plugin_information(L"GfxCore Zero-Copy HDR GPU Hub v1.0.0");
         }
 
+        if (host->create_edit_handle) {
+            gfxcore::g_edit_handle = host->create_edit_handle();
+        }
+
         if (ver >= gfxcore::kVerScriptModuleName && host->register_script_module_name) {
             host->register_script_module_name(&gfxcore::g_gfxcore_mod_table, L"GfxCore_GPU");
         } else if (host->register_script_module) {
@@ -198,13 +268,18 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
         }
 
         // Gate FLAG_HIDEMENU strictly on host >= v2.1.10 (2011000)
-        gfxcore::g_filter_dispatch.flag = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER;
+        gfxcore::g_filter_dispatch.flag       = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER;
+        gfxcore::g_filter_radiance_gi.flag    = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER;
+        gfxcore::g_filter_cinematic_post.flag = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER;
         if (ver >= gfxcore::kVerHideMenu) {
-            gfxcore::g_filter_dispatch.flag |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;
+            gfxcore::g_filter_dispatch.flag       |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;
+            gfxcore::g_filter_radiance_gi.flag    |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;
+            gfxcore::g_filter_cinematic_post.flag |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;
         }
 
-        if (host->register_edit_menu)
-            host->register_edit_menu(L"GfxCore Lens Studio", &gfxcore::lens::menu);
+        if (host->register_edit_menu) {
+            host->register_edit_menu(L"Aul2Box\\GfxCore Lens Studio", &gfxcore::lens::menu);
+        }
         if (host->register_filter_plugin) {
             host->register_filter_plugin(aul2box::automatic_dispatch<gfxcore::g_filter_dispatch>(ver));
             host->register_filter_plugin(aul2box::automatic_output<gfxcore::g_filter_radiance_gi>(ver));

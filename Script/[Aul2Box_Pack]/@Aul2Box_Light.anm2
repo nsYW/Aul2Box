@@ -328,38 +328,34 @@ if G and G.render and G.render.present then G.render.present(obj) end
 --hide@ca_col:ray_kind~=1
 --select@ca_blend:合成方式=0,全面加算=0,不透明内=1,単体出力=2
 --hide@ca_blend:ray_kind~=1
---group@grp_easing:動きの緩急,false
---hide@grp_easing:ray_kind~=1
---select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
---hide@ease_mode:ray_kind~=1
---select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
---hide@ease_pick:ray_kind~=1
---hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
---hide@ease_id:ray_kind~=1
---hide@ease_id:ease_mode~=1
---track@ease_slot:緩急スロット,1,16,1,1
---hide@ease_slot:ray_kind~=1
---hide@ease_slot:ease_mode~=2
---track@ease_x1:緩急X1,0,1,0.25,0.01
---hide@ease_x1:ray_kind~=1
---hide@ease_x1:ease_mode~=3
---track@ease_y1:緩急Y1,-3,4,0.1,0.01
---hide@ease_y1:ray_kind~=1
---hide@ease_y1:ease_mode~=3
---track@ease_x2:緩急X2,0,1,0.25,0.01
---hide@ease_x2:ray_kind~=1
---hide@ease_x2:ease_mode~=3
---track@ease_y2:緩急Y2,-3,4,1,0.01
---hide@ease_y2:ray_kind~=1
---hide@ease_y2:ease_mode~=3
+--[[pixelshader@ps_volray_edge_fade:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
 
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float padX;
+    float padY;
+};
+
+float safe_vr(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_volray_edge_fade(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = src.SampleLevel(smp, uv, 0.0f);
+    float W = max(width, 1.0f);
+    float H = max(height, 1.0f);
+    float fx = (padX > 1.0f) ? smoothstep(0.0f, padX * 0.92f, min(pos.x, W - pos.x)) : 1.0f;
+    float fy = (padY > 1.0f) ? smoothstep(0.0f, padY * 0.92f, min(pos.y, H - pos.y)) : 1.0f;
+    float fade = fx * fy;
+    float a = safe_vr(c.a * fade, 0.0f, 1.0f);
+    return float4(safe_vr(c.r * fade, 0.0f, 65000.0f), safe_vr(c.g * fade, 0.0f, 65000.0f), safe_vr(c.b * fade, 0.0f, 65000.0f), a);
+}
+]]
+
 local motion_time = obj.time
-if ease_mode and ease_mode ~= 0 and ray_kind == 1 then
-    local B = require("aul2box")
-    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
-end
 
 local G = package and package.loaded and package.loaded.aul2box
 if type(G) ~= "table" then
@@ -390,11 +386,22 @@ local kind = math.floor(safe_clamp(ray_kind, 0, 1, 0))
 if kind == 0 then
     pcall(function() obj.setanchor("gr_lx,gr_ly", 0) end)
     local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
+    local raw_len = safe_clamp(gr_len, 0.1, 10.0, 1.0)
     local len_v = safe_clamp(gr_len, 0.1, 2.5, 1.0)
+    local dens_v = safe_clamp(gr_density, 0.1, 2.0, 0.9)
+    local px, py = 0, 0
     if not is_filter and type(obj.effect) == "function" then
-        local pad = math.min(256, math.max(32, math.floor(len_v * 96.0 + 16.0)))
-        local px = math.min(pad, math.max(0, math.floor((8192 - w) * 0.5)))
-        local py = math.min(pad, math.max(0, math.floor((8192 - h) * 0.5)))
+        local max_w, max_h = 4096, 4096
+        if type(obj.getinfo) == "function" then
+            local ok_m, iw, ih = pcall(obj.getinfo, "image_max")
+            if ok_m and type(iw) == "number" and type(ih) == "number" and iw >= 256 and ih >= 256 then
+                max_w = math.min(4096, math.floor(iw))
+                max_h = math.min(4096, math.floor(ih))
+            end
+        end
+        local pad = math.min(320, math.max(48, math.floor(raw_len * 32.0 + len_v * dens_v * 90.0 + 48.0)))
+        px = math.min(pad, math.max(0, math.floor((max_w - w) * 0.5)))
+        py = math.min(pad, math.max(0, math.floor((max_h - h) * 0.5)))
         if px > 0 or py > 0 then
             pcall(obj.effect, "領域拡張", "上", py, "下", py, "左", px, "右", px)
             local nw, nh = tonumber(obj.w), tonumber(obj.h)
@@ -409,7 +416,7 @@ if kind == 0 then
         w = w, h = h,
         light_u    = 0.5 + lx / math.max(w, 1),
         light_v    = 0.5 + ly / math.max(h, 1),
-        density    = safe_clamp(gr_density, 0.1, 2.0, 0.9) * len_v,
+        density    = dens_v * len_v,
         weight     = safe_clamp(gr_weight, 0.01, 0.4, 0.09),
         decay      = safe_clamp(gr_decay, 0.7, 0.995, 0.955),
         exposure   = safe_clamp(gr_exposure, 0.0, 4.0, 1.2),
@@ -420,6 +427,10 @@ if kind == 0 then
         blend_mode = 0,
         frame_seed = math.floor(safe_clamp(obj.frame, 0, 1e7, 0)),
     })
+    if px > 0 or py > 0 then
+        local _px = G.render and G.render.pixel or function(o, ...) return o.pixelshader(...) end
+        _px(obj, "ps_volray_edge_fade", "object", "object", { w, h, px, py }, "copy", "clamp")
+    end
 else
     G.caustics("object", "object", {
         w = w, h = h,
@@ -616,7 +627,7 @@ if G and G.render and G.render.present then G.render.present(obj) end
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -1513,7 +1524,7 @@ if _abgpu and _abgpu.render and _abgpu.render.present then _abgpu.render.present
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -2031,6 +2042,7 @@ else
     }, "copy", "clamp")
 end
 @光学フレア
+--hidemenu
 --information:Aul2Box 光とGI: 統合光学レンズフレア・アナモフィック光条・2.5D法線PBR再照明・グロー再照明・鏡面SSR v4.1
 --label:Aul2Box\光とGI
 --filter
@@ -2129,31 +2141,40 @@ end
 --track@of_int:強度,0,6,1.4,0.02
 --hide@of_int:fl_preset==2
 --hide@of_int:fl_preset==3
+--hide@of_int:of_submode==12
 --track@of_scale:規模,10,400,100,1
 --hide@of_scale:fl_preset==2
 --hide@of_scale:fl_preset==3
+--hide@of_scale:of_submode==12
 --color@of_col:主光色,0xffe4be
 --hide@of_col:fl_preset==2
 --hide@of_col:fl_preset==3
+--hide@of_col:of_submode==12
 --color@of_col2:副光色,0x38bdf8
 --hide@of_col2:fl_preset==2
 --hide@of_col2:fl_preset==3
+--hide@of_col2:of_submode==12
 --hide@of_col2:of_submode<9
 --select@of_blend:合成法=0,加算合成=0,通常重畳=1,単体出力=2
 --hide@of_blend:fl_preset==2
 --hide@of_blend:fl_preset==3
+--hide@of_blend:of_submode==12
 --check@of_agx:AgX調,1
 --hide@of_agx:fl_preset==2
 --hide@of_agx:fl_preset==3
+--hide@of_agx:of_submode==12
 --track@of_dirt:レンズ汚,0,2,0,0.02
 --hide@of_dirt:fl_preset==2
 --hide@of_dirt:fl_preset==3
+--hide@of_dirt:of_submode==12
 --track@of_thresh:輝度連動,0,2,0,0.02
 --hide@of_thresh:fl_preset==2
 --hide@of_thresh:fl_preset==3
+--hide@of_thresh:of_submode==12
 --track@of_flicker:点滅強度,0,100,0,0.5
 --hide@of_flicker:fl_preset==2
 --hide@of_flicker:fl_preset==3
+--hide@of_flicker:of_submode==12
 --hide@of_flicker:of_submode==2
 --group@grp_of_det:光学詳細,false
 --hide@grp_of_det:fl_preset==2
@@ -2164,10 +2185,12 @@ end
 --track@of_elem_t:要素位置,-200,300,0,1
 --hide@of_elem_t:fl_preset==2
 --hide@of_elem_t:fl_preset==3
+--hide@of_elem_t:of_submode==12
 --hide@of_elem_t:of_submode<4
 --track@of_elem_cnt:要素数,1,64,10,1
 --hide@of_elem_cnt:fl_preset==2
 --hide@of_elem_cnt:fl_preset==3
+--hide@of_elem_cnt:of_submode==12
 --hide@of_elem_cnt:of_submode<4
 --hide@of_elem_cnt:of_submode==5
 --hide@of_elem_cnt:of_submode==6
@@ -2206,6 +2229,7 @@ end
 --track@of_sang:条線角,-180,180,0,0.5
 --hide@of_sang:fl_preset==2
 --hide@of_sang:fl_preset==3
+--hide@of_sang:of_submode==12
 --hide@of_sang:of_submode==2
 --hide@of_sang:of_submode==3
 --hide@of_sang:of_submode==4
@@ -2233,6 +2257,7 @@ end
 --track@of_chroma:色収差,0,2,0.55,0.02
 --hide@of_chroma:fl_preset==2
 --hide@of_chroma:fl_preset==3
+--hide@of_chroma:of_submode==12
 --hide@of_chroma:of_submode==2
 --hide@of_chroma:of_submode==3
 --hide@of_chroma:of_submode==5
@@ -2260,6 +2285,7 @@ end
 --track@of_spd:ゆら速,-5,5,1.0,0.05
 --hide@of_spd:fl_preset==2
 --hide@of_spd:fl_preset==3
+--hide@of_spd:of_submode==12
 --hide@of_spd:of_submode==2
 --hide@of_spd:of_submode==3
 --hide@of_spd:of_submode==4
@@ -2269,6 +2295,7 @@ end
 --track@of_seed:シード,0,9999,1,1
 --hide@of_seed:fl_preset==2
 --hide@of_seed:fl_preset==3
+--hide@of_seed:of_submode==12
 --hide@of_seed:of_submode==2
 --hide@of_seed:of_submode==3
 --hide@of_seed:of_submode==5
@@ -2418,7 +2445,7 @@ end
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -3754,49 +3781,6 @@ end
 --hide@l3_vdust:l3_vis==0
 --hide@l3_vdust:l3_kind==0
 --hide@l3_vdust:l3_kind==3
---group@grp_easing:動きの緩急,false
---hide@grp_easing:l3_action~=0
---hide@grp_easing:l3_kind==0
---hide@grp_easing:l3_vis==0
---select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
---hide@ease_mode:l3_action~=0
---hide@ease_mode:l3_kind==0
---hide@ease_mode:l3_vis==0
---select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
---hide@ease_pick:l3_action~=0
---hide@ease_pick:l3_kind==0
---hide@ease_pick:l3_vis==0
---hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
---hide@ease_id:l3_action~=0
---hide@ease_id:l3_kind==0
---hide@ease_id:l3_vis==0
---hide@ease_id:ease_mode~=1
---track@ease_slot:緩急スロット,1,16,1,1
---hide@ease_slot:l3_action~=0
---hide@ease_slot:l3_kind==0
---hide@ease_slot:l3_vis==0
---hide@ease_slot:ease_mode~=2
---track@ease_x1:緩急X1,0,1,0.25,0.01
---hide@ease_x1:l3_action~=0
---hide@ease_x1:l3_kind==0
---hide@ease_x1:l3_vis==0
---hide@ease_x1:ease_mode~=3
---track@ease_y1:緩急Y1,-3,4,0.1,0.01
---hide@ease_y1:l3_action~=0
---hide@ease_y1:l3_kind==0
---hide@ease_y1:l3_vis==0
---hide@ease_y1:ease_mode~=3
---track@ease_x2:緩急X2,0,1,0.25,0.01
---hide@ease_x2:l3_action~=0
---hide@ease_x2:l3_kind==0
---hide@ease_x2:l3_vis==0
---hide@ease_x2:ease_mode~=3
---track@ease_y2:緩急Y2,-3,4,1,0.01
---hide@ease_y2:l3_action~=0
---hide@ease_y2:l3_kind==0
---hide@ease_y2:l3_vis==0
---hide@ease_y2:ease_mode~=3
 --[[pixelshader@ps_light3d_cone_vis:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -3960,12 +3944,7 @@ if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end 
 local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
-if ease_mode and ease_mode ~= 0 and l3_kind ~= 0 and l3_vis ~= 0 then
-    local B = require("aul2box")
-    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
-end
 
 local math_abs   = math.abs
 local math_floor = math.floor
@@ -4192,11 +4171,38 @@ local function publish_flare_light(i, lamp)
         lamp.x,lamp.y,lamp.z,lamp.dx,lamp.dy,lamp.dz,lamp.r,lamp.g,lamp.b,
         lamp.intensity,lamp.cone_deg,lamp.softness,lamp.rays,lamp.rainbow and 1 or 0},",")
 end
+local function publish_mesh3d_light(slot_id, lamp)
+    if type(obj.module) ~= "function" then return end
+    local ok_m3p, M3p = pcall(obj.module, "Mesh3D")
+    if not (ok_m3p and type(M3p) == "table" and type(M3p.publish_scene_light) == "function") then return end
+    if not lamp then
+        pcall(M3p.publish_scene_light, slot_id, { clear = true })
+        return
+    end
+    local eff_range = math_max(50.0, (lamp.radius or 0.0) + (lamp.falloff or 1400.0))
+    local aim_d = tgt_dist or eff_range
+    pcall(M3p.publish_scene_light, slot_id, {
+        kind = lamp.kind,
+        lx = lamp.x, ly = lamp.y, lz = lamp.z,
+        tx = lamp.x + lamp.dx * aim_d, ty = lamp.y + lamp.dy * aim_d, tz = lamp.z + lamp.dz * aim_d,
+        dx = lamp.dx, dy = lamp.dy, dz = lamp.dz,
+        r = lamp.r, g = lamp.g, b = lamp.b, has_color = 1,
+        intensity = lamp.intensity, has_intensity = 1,
+        range = eff_range,
+        cone_deg = lamp.cone_deg,
+        softness = lamp.softness, has_softness = 1,
+        scene_id = safe_int(obj.scene_id, -1e7, 1e7, 0),
+        timeline = lamp.timeline,
+        layer = lamp.layer,
+    })
+end
 if l3_action == 1 or l3_action == 2 then
     if l3_action==2 then
         for i=1,8 do publish_flare_light(i,nil) end
+        publish_mesh3d_light(0, nil)
     else
         publish_flare_light(slot,nil)
+        publish_mesh3d_light(slot, nil)
     end
     if l3_action == 2 then bus_l.slots = {} else bus_l.slots[slot] = nil end
     if l3_hide_src and l3_hide_src ~= 0 then
@@ -4223,9 +4229,10 @@ bus_l.slots[slot] = {
     frame = cur_f,
     layer = safe_int(obj.layer, 0, 10000, 0),
     scene = obj.scene_id,
-    timeline = (obj.frame_s or 0) + cur_f
+    timeline = (obj.originframe ~= nil and safe_int(obj.originframe, -1e7, 1e7, (obj.frame_s or 0) + cur_f)) or ((obj.frame_s or 0) + cur_f)
 }
 publish_flare_light(slot,bus_l.slots[slot])
+publish_mesh3d_light(slot,bus_l.slots[slot])
 
 local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
@@ -4367,40 +4374,51 @@ elseif hide_s then
     obj.alpha = 0.0
 end
 @3D材質光
---information:Aul2Box 光とGI: 共有3D光源バス連動 Blinn-Phong/GGX鏡面照明・3D硝子屈折・シャドウ着色 v4.0
+--information:Aul2Box 光とGI: 共有3D光源バス連動 Blinn-Phong/GGX鏡面照明・3D硝子屈折・2.5D法線PBR再照明・輝光再照明 v4.2
 --label:Aul2Box\光とGI
 --filter
 --require:2003500
---select@m3_mode:質感種=0,Blinn光=0,GGX物理=1,硝子屈折=2,法線確認=3
+--select@m3_mode:質感種=0,Blinn光=0,GGX物理=1,硝子屈折=2,法線確認=3,2.5D法線再照明=4,輝光再照明=5
 --track@m3_mix:適用率,0,100,100,0.5
 --track@m3_bump:法線強,0,16,3.5,0.1
+--hide@m3_bump:m3_mode==5
 --group@grp_m3_mat:材質反射,true
 --hide@grp_m3_mat:m3_mode==3
+--hide@grp_m3_mat:m3_mode==5
 --track@m3_diff:拡散光,0,200,100,1
 --hide@m3_diff:m3_mode==3
 --hide@m3_diff:m3_mode==2
+--hide@m3_diff:m3_mode>3
 --track@m3_spec:鏡面光,0,400,110,1
 --hide@m3_spec:m3_mode==3
+--hide@m3_spec:m3_mode>3
 --track@m3_shin:光沢鋭,1,256,36,1
 --hide@m3_shin:m3_mode~=0
 --track@m3_metal:金属度,0,100,25,0.5
 --hide@m3_metal:m3_mode==3
 --hide@m3_metal:m3_mode==0
+--hide@m3_metal:m3_mode==5
 --track@m3_rough:粗さ,5,100,28,0.5
 --hide@m3_rough:m3_mode==3
 --hide@m3_rough:m3_mode==0
+--hide@m3_rough:m3_mode==5
 --group@grp_m3_shd:環境と影,false
 --hide@grp_m3_shd:m3_mode==3
+--hide@grp_m3_shd:m3_mode==5
 --track@m3_amb:環境光,0,100,22,0.5
 --hide@m3_amb:m3_mode==3
 --hide@m3_amb:m3_mode==2
+--hide@m3_amb:m3_mode==5
 --color@m3_shcol:影着色,0x162238
 --hide@m3_shcol:m3_mode==3
+--hide@m3_shcol:m3_mode>3
 --track@m3_shamt:影色強,0,100,35,0.5
 --hide@m3_shamt:m3_mode==3
 --hide@m3_shamt:m3_mode==2
+--hide@m3_shamt:m3_mode>3
 --check@m3_agx:AgX調,1
 --hide@m3_agx:m3_mode==3
+--hide@m3_agx:m3_mode==5
 --group@grp_glass:硝子設定,true
 --hide@grp_glass:m3_mode~=2
 --track@m3_ior:屈折率,0,100,32,0.5
@@ -4409,27 +4427,86 @@ end
 --hide@m3_disp:m3_mode~=2
 --color@m3_gtint:硝子色,0xd8f0ff
 --hide@m3_gtint:m3_mode~=2
+--group@grp_m3_25d:2.5D再照明設定,true
+--hide@grp_m3_25d:m3_mode~=4
+--select@m3_hmode:高さ源=0,輝度=0,α輪郭=1,最大RGB=2
+--hide@m3_hmode:m3_mode~=4
+--check@m3_sdf_bevel:面取法線,1
+--hide@m3_sdf_bevel:m3_mode~=4
+--track@m3_bev_w:面取幅,1,64,14,0.1
+--hide@m3_bev_w:m3_mode~=4
+--hide@m3_bev_w:m3_sdf_bevel==0
+--track@m3_bev_h:面取混合,0,1,0.65,0.01
+--hide@m3_bev_h:m3_mode~=4
+--hide@m3_bev_h:m3_sdf_bevel==0
+--track@m3_coat:表面光沢,0,1,0.25,0.01
+--hide@m3_coat:m3_mode~=4
+--track@m3_irid_w:虹彩強度,0,1,0.45,0.01
+--hide@m3_irid_w:m3_mode~=4
+--track@m3_irid_nm:薄膜厚,100,1200,440,1
+--hide@m3_irid_nm:m3_mode~=4
+--track@m3_rim:縁光強度,0,3,0.35,0.01
+--hide@m3_rim:m3_mode~=4
+--check@m3_en_gtao:GTAO遮蔽,0
+--hide@m3_en_gtao:m3_mode~=4
+--check@m3_en_ssr:SSR反射,0
+--hide@m3_en_ssr:m3_mode~=4
+--check@m3_en_gr:ゴッドレイ,0
+--hide@m3_en_gr:m3_mode~=4
+--group@grp_m3_glow:輝光再照明設定,true
+--hide@grp_m3_glow:m3_mode~=5
+--select@m3_gl_sub:輝光方式=0,アナモフィック光条=0,画面輝光=1,平面鏡面波紋=2,空間SSR反射=3
+--hide@m3_gl_sub:m3_mode~=5
+--track@m3_af_int:光条強度,0,4,0.85,0.01
+--hide@m3_af_int:m3_mode~=5
+--hide@m3_af_int:m3_gl_sub>1
+--track@m3_af_thresh:輝光閾値,0,2,0.22,0.01
+--hide@m3_af_thresh:m3_mode~=5
+--hide@m3_af_thresh:m3_gl_sub>1
+--track@m3_af_len:光条長さ,0.1,2.5,1.0,0.01
+--hide@m3_af_len:m3_mode~=5
+--hide@m3_af_len:m3_gl_sub>1
+--color@m3_af_tint:光条色,0x60a5fa
+--hide@m3_af_tint:m3_mode~=5
+--hide@m3_af_tint:m3_gl_sub>1
+--track@m3_ssr_my:鏡面位置%,0,100,65,1
+--hide@m3_ssr_my:m3_mode~=5
+--hide@m3_ssr_my:m3_gl_sub<2
+--track@m3_ssr_opac:反射強度,0,2,0.85,0.01
+--hide@m3_ssr_opac:m3_mode~=5
+--hide@m3_ssr_opac:m3_gl_sub<2
+--track@m3_ssr_rip:水面波紋,0,40,6,0.1
+--hide@m3_ssr_rip:m3_mode~=5
+--hide@m3_ssr_rip:m3_gl_sub~=2
 --group@grp_fb:予備光源,false
 --hide@grp_fb:m3_mode==3
+--hide@grp_fb:m3_mode==5
 --select@m3_source:光源の選択=0,共有優先=0,内蔵のみ=1,共有のみ=2
 --hide@m3_source:m3_mode==3
+--hide@m3_source:m3_mode==5
 --check@m3_clear:照明後に光源を消去,0
 --hide@m3_clear:m3_mode==3
+--hide@m3_clear:m3_mode==5
 --hide@m3_clear:m3_source==1
 --track@m3_flx:予備X,-2000,2000,260,2
 --hide@m3_flx:m3_mode==3
+--hide@m3_flx:m3_mode==5
 --hide@m3_flx:m3_source==2
 --track@m3_fly:予備Y,-2000,2000,-220,2
 --hide@m3_fly:m3_mode==3
+--hide@m3_fly:m3_mode==5
 --hide@m3_fly:m3_source==2
 --track@m3_flz:予備Z,-2000,2000,-420,2
 --hide@m3_flz:m3_mode==3
+--hide@m3_flz:m3_mode==5
 --hide@m3_flz:m3_source==2
 --track@m3_flint:予備強,0,500,150,1
 --hide@m3_flint:m3_mode==3
+--hide@m3_flint:m3_mode==5
 --hide@m3_flint:m3_source==2
 --color@m3_flcol:予備色,0xfff2e0
 --hide@m3_flcol:m3_mode==3
+--hide@m3_flcol:m3_mode==5
 --hide@m3_flcol:m3_source==2
 --group
 --check@m3_info:材質の数値と色見本,0
@@ -4710,7 +4787,7 @@ end
 local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
-local mode = safe_int(m3_mode, 0, 3, 0)
+local mode = safe_int(m3_mode, 0, 5, 0)
 local mix_v = safe_num(m3_mix, 0.0, 100.0, 100.0) * 0.01
 if mix_v <= 1e-4 then return end
 
@@ -4970,6 +5047,154 @@ local inspect = m3_info==1 and info and not is_filter
 local target=inspect and safe_int(m3_layer,0,9999,0) or 0
 if target>0 and inspect_layer(target) then return end
 local draw = not inspect and _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+
+if mode == 4 then
+    -- Mode 4: 2.5D Normal PBR Relight (folded from @光学フレア, supports shared 3D lights)
+    local lt0 = lights[1]
+    local lx_px = lt0 and (safe_num(lt0.x, -4000, 4000, 260) - objX) or safe_num(m3_flx, -2000, 2000, 260)
+    local ly_px = lt0 and (safe_num(lt0.y, -4000, 4000, -220) - objY) or safe_num(m3_fly, -2000, 2000, -220)
+    local lz_px = lt0 and math.abs(safe_num(lt0.z, -2000, 2000, -420) - objZ) or math.abs(safe_num(m3_flz, -2000, 2000, -420))
+    if lz_px < 10.0 then lz_px = 450.0 end
+    local ltype = (lt0 and safe_int(lt0.kind, 0, 2, 0) == 1) and 1 or 0
+    local lint  = lt0 and safe_num(lt0.intensity, 0.0, 12.0, 1.5) * 2.0 or (safe_num(m3_flint, 0.0, 500.0, 150.0) * 0.02)
+    local lr, lg, lb
+    if lt0 then
+        lr, lg, lb = safe_num(lt0.r, 0, 1, 1), safe_num(lt0.g, 0, 1, 0.95), safe_num(lt0.b, 0, 1, 0.88)
+    else
+        lr, lg, lb = hex_to_rgb(m3_flcol)
+    end
+    local lcol_hex = math_floor(lr * 255 + 0.5) * 65536 + math_floor(lg * 255 + 0.5) * 256 + math_floor(lb * 255 + 0.5)
+    local aspect = w / math.max(h, 1.0)
+    local lx_norm = (lx_px / math.max(w * 0.5, 1.0)) * aspect
+    local ly_norm = (ly_px / math.max(h * 0.5, 1.0))
+    local lz_norm = math.max(lz_px / 300.0, 0.1)
+    local rough_v = math.max(0.045, safe_num(m3_rough, 5.0, 100.0, 28.0) * 0.01)
+    local metal_v = safe_num(m3_metal, 0.0, 100.0, 25.0) * 0.01
+    local env_v   = safe_num(m3_amb, 0.0, 100.0, 22.0) * 0.016
+    local use_agx = (m3_agx and m3_agx ~= 0)
+    local done_25d = false
+    if B and type(B.relight_25d) == "function" then
+        local ok_r, norm_c = pcall(B.relight_25d, "object", "object", {
+            w = w, h = h,
+            normal_strength   = safe_num(m3_bump, 0.0, 16.0, 3.5),
+            height_mode       = safe_int(m3_hmode, 0, 2, 0),
+            use_sdf           = (m3_sdf_bevel ~= 0 and m3_sdf_bevel ~= false),
+            bevel_width       = safe_num(m3_bev_w, 1.0, 64.0, 14.0),
+            bevel_height      = safe_num(m3_bev_h, 0.0, 1.0, 0.65),
+            light_type        = ltype,
+            light_x           = lx_norm,
+            light_y           = ly_norm,
+            light_z           = lz_norm,
+            light_color       = lcol_hex,
+            light_intensity   = lint,
+            metallic          = metal_v,
+            roughness         = rough_v,
+            clearcoat         = safe_num(m3_coat, 0.0, 1.0, 0.25),
+            clearcoat_rough   = 0.12,
+            irid_weight       = safe_num(m3_irid_w, 0.0, 1.0, 0.45),
+            irid_thickness_nm = safe_num(m3_irid_nm, 100.0, 1200.0, 440.0),
+            irid_ior          = 1.38,
+            env_strength      = env_v,
+            rim_strength      = safe_num(m3_rim, 0.0, 3.0, 0.35),
+            exposure          = 1.05,
+            use_agx           = use_agx,
+            srgb_io           = true,
+        })
+        if ok_r then
+            done_25d = true
+            if m3_en_gtao and m3_en_gtao ~= 0 and type(B.gtao_25d) == "function" then
+                pcall(B.gtao_25d, "object", "object", norm_c, {
+                    w = w, h = h, radius = 22.0, slices = 4, steps = 6, power = 1.35, multi_bounce = 0.5,
+                    frame_seed = cur_f
+                })
+            end
+            if m3_en_ssr and m3_en_ssr ~= 0 and type(B.ssr_2d) == "function" then
+                pcall(B.ssr_2d, "object", "object", norm_c, {
+                    w = w, h = h, strength = 0.75, roughness = rough_v, plane_mode = false, plane_y = 0.65
+                })
+            end
+            if m3_en_gr and m3_en_gr ~= 0 and type(B.god_rays) == "function" then
+                local lu = 0.5 + lx_px / math.max(w, 1.0)
+                local lv = 0.5 + ly_px / math.max(h, 1.0)
+                pcall(B.god_rays, "object", "object", {
+                    w = w, h = h, light_u = lu, light_v = lv, density = 0.85, exposure = 0.9,
+                    tint = lcol_hex, frame_seed = cur_f
+                })
+            end
+        end
+    end
+    if not done_25d then
+        draw(obj, "ps_relight25d_fallback@光学フレア@Aul2Box_Light", "object", "object", {
+            w, h,
+            safe_num(m3_bump, 0.0, 16.0, 3.5),
+            safe_int(m3_hmode, 0, 2, 0),
+            lx_norm, ly_norm, lz_norm, ltype,
+            lr, lg, lb, lint,
+            metal_v, rough_v,
+            safe_num(m3_irid_w, 0.0, 1.0, 0.45), safe_num(m3_irid_nm, 100.0, 1200.0, 440.0),
+            env_v, safe_num(m3_rim, 0.0, 3.0, 0.35),
+            1.05, use_agx and 1.0 or 0.0
+        }, "copy", "clamp")
+    end
+    if consumed then
+        for slot, light in pairs(consumed) do
+            if bus.lights3d.slots[slot] == light then bus.lights3d.slots[slot] = nil end
+        end
+    end
+    return
+elseif mode == 5 then
+    -- Mode 5: Glow / Anamorphic Streak / Planar & Space SSR Relight (folded from @光学フレア)
+    local gsub = safe_int(m3_gl_sub, 0, 3, 0)
+    if gsub <= 1 then
+        local af_l = safe_num(m3_af_len, 0.1, 2.5, 1.0)
+        if not is_filter and type(obj.effect) == "function" then
+            local px_e = math.min(math.min(256, math.max(48, math_floor(w * 0.14 * af_l))), math.max(0, math_floor((8192 - w) * 0.5)))
+            local py_e = math.min(math.min(192, math.max(32, math_floor(h * 0.08 * af_l))), math.max(0, math_floor((8192 - h) * 0.5)))
+            if px_e > 0 or py_e > 0 then
+                pcall(obj.effect, "領域拡張", "上", py_e, "下", py_e, "左", px_e, "右", px_e)
+                local nw, nh = tonumber(obj.w), tonumber(obj.h)
+                if nw and nh and nw == nw and nh == nh and nw > 0 and nh > 0 and nw < 65536 and nh < 65536 then
+                    w, h = nw, nh
+                end
+            end
+        end
+        local tR, tG, tB = hex_to_rgb(m3_af_tint)
+        draw(obj, "ps_anamorphic_flare@光学フレア@Aul2Box_Light", "object", "object", {
+            w, h,
+            safe_num(m3_af_int, 0.0, 4.0, 0.85) * mix_v,
+            safe_num(m3_af_thresh, 0.0, 2.0, 0.22),
+            af_l,
+            tR, tG, tB,
+            gsub,
+            0.18,
+            0.0, 0.0
+        }, "copy", "clamp")
+    elseif gsub == 2 then
+        draw(obj, "ps_planar_mirror_ripple@光学フレア@Aul2Box_Light", "object", "object", {
+            w, h,
+            safe_num(m3_ssr_my, 0.0, 100.0, 65.0) * 0.01,
+            0.0,
+            safe_num(m3_ssr_opac, 0.0, 2.0, 0.85) * mix_v,
+            0.22,
+            0.12,
+            safe_num(m3_ssr_rip, 0.0, 40.0, 6.0),
+            2.0,
+            safe_num(obj.time, 0.0, 1e6, 0.0),
+            0.0, 0.0
+        }, "copy", "clamp")
+    elseif B and type(B.ssr_2d) == "function" then
+        B.ssr_2d("object", "object", nil, {
+            w = w, h = h,
+            final_write = true, max_dist = 160.0, steps = 28, thickness = 0.18,
+            roughness = 0.22, fresnel_f0 = 0.12,
+            strength = safe_num(m3_ssr_opac, 0.0, 2.0, 0.85) * mix_v,
+            height_scale = 1.0, plane_mode = false,
+            plane_y = safe_num(m3_ssr_my, 0.0, 100.0, 65.0) * 0.01,
+        })
+    end
+    return
+end
+
 local rendered=draw(obj,"ps_material3d_lit", "object", { "object", bg_tex }, cb, "copy", "clamp")
 if rendered==false then return end
 if consumed then

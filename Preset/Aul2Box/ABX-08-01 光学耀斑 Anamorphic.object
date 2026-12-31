@@ -1,0 +1,16 @@
+[Object]
+frame=0,89
+[Object.0]
+effect.name=レンズフレア光源@Aul2Box_GFX
+光源の参照=手動配置
+光源X=-350,290,直線移動,0
+光源Y=-90
+レンズ構成=暖色サンフレア
+[Object.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0

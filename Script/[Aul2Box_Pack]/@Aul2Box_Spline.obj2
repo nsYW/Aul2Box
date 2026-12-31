@@ -60,7 +60,7 @@
 --hide@timing_scope:ease_mode==0
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -74,12 +74,22 @@
 --hide@ease_y2:ease_mode~=3
 
 local _abok, _ablib = pcall(require, "aul2box")
+if not _abok and package and type(package.path) == "string" and obj and obj.getinfo then
+    local ok, dir = pcall(obj.getinfo, "script_path")
+    if ok and type(dir) == "string" and dir ~= "" then
+        local path = package.path
+        package.path = dir .. "/?.lua;" .. dir .. "/../?.lua;" .. path
+        _abok, _ablib = pcall(require, "aul2box")
+        package.path = path
+    end
+end
+_abok = _abok and type(_ablib) == "table"
 local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 local trim_start, trim_end = trim_start, trim_end
-if ease_mode and ease_mode ~= 0 then
-    local B = require("aul2box")
+if ease_mode and ease_mode ~= 0 and _abok then
+    local B = _ablib
     if timing_scope ~= 2 then
         motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
     end
@@ -103,15 +113,7 @@ local math_sin   = math.sin
 local math_sqrt  = math.sqrt
 local TWO_PI     = math_pi * 2.0
 
-if not _G._aul2box_paths_added and obj and obj.getinfo then
-    local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
-    if sp ~= "" then
-        local parent = sp:gsub("\\[^\\]+$", "")
-        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
-        _G._aul2box_paths_added = true
-    end
-end
-local ok_sc, B = pcall(require, "aul2box")
+local ok_sc, B = _abok, _ablib
 if not ok_sc or raw_type(B) ~= "table" then B = nil end
 
 local GL5_T = { 0.0469100770306680, 0.2307653449471585, 0.5, 0.7692346550528415, 0.9530899229693319 }
@@ -658,6 +660,7 @@ if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 if hvn >= 4 then obj.setoption("blend", "add"); obj.drawpoly(halo_verts, 4, 1.0); obj.setoption("blend", "none") end
 
 @3Dリボン
+--hidemenu
 --information:Aul2Box 3Dリボン (Bishop双反射RMF 3Dリボン・円筒チューブ・螺旋/リサジュー＋PGA捻り)
 --label:Aul2Box\曲線パス
 --require:2003500
@@ -803,7 +806,7 @@ if hvn >= 4 then obj.setoption("blend", "add"); obj.drawpoly(halo_verts, 4, 1.0)
 --hide@timing_scope:ease_mode==0
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -818,12 +821,22 @@ if hvn >= 4 then obj.setoption("blend", "add"); obj.drawpoly(halo_verts, 4, 1.0)
 
 return (function(ft_axes,ft_wave,ft_speed,ft_sub,ft_subfreq,ft_subspeed,ft_subaxes,ft_noise,ft_seed,ft_begin,ft_rate,ft_fog,ft_alpha,ft_tint,ft_pattern,ft_radius,ft_span,ft_freq,ft_decay,ft_direct,ft_interval,ft_wave_step,ft_stride,ft_dof)
 local _abok, _ablib = pcall(require, "aul2box")
+if not _abok and package and type(package.path) == "string" and obj and obj.getinfo then
+    local ok, dir = pcall(obj.getinfo, "script_path")
+    if ok and type(dir) == "string" and dir ~= "" then
+        local path = package.path
+        package.path = dir .. "/?.lua;" .. dir .. "/../?.lua;" .. path
+        _abok, _ablib = pcall(require, "aul2box")
+        package.path = path
+    end
+end
+_abok = _abok and type(_ablib) == "table"
 local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 local trim_start, trim_end = trim_start, trim_end
-if ease_mode and ease_mode ~= 0 then
-    local B = require("aul2box")
+if ease_mode and ease_mode ~= 0 and _abok then
+    local B = _ablib
     if timing_scope ~= 2 then
         motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
     end
@@ -848,15 +861,7 @@ local math_sqrt  = math.sqrt
 local TWO_PI     = math_pi * 2.0
 local DEG2RAD    = math_pi / 180.0
 
-if not _G._aul2box_paths_added and obj and obj.getinfo then
-    local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
-    if sp ~= "" then
-        local parent = sp:gsub("\\[^\\]+$", "")
-        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
-        _G._aul2box_paths_added = true
-    end
-end
-local ok_sc, B = pcall(require, "aul2box")
+local ok_sc, B = _abok, _ablib
 if not ok_sc or raw_type(B) ~= "table" then B = nil end
 
 local function safe_num(v, def)
@@ -1458,7 +1463,7 @@ end)(ft_axes,ft_wave,ft_speed,ft_sub,ft_subfreq,ft_subspeed,ft_subaxes,ft_noise,
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -1472,11 +1477,21 @@ end)(ft_axes,ft_wave,ft_speed,ft_sub,ft_subfreq,ft_subspeed,ft_subaxes,ft_noise,
 --hide@ease_y2:ease_mode~=3
 
 local _abok, _ablib = pcall(require, "aul2box")
+if not _abok and package and type(package.path) == "string" and obj and obj.getinfo then
+    local ok, dir = pcall(obj.getinfo, "script_path")
+    if ok and type(dir) == "string" and dir ~= "" then
+        local path = package.path
+        package.path = dir .. "/?.lua;" .. dir .. "/../?.lua;" .. path
+        _abok, _ablib = pcall(require, "aul2box")
+        package.path = path
+    end
+end
+_abok = _abok and type(_ablib) == "table"
 local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
-if ease_mode and ease_mode ~= 0 then
-    local B = require("aul2box")
+if ease_mode and ease_mode ~= 0 and _abok then
+    local B = _ablib
     motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
 end
 
@@ -1490,15 +1505,7 @@ local math_sin   = math.sin
 local math_sqrt  = math.sqrt
 local TWO_PI     = math_pi * 2.0
 
-if not _G._aul2box_paths_added and obj and obj.getinfo then
-    local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
-    if sp ~= "" then
-        local parent = sp:gsub("\\[^\\]+$", "")
-        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
-        _G._aul2box_paths_added = true
-    end
-end
-local ok_sc, B = pcall(require, "aul2box")
+local ok_sc, B = _abok, _ablib
 if not ok_sc or raw_type(B) ~= "table" then B = nil end
 
 local function safe_clamp(v, lo, hi, def)
@@ -1699,6 +1706,7 @@ if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 if hvn >= 4 then obj.setoption("blend", "add"); obj.drawpoly(halo_verts, 4, 1.0); obj.setoption("blend", "none") end
 
 @ベジェ軌道
+--hidemenu
 --information:Aul2Box 視覚マルチベジェ軌道エディタ (93マルチベジェ軌道互換・最大6区間ハンドル制御・@ベジェ速度へ配信)
 --label:Aul2Box\曲線パス
 --require:2003500
@@ -1711,6 +1719,16 @@ if hvn >= 4 then obj.setoption("blend", "add"); obj.drawpoly(halo_verts, 4, 1.0)
 --color@bg_bg:背景色,0x111827
 
 local _abok, _ablib = pcall(require, "aul2box")
+if not _abok and package and type(package.path) == "string" and obj and obj.getinfo then
+    local ok, dir = pcall(obj.getinfo, "script_path")
+    if ok and type(dir) == "string" and dir ~= "" then
+        local path = package.path
+        package.path = dir .. "/?.lua;" .. dir .. "/../?.lua;" .. path
+        _abok, _ablib = pcall(require, "aul2box")
+        package.path = path
+    end
+end
+_abok = _abok and type(_ablib) == "table"
 local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -1841,7 +1859,7 @@ _G._AUL2_BUS = _G._AUL2_BUS or {}
 _G._AUL2_BUS.bezier = _G._AUL2_BUS.bezier or {}
 _G._AUL2_BUS.bezier_slots = _G._AUL2_BUS.bezier_slots or {}
 local bus_entry = { lut = lut, n = M, segs = nsegs }
-local ok, B = pcall(require, "aul2box")
+local ok, B = _abok, _ablib
 if ok and B.bus and B.bus.stamp_render then B.bus.stamp_render(bus_entry, obj) end
 _G._AUL2_BUS.bezier[slot] = bus_entry
 _G._AUL2_BUS.bezier_slots[slot] = bus_entry
@@ -2063,7 +2081,7 @@ if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 --hide@timing_scope:ease_mode==0
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -2078,12 +2096,22 @@ if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 
 return (function(timing_scope,tl_mode,tl_draw,tl_npts,tl_extra,placement)
 local _abok, _ablib = pcall(require, "aul2box")
+if not _abok and package and type(package.path) == "string" and obj and obj.getinfo then
+    local ok, dir = pcall(obj.getinfo, "script_path")
+    if ok and type(dir) == "string" and dir ~= "" then
+        local path = package.path
+        package.path = dir .. "/?.lua;" .. dir .. "/../?.lua;" .. path
+        _abok, _ablib = pcall(require, "aul2box")
+        package.path = path
+    end
+end
+_abok = _abok and type(_ablib) == "table"
 local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 local tl_prog = tl_prog
-if ease_mode and ease_mode ~= 0 then
-    local B = require("aul2box")
+if ease_mode and ease_mode ~= 0 and _abok then
+    local B = _ablib
     if timing_scope ~= 2 then
         motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
     end
@@ -3030,11 +3058,9 @@ end)(timing_scope,tl_mode,tl_draw,tl_npts,tl_extra,{more=tl_more,precision=tl_pr
 --require:2003500
 --track@cg_slot:軌道番号,1,16,1,1
 --select@cg_view:グラフ表示=0,編集時のみ=0,配信のみ=1,常に表示=2
---select@cg_input:制御点の入力=0,ハンドル操作=0,数値入力=1,名前で選択=2
+--select@cg_input:制御点の入力=0,ベジェ編集=0,数値入力=1,名前で選択=2,多軸区間=4
 --select@cg_preset:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@cg_preset:cg_input~=2
---value@cg_pts:制御点,{-80,80,-80,-100}
---hide@cg_pts:cg_input~=0
 --track@cg_x1:制御点1 X,0,1,0.25,0.001
 --hide@cg_x1:cg_input~=1
 --track@cg_y1:制御点1 Y,-3,4,0.1,0.001
@@ -3043,6 +3069,17 @@ end)(timing_scope,tl_mode,tl_draw,tl_npts,tl_extra,{more=tl_more,precision=tl_pr
 --hide@cg_x2:cg_input~=1
 --track@cg_y2:制御点2 Y,-3,4,1,0.001
 --hide@cg_y2:cg_input~=1
+--track@cg_knots:点の数,2,8,2,1
+--hide@cg_knots:cg_input~=0
+--select@cg_htype:ハンドル形式=0,自動ベジェ=0,自由ハンドル=1,Catmull曲線=2
+--hide@cg_htype:cg_input~=0
+--select@cg_base_preset:プリセット読込=0,カスタム=0,00 Hold=1,01 Linear=2,02 Quad In=3,03 Quad Out=4,04 Quad In-Out=5,05 Quad Out-In=6,06 Cubic In=7,07 Cubic Out=8,08 Cubic In-Out=9,09 Cubic Out-In=10,10 Quart In=11,11 Quart Out=12,12 Quart In-Out=13,13 Quart Out-In=14,14 Quint In=15,15 Quint Out=16,16 Quint In-Out=17,17 Quint Out-In=18,18 Sine In=19,19 Sine Out=20,20 Sine In-Out=21,21 Sine Out-In=22,22 Expo In=23,23 Expo Out=24,24 Expo In-Out=25,25 Expo Out-In=26,26 Circ In=27,27 Circ Out=28,28 Circ In-Out=29,29 Circ Out-In=30,30 Elastic In=31,31 Elastic Out=32,32 Elastic In-Out=33,33 Elastic Out-In=34,34 Back In=35,35 Back Out=36,36 Back In-Out=37,37 Back Out-In=38,38 Bounce In=39,39 Bounce Out=40,40 Bounce In-Out=41,41 Bounce Out-In=42,42 Smoothstep=43,43 Smootherstep=44,44 Spring In=45,45 Spring Out=46,46 Spring In-Out=47,47 Spring Out-In=48,48 Critical damping=49,49 Bézier In=50,50 Bézier Out=51
+--hide@cg_base_preset:cg_input~=0
+--track@cg_preset_mix:プリセット混合%,0,100,100,1
+--hide@cg_preset_mix:cg_input~=0
+--hide@cg_preset_mix:cg_base_preset==0
+--track@cg_tension:曲線張り,0,100,50,1
+--hide@cg_tension:cg_input~=0
 --group@cg_graph:グラフ設定,true
 --hide@cg_graph:cg_view==1
 --color@cg_line:曲線色,0x46E5C6
@@ -3053,31 +3090,48 @@ end)(timing_scope,tl_mode,tl_draw,tl_npts,tl_extra,{more=tl_more,precision=tl_pr
 --hide@cg_cursor:cg_view==1
 --check@cg_values:数値表示,1
 --hide@cg_values:cg_view==1
---group@cg_axes:多軸の区間設定,false
+--group@cg_axes:多軸の区間設定,true
+--hide@cg_axes:cg_input~=4
 --check@cg_axes_on:このレイヤーから配信,0
+--hide@cg_axes_on:cg_input~=4
 --value@cg_ids:区間の曲線番号,{12,{39,11,-9}}
+--hide@cg_ids:cg_input~=4
 --hide@cg_ids:cg_axes_on==0
 --value@cg_joins:接続位置％,{}
+--hide@cg_joins:cg_input~=4
 --hide@cg_joins:cg_axes_on==0
 --value@cg_bounces:反発の回数,{}
+--hide@cg_bounces:cg_input~=4
 --hide@cg_bounces:cg_axes_on==0
 --value@cg_gains:反発の強さ％,{}
+--hide@cg_gains:cg_input~=4
 --hide@cg_gains:cg_axes_on==0
 --value@cg_union:前区間と結合,{}
+--hide@cg_union:cg_input~=4
 --hide@cg_union:cg_axes_on==0
 --check@cg_first:結合時に先頭値を優先,0
+--hide@cg_first:cg_input~=4
 --hide@cg_first:cg_axes_on==0
+--group@grp_cg_raw:座標データ,false
+--hide@grp_cg_raw:cg_input~=0
+--value@cg_pts:制御点,{-80,80,-80,-100}
+--hide@cg_pts:cg_input~=0
+--value@cg_mpts:多点アンカー,{}
+--hide@cg_mpts:cg_input~=0
 
 local _abok, _ablib = pcall(require, "aul2box")
-local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
-local ok, B = pcall(require, "aul2box")
-if not ok and obj.getinfo then
-    local dir = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-    local path = package.path
-    package.path = dir .. "\\?.lua;" .. dir .. "\\..\\?.lua;" .. path
-    ok, B = pcall(require, "aul2box")
-    package.path = path
+if not _abok and package and type(package.path) == "string" and obj and obj.getinfo then
+    local ok, dir = pcall(obj.getinfo, "script_path")
+    if ok and type(dir) == "string" and dir ~= "" then
+        local path = package.path
+        package.path = dir .. "/?.lua;" .. dir .. "/../?.lua;" .. path
+        _abok, _ablib = pcall(require, "aul2box")
+        package.path = path
+    end
 end
+_abok = _abok and type(_ablib) == "table"
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
+local ok, B = _abok, _ablib
 if not ok or not B.publish_ease then error("Aul2Box: update Script/aul2box.lua") end
 
 -- uf_easing options use the producer's timeline layer, independent of
@@ -3138,37 +3192,454 @@ do
         end
     end
 end
+local slot = math.floor(B.clamp(B.safe_num(cg_slot, 1), 1, 16) + 0.5)
+local input_mode = math.floor(B.safe_num(cg_input, 0))
 -- A table-only producer must not overwrite an unrelated Bézier slot.
 if cg_axes_on==1 and cg_view==1 then obj.clearbuffer("object",1,1); return end
 
-local slot = math.floor(B.clamp(B.safe_num(cg_slot, 1), 1, 16) + 0.5)
 local saving = obj.getinfo and obj.getinfo("saving") == true
 local show = cg_view == 2 or (cg_view ~= 1 and not saving)
 local x1, y1, x2, y2 = cg_x1, cg_y1, cg_x2, cg_y2
 local width, height = 320, 200
-local preset = cg_input == 2
-if not preset and cg_input ~= 1 then
+local preset = input_mode == 2
+local is_bez_edit = (input_mode == 0 or input_mode == 3)
+local m_knots_raw = is_bez_edit and math.floor(B.clamp(B.safe_num(cg_knots, 2), 2, 8) + 0.5) or 2
+local cg_ht = is_bez_edit and math.floor(B.clamp(B.safe_num(cg_htype, 0), 0, 2) + 0.5) or 0
+local m_tens = is_bez_edit and (B.clamp(B.safe_num(cg_tension, 50), 0, 100) * 0.01) or 0.5
+local m_base_pid = is_bez_edit and math.floor(B.clamp(B.safe_num(cg_base_preset, 0), 0, 51) + 0.5) or 0
+local p_mix = (m_base_pid > 0) and (B.clamp(B.safe_num(cg_preset_mix, 100), 0, 100) * 0.01) or 0.0
+local _raw_pts = is_bez_edit and cg_pts or nil
+local _raw_mpts = is_bez_edit and cg_mpts or nil
+local multi = (input_mode == 3) or (input_mode == 0 and m_knots_raw >= 3)
+local use_handles = multi and (cg_ht ~= 2) and (m_knots_raw <= 6)
+local handle_preset = (input_mode == 0) and (not multi) and (m_base_pid > 0)
+local m_knots, m_kx, m_ky, m_segs_bez
+local rec
+
+local PRESET_NAMES = {
+    [0]="00 Hold", [1]="01 Linear",
+    [2]="02 Quad In", [3]="03 Quad Out", [4]="04 Quad In-Out", [5]="05 Quad Out-In",
+    [6]="06 Cubic In", [7]="07 Cubic Out", [8]="08 Cubic In-Out", [9]="09 Cubic Out-In",
+    [10]="10 Quart In", [11]="11 Quart Out", [12]="12 Quart In-Out", [13]="13 Quart Out-In",
+    [14]="14 Quint In", [15]="15 Quint Out", [16]="16 Quint In-Out", [17]="17 Quint Out-In",
+    [18]="18 Sine In", [19]="19 Sine Out", [20]="20 Sine In-Out", [21]="21 Sine Out-In",
+    [22]="22 Expo In", [23]="23 Expo Out", [24]="24 Expo In-Out", [25]="25 Expo Out-In",
+    [26]="26 Circ In", [27]="27 Circ Out", [28]="28 Circ In-Out", [29]="29 Circ Out-In",
+    [30]="30 Elastic In", [31]="31 Elastic Out", [32]="32 Elastic In-Out", [33]="33 Elastic Out-In",
+    [34]="34 Back In", [35]="35 Back Out", [36]="36 Back In-Out", [37]="37 Back Out-In",
+    [38]="38 Bounce In", [39]="39 Bounce Out", [40]="40 Bounce In-Out", [41]="41 Bounce Out-In",
+    [42]="42 Smoothstep", [43]="43 Smootherstep",
+    [44]="44 Spring In", [45]="45 Spring Out", [46]="46 Spring In-Out", [47]="47 Spring Out-In",
+    [48]="48 Critical damping", [49]="49 Bezier In", [50]="50 Bezier Out",
+}
+
+local function build_multi_segs(kx, ky, n_k, tens)
+    local slopes = {}
+    for k = 1, n_k do
+        if k == 1 then
+            slopes[k] = (ky[2] - ky[1]) / math.max(1e-4, kx[2] - kx[1])
+        elseif k == n_k then
+            slopes[k] = (ky[k] - ky[k - 1]) / math.max(1e-4, kx[k] - kx[k - 1])
+        else
+            local s0 = (ky[k] - ky[k - 1]) / math.max(1e-4, kx[k] - kx[k - 1])
+            local s1 = (ky[k + 1] - ky[k]) / math.max(1e-4, kx[k + 1] - kx[k])
+            slopes[k] = 0.5 * (s0 + s1)
+        end
+        slopes[k] = B.clamp(slopes[k], -12.0, 12.0)
+    end
+    local segs = {}
+    local hx_scale = (0.33333333) * (0.65 + 0.70 * tens)
+    local hy_scale = (0.33333333) * (1.0 - 0.85 * tens)
+    for k = 1, n_k - 1 do
+        local dx = kx[k + 1] - kx[k]
+        local c1x = math.min(kx[k + 1], kx[k] + dx * hx_scale)
+        local c2x = math.max(kx[k], kx[k + 1] - dx * hx_scale)
+        local c1y, c2y
+        if tens <= 0.001 then
+            c1y = ky[k] + (ky[k + 1] - ky[k]) * hx_scale
+            c2y = ky[k + 1] - (ky[k + 1] - ky[k]) * hx_scale
+        else
+            c1y = ky[k] + slopes[k] * dx * hy_scale
+            c2y = ky[k + 1] - slopes[k + 1] * dx * hy_scale
+        end
+        segs[k] = { kx[k], ky[k], c1x, c1y, c2x, c2y, kx[k + 1], ky[k + 1] }
+    end
+    return segs
+end
+
+local function pack_segs_px(segs, n_k)
+    local out = {}
+    for k = 1, n_k - 1 do
+        local s = segs[k]
+        local b = (k - 1) * 6
+        out[b + 1] = width * (s[1] - 0.5); out[b + 2] = height * (0.5 - s[2])
+        out[b + 3] = width * (s[3] - 0.5); out[b + 4] = height * (0.5 - s[4])
+        out[b + 5] = width * (s[5] - 0.5); out[b + 6] = height * (0.5 - s[6])
+    end
+    local last = segs[n_k - 1]
+    local lb = (n_k - 1) * 6
+    out[lb + 1] = width * (last[7] - 0.5); out[lb + 2] = height * (0.5 - last[8])
+    return out
+end
+
+local function eval_segs_at(segs, kx, ky, n_k, tx)
+    if tx <= 0.0 then return ky[1] end
+    if tx >= 1.0 then return ky[n_k] end
+    local seg = segs[n_k - 1]
+    for k = 1, n_k - 1 do
+        if tx <= kx[k + 1] + 1e-9 then seg = segs[k]; break end
+    end
+    local sx0, sy0, sx1, sy1, sx2, sy2, sx3, sy3 = seg[1], seg[2], seg[3], seg[4], seg[5], seg[6], seg[7], seg[8]
+    local span = sx3 - sx0
+    if span <= 1e-9 then return sy3 end
+    local u = B.clamp((tx - sx0) / span, 0.0, 1.0)
+    local lo, hi = 0.0, 1.0
+    for _ = 1, 20 do
+        local mu = 1.0 - u
+        local bx = ((mu*mu*mu)*sx0 + (3.0*mu*mu*u)*sx1 + (3.0*mu*u*u)*sx2 + (u*u*u)*sx3) - tx
+        if math.abs(bx) < 1e-7 then break end
+        if bx < 0.0 then lo = u else hi = u end
+        local db = 3.0 * (mu*mu*(sx1 - sx0) + 2.0*mu*u*(sx2 - sx1) + u*u*(sx3 - sx2))
+        local nu = (db > 1e-6) and (u - bx / db) or (0.5 * (lo + hi))
+        if nu <= lo or nu >= hi then nu = 0.5 * (lo + hi) end
+        u = nu
+    end
+    local mu = 1.0 - u
+    local yv = (mu*mu*mu)*sy0 + (3.0*mu*mu*u)*sy1 + (3.0*mu*u*u)*sy2 + (u*u*u)*sy3
+    if yv ~= yv or yv == math.huge or yv == -math.huge then return tx end
+    return yv
+end
+
+local function pts_match(a, b, count, eps)
+    if type(a) ~= "table" or type(b) ~= "table" or #a < count * 2 or #b < count * 2 then return false end
+    for i = 1, count * 2 do
+        if math.abs(B.safe_num(a[i], 0) - B.safe_num(b[i], 0)) > eps then return false end
+    end
+    return true
+end
+
+local function copy_table_inplace(dst, src)
+    for i = #dst, #src + 1, -1 do dst[i] = nil end
+    for i = 1, #src do dst[i] = src[i] end
+end
+
+local function clamp_knots(kx, ky, n_k)
+    kx[1], kx[n_k] = 0.0, 1.0
+    for k = 2, n_k - 1 do
+        local lo = kx[k - 1] + 0.015
+        local hi = 1.0 - (n_k - k) * 0.015
+        if kx[k] < lo then kx[k] = lo elseif kx[k] > hi then kx[k] = hi end
+    end
+    for k = 1, n_k do
+        ky[k] = B.clamp(ky[k], -2.5, 3.5)
+    end
+end
+
+local function pt_near_tbl(tbl, pt_idx, rx, ry, eps)
+    if type(tbl) ~= "table" then return false end
+    local tx, ty = tbl[pt_idx * 2 - 1], tbl[pt_idx * 2]
+    if tx == nil or ty == nil then return false end
+    return math.abs(rx - tx) <= eps and math.abs(ry - ty) <= eps
+end
+
+local function resolve_multi_handles(mp, n_k, def_mpts, tens, ht, prev_auto, step1_auto)
+    local kx, ky = {}, {}
+    for k = 1, n_k do
+        local ai = (k - 1) * 3 + 1
+        local px = B.safe_num(mp[ai * 2 - 1], def_mpts[ai * 2 - 1])
+        local py = B.safe_num(mp[ai * 2], def_mpts[ai * 2])
+        kx[k] = B.clamp(0.5 + px / width, 0.0, 1.0)
+        ky[k] = B.clamp(0.5 - py / height, -2.5, 3.5)
+    end
+    clamp_knots(kx, ky, n_k)
+    local auto_segs = build_multi_segs(kx, ky, n_k, tens)
+    local h_out_x, h_out_y, h_in_x, h_in_y = {}, {}, {}, {}
+    local ed_out, ed_in = {}, {}
+    local function untouched(pt_idx, rx, ry)
+        return pt_near_tbl(def_mpts, pt_idx, rx, ry, 0.35)
+            or pt_near_tbl(prev_auto, pt_idx, rx, ry, 0.35)
+            or pt_near_tbl(step1_auto, pt_idx, rx, ry, 0.35)
+    end
+    for k = 1, n_k - 1 do
+        local oi = (k - 1) * 3 + 2
+        local ox = B.safe_num(mp[oi * 2 - 1], def_mpts[oi * 2 - 1])
+        local oy = B.safe_num(mp[oi * 2], def_mpts[oi * 2])
+        if untouched(oi, ox, oy) then
+            ed_out[k] = false
+            h_out_x[k], h_out_y[k] = auto_segs[k][3], auto_segs[k][4]
+        else
+            ed_out[k] = true
+            h_out_x[k] = B.clamp(0.5 + ox / width, kx[k], kx[k + 1])
+            h_out_y[k] = B.clamp(0.5 - oy / height, -2.5, 3.5)
+        end
+        local ii = (k - 1) * 3 + 3
+        local ix = B.safe_num(mp[ii * 2 - 1], def_mpts[ii * 2 - 1])
+        local iy = B.safe_num(mp[ii * 2], def_mpts[ii * 2])
+        if untouched(ii, ix, iy) then
+            ed_in[k + 1] = false
+            h_in_x[k + 1], h_in_y[k + 1] = auto_segs[k][5], auto_segs[k][6]
+        else
+            ed_in[k + 1] = true
+            h_in_x[k + 1] = B.clamp(0.5 + ix / width, kx[k], kx[k + 1])
+            h_in_y[k + 1] = B.clamp(0.5 - iy / height, -2.5, 3.5)
+        end
+    end
+    local auto_driven = {}
+    for k = 1, n_k - 1 do
+        if not ed_out[k] then auto_driven[(k - 1) * 3 + 2] = true end
+        if not ed_in[k + 1] then auto_driven[(k - 1) * 3 + 3] = true end
+    end
+    if ht == 0 then
+        for k = 2, n_k - 1 do
+            local eo, ei = ed_out[k], ed_in[k]
+            if eo and not ei then
+                local vx = math.max(0.0, h_out_x[k] - kx[k])
+                local vy = h_out_y[k] - ky[k]
+                local vl = math.sqrt(vx * vx + vy * vy)
+                local ll = math.sqrt((kx[k] - h_in_x[k])^2 + (ky[k] - h_in_y[k])^2)
+                if vl > 1e-5 then
+                    h_in_x[k] = B.clamp(kx[k] - (vx / vl) * ll, kx[k - 1], kx[k])
+                    h_in_y[k] = B.clamp(ky[k] - (vy / vl) * ll, -2.5, 3.5)
+                    auto_driven[(k - 2) * 3 + 3] = true
+                end
+            elseif ei and not eo then
+                local vx = math.max(0.0, kx[k] - h_in_x[k])
+                local vy = ky[k] - h_in_y[k]
+                local vl = math.sqrt(vx * vx + vy * vy)
+                local rl = math.sqrt((h_out_x[k] - kx[k])^2 + (h_out_y[k] - ky[k])^2)
+                if vl > 1e-5 then
+                    h_out_x[k] = B.clamp(kx[k] + (vx / vl) * rl, kx[k], kx[k + 1])
+                    h_out_y[k] = B.clamp(ky[k] + (vy / vl) * rl, -2.5, 3.5)
+                    auto_driven[(k - 1) * 3 + 2] = true
+                end
+            elseif ei and eo then
+                local vix = math.max(0.0, kx[k] - h_in_x[k])
+                local viy = ky[k] - h_in_y[k]
+                local vox = math.max(0.0, h_out_x[k] - kx[k])
+                local voy = h_out_y[k] - ky[k]
+                local li = math.sqrt(vix * vix + viy * viy)
+                local lo = math.sqrt(vox * vox + voy * voy)
+                local dx_c, dy_c = vix + vox, viy + voy
+                local lc = math.sqrt(dx_c * dx_c + dy_c * dy_c)
+                if lc > 1e-5 then
+                    local ux, uy = dx_c / lc, dy_c / lc
+                    h_in_x[k] = B.clamp(kx[k] - ux * li, kx[k - 1], kx[k])
+                    h_in_y[k] = B.clamp(ky[k] - uy * li, -2.5, 3.5)
+                    h_out_x[k] = B.clamp(kx[k] + ux * lo, kx[k], kx[k + 1])
+                    h_out_y[k] = B.clamp(ky[k] + uy * lo, -2.5, 3.5)
+                end
+            end
+        end
+    end
+    local segs = {}
+    for k = 1, n_k - 1 do
+        local c1x = B.clamp(h_out_x[k], kx[k], kx[k + 1])
+        local c1y = B.clamp(h_out_y[k], -2.5, 3.5)
+        local c2x = B.clamp(h_in_x[k + 1], kx[k], kx[k + 1])
+        local c2y = B.clamp(h_in_y[k + 1], -2.5, 3.5)
+        segs[k] = { kx[k], ky[k], c1x, c1y, c2x, c2y, kx[k + 1], ky[k + 1] }
+    end
+    local eff_px = pack_segs_px(segs, n_k)
+    local auto_px = {}
+    for pt_idx in pairs(auto_driven) do
+        auto_px[pt_idx * 2 - 1] = eff_px[pt_idx * 2 - 1]
+        auto_px[pt_idx * 2] = eff_px[pt_idx * 2]
+    end
+    return kx, ky, segs, eff_px, auto_px
+end
+
+if multi then
+    m_knots = m_knots_raw
+    local tens = m_tens
+    local def_kx, def_ky, def_lin_kx, def_lin_ky = {}, {}, {}, {}
+    for k = 1, m_knots do
+        local u = (k - 1) / (m_knots - 1)
+        local v = (m_base_pid > 0) and B.motion_ease(obj, u, 1, m_base_pid - 1) or u
+        def_kx[k], def_ky[k] = u, v
+        def_lin_kx[k], def_lin_ky[k] = u, u
+    end
+    local def_segs = build_multi_segs(def_kx, def_ky, m_knots, tens)
+    local def_lin_segs = build_multi_segs(def_lin_kx, def_lin_ky, m_knots, tens)
+    local n_pts = use_handles and (3 * m_knots - 2) or m_knots
+    local def_mpts, def_lin
+    if use_handles then
+        def_mpts = pack_segs_px(def_segs, m_knots)
+        def_lin = pack_segs_px(def_lin_segs, m_knots)
+    else
+        def_mpts, def_lin = {}, {}
+        for k = 1, m_knots do
+            def_mpts[k * 2 - 1] = width * (def_kx[k] - 0.5)
+            def_mpts[k * 2] = height * (0.5 - def_ky[k])
+            def_lin[k * 2 - 1] = width * (def_lin_kx[k] - 0.5)
+            def_lin[k * 2] = height * (0.5 - def_lin_ky[k])
+        end
+    end
+    local bus = B.bus.raw()
+    bus.cg_preset_ref = bus.cg_preset_ref or {}
+    local pref = bus.cg_preset_ref[slot]
+    local prev_auto = (type(pref) == "table" and pref.knots == m_knots and pref.use_handles == use_handles and pref.pid == m_base_pid) and pref.auto_px or nil
+    local step1_auto = nil
+    local cur_mp = (type(_raw_mpts) == "table") and _raw_mpts or nil
+    if cur_mp then
+        if use_handles and #cur_mp == m_knots * 2 then
+            -- Seamlessly upgrade anchor-only data (legacy or Catmull mode) into dual-handle Bezier.
+            local ukx, uky = {}, {}
+            for k = 1, m_knots do
+                ukx[k] = B.clamp(0.5 + B.safe_num(cur_mp[k * 2 - 1], width * (def_kx[k] - 0.5)) / width, 0.0, 1.0)
+                uky[k] = B.clamp(0.5 - B.safe_num(cur_mp[k * 2], height * (0.5 - def_ky[k])) / height, -2.5, 3.5)
+            end
+            clamp_knots(ukx, uky, m_knots)
+            copy_table_inplace(cur_mp, pack_segs_px(build_multi_segs(ukx, uky, m_knots, tens), m_knots))
+            prev_auto = nil
+        elseif (not use_handles) and #cur_mp == (3 * m_knots - 2) * 2 then
+            -- Seamlessly extract knot positions when switching from handle mode to Catmull mode.
+            local down = {}
+            for k = 1, m_knots do
+                local ai = (k - 1) * 3 + 1
+                down[k * 2 - 1] = cur_mp[ai * 2 - 1]
+                down[k * 2] = cur_mp[ai * 2]
+            end
+            copy_table_inplace(cur_mp, down)
+            prev_auto = nil
+        elseif #cur_mp ~= n_pts * 2 then
+            copy_table_inplace(cur_mp, def_mpts)
+            prev_auto = nil
+        else
+            local all_zero = true
+            for i = 1, n_pts * 2 do
+                if math.abs(B.safe_num(cur_mp[i], 0)) > 1e-6 then all_zero = false; break end
+            end
+            if all_zero then
+                copy_table_inplace(cur_mp, def_mpts)
+                prev_auto = nil
+            elseif m_base_pid > 0 then
+                if pts_match(cur_mp, def_lin, n_pts, 0.5) then
+                    copy_table_inplace(cur_mp, def_mpts)
+                    prev_auto = nil
+                elseif type(pref) == "table" and pref.knots == m_knots and pref.use_handles == use_handles and pref.pid ~= m_base_pid and pts_match(cur_mp, pref.def, n_pts, 0.5) then
+                    copy_table_inplace(cur_mp, def_mpts)
+                    prev_auto = nil
+                end
+            end
+        end
+        if use_handles and #cur_mp == n_pts * 2 then
+            local _, _, _, eff_px, a_px = resolve_multi_handles(cur_mp, m_knots, def_mpts, tens, cg_ht, prev_auto, nil)
+            step1_auto = a_px
+            for pt_idx = 1, n_pts do
+                if a_px[pt_idx * 2 - 1] ~= nil then
+                    cur_mp[pt_idx * 2 - 1] = eff_px[pt_idx * 2 - 1]
+                    cur_mp[pt_idx * 2] = eff_px[pt_idx * 2]
+                end
+            end
+        end
+    end
+    if show and not saving and obj.setanchor then
+        pcall(obj.setanchor, "cg_mpts", n_pts, "small", "color", 0xFFBF66, def_mpts)
+    end
+    local mp = (type(cg_mpts) == "table" and #cg_mpts >= n_pts * 2) and cg_mpts or def_mpts
+    local auto_px_out = nil
+    if use_handles then
+        m_kx, m_ky, m_segs_bez, _, auto_px_out = resolve_multi_handles(mp, m_knots, def_mpts, tens, cg_ht, prev_auto, step1_auto)
+    else
+        m_kx, m_ky = {}, {}
+        for k = 1, m_knots do
+            local px = B.safe_num(mp[k * 2 - 1], def_mpts[k * 2 - 1])
+            local py = B.safe_num(mp[k * 2], def_mpts[k * 2])
+            m_kx[k] = B.clamp(0.5 + px / width, 0.0, 1.0)
+            m_ky[k] = B.clamp(0.5 - py / height, -2.5, 3.5)
+        end
+        clamp_knots(m_kx, m_ky, m_knots)
+        m_segs_bez = build_multi_segs(m_kx, m_ky, m_knots, tens)
+    end
+    bus.cg_preset_ref[slot] = { pid = m_base_pid, knots = m_knots, use_handles = use_handles, def = def_mpts, auto_px = auto_px_out }
+    local p_segs_bez = (m_base_pid > 0 and p_mix > 0.0) and def_segs or nil
+    local lut, low_v, high_v = {}, 0.0, 1.0
+    local N_LUT = 256
+    for i = 0, N_LUT do
+        local u = i / N_LUT
+        local yv = eval_segs_at(m_segs_bez, m_kx, m_ky, m_knots, u)
+        if p_segs_bez then
+            local py_v = B.motion_ease(obj, u, 1, m_base_pid - 1)
+            local y_ps = eval_segs_at(p_segs_bez, def_kx, def_ky, m_knots, u)
+            yv = yv + p_mix * (py_v - y_ps)
+        end
+        if yv ~= yv or yv == math.huge or yv == -math.huge then yv = u end
+        lut[i] = yv
+        if yv < low_v then low_v = yv end
+        if yv > high_v then high_v = yv end
+    end
+    bus.bezier = bus.bezier or {}
+    bus.bezier_slots = bus.bezier_slots or {}
+    rec = { lut = lut, n = N_LUT, segs = m_knots - 1, low = low_v, high = high_v }
+    B.bus.stamp_render(rec, obj)
+    bus.bezier[slot], bus.bezier_slots[slot] = rec, rec
+elseif handle_preset then
     if show and not saving and obj.setanchor then
         obj.setanchor("cg_pts", 2, "small", {-80, 80, -80, -100})
     end
-    local p = type(cg_pts) == "table" and cg_pts or {}
-    x1, y1 = 0.5 + B.safe_num(p[1], -80) / width, 0.5 - B.safe_num(p[2], 80) / height
-    x2, y2 = 0.5 + B.safe_num(p[3], -80) / width, 0.5 - B.safe_num(p[4], -100) / height
+    local p = type(cg_pts) == "table" and cg_pts or (_raw_pts or {})
+    x1 = B.saturate(0.5 + B.safe_num(p[1], -80) / width)
+    y1 = B.clamp(0.5 - B.safe_num(p[2], 80) / height, -3.0, 4.0)
+    x2 = B.saturate(0.5 + B.safe_num(p[3], -80) / width)
+    y2 = B.clamp(0.5 - B.safe_num(p[4], -100) / height, -3.0, 4.0)
+    local lut, low_v, high_v = {}, 0.0, 1.0
+    local N_LUT = 256
+    for i = 0, N_LUT do
+        local u = i / N_LUT
+        local py_v = B.motion_ease(obj, u, 1, m_base_pid - 1)
+        local bez_v = B.cubic_bezier_ease(u, x1, y1, x2, y2)
+        local def_v = B.cubic_bezier_ease(u, 0.25, 0.1, 0.25, 1.0)
+        local yv = py_v * p_mix + bez_v * (1.0 - p_mix) + p_mix * (bez_v - def_v)
+        lut[i] = yv
+        if yv < low_v then low_v = yv end
+        if yv > high_v then high_v = yv end
+    end
+    local bus = B.bus.raw()
+    bus.bezier = bus.bezier or {}
+    bus.bezier_slots = bus.bezier_slots or {}
+    rec = { lut = lut, n = N_LUT, segs = 1, low = low_v, high = high_v }
+    B.bus.stamp_render(rec, obj)
+    bus.bezier[slot], bus.bezier_slots[slot] = rec, rec
+else
+    if not preset and input_mode ~= 1 then
+        if show and not saving and obj.setanchor then
+            obj.setanchor("cg_pts", 2, "small", {-80, 80, -80, -100})
+        end
+        local p = type(cg_pts) == "table" and cg_pts or (_raw_pts or {})
+        x1, y1 = 0.5 + B.safe_num(p[1], -80) / width, 0.5 - B.safe_num(p[2], 80) / height
+        x2, y2 = 0.5 + B.safe_num(p[3], -80) / width, 0.5 - B.safe_num(p[4], -100) / height
+    end
+    rec = preset and B.publish_preset(obj,slot,cg_preset) or B.publish_ease(obj,slot,x1,y1,x2,y2)
 end
-local rec = preset and B.publish_preset(obj,slot,cg_preset) or B.publish_ease(obj,slot,x1,y1,x2,y2)
 if not show then obj.clearbuffer("object", 1, 1); return end
 
-x1, y1, x2, y2 = rec.x1, rec.y1, rec.x2, rec.y2
-local low, high = rec.low or math.min(0, y1, y2), rec.high or math.max(1, y1, y2)
+if not multi and not handle_preset then
+    x1, y1, x2, y2 = rec.x1, rec.y1, rec.x2, rec.y2
+end
+local low, high
+if handle_preset then
+    low, high = math.min(0, rec.low, y1, y2), math.max(1, rec.high, y1, y2)
+else
+    low, high = rec.low or math.min(0, y1, y2), rec.high or math.max(1, y1, y2)
+end
 -- Fit numeric overshoot. Never move the coordinate system under a dragged handle.
 local scale, center = height, 0.5
-if cg_input == 1 or preset then scale, center = height / (high - low), (low + high) * 0.5 end
+if input_mode == 1 or preset then scale, center = height / (high - low), (low + high) * 0.5 end
 local function X(u) return width * (u - 0.5) end
 local function Y(v) return scale * (center - v) end
 local left, right, top, bottom = X(0), X(1), Y(high), Y(low)
 local seconds = B.safe_num(obj.time, 0)
 local t = B.saturate(seconds / math.max(1e-9, B.safe_num(obj.totaltime, 1)))
-local value = preset and B.motion_ease(obj,t,1,rec.preset) or B.cubic_bezier_ease(t, x1, y1, x2, y2)
+local value
+if preset then
+    value = B.motion_ease(obj,t,1,rec.preset)
+elseif multi or handle_preset then
+    local fp = t * rec.n
+    local fi = math.min(math.floor(fp), rec.n - 1)
+    value = rec.lut[fi] + (rec.lut[fi + 1] - rec.lut[fi]) * (fp - fi)
+else
+    value = B.cubic_bezier_ease(t, x1, y1, x2, y2)
+end
 local function rgb(c)
     return {math.floor(c / 65536) % 256 / 255, math.floor(c / 256) % 256 / 255, c % 256 / 255}
 end
@@ -3176,6 +3647,8 @@ local bg, ink = rgb(B.safe_num(cg_bg, 0x101624)), rgb(B.safe_num(cg_line, 0x46E5
 local dark = bg[1] * 0.213 + bg[2] * 0.715 + bg[3] * 0.072 < 0.55
 local text = dark and 0xE2EAF7 or 0x121A2B
 local fg, gold = rgb(text), rgb(dark and 0xFFBF66 or 0xAF5000)
+local knot_col = rgb(dark and 0x38E8FF or 0x0284C7)
+local knot_core = rgb(dark and 0xF8FAFC or 0xFFFFFF)
 local verts = {}
 local function vertex(x, y, c, a)
     return {x, y, 0, c[1]*a, c[2]*a, c[3]*a, a}
@@ -3237,6 +3710,19 @@ local function dot(x, y, radius, c)
         a, b = u, v
     end
 end
+local function diamond(x, y, radius, c)
+    local ri, ro = math.max(0.5, radius - 0.5), radius + 0.5
+    local mid = vertex(x, y, c, 1)
+    local dirs = { {0,-1}, {1,0}, {0,1}, {-1,0}, {0,-1} }
+    local a, b
+    for i = 1, 5 do
+        local dx, dy = dirs[i][1], dirs[i][2]
+        local u = vertex(x + dx * ri, y + dy * ri, c, 1)
+        local v = vertex(x + dx * ro, y + dy * ro, c, 0)
+        if a then tri(mid, a, u); quad(a, b, v, u) end
+        a, b = u, v
+    end
+end
 local labels = cg_values ~= 0
 rect(-205, top-(labels and 42 or 16), 205, bottom+(labels and 58 or 16), bg, 0.98)
 rect(left, Y(1), right, Y(0), fg, 0.045)
@@ -3256,6 +3742,45 @@ if preset then
     for i=0,rec.n do points[i+1] = {X(i/rec.n),Y(rec.lut[i])} end
     if rec.preset == 0 then table.insert(points, #points, {right,Y(0)}) end
     stroke(points,3,ink,1)
+elseif multi then
+    if use_handles then
+        for k = 1, m_knots - 1 do
+            local s = m_segs_bez[k]
+            line(X(s[1]), Y(s[2]), X(s[3]), Y(s[4]), 1.5, gold, 0.85)
+            line(X(s[7]), Y(s[8]), X(s[5]), Y(s[6]), 1.5, gold, 0.85)
+        end
+    end
+    local points = {}
+    for i=0,rec.n do points[i+1] = {X(i/rec.n), Y(rec.lut[i])} end
+    if m_base_pid == 1 then table.insert(points, #points, {right, Y(0)}) end
+    stroke(points, 3, ink, 1)
+    if use_handles then
+        for k = 1, m_knots - 1 do
+            local s = m_segs_bez[k]
+            local h1x, h1y = X(s[3]), Y(s[4])
+            local h2x, h2y = X(s[5]), Y(s[6])
+            diamond(h1x, h1y, 5.2, gold)
+            diamond(h1x, h1y, 2.5, bg)
+            diamond(h2x, h2y, 5.2, gold)
+            diamond(h2x, h2y, 2.5, bg)
+        end
+    end
+    for k = 1, m_knots do
+        local px_k, py_k = X(m_kx[k]), Y(m_ky[k])
+        dot(px_k, py_k, 5.8, knot_col)
+        dot(px_k, py_k, 3.0, knot_core)
+    end
+elseif handle_preset then
+    line(left, Y(0), X(x1), Y(y1), 1.5, gold, 0.85)
+    line(right, Y(1), X(x2), Y(y2), 1.5, gold, 0.85)
+    local points = {}
+    for i=0,rec.n do points[i+1] = {X(i/rec.n), Y(rec.lut[i])} end
+    if m_base_pid == 1 then table.insert(points, #points, {right, Y(0)}) end
+    stroke(points, 3, ink, 1)
+    for _,p in ipairs({{X(x1),Y(y1)}, {X(x2),Y(y2)}}) do
+        diamond(p[1],p[2],5.2,gold)
+        diamond(p[1],p[2],2.5,bg)
+    end
 else
     line(left, Y(0), X(x1), Y(y1), 1.5, gold, 0.85)
     line(right, Y(1), X(x2), Y(y2), 1.5, gold, 0.85)
@@ -3265,8 +3790,10 @@ else
         dot(p[1],p[2],3,bg)
     end
 end
-dot(left,Y(0),3.5,ink)
-dot(right,Y(1),3.5,ink)
+if not multi then
+    dot(left,Y(0),3.5,ink)
+    dot(right,Y(1),3.5,ink)
+end
 if cg_cursor ~= 0 then
     dot(X(t),Y(value),6,bg)
     dot(X(t),Y(value),4,fg)
@@ -3279,7 +3806,20 @@ if labels then
     end
     obj.setfont("Consolas", 15, 0, text)
     label(0, top-22, string.format("#%02d    %.3f s     t %.3f    y %.3f", slot, seconds, t, value))
-    label(0, bottom+38, preset and string.format("Preset %02d",rec.preset) or string.format("P1 (%.3f, %.3f)    P2 (%.3f, %.3f)", x1, y1, x2, y2))
+    local foot_s
+    if preset then
+        foot_s = PRESET_NAMES[rec.preset] or string.format("Preset %02d", rec.preset)
+    elseif multi then
+        local htag = use_handles and (cg_ht == 1 and "Free" or "Auto") or "CR"
+        foot_s = (m_base_pid > 0)
+            and string.format("Multi %d pts [%s] + %s", m_knots, htag, PRESET_NAMES[m_base_pid - 1] or string.format("Preset %02d", m_base_pid - 1))
+            or string.format("Multi %d pts [%s] (%d segs)", m_knots, htag, m_knots - 1)
+    elseif handle_preset then
+        foot_s = string.format("%s  (Mix %d%%)", PRESET_NAMES[m_base_pid - 1] or string.format("Preset %02d", m_base_pid - 1), math.floor(p_mix * 100 + 0.5))
+    else
+        foot_s = string.format("P1 (%.3f, %.3f)    P2 (%.3f, %.3f)", x1, y1, x2, y2)
+    end
+    label(0, bottom+38, foot_s)
     obj.setfont("Consolas", 12, 0, text)
     for i=0,4 do
         label(X(i/4), bottom+14, i*25 .. "%")
@@ -3288,6 +3828,7 @@ if labels then
 end
 
 @パスと曲線
+--hidemenu
 --information:Aul2Box パスと曲線
 --label:Aul2Box\曲線パス
 --require:2003500
@@ -3296,7 +3837,7 @@ end
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -3644,12 +4185,22 @@ end
 if family_mode == 0 then
     return (function(curve_type)
 local _abok, _ablib = pcall(require, "aul2box")
+if not _abok and package and type(package.path) == "string" and obj and obj.getinfo then
+    local ok, dir = pcall(obj.getinfo, "script_path")
+    if ok and type(dir) == "string" and dir ~= "" then
+        local path = package.path
+        package.path = dir .. "/?.lua;" .. dir .. "/../?.lua;" .. path
+        _abok, _ablib = pcall(require, "aul2box")
+        package.path = path
+    end
+end
+_abok = _abok and type(_ablib) == "table"
 local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 local trim_start, trim_end = trim_start, trim_end
-if ease_mode and ease_mode ~= 0 then
-    local B = require("aul2box")
+if ease_mode and ease_mode ~= 0 and _abok then
+    local B = _ablib
     if timing_scope ~= 2 then
         motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
     end
@@ -3673,15 +4224,7 @@ local math_sin   = math.sin
 local math_sqrt  = math.sqrt
 local TWO_PI     = math_pi * 2.0
 
-if not _G._aul2box_paths_added and obj and obj.getinfo then
-    local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
-    if sp ~= "" then
-        local parent = sp:gsub("\\[^\\]+$", "")
-        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
-        _G._aul2box_paths_added = true
-    end
-end
-local ok_sc, B = pcall(require, "aul2box")
+local ok_sc, B = _abok, _ablib
 if not ok_sc or raw_type(B) ~= "table" then B = nil end
 
 local GL5_T = { 0.0469100770306680, 0.2307653449471585, 0.5, 0.7692346550528415, 0.9530899229693319 }
@@ -4231,11 +4774,21 @@ end
 if family_mode == 1 then
     return (function(taper_pow)
 local _abok, _ablib = pcall(require, "aul2box")
+if not _abok and package and type(package.path) == "string" and obj and obj.getinfo then
+    local ok, dir = pcall(obj.getinfo, "script_path")
+    if ok and type(dir) == "string" and dir ~= "" then
+        local path = package.path
+        package.path = dir .. "/?.lua;" .. dir .. "/../?.lua;" .. path
+        _abok, _ablib = pcall(require, "aul2box")
+        package.path = path
+    end
+end
+_abok = _abok and type(_ablib) == "table"
 local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
-if ease_mode and ease_mode ~= 0 then
-    local B = require("aul2box")
+if ease_mode and ease_mode ~= 0 and _abok then
+    local B = _ablib
     motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
 end
 
@@ -4249,15 +4802,7 @@ local math_sin   = math.sin
 local math_sqrt  = math.sqrt
 local TWO_PI     = math_pi * 2.0
 
-if not _G._aul2box_paths_added and obj and obj.getinfo then
-    local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
-    if sp ~= "" then
-        local parent = sp:gsub("\\[^\\]+$", "")
-        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
-        _G._aul2box_paths_added = true
-    end
-end
-local ok_sc, B = pcall(require, "aul2box")
+local ok_sc, B = _abok, _ablib
 if not ok_sc or raw_type(B) ~= "table" then B = nil end
 
 local function safe_clamp(v, lo, hi, def)
@@ -4462,12 +5007,22 @@ if family_mode == 2 then
     return (function(timing_scope,tl_mode,tl_draw,tl_closed,tl_npts,tl_extra,tl_append,tl_more,tl_3d,tl_prog,tl_len,tl_precision,tl_steps,tl_slot,tl_legacy_center,tl_pts,tl_w0,tl_wm,tl_w1,tl_col1,tl_col2,tl_afade,tl_guide_on,tl_guide_col,tl_guide_w,tl_fig,tl_billb,tl_grad_at,tl_grad_w,tl_dir)
 return (function(timing_scope,tl_mode,tl_draw,tl_npts,tl_extra,placement)
 local _abok, _ablib = pcall(require, "aul2box")
+if not _abok and package and type(package.path) == "string" and obj and obj.getinfo then
+    local ok, dir = pcall(obj.getinfo, "script_path")
+    if ok and type(dir) == "string" and dir ~= "" then
+        local path = package.path
+        package.path = dir .. "/?.lua;" .. dir .. "/../?.lua;" .. path
+        _abok, _ablib = pcall(require, "aul2box")
+        package.path = path
+    end
+end
+_abok = _abok and type(_ablib) == "table"
 local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 local tl_prog = tl_prog
-if ease_mode and ease_mode ~= 0 then
-    local B = require("aul2box")
+if ease_mode and ease_mode ~= 0 and _abok then
+    local B = _ablib
     if timing_scope ~= 2 then
         motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
     end

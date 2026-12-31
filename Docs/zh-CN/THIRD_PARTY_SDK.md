@@ -37,6 +37,25 @@ VS Code 用户可将 [Tools/LuaLS/aul2_sdk.meta.lua](../../Tools/LuaLS/aul2_sdk.
 
 ---
 
+### 按需加载的共享引擎
+
+六组基础接口之外，另有 11 个可选模块。请检查具体模块。缺少配套 Lua 文件时，对应字段可能为 `nil`，单看 `available()` 无法判断全部模块能否使用。
+
+- [`aul2_path_cloner.lua`](../../Script/aul2_path_cloner.lua) · `engine.path`, `engine.field93`, `engine.cloner`
+- [`aul2_mask_vector.lua`](../../Script/aul2_mask_vector.lua) · `engine.mask`, `engine.vector`
+- [`aul2_warp_field.lua`](../../Script/aul2_warp_field.lua) · `engine.warp_core`, `engine.fluid_field`, `engine.track`
+- [`aul2_time_delay.lua`](../../Script/aul2_time_delay.lua) · `engine.time_delay`, `engine.mod`, `engine.scene3d`
+
+```lua
+local ok, sdk = pcall(require, "aul2_sdk")
+local path = ok and sdk.engine and sdk.engine.path
+if path and path.get(1) then
+    local point = path.sample(1, 0.5)
+end
+```
+
+[C++ Bus SDK](../../NativeSrc/PublicSDK/aul2box_bus.hpp) · [C++ sample](../../NativeSrc/Samples/ThirdPartyBusSample/README.md) · [LuaLS](../../Tools/LuaLS/aul2_sdk.meta.lua)
+
 ## 3. 实用 15 行 Cookbook 示例
 
 ### 示例 1：批量绘制 500 张旋转卡片（零 GC + 自动合批）

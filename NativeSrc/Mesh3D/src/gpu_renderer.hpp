@@ -2,6 +2,7 @@
 
 #include "scene_types.hpp"
 #include "media_depth.hpp"
+#include "volumetric_light.hpp"
 #include <d3d11_1.h>
 #include <memory>
 #include "editor_orbit.hpp"
@@ -42,6 +43,7 @@ public:
     };
     bool render(ID3D11Texture2D* target_tex, const RenderRequest& req, HostMesh* host = nullptr,
                 const Aul2ParticleScene* particles = nullptr);
+    bool render_light_3d(PIXEL_RGBA* dst, int w, int h, const Light3DParams& params);
 
     // Private media-plane callback payload, valid only for the duration
     // of its synchronous render() call. Never applied to external particles.
@@ -74,6 +76,10 @@ public:
     };
     void add_material(ID3D11Texture2D*,uintptr_t,int,std::shared_ptr<SceneMaterial>);
     void add_lights(ID3D11Texture2D*,uintptr_t,int,const SceneLight*,unsigned,const PublishedSceneLight* meta=nullptr);
+    void publish_external_light(int slot_1based, int32_t scene_id, int32_t timeline_frame,
+                                int32_t layer, const SceneLight& light, const PublishedSceneLight& meta) noexcept;
+    void clear_external_light(int slot_1based) noexcept;
+    void clear_all_external_lights() noexcept;
     bool apply_scene_node(ID3D11Texture2D*,uintptr_t,int,const SceneLight*,unsigned,const PublishedSceneLight*,
                           std::shared_ptr<SceneMaterial>,const SceneOptions*);
     bool query_scene_light(const Aul2RenderStamp& wanted, int layer_1based, PublishedSceneLight& out) const noexcept;
@@ -87,6 +93,7 @@ public:
     uint64_t begin_editor_edges(ID3D11Texture2D* target, EditorSnapshots& snapshots);
     void resolve_editor_edges(ID3D11Texture2D* target, uint64_t serial, float opacity, const EditorSnapshots& snapshots);
     void     clear_cache();
+    void     enforce_vram_budget();
     uint64_t evict_memory(int pressure_level);
     void     shutdown();
 
@@ -98,6 +105,7 @@ public:
     uint64_t vram_used_bytes() const noexcept;
     int      cached_model_count() const noexcept;
     int      msaa_sample_count() const noexcept;
+    uint32_t shadow_map_size() const noexcept;
 
 private:
     Aul2RenderStamp m_depth_stamp{};
@@ -153,6 +161,20 @@ private:
                    aul2box_bus::same_render(now, &stamp);
         }
     } m_camera_lights;
+    static constexpr uint32_t kMaxScriptLightSlots = 8u;
+    struct ScriptLightSlot {
+        bool                valid          = false;
+        int32_t             scene_id       = 0;
+        int32_t             timeline_frame = 0;
+        int32_t             layer          = -1;
+        SceneLight          light{};
+        PublishedSceneLight meta{};
+    };
+    mutable std::mutex m_script_lights_mtx;
+    std::array<ScriptLightSlot, kMaxScriptLightSlots> m_script_lights{};
+    void collect_active_script_lights_locked(int32_t scene_id, int32_t timeline_frame,
+                                             std::vector<SceneLight>& out_lights,
+                                             std::vector<PublishedSceneLight>* out_meta) const;
     SceneBatch m_pending;
     SceneTrace m_trace;
     bool accepts_control(ID3D11Texture2D*,uintptr_t,int) const;
@@ -168,9 +190,17 @@ private:
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view[2];
         uint64_t bytes=0;
     } m_edges;
-    Microsoft::WRL::ComPtr<ID3D11PixelShader> m_ps_edges;
-    Microsoft::WRL::ComPtr<ID3D11Buffer> m_cb_edges;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader>         m_ps_edges;
+    Microsoft::WRL::ComPtr<ID3D11Buffer>              m_cb_edges;
     uint64_t m_edge_serial=0;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader>         m_ps_volumetric_light;
+    Microsoft::WRL::ComPtr<ID3D11Buffer>              m_cb_volumetric_light;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_light_rt;
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView>    m_light_rtv;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_light_staging;
+    uint32_t                                          m_light_rt_w = 0;
+    uint32_t                                          m_light_rt_h = 0;
+    uint64_t                                          m_light_rt_bytes = 0;
     static constexpr uint32_t kIblEnvSize    = 256u;
     static constexpr uint32_t kIblIrradSize  = 32u;
     static constexpr uint32_t kIblSpecSize   = 128u;
@@ -237,10 +267,12 @@ private:
     static std::wstring canonical_key_w(const std::wstring& path);
 
     bool ensure_device_locked(ID3D11Device* dev);
+    uint32_t resolve_supported_msaa_locked(ID3D11Device* dev, uint32_t wanted) const noexcept;
     bool ensure_model_pipeline_locked();
     void release_device_resources_locked();
     void release_rt_resources_locked();
     void release_ibl_resources_locked();
+    void release_shadow_map_locked() noexcept;
     bool ensure_oit_locked(bool pooled);
     bool ensure_lists_locked(bool scene=false);
     bool draw_sorted_locked(ID3D11DeviceContext* ctx, const GpuModel& model,
@@ -251,7 +283,7 @@ private:
     bool ensure_render_targets_locked(uint32_t width, uint32_t height);
     bool ensure_model_targets_locked(bool snapshot);
     bool create_default_textures_locked();
-    bool create_shadow_map_locked();
+    bool ensure_shadow_map_locked();
     bool ensure_ibl_locked(ID3D11DeviceContext* ctx, const RenderRequest& req, const DirectX::XMFLOAT3& sun_dir);
 
     GpuModel*                     get_or_upload_procedural_locked(ID3D11DeviceContext* ctx, ProceduralMeshType type);
@@ -349,6 +381,8 @@ private:
     Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_shadow_tex;
     Microsoft::WRL::ComPtr<ID3D11DepthStencilView>    m_shadow_dsv;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_shadow_srv;
+    uint32_t                                          m_shadow_size  = 0;
+    uint64_t                                          m_shadow_bytes = 0;
 
     // GPU HDRI / Nishita Sky Cubemap IBL Cache
     Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_ibl_env_tex;

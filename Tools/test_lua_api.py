@@ -32,7 +32,7 @@ local function count(t)
     for _ in pairs(t) do n=n+1 end
     return n
 end
-assert(count(B.common)==24 and count(B.api)==48 and #routes==318)
+assert(count(B.common)==24 and count(B.api)==48 and #routes==339)
 assert(B.common.clamp(10,0,2)==2)
 assert(B.motion("preset",1,0.25,0,1,1)==0.25)
 assert(B.api.curve("bezier",0.5,0,0,1,1)==0.5)
@@ -129,7 +129,7 @@ assert(B.blur("gaussian",{radius=0}) and B.blur("motion",{length=0}) and B.warp(
 assert(#calls==6)
 B.noise("texture",{target="tempbuffer",scale=4})
 assert(calls[7][2]=="tempbuffer")
-return "24 common, 48 groups, 318 native routes, bridge reload, image and shader checks passed"
+return "24 common, 48 groups, 339 native routes, bridge reload, image and shader checks passed"
 """
 
 

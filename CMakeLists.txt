@@ -407,6 +407,7 @@ add_subdirectory(NativeSrc/GfxCore)
 add_subdirectory(NativeSrc/Mesh3D)
 add_subdirectory(NativeSrc/ParticleFX)
 add_subdirectory(NativeSrc/PerfOpt)
+add_subdirectory(NativeSrc/QuickFX)
 add_subdirectory(NativeSrc/SmartFX)
 add_subdirectory(NativeSrc/TextVec)
 

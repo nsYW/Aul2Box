@@ -1,0 +1,15 @@
+[Object]
+frame=0,89
+[Object.0]
+effect.name=ネオン面取字@Aul2Box_Text3D
+テキスト=NIGHT
+前面色=f2efff
+ネオン色=7254ff
+[Object.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0

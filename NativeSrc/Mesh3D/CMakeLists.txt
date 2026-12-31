@@ -55,6 +55,7 @@ aul2_compile_hlsl(Mesh3D shaders/layer.hlsl          ps_5_0 script_camera_collec
 aul2_compile_hlsl(Mesh3D shaders/layer.hlsl          vs_5_0 layer_vs g_layer_vs_dxbc layer_vs_dxbc.hpp)
 aul2_compile_hlsl(Mesh3D shaders/layer.hlsl          ps_5_0 layer_ps g_layer_ps_dxbc layer_ps_dxbc.hpp)
 aul2_compile_hlsl(Mesh3D shaders/layer.hlsl          ps_5_0 layer_collect g_layer_collect_dxbc layer_collect_dxbc.hpp)
+aul2_compile_hlsl(Mesh3D shaders/volumetric_light_ps.hlsl ps_5_0 psmain g_volumetric_light_ps_dxbc volumetric_light_ps_dxbc.hpp)
 
 aul2_configure_native_binary(Mesh3D ".aux2" "${CMAKE_SOURCE_DIR}/Plugin/Mesh3D/Mesh3D.aux2")
 
@@ -62,6 +63,7 @@ target_link_libraries(Mesh3D PRIVATE
     kernel32
     user32
     ole32
+    shell32
 )
 
 aul2_add_native_test(test_mesh3d_d3d11 Mesh3D tests/test_mesh3d_d3d11.cpp

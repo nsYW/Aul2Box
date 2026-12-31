@@ -56,6 +56,23 @@ extern CONFIG_HANDLE*     g_config;
 extern CACHE_HANDLE*      g_cache;
 extern HMODULE            g_dll_module;
 
+extern std::atomic<bool>  g_cfg_enabled;
+extern std::atomic<bool>  g_cfg_use_directml;
+extern std::atomic<bool>  g_cfg_fp16_inference;
+extern std::atomic<int>   g_cfg_max_infer_res;
+
+inline uint32_t smartfx_max_infer_long_edge() noexcept {
+    static constexpr uint32_t kResTable[4] = { 512u, 720u, 1080u, 1440u };
+    const int idx = std::clamp(g_cfg_max_infer_res.load(std::memory_order_relaxed), 0, 3);
+    return kResTable[idx];
+}
+
+inline DXGI_FORMAT smartfx_neural_work_format() noexcept {
+    return g_cfg_fp16_inference.load(std::memory_order_relaxed)
+        ? DXGI_FORMAT_R16G16B16A16_FLOAT
+        : DXGI_FORMAT_R32G32B32A32_FLOAT;
+}
+
 inline void log_info(const wchar_t* msg) noexcept {
     if (!msg) return;
     if (g_logger && g_logger->info) {

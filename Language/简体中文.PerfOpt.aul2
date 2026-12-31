@@ -257,3 +257,5 @@ PerfOpt_ProfilerHUD=PerfOpt 实时性能分析 HUD 与基准测试
 [Menu]
 PerfOpt Audit Timeline=时间轴性能检查
 PerfOpt Performance Monitor=实时性能监控面板
+Aul2Box\PerfOpt Audit Timeline=Aul2Box\时间轴性能体检
+Aul2Box: PerfOpt Audit Timeline=Aul2Box: 时间轴性能体检

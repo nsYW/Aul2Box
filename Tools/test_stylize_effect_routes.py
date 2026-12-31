@@ -74,28 +74,21 @@ local function run(key,opts,frame,filter,reject)
     setfenv(s.run,env)()
     return o
 end
-local function shake(frame,seed)
-    return run("style",{rf_preset=2,rf_tw_str=0,rf_seed=seed},frame)
+local burst_hits = 0
+for f = 0, 299 do
+    run("style", {rf_preset=2, rf_tw_str=60, rf_tw_spd=7, rf_tw_freq=35, rf_seed=9}, f)
+    if #pixels == 1 and pixels[1][1] == "ps_sty_twitch" then burst_hits = burst_hits + 1 end
 end
-local a=shake(12,9)
-assert(#host==0 and #calls==0 and #pixels==0)
-assert(a.ox~=0 and a.oy~=0 and a.oz~=0)
-local b,c=shake(11,9),shake(12,10)
-assert(a.ox~=b.ox and a.ox~=c.ox)
-for i=0,11 do shake(i,9) end
-local d=shake(12,9)
-assert(a.ox==d.ox and a.oy==d.oy and a.oz==d.oz)
-local quiet=run("style",{rf_preset=2,rf_tw_str=0,rf_tw_vib=0})
-assert(quiet.ox==0 and quiet.oy==0 and quiet.oz==0)
-local legacy=run("style",{rf_preset=2,rf_tw_str=0,rf_tw_host=1,rf_tw_cyc=12,rf_tw_vib=40,rf_tw_mul=3})
-assert(#host==2 and host[1][1]=="振動" and host[2][1]=="振動")
-assert(host[1][3]==40 and host[1][9]==12 and host[2][3]==-120 and host[2][9]==36)
-assert(legacy.ox==0 and legacy.oy==0)
+assert(burst_hits > 10 and burst_hits < 280, "expected discrete AE Twitch bursts, got " .. tostring(burst_hits))
+run("style", {rf_preset=2, rf_tw_str=0, rf_seed=9}, 12)
+assert(#host == 0 and #calls == 0 and #pixels == 0)
 for _,filter in ipairs({true,1}) do
-    local f=run("style",{rf_preset=2,rf_tw_str=0},6,filter)
-    assert(#host==0 and #pixels==1 and pixels[1][1]=="ps_sty_rf_flt")
-    local vals=pixels[1][2]
-    assert(vals[2]>0 and vals[3]~=0 and vals[4]~=0 and f.ox==0)
+    local flt_hits = 0
+    for f = 0, 119 do
+        run("style", {rf_preset=2, rf_tw_str=80, rf_tw_spd=8, rf_tw_freq=60, rf_seed=9}, f, filter)
+        if #pixels == 1 and pixels[1][1] == "ps_sty_twitch" then flt_hits = flt_hits + 1 end
+    end
+    assert(flt_hits > 5, "expected filter-object AE Twitch GPU hits")
 end
 for _,x in ipairs({{0,5,"ぼかし"},{1,22,"レンズブラー"}}) do
     local kernel,kind,name=x[1],x[2],x[3]

@@ -2,6 +2,8 @@
 #include "../../PublicSDK/aul2_dispatch.hpp"
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
+#include "grade_state.hpp"
+#include "grade_window.hpp"
 
 namespace scio {
 
@@ -35,6 +37,10 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
 
     ColorGpuCommand cmd{};
     if (!g_cmd_queue->consume(tok, cmd)) return true;
+    if (!is_colorio_enabled()) {
+        // Leave receipt.status as aul2_dispatch::unavailable and passthrough original input cleanly.
+        return true;
+    }
 
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;
@@ -152,12 +158,14 @@ void* g_aces_items[] = {
 
 bool proc_video_aces_grade(FILTER_PROC_VIDEO* video) {
     SCIO_FILTER_TRY
+    if (!is_colorio_enabled()) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;
 
     ColorGpuCommand cmd{};
     cmd.op                 = ColorOp::AcesLogGrade;
+    cmd.aces.working_space = get_default_working_space();
     cmd.aces.idt_mode      = clamp_i(g_aces_idt.value, 0, 9);
     cmd.aces.odt_mode      = clamp_i(g_aces_odt.value, 0, static_cast<int>(kMaxOdtMode));
     cmd.aces.legacy_peak   = g_aces_legacy.value;
@@ -234,6 +242,7 @@ void* g_scopes_items[] = {
 
 bool proc_video_gpu_scopes(FILTER_PROC_VIDEO* video) {
     SCIO_FILTER_TRY
+    if (!is_colorio_enabled()) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;
@@ -252,6 +261,151 @@ bool proc_video_gpu_scopes(FILTER_PROC_VIDEO* video) {
     set_project_prefs(prefs);
 
     g_gpu_engine->execute_command(tex, video->object ? video->object->frame : 0, cmd);
+    return true;
+    SCIO_FILTER_CATCH(true)
+}
+
+FILTER_ITEM_SELECT::ITEM g_cw_mode_opts[] = {
+    { L"Per-Object Grade", 0 },
+    { L"Shared Slot 1",    1 },
+    { L"Shared Slot 2",    2 },
+    { L"Shared Slot 3",    3 },
+    { L"Shared Slot 4",    4 },
+    { L"Shared Slot 5",    5 },
+    { L"Shared Slot 6",    6 },
+    { L"Shared Slot 7",    7 },
+    { L"Shared Slot 8",    8 },
+    { nullptr,             0 }
+};
+
+FILTER_ITEM_SELECT                  g_cw_mode = { L"Mode",    0,     g_cw_mode_opts };
+FILTER_ITEM_TRACK                   g_cw_mix  = { L"Mix (%)", 100.0, 0.0, 100.0, 0.1 };
+FILTER_ITEM_DATA<PackedObjectGrade> g_cw_data = { L"ColorIOGradeData" };
+
+void on_cw_open_panel_btn(EDIT_SECTION* edit, OBJECT_HANDLE object, LPCWSTR effect, LPCWSTR ) {
+    try {
+        if (!g_grade_store || !g_grade_window) return;
+
+        const int mode = clamp_i(g_cw_mode.value, 0, 8);
+        if (mode >= 1 && mode <= 8) {
+            const int target_slot = mode - 1;
+            if (g_grade_window->is_panel_visible() &&
+                !g_grade_store->is_object_bound() &&
+                g_grade_window->active_slot() == target_slot) {
+                g_grade_window->hide_panel();
+                return;
+            }
+            g_grade_window->set_active_slot(target_slot);
+            g_grade_window->present_and_focus();
+            return;
+        }
+
+        PackedObjectGrade packed{};
+        if (g_cw_data.value && g_cw_data.size >= static_cast<int>(sizeof(PackedObjectGrade))) {
+            packed = *g_cw_data.value;
+        }
+        bool need_init_write = false;
+        if (packed.magic != kPackedGradeMagic || packed.version != kPackedGradeVersion) {
+            packed = PackedObjectGrade{};
+            packed.instance_uid = generate_grade_instance_uid();
+            packed.revision     = 1ULL;
+            need_init_write     = true;
+        } else if (packed.instance_uid == 0ULL) {
+            packed.instance_uid = generate_grade_instance_uid();
+            need_init_write     = true;
+        }
+        if (need_init_write && g_cw_data.value && g_cw_data.size >= static_cast<int>(sizeof(PackedObjectGrade))) {
+            *g_cw_data.value = packed;
+        }
+
+        BoundObjectTarget tgt{};
+        tgt.active       = true;
+        tgt.instance_uid = packed.instance_uid;
+        tgt.effect_name  = (effect && effect[0] != L'\0') ? std::wstring(effect) : std::wstring(L"ColorIO Curves & Wheels");
+
+        if (edit && object) {
+            if (edit->get_object_id) {
+                tgt.object_id = edit->get_object_id(object);
+            }
+            if (edit->get_object_layer_frame) {
+                const OBJECT_LAYER_FRAME lf = edit->get_object_layer_frame(object);
+                tgt.hint_layer = lf.layer;
+                tgt.hint_frame = lf.start;
+            }
+            if (edit->get_object_name) {
+                LPCWSTR oname = edit->get_object_name(object);
+                if (oname && oname[0] != L'\0') {
+                    tgt.display_label = oname;
+                }
+            }
+            if (edit->find_effect) {
+                EFFECT_HANDLE eff = edit->find_effect(object, tgt.effect_name.c_str());
+                if (eff) {
+                    if (edit->get_effect_id) {
+                        tgt.effect_id = edit->get_effect_id(eff);
+                    }
+                    if (need_init_write && edit->set_effect_data_value) {
+                        edit->set_effect_data_value(eff, L"ColorIOGradeData", &packed, static_cast<int>(sizeof(packed)));
+                    }
+                }
+            }
+        }
+        tgt.runtime_key = make_object_grade_key(tgt.effect_id, tgt.instance_uid);
+
+        if (g_grade_window->is_panel_visible() &&
+            g_grade_store->is_object_bound() &&
+            g_grade_store->bound_object().runtime_key == tgt.runtime_key) {
+            g_grade_window->hide_panel();
+            return;
+        }
+
+        g_grade_store->bind_object(tgt, packed);
+        g_grade_window->present_and_focus();
+    } catch (...) {
+    }
+}
+
+FILTER_ITEM_BUTTON g_cw_open_btn = { L"Open Grading Panel", &on_cw_open_panel_btn };
+
+void* g_cw_items[] = {
+    &g_cw_open_btn,
+    &g_cw_mode,
+    &g_cw_mix,
+    &g_cw_data,
+    nullptr
+};
+
+bool proc_video_curves_wheels(FILTER_PROC_VIDEO* video) {
+    SCIO_FILTER_TRY
+    if (!is_colorio_enabled()) return true;
+    if (!video || !video->get_image_texture2d || !g_gpu_engine || !g_grade_store) return true;
+
+    const float mix = clamp_f(safe_finite_f(g_cw_mix.value, 100.0f) * 0.01f, 0.0f, 1.0f);
+    if (mix <= 1e-4f) return true;
+
+    BakedGradeSlot baked{};
+    const int mode = clamp_i(g_cw_mode.value, 0, 8);
+    if (mode == 0) {
+        if (!g_cw_data.value || g_cw_data.size < static_cast<int>(sizeof(PackedObjectGrade))) {
+            return true;
+        }
+        const int64_t eff_id = video->object ? video->object->effect_id : 0;
+        bool ui_repaint = false;
+        baked = g_grade_store->sync_filter_object_grade(eff_id, *g_cw_data.value, ui_repaint);
+        if (ui_repaint && g_grade_window) {
+            g_grade_window->request_repaint();
+        }
+    } else {
+        baked = g_grade_store->get_baked(mode - 1);
+    }
+
+    if (!baked.active) return true;
+
+    ID3D11Texture2D* tex = video->get_image_texture2d();
+    if (!tex) return true;
+
+    const int frame = video->object ? video->object->frame : 0;
+    g_gpu_engine->execute_curves_wheels(tex, frame, baked, mix);
     return true;
     SCIO_FILTER_CATCH(true)
 }
@@ -285,6 +439,16 @@ FILTER_PLUGIN_TABLE g_filter_gpu_scopes = {
     L"ColorIO Real-Time GPU Atomic Waveform / RGB Parade / Vectorscope / CIE 1931 xy Scopes v1.0.0",
     g_scopes_items,
     &proc_video_gpu_scopes,
+    nullptr, nullptr, nullptr
+};
+
+FILTER_PLUGIN_TABLE g_filter_curves_wheels = {
+    FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
+    L"ColorIO Curves & Wheels",
+    L"Aul2Box\\色調補正",
+    L"ColorIO Native Interactive Tone Curves & 3-Way Color Wheels Grading v1.0.0",
+    g_cw_items,
+    &proc_video_curves_wheels,
     nullptr, nullptr, nullptr
 };
 

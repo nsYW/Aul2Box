@@ -24,7 +24,7 @@ def native_functions():
             for method in re.findall(r'\{\s*L"(\w+)"\s*,', body):
                 assert (key, method) not in exports, (key, method)
                 exports[key, method] = cls
-    assert len(exports) == 318, f"Review native API changes ({len(exports)} registrations)"
+    assert len(exports) == 339, f"Review native API changes ({len(exports)} registrations)"
     return exports
 
 
@@ -64,8 +64,11 @@ def metadata():
     common, shortcuts, groups, exports = catalog()
     base = META.read_text(encoding="utf-8").split(MARKER)[0].removesuffix("return B\n").rstrip()
     source = LIBRARY.read_text(encoding="utf-8")
+    all_lua = source + "\n" + "\n".join(
+        p.read_text(encoding="utf-8") for p in sorted((ROOT / "Script/aul2_lib").glob("*.lua"))
+    )
     decl = {k: v for k, v in re.findall(r"^function (\w+\.\w+)\(([^)]*)\)", base, re.M)}
-    params = {k: v for k, v in re.findall(r"^\s*function B\.(\w+)\(([^)]*)\)", source, re.M)}
+    params = {k: v for k, v in re.findall(r"^\s*function B\.(\w+)\(([^)]*)\)", all_lua, re.M)}
     annotations = {}
     for doc, full in re.findall(r"((?:^---[^\n]*\n)+)^function (\w+\.\w+)\(", base, re.M):
         annotations[full] = {arg: f"{arg}{opt}: {kind}" for arg, opt, kind in
@@ -84,6 +87,16 @@ def metadata():
         "vm_nurbs_arclen": "xyzw, degree, segments",
         "prepare_builtin": "kind, a, b, ...",
         "prepare_shader": "name, target, sources, constants, sampler, x, y, z",
+        "open_grade_window": "slot", "close_grade_window": "", "toggle_grade_window": "slot",
+        "is_grade_window_visible": "", "get_grade_slot": "slot", "get_grade_version": "slot",
+        "get_grade_lut_rgba": "slot", "set_grade_wheels": "slot, params",
+        "reset_grade_slot": "slot", "export_grade_cube": "slot, path",
+        "history_has": "key, frame", "prepare_history_fetch": "key, frame",
+        "prepare_history_push": "key, frame", "prepare_param_cache_fetch": "key, hash",
+        "prepare_param_cache_store": "key, hash",
+        "get_depth_camera": "scene_id", "get_scene_light": "slot, scene_id, frame",
+        "publish_scene_light": "opts", "render_light_3d": "opts",
+        "render_stroke_units": "opts", "split_text_strokes": "opts",
     }
     out = [base, "", MARKER]
     for (_, method), cls in sorted(exports.items()):

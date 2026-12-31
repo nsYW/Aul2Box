@@ -28,6 +28,8 @@
 #include "filter2.h"
 #include "plugin2.h"
 #include "../../PublicSDK/aul2box_bus.hpp"
+#include "../../PublicSDK/aul2box_control.hpp"
+#include "../../PublicSDK/aul2_dispatch.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -536,8 +538,20 @@ int wmain(int argc, wchar_t** argv) {
         };
 
         int tok0 = enqueue_262k(true);
+        auto ctrl = reinterpret_cast<aul2box_ctrl::PluginControlFn>(GetProcAddress(hmod, "Aul2Box_PluginControl"));
+        auto status = find_mod_fn(L"dispatch_status");
+        g_call = MockModCall{};
+        fn_clr(&mp);
+        g_host_state.clear_cache_fn(nullptr);
+        CHECK(ctrl && ctrl(aul2box_ctrl::kCtrlEvictCache, 0, nullptr, 0), "ParticleFX control cache eviction succeeded");
         CHECK(tok0 > 0 && dispatch_token(tok0, hd_tex.Get(), kHdW, kHdH, 0, 0.0),
               "262K GPU Particles frame 0 init + instanced HDR render");
+
+        // Missing tokens also return true from the host callback. Check the GPU receipt.
+        g_call = MockModCall{};
+        g_call.num_args = {static_cast<double>(tok0)};
+        if (status) status(&mp);
+        CHECK(status && g_call.res_int == aul2_dispatch::submitted, "ParticleFX preserved a pending command across cache clears");
 
         // Advance frames 1..10 & benchmark steady-state Hardware GPU time per frame (1920x1080 FP16)
         double gpu_ms_sum = 0.0;
@@ -1361,6 +1375,142 @@ int wmain(int argc, wchar_t** argv) {
         std::printf("  [INFO] After  clear_cache: vram_used_kb=%d KB, active_particle_sims=%d\n", vram_after, sims_after);
         CHECK(vram_after == 0 && sims_after == 0, "clear_cache deterministically freed 100% of VRAM pool & particle sims");
 
+        // Abandoned Lua requests must stay bounded without relying on cache clears.
+        const int capacity = g_call.res_table_int["queue_capacity"];
+        CHECK(capacity == 512, "ParticleFX queue has a fixed slot budget");
+
+        // P0 Full-Queue Expired Token Receipt Hardening:
+        // Overflow >512 entries so the earliest token is evicted, then verify
+        // dispatching the expired token records `unavailable` (never `submitted`)
+        // AND never consumes the newer command occupying the same ring slot!
+        {
+            auto fn_status = find_mod_fn(L"dispatch_status");
+            g_call = MockModCall{};
+            g_call.num_args = {
+                777.0, 2048.0, 2.0, 1.0, 1.2, 0.8, 0.9,
+                0.0, 0.2, 0.3, 0.0, 0.0, 0.04, 2.0,
+                static_cast<double>(0x38CCFF), static_cast<double>(0xFF3A88),
+                0.0, 10.0, 0.0, 5.5,
+                1.2, 0.5, 6.0, 321.0, 0.0, -2.0, 0.65, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0
+            };
+            fn_pt(&mp);
+            const int tok_expired = g_call.res_int;
+            int tok_same_slot = 0;
+            for (int i = 0; i < capacity; ++i) {
+                g_call = MockModCall{};
+                g_call.num_args = {
+                    778.0, 2048.0, 2.0, 1.0, 1.2, 0.8, 0.9,
+                    0.0, 0.2, 0.3, 0.0, 0.0, 0.04, 2.0,
+                    static_cast<double>(0x38CCFF), static_cast<double>(0xFF3A88),
+                    0.0, 10.0, 0.0, 5.5,
+                    1.2, 0.5, 6.0, 654.0, 0.0, -2.0, 0.65, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0
+                };
+                fn_pt(&mp);
+                if ((g_call.res_int & (capacity - 1)) == (tok_expired & (capacity - 1))) {
+                    tok_same_slot = g_call.res_int;
+                }
+            }
+            CHECK(tok_expired > 0 && tok_same_slot > 0 && tok_same_slot != tok_expired,
+                  "Queue overflow evicted earliest token and issued new generation in same slot");
+
+            dispatch_token(tok_expired, sm_tex.Get(), kSmW, kSmH, 0, 0.0);
+            g_call = MockModCall{};
+            g_call.num_args = { static_cast<double>(tok_expired) };
+            if (fn_status) fn_status(&mp);
+            CHECK(fn_status && g_call.res_int == aul2_dispatch::unavailable,
+                  "Expired token dispatch records unavailable receipt (never false submitted)");
+
+            dispatch_token(tok_same_slot, sm_tex.Get(), kSmW, kSmH, 0, 0.0);
+            g_call = MockModCall{};
+            g_call.num_args = { static_cast<double>(tok_same_slot) };
+            if (fn_status) fn_status(&mp);
+            CHECK(fn_status && g_call.res_int == aul2_dispatch::submitted,
+                  "Newer token in same ring slot survived expired-token dispatch and executed cleanly");
+        }
+
+        // Hermetic Control Center live settings test (enabled, max_particles_k, substeps, gpu_sort)
+        {
+            wchar_t tmp_root[MAX_PATH] = {};
+            GetTempPathW(MAX_PATH, tmp_root);
+            std::wstring cfg_dir = std::wstring(tmp_root) + L"aul2box_test_ptfx_" + std::to_wstring(GetCurrentProcessId());
+            CreateDirectoryW(cfg_dir.c_str(), nullptr);
+
+            CONFIG_HANDLE iso_cfg{};
+            iso_cfg.app_data_path = cfg_dir.c_str();
+            aul2box_ctrl::set_app_data_path(cfg_dir.c_str());
+            fn_cfg(&iso_cfg);
+
+            auto ctrl = reinterpret_cast<aul2box_ctrl::PluginControlFn>(GetProcAddress(hmod, "Aul2Box_PluginControl"));
+            auto fn_status = find_mod_fn(L"dispatch_status");
+            wchar_t status_buf[160] = {};
+
+            // Test enabled=0 bypass + unavailable receipt
+            CHECK(ctrl && ctrl(aul2box_ctrl::kCtrlSetEnabled, 0, nullptr, 0), "ParticleFX kCtrlSetEnabled(0) succeeded");
+            ctrl(aul2box_ctrl::kCtrlGetStatus, 0, status_buf, 160);
+            CHECK(std::wcsstr(status_buf, L"Disabled") != nullptr, "ParticleFX kCtrlGetStatus reports Disabled");
+
+            g_call = MockModCall{};
+            g_call.num_args = {
+                779.0, 2048.0, 2.0, 1.0, 1.2, 0.8, 0.9,
+                0.0, 0.2, 0.3, 0.0, 0.0, 0.04, 2.0,
+                static_cast<double>(0x38CCFF), static_cast<double>(0xFF3A88),
+                0.0, 10.0, 0.0, 5.5,
+                1.2, 0.5, 6.0, 779.0, 0.0, -2.0, 0.65, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0
+            };
+            fn_pt(&mp);
+            const int tok_dis = g_call.res_int;
+            dispatch_token(tok_dis, sm_tex.Get(), kSmW, kSmH, 0, 0.0);
+            g_call = MockModCall{};
+            g_call.num_args = { static_cast<double>(tok_dis) };
+            if (fn_status) fn_status(&mp);
+            CHECK(fn_status && g_call.res_int == aul2_dispatch::unavailable,
+                  "ParticleFX disabled bypass marks dispatch receipt unavailable");
+
+            // Test enabled=1, max_particles_k=16, substeps=2, gpu_sort=0
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginParticleFX, 0, 1);
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginParticleFX, 1, 16);
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginParticleFX, 2, 2);
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginParticleFX, 3, 0);
+            CHECK(ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0), "ParticleFX kCtrlReloadSettings succeeded");
+            ctrl(aul2box_ctrl::kCtrlGetStatus, 0, status_buf, 160);
+            CHECK(std::wcsstr(status_buf, L"Max 16k") != nullptr &&
+                  std::wcsstr(status_buf, L"Substeps 2") != nullptr &&
+                  std::wcsstr(status_buf, L"Sort Off") != nullptr,
+                  "ParticleFX kCtrlGetStatus reports live Max 16k | Substeps 2 | Sort Off");
+
+            for (int fr = 0; fr <= 2; ++fr) {
+                g_call = MockModCall{};
+                g_call.num_args = {
+                    780.0, 65536.0, 2.0, 1.0, 1.2, 0.8, 0.9,
+                    0.0, 0.2, 0.3, 1.0, 1.0, 0.04, 2.0,
+                    static_cast<double>(0x38CCFF), static_cast<double>(0xFF3A88),
+                    0.0, 10.0, 0.0, 5.5,
+                    1.2, 0.5, 6.0, 780.0, 0.0, -2.0, 0.65, 0.0, 0.0, 0.0, fr == 0 ? 1.0 : 0.0, 0.0, 1.0
+                };
+                fn_pt(&mp);
+                dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, fr, static_cast<double>(fr) / 60.0);
+            }
+            auto st_live = analyze_hdr(readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH), 0.05f);
+            CHECK(st_live.non_finite == 0 && st_live.lit_px > 100,
+                  "ParticleFX live settings (16k cap + 2 substeps + gpu_sort=0) rendered cleanly with 0 NaN/Inf");
+
+            // Restore defaults and clean temp config
+            aul2box_ctrl::reset_plugin_defaults(aul2box_ctrl::kPluginParticleFX);
+            ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+            g_host_state.clear_cache_fn(nullptr);
+            DeleteFileW((cfg_dir + L"\\Aul2Box\\settings.ini").c_str());
+            RemoveDirectoryW((cfg_dir + L"\\Aul2Box").c_str());
+            RemoveDirectoryW(cfg_dir.c_str());
+        }
+
+        for (int i = 0; i < 1025; ++i) {
+            g_call = MockModCall{};
+            fn_pt(&mp);
+        }
+        g_call = MockModCall{};
+        fn_caps(&mp);
+        const int pending = g_call.res_table_int["queue_pending"];
+        CHECK(pending > 0 && pending <= capacity, "ParticleFX bounded after two full queue rotations");
         fn_uninit();
         FreeLibrary(hmod);
         hmod = nullptr;

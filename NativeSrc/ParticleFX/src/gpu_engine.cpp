@@ -542,6 +542,7 @@ void VolGpuEngine::release_device_resources_locked() {
     m_rs_cull_none.Reset();
     m_samp_linear_clamp.Reset();
     m_samp_panorama.Reset();
+    m_cb_life_lut.Reset();
     m_cb_dynamic.Reset();
 
     m_device.Reset();
@@ -1385,6 +1386,8 @@ uint64_t contact_config(const ParticleField& f) {
     add(f.jitter_speed); add(f.jitter_gravity); add(f.jitter_wind);
     add(f.wind); add(f.gravity); add(f.drag); add(f.vortex);
     add(f.turbulence); add(f.frequency); add(f.attraction);
+    add(f.child_motion); add(f.extra_motion);
+    if (f.child_motion) { add(f.child_amplitude); add(f.child_frequency); }
     add(f.radius_px); add(f.restitution); add(f.friction);
     add(f.fade_in); add(f.fade_out); add(f.jitter_alpha);
     add(f.opacity>0.f ? 1u : 0u); // Only zero opacity removes a contact.
@@ -1908,15 +1911,18 @@ bool VolGpuEngine::run_particles_locked(
     ID3D11Device* dev,
     ID3D11DeviceContext* ctx,
     D3D11StateGuard& guard,
+    FILTER_PROC_VIDEO* video,
     ID3D11Texture2D* obj_tex,
-    const D3D11_TEXTURE2D_DESC& obj_desc,
+    D3D11_TEXTURE2D_DESC& obj_desc,
     int frame,
     double ,
     const ParticleParams& p,
     int& out_draws, const Aul2ParticleStage* stage, bool* drawn) {
 
-    const uint32_t count = std::clamp(p.particle_count, p.field.count ? 1u : kMinParticles, kMaxParticles);
+    const uint32_t max_allowed = active_max_particles();
+    const uint32_t count = std::clamp(p.particle_count, p.field.count ? 1u : kMinParticles, max_allowed);
     const int target_frame = (std::max)(frame, 0);
+    const int sim_substeps = active_particle_substeps();
 
     int64_t stream_id = p.sim_id;
     const auto& owner = aul2box_bus::current_render;
@@ -1939,12 +1945,30 @@ bool VolGpuEngine::run_particles_locked(
         ScopedSimPin& operator=(const ScopedSimPin&) = delete;
     } sim_pin(sim);
 
+    ParticleField field = p.field;
+    const bool use_field = field.count != 0;
+    UINT out_w = obj_desc.Width;
+    UINT out_h = obj_desc.Height;
+    bool resize_out = false;
+    if (use_field && !stage && p.width >= 64 && p.height >= 64 &&
+        video && video->set_image_data && video->get_image_texture2d &&
+        (!video->object || !video->object->is_filter_object())) {
+        const UINT req_w = static_cast<UINT>(std::clamp(p.width, 64, static_cast<int>(kMaxTextureDim)));
+        const UINT req_h = static_cast<UINT>(std::clamp(p.height, 64, static_cast<int>(kMaxTextureDim)));
+        if ((req_w != obj_desc.Width || req_h != obj_desc.Height) &&
+            uint64_t(req_w) * req_h <= kMaxTexturePixels) {
+            out_w = req_w;
+            out_h = req_h;
+            resize_out = true;
+        }
+    }
+
     const float fixed_dt = clamp_f(p.dt, 0.001f, 0.05f);
     const float target_sim_time = static_cast<float>(target_frame) * fixed_dt;
-    const float aspect = static_cast<float>(obj_desc.Width) / static_cast<float>((std::max)(obj_desc.Height, 1u));
+    const float aspect = static_cast<float>(out_w) / static_cast<float>((std::max)(out_h, 1u));
 
     CameraBasis cam = build_orbit_camera(
-        obj_desc.Width, obj_desc.Height,
+        out_w, out_h,
         p.cam_yaw_deg, p.cam_pitch_deg, p.cam_orbit_speed,
         p.cam_dist, p.cam_fov_deg, target_sim_time);
 
@@ -1954,12 +1978,21 @@ bool VolGpuEngine::run_particles_locked(
     uint32_t src_h = 0;
     uint32_t collect_gw = 1u;
     uint32_t collect_gh = 1u;
-    ParticleField field = p.field;
-    const bool use_field = field.count != 0;
+    if (use_field) {
+        field.count = count;
+        field.src_width = static_cast<float>(obj_desc.Width);
+        field.src_height = static_cast<float>(obj_desc.Height);
+        field.use_life_lut = p.life_lut ? 1u : 0u;
+        if (field.collision_steps > 0u && sim_substeps > 1) {
+            const uint32_t scaled_steps = (std::min)(field.collision_steps * static_cast<uint32_t>(sim_substeps), 16u);
+            field.step_sec = field.step_sec * static_cast<float>(field.collision_steps) / static_cast<float>(scaled_steps);
+            field.collision_steps = scaled_steps;
+        }
+    }
     // Stable sorting a flat emitter would only reproduce its original id order.
     const bool spatial = field.depth > 0 || (field.source == 3 && field.radius > 0) ||
                          (field.source == 0 && field.luma_z != 0) || field.collision_steps != 0;
-    const bool need_sort = p.blend_mode == 1 && (!use_field || (field.points && spatial));
+    const bool need_sort = active_gpu_sort() && p.blend_mode == 1 && (!use_field || (field.points && spatial));
     // The non-field simulation also writes keys in its initialization and step passes.
     if ((!use_field || need_sort || field.collision_steps) && !sim->sort_buf[0]) {
         const uint64_t bytes = uint64_t(count) * kSortEntryBytes;
@@ -1972,11 +2005,11 @@ bool VolGpuEngine::run_particles_locked(
     const bool need_layer_rgb = !use_field && p.emitter_shape == 4;
     const bool panorama = use_field && field.reflection == 2 && (field.reflectivity > 0 || field.basis[0][3] > 0) &&
                           (field.points || field.face_opacity > 0);
-    const bool field_source = use_field && (field.source == 0 || field.sprite == 3 || panorama);
+    const bool field_source = use_field && (field.source == 0 || field.sprite == 3 || panorama || resize_out);
     // Sampling completes before we bind the object as a render target.
-    // Sprites and environment maps still need the original image while drawing.
+    // Sprites, environment maps, and resized canvases keep a GPU copy of the original image.
     ComPtr<ID3D11ShaderResourceView> frame_view;
-    if ((field_source && !panorama && (stage || field.sprite != 3)) ||
+    if ((!resize_out && field_source && !panorama && (stage || field.sprite != 3)) ||
         (!use_field && (need_layer_rgb || p.use_obstacle))) {
         const aul2box::HostTextureViews io(dev, obj_tex, obj_desc, obj_desc.Format, aul2box::TexturePass::ReadOnly);
         frame_view = io.input;
@@ -2014,7 +2047,7 @@ bool VolGpuEngine::run_particles_locked(
     if (use_field) {
         field.depth_source=ext_depth.source_type;
         field.basis[0][0]=field.basis[1][1]=field.basis[2][2]=1;
-        field.focal_px=(std::max)(static_cast<float>(obj_desc.Width),static_cast<float>(obj_desc.Height));
+        field.focal_px=(std::max)(static_cast<float>(out_w),static_cast<float>(out_h));
         field.reflection_focal_px=field.focal_px;
         if (panorama) field.env_source=2;
         if (field.reflection==1 || panorama || field.depth_mode!=0) {
@@ -2028,7 +2061,7 @@ bool VolGpuEngine::run_particles_locked(
             if (probe) {
                 if (field.reflection==1 || panorama) {
                     if (light.focal_px>0) {
-                        const float scale=light.viewport_height ? static_cast<float>(obj_desc.Height)/light.viewport_height : 1.f;
+                        const float scale=light.viewport_height ? static_cast<float>(out_h)/light.viewport_height : 1.f;
                         field.reflection_focal_px=light.focal_px*scale;
                     }
                     for (int row=0;row<3;++row)
@@ -2045,7 +2078,7 @@ bool VolGpuEngine::run_particles_locked(
                 if (field.depth_mode!=0) {
                     if (field.plane_depth<=0 && light.origin_depth>.001f) field.plane_depth=light.origin_depth;
                     if (!stage && light.focal_px>0) field.focal_px=light.viewport_height>0
-                        ? light.focal_px*obj_desc.Height/light.viewport_height : light.focal_px;
+                        ? light.focal_px*out_h/light.viewport_height : light.focal_px;
                 }
             }
         }
@@ -2103,7 +2136,7 @@ bool VolGpuEngine::run_particles_locked(
         return cb;
     };
 
-    const uint64_t cfg_hash = use_field ? 0 : hash_particle_init_config(p);
+    const uint64_t cfg_hash = use_field ? 0 : ((hash_particle_init_config(p) ^ static_cast<uint64_t>(sim_substeps)) * 1099511628211ULL);
     bool need_init = p.reset || (sim->last_frame < 0) || (sim->config_hash != cfg_hash);
     if (use_field) {
         // Field contacts have their own simulation clock, independent of the legacy solver.
@@ -2192,10 +2225,26 @@ bool VolGpuEngine::run_particles_locked(
 
     if (use_field) {
         guard.unbind_hazards();
-        field.width = static_cast<float>(obj_desc.Width);
-        field.height = static_cast<float>(obj_desc.Height);
+        field.width = static_cast<float>(out_w);
+        field.height = static_cast<float>(out_h);
         if (!field.grid_y) field.grid_y = std::clamp(static_cast<uint32_t>(field.grid_x / aspect + 0.5f), 2u, 128u);
         field.sorted = need_sort;
+        if (p.life_lut) {
+            if (!m_cb_life_lut) {
+                D3D11_BUFFER_DESC lbd{};
+                lbd.ByteWidth      = sizeof(FieldLifeLut);
+                lbd.Usage          = D3D11_USAGE_DYNAMIC;
+                lbd.BindFlags      = D3D11_BIND_CONSTANT_BUFFER;
+                lbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+                if (FAILED(dev->CreateBuffer(&lbd, nullptr, m_cb_life_lut.GetAddressOf()))) return false;
+            }
+            D3D11_MAPPED_SUBRESOURCE mapped{};
+            if (FAILED(ctx->Map(m_cb_life_lut.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return false;
+            std::memcpy(mapped.pData, p.life_lut.get(), sizeof(FieldLifeLut));
+            ctx->Unmap(m_cb_life_lut.Get(), 0);
+            ID3D11Buffer* lut_cb = m_cb_life_lut.Get();
+            ctx->CSSetConstantBuffers(2, 1, &lut_cb);
+        }
         if (!prepare_field_buffers(dev,field)) return false;
         if (field.graph && !m_cells_uav) {
             D3D11_BUFFER_DESC desc{};
@@ -2224,15 +2273,25 @@ bool VolGpuEngine::run_particles_locked(
         ID3D11UnorderedAccessView* uavs[2] = { sim->pt_uav.Get(), sim->sort_uav[0].Get() };
         ctx->CSSetUnorderedAccessViews(0, 2, uavs, nullptr);
 
+        const float dt_sub = fixed_dt / static_cast<float>(sim_substeps);
         for (int64_t step = start_f; step <= target_frame; ++step) {
             const int f = static_cast<int>(step);
-            CBParticleStep step_cb = fill_step_cb(f, fixed_dt);
-            if (!update_cb_locked(ctx, &step_cb, sizeof(step_cb))) {
-                guard.unbind_compute_io();
-                return false;
+            CBParticleStep step_cb{};
+            for (int sub = 0; sub < sim_substeps; ++sub) {
+                step_cb = fill_step_cb(f, dt_sub);
+                if (sim_substeps > 1) {
+                    step_cb.sim_time = (static_cast<float>((std::max)(f - 1, 0)) +
+                        static_cast<float>(sub + 1) / static_cast<float>(sim_substeps)) * fixed_dt;
+                    step_cb.step_index = static_cast<uint32_t>((std::max)(f, 0)) * static_cast<uint32_t>(sim_substeps) +
+                        static_cast<uint32_t>(sub);
+                }
+                if (!update_cb_locked(ctx, &step_cb, sizeof(step_cb))) {
+                    guard.unbind_compute_io();
+                    return false;
+                }
+                ctx->Dispatch(groups_pt, 1u, 1u);
+                ++out_draws;
             }
-            ctx->Dispatch(groups_pt, 1u, 1u);
-            ++out_draws;
             sim->last_frame = f;
 
             if (f > 0 && (f % ParticleSimState::kSnapInterval) == 0 && count <= ParticleSimState::kMaxSnapCount) {
@@ -2350,21 +2409,34 @@ bool VolGpuEngine::run_particles_locked(
     ID3D11RenderTargetView* target_rtv = nullptr;
     // Do not clear the only copy of a media object's image before all
     // particle passes succeed. A pooled target is committed after drawing.
-    if (!stage && !(use_field && p.clear_bg) && (obj_desc.BindFlags & D3D11_BIND_RENDER_TARGET) != 0 && obj_desc.SampleDesc.Count == 1) {
+    if (!resize_out && !stage && !(use_field && p.clear_bg) && (obj_desc.BindFlags & D3D11_BIND_RENDER_TARGET) != 0 && obj_desc.SampleDesc.Count == 1) {
         if (SUCCEEDED(dev->CreateRenderTargetView(obj_tex, nullptr, direct_rtv.GetAddressOf()))) {
             target_rtv = direct_rtv.Get();
         }
     }
     if (!target_rtv) {
-        fallback_rt = acquire_tex_locked(obj_desc.Width, obj_desc.Height, obj_desc.Format, false, true);
+        fallback_rt = acquire_tex_locked(out_w, out_h, obj_desc.Format, false, true);
         if (!fallback_rt) return false;
-        if (!p.clear_bg) {
+        target_rtv = fallback_rt->rtv.Get();
+        if (resize_out) {
+            const float clear_col[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+            ctx->ClearRenderTargetView(target_rtv, clear_col);
+            if (!p.clear_bg && src_copy) {
+                const UINT copy_w = (std::min)(src_w, out_w);
+                const UINT copy_h = (std::min)(src_h, out_h);
+                const UINT sx0 = (src_w > out_w) ? (src_w - out_w) / 2u : 0u;
+                const UINT sy0 = (src_h > out_h) ? (src_h - out_h) / 2u : 0u;
+                const UINT dx0 = (out_w > src_w) ? (out_w - src_w) / 2u : 0u;
+                const UINT dy0 = (out_h > src_h) ? (out_h - src_h) / 2u : 0u;
+                D3D11_BOX box{ sx0, sy0, 0u, sx0 + copy_w, sy0 + copy_h, 1u };
+                ctx->CopySubresourceRegion(fallback_rt->tex.Get(), 0, dx0, dy0, 0, src_copy->tex.Get(), 0, &box);
+            }
+        } else if (!p.clear_bg) {
             ctx->CopySubresourceRegion(fallback_rt->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
         }
-        target_rtv = fallback_rt->rtv.Get();
     }
 
-    if (p.clear_bg) {
+    if (p.clear_bg && !resize_out) {
         const float clear_col[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
         ctx->ClearRenderTargetView(target_rtv, clear_col);
     }
@@ -2401,8 +2473,8 @@ bool VolGpuEngine::run_particles_locked(
     D3D11_VIEWPORT vp{};
     vp.TopLeftX = 0.0f;
     vp.TopLeftY = 0.0f;
-    vp.Width    = static_cast<float>(obj_desc.Width);
-    vp.Height   = static_cast<float>(obj_desc.Height);
+    vp.Width    = static_cast<float>(out_w);
+    vp.Height   = static_cast<float>(out_h);
     vp.MinDepth = 0.0f;
     vp.MaxDepth = 1.0f;
 
@@ -2433,14 +2505,37 @@ bool VolGpuEngine::run_particles_locked(
     guard.unbind_hazards();
 
     if (fallback_rt) {
-        ctx->CopySubresourceRegion(obj_tex, 0, 0, 0, 0, fallback_rt->tex.Get(), 0, nullptr);
+        auto* dst = obj_tex;
+        if (resize_out) {
+            const auto resized = [&](UINT width, UINT height) -> ID3D11Texture2D* {
+                video->set_image_data(nullptr, static_cast<int>(width), static_cast<int>(height));
+                auto* tex = video->get_image_texture2d();
+                if (!tex) return nullptr;
+                D3D11_TEXTURE2D_DESC d{};
+                tex->GetDesc(&d);
+                ComPtr<ID3D11Device> owner_dev;
+                tex->GetDevice(owner_dev.GetAddressOf());
+                return owner_dev.Get() == m_device.Get() && d.Width == width && d.Height == height &&
+                       d.Format == obj_desc.Format && d.SampleDesc.Count == 1 ? tex : nullptr;
+            };
+            dst = resized(out_w, out_h);
+            if (!dst) {
+                if (src_copy) {
+                    if (auto* restore = resized(obj_desc.Width, obj_desc.Height))
+                        ctx->CopySubresourceRegion(restore, 0, 0, 0, 0, src_copy->tex.Get(), 0, nullptr);
+                }
+                return false;
+            }
+            dst->GetDesc(&obj_desc);
+        }
+        ctx->CopySubresourceRegion(dst, 0, 0, 0, 0, fallback_rt->tex.Get(), 0, nullptr);
     }
     if (use_z) {
         m_layer_stamp=aul2box_bus::current_render;
         m_layer_index=aul2box_bus::current_layer;
         m_foreground={sizeof(Aul2ParticleForeground),nullptr,nullptr,field.plane_depth,
             field.units_per_pixel,field.depth_bias,field.softness,
-            p.field.plane_depth<=0 ? 1u : 0u,p.field.units_per_pixel<=0 ? 1u : 0u,obj_desc.Width,obj_desc.Height};
+            p.field.plane_depth<=0 ? 1u : 0u,p.field.units_per_pixel<=0 ? 1u : 0u,out_w,out_h};
     }
     return true;
 }
@@ -2902,7 +2997,8 @@ bool VolGpuEngine::run_mpm_2d_locked(
     const Mpm2DParams& p,
     int& out_draws) {
 
-    const uint32_t count    = std::clamp(p.particle_count, kMinMpmParticles, kMaxMpmParticles);
+    const uint32_t max_mpm = (std::min)(kMaxMpmParticles, active_max_particles());
+    const uint32_t count    = std::clamp(p.particle_count, kMinMpmParticles, (std::max)(kMinMpmParticles, max_mpm));
     const uint32_t grid_res = sanitize_mpm_grid_res(p.grid_res);
     const uint32_t splat_res = grid_res * 2u;
     const int target_frame  = (std::max)(frame, 0);
@@ -3155,7 +3251,7 @@ bool VolGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, double o
         if (cmd.particles.field.grid_flags)
             ok = run_grid_locked(ctx.Get(), state_guard, video, obj_tex, desc, cmd.particles.field, draws);
         else
-            ok = run_particles_locked(dev.Get(), ctx.Get(), state_guard, obj_tex, desc, frame, obj_time, cmd.particles, draws, stage, drawn);
+            ok = run_particles_locked(dev.Get(), ctx.Get(), state_guard, video, obj_tex, desc, frame, obj_time, cmd.particles, draws, stage, drawn);
     } else {
         ScopedTex src_copy;
         ID3D11ShaderResourceView* src_srv = m_dummy_rgba_srv.Get();

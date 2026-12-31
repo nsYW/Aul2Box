@@ -5,6 +5,12 @@ namespace saudio {
 
 namespace {
 
+std::atomic<int>  g_mir_bpm_min{ 60 };
+std::atomic<int>  g_mir_bpm_max{ 220 };
+std::atomic<bool> g_mir_prefer_high_bpm{ false };
+std::atomic<int>  g_mir_beat_sensitivity{ 100 };
+std::atomic<int>  g_mir_cache_limit_mb{ 16 };
+
 inline uint16_t read_u16_le(const uint8_t* p) noexcept {
     return static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
 }
@@ -69,8 +75,10 @@ double eval_osf_smooth(const std::vector<float>& osf, double pos) noexcept {
     return (wsum > 1.0e-9) ? (sum / wsum) : 0.0;
 }
 
-double eval_comb_tempo(const std::vector<float>& osf, double f_hop, double bpm, double& out_phase_hops) noexcept {
+double eval_comb_tempo(const std::vector<float>& osf, const std::vector<float>& osf_low,
+                       double f_hop, double bpm, double& out_phase_hops) noexcept {
     const int n = static_cast<int>(osf.size());
+    const bool has_low = (osf_low.size() == osf.size());
     const double period = f_hop * 60.0 / bpm;
     if (period < 4.0 || n < static_cast<int>(period * 2.0)) {
         out_phase_hops = 0.0;
@@ -81,10 +89,11 @@ double eval_comb_tempo(const std::vector<float>& osf, double f_hop, double bpm, 
     const double dphi = period / static_cast<double>(n_steps);
 
     auto score_phase = [&](double phi) noexcept -> double {
-        double on_sum = 0.0;
+        double on_sum = 0.0, low_sum = 0.0;
         int    on_cnt = 0;
         for (double t = phi; t < static_cast<double>(n) - 0.5; t += period) {
             on_sum += eval_osf_smooth(osf, t);
+            if (has_low) low_sum += eval_osf_smooth(osf_low, t);
             ++on_cnt;
         }
         double off_sum = 0.0;
@@ -93,11 +102,34 @@ double eval_comb_tempo(const std::vector<float>& osf, double f_hop, double bpm, 
             off_sum += eval_osf_smooth(osf, t);
             ++off_cnt;
         }
-        const double on_mean  = (on_cnt > 0) ? (on_sum / static_cast<double>(on_cnt)) : 0.0;
+        double q_sum = 0.0;
+        int    q_cnt = 0;
+        for (double t = phi + 0.25 * period; t < static_cast<double>(n) - 0.5; t += 0.5 * period) {
+            q_sum += eval_osf_smooth(osf, t);
+            ++q_cnt;
+        }
+        double tri_sum = 0.0;
+        int    tri_cnt = 0;
+        for (double t = phi; t < static_cast<double>(n) - 0.5; t += period) {
+            if (t + period * (1.0 / 3.0) < static_cast<double>(n) - 0.5) {
+                tri_sum += eval_osf_smooth(osf, t + period * (1.0 / 3.0));
+                ++tri_cnt;
+            }
+            if (t + period * (2.0 / 3.0) < static_cast<double>(n) - 0.5) {
+                tri_sum += eval_osf_smooth(osf, t + period * (2.0 / 3.0));
+                ++tri_cnt;
+            }
+        }
+        const double on_mean  = (on_cnt  > 0) ? (on_sum  / static_cast<double>(on_cnt))  : 0.0;
+        const double low_mean = (on_cnt  > 0) ? (low_sum / static_cast<double>(on_cnt))  : 0.0;
         const double off_mean = (off_cnt > 0) ? (off_sum / static_cast<double>(off_cnt)) : 0.0;
-        // Contrast score: beats must be strong AND midpoints between beats must be weaker!
-        // Simultaneously suppresses half-tempo (2T where off_mean ~= on_mean) & double-tempo (T/2 where on_mean halves)!
-        return on_mean - 0.55 * off_mean;
+        const double q_mean   = (q_cnt   > 0) ? (q_sum   / static_cast<double>(q_cnt))   : 0.0;
+        const double tri_mean = (tri_cnt > 0) ? (tri_sum / static_cast<double>(tri_cnt)) : 0.0;
+        // Penalize 1/3-tempo subharmonic aliases (e.g. 62 BPM locking onto every 3rd beat of a 186 BPM track)
+        const double tri_pen  = std::max(0.0, tri_mean - 0.40 * on_mean);
+        // 8th-note-safe & kick-anchored contrast: strong on-beats & bass kicks, quiet 16th-note gaps,
+        // and gentle off-beat preference so loud 8th-note hi-hats never break quarter-note tracking.
+        return on_mean + 0.22 * low_mean - 0.18 * off_mean - 0.35 * q_mean - 0.55 * tri_pen;
     };
 
     double best_sc  = -1.0e30;
@@ -535,7 +567,10 @@ MediaAnalysis analyze_media_samples(const float* mono, size_t count, int sample_
             var_ks += d * d;
         }
         const float sd_ks = static_cast<float>(std::sqrt(var_ks / static_cast<double>(n_frames)));
-        const float delta = std::max(0.50f, 1.25f * sd_ks);
+        const int sens = std::clamp(g_mir_beat_sensitivity.load(std::memory_order_relaxed), 50, 200);
+        const float sens_scale = (sens == 100) ? 1.0f : (100.0f / static_cast<float>(sens));
+        const float delta = std::max(0.50f, 1.25f * sd_ks) * sens_scale;
+        const float med_mul = (sens == 100) ? 1.45f : (1.0f + 0.45f * sens_scale);
         const int med_half = std::max(6, static_cast<int>(std::lround(0.080 * f_hop)));
         const int min_ioi  = std::max(4, static_cast<int>(std::lround(0.040 * f_hop)));
         const int loc_rad  = 3;
@@ -559,7 +594,7 @@ MediaAnalysis analyze_media_samples(const float* mono, size_t count, int sample_
             if (!is_max) continue;
 
             const float med = window_median(osf_attack, t, med_half, med_scratch);
-            if (val > med * 1.45f + delta && (t - last_peak) >= min_ioi) {
+            if (val > med * med_mul + delta && (t - last_peak) >= min_ioi) {
                 double fine_t = static_cast<double>(t);
                 if (t > 0 && t + 1 < static_cast<int>(n_frames)) {
                     double y0 = osf_attack[static_cast<size_t>(t - 1)];
@@ -585,19 +620,48 @@ MediaAnalysis analyze_media_samples(const float* mono, size_t count, int sample_
     }
 
     {
+        // Local-median whitening strips continuous -6 LUFS wall-of-sound DC floor before tempo tracking
+        const int wh_half = std::max(5, static_cast<int>(std::lround(0.11 * f_hop)));
+        std::vector<float> osf_clean(n_frames, 0.0f);
+        std::vector<float> osf_low(n_frames, 0.0f);
+        std::vector<float> scratch;
+        scratch.reserve(static_cast<size_t>(wh_half * 2 + 2));
+        for (int t = 0; t < static_cast<int>(n_frames); ++t) {
+            const float mb = window_median(osf_beat, t, wh_half, scratch);
+            osf_clean[static_cast<size_t>(t)] = std::max(0.0f, osf_beat[static_cast<size_t>(t)] - mb);
+            const float ml = window_median(flux_bass, t, wh_half, scratch);
+            osf_low[static_cast<size_t>(t)] = std::max(0.0f, flux_bass[static_cast<size_t>(t)] - ml);
+        }
+        normalize_flux_band(osf_clean);
+        normalize_flux_band(osf_low);
+
+        // Fallback to raw osf_beat if whitening zeroed out a sparse click track
+        double clean_e = 0.0;
+        for (float v : osf_clean) clean_e += static_cast<double>(v);
+        if (clean_e < 1.0e-5) osf_clean = osf_beat;
+
         double mean_b = 0.0;
-        for (float v : osf_beat) mean_b += static_cast<double>(v);
+        for (float v : osf_clean) mean_b += static_cast<double>(v);
         mean_b /= static_cast<double>(n_frames);
         std::vector<double> x(n_frames);
         for (size_t i = 0; i < n_frames; ++i) {
-            x[i] = static_cast<double>(osf_beat[i]) - mean_b;
+            x[i] = static_cast<double>(osf_clean[i]) - mean_b;
         }
 
-        const int lag_min = std::max(4, static_cast<int>(std::floor(f_hop * 60.0 / 205.0)));
-        const int lag_max = std::min(static_cast<int>(n_frames) / 2, static_cast<int>(std::ceil(f_hop * 60.0 / 58.0)));
+        const int cfg_min = std::clamp(g_mir_bpm_min.load(std::memory_order_relaxed), 40, 120);
+        const int cfg_max = std::clamp(g_mir_bpm_max.load(std::memory_order_relaxed), 140, 280);
+        const double bpm_lo = static_cast<double>(cfg_min);
+        const double bpm_hi = static_cast<double>(std::max(cfg_min + 20, cfg_max));
+        const bool prefer_high = g_mir_prefer_high_bpm.load(std::memory_order_relaxed);
 
-        std::vector<double> acf(static_cast<size_t>(lag_max + 2), 0.0);
-        for (int lag = lag_min; lag <= lag_max; ++lag) {
+        // Compute ACF up to 4x bar lag (down to ~25 BPM) for multi-harmonic comb periodicity
+        const int lag_min = std::max(4, static_cast<int>(std::floor(f_hop * 60.0 / std::max(235.0, bpm_hi + 15.0))));
+        const int lag_hi  = std::min(static_cast<int>(n_frames) / 2, static_cast<int>(std::ceil(f_hop * 60.0 / std::min(56.0, bpm_lo - 4.0))));
+        const int lag_ext = std::min(static_cast<int>(n_frames) * 2 / 3, static_cast<int>(std::ceil(f_hop * 60.0 / 26.0)));
+
+        std::vector<double> acf(static_cast<size_t>(std::max(lag_ext, lag_hi) + 2), 0.0);
+        for (int lag = std::max(2, lag_min / 2); lag <= std::max(lag_ext, lag_hi); ++lag) {
+            if (lag >= static_cast<int>(n_frames) - 1) break;
             double acc = 0.0;
             const size_t lim = n_frames - static_cast<size_t>(lag);
             for (size_t i = 0; i < lim; ++i) {
@@ -607,29 +671,58 @@ MediaAnalysis analyze_media_samples(const float* mono, size_t count, int sample_
         }
 
         double acf_max = 1.0e-12;
-        for (int lag = lag_min; lag <= lag_max; ++lag) {
+        for (int lag = lag_min; lag <= lag_hi; ++lag) {
             if (acf[static_cast<size_t>(lag)] > acf_max) acf_max = acf[static_cast<size_t>(lag)];
         }
 
-        double best_bpm   = 120.0;
+        auto acf_interp = [&](double lag_f) noexcept -> double {
+            const int l0 = static_cast<int>(std::floor(lag_f));
+            if (l0 < 2 || l0 + 1 >= static_cast<int>(acf.size())) return 0.0;
+            const double fr = lag_f - static_cast<double>(l0);
+            return ((1.0 - fr) * acf[static_cast<size_t>(l0)] + fr * acf[static_cast<size_t>(l0 + 1)]) / acf_max;
+        };
+
+        auto tempo_prior = [prefer_high](double bpm) noexcept -> double {
+            // Broad flat-top plateau across [85, 185] BPM so modern anime/pop/EDM/OtoMAD
+            // tracks at 160-195 BPM are never unfairly pulled down toward 120 BPM.
+            double base = 1.0;
+            if (bpm < 85.0) {
+                const double d = (85.0 - bpm) / 25.0;
+                base = 0.90 + 0.10 * std::exp(-0.5 * d * d);
+            } else if (bpm > 185.0) {
+                const double d = (bpm - 185.0) / 35.0;
+                base = 0.90 + 0.10 * std::exp(-0.5 * d * d);
+            }
+            if (prefer_high) {
+                if (bpm >= 120.0 && bpm <= 220.0) base *= 1.08;
+                else if (bpm < 110.0) base *= 0.92;
+            }
+            return base;
+        };
+
+        auto eval_candidate = [&](double bpm, double& phase_hops) noexcept -> double {
+            const double comb = eval_comb_tempo(osf_clean, osf_low, f_hop, bpm, phase_hops);
+            const double T = f_hop * 60.0 / bpm;
+            // Multi-harmonic comb periodicity: true beat period aligns with T, 2T (half-note), 4T (bar)
+            const double acf_t   = std::max(0.0, acf_interp(T));
+            const double acf_t3  = std::max(0.0, acf_interp(T / 3.0));
+            const double h_acf = 1.00 * acf_t
+                               + 0.55 * std::max(0.0, acf_interp(2.0 * T))
+                               + 0.25 * std::max(0.0, acf_interp(4.0 * T))
+                               + 0.15 * std::max(0.0, acf_interp(0.5 * T))
+                               - 0.18 * std::max(0.0, acf_interp(1.5 * T))
+                               - 0.45 * std::max(0.0, acf_t3 - 0.45 * acf_t);
+            return (comb + 0.45 * h_acf) * tempo_prior(bpm);
+        };
+
+        double best_bpm   = clamp_d(120.0, bpm_lo, bpm_hi);
         double best_phase = 0.0;
         double best_total = -1.0e30;
 
-        auto eval_candidate = [&](double bpm, double& phase_hops) noexcept -> double {
-            double comb = eval_comb_tempo(osf_beat, f_hop, bpm, phase_hops);
-            const double lag_f = f_hop * 60.0 / bpm;
-            const int l0 = static_cast<int>(std::floor(lag_f));
-            double acf_val = 0.0;
-            if (l0 >= lag_min && l0 + 1 <= lag_max) {
-                const double frac = lag_f - static_cast<double>(l0);
-                acf_val = ((1.0 - frac) * acf[static_cast<size_t>(l0)] + frac * acf[static_cast<size_t>(l0 + 1)]) / acf_max;
-            }
-            const double log_dev = std::log2(bpm / 120.0);
-            const double prior   = 0.88 + 0.12 * std::exp(-0.5 * (log_dev / 1.1) * (log_dev / 1.1));
-            return (comb + 0.25 * std::max(0.0, acf_val)) * prior;
-        };
-
-        for (int bi = 120; bi <= 400; ++bi) {
+        // Coarse search across configured [bpm_lo, bpm_hi] at 0.5 BPM steps
+        const int bi_lo = static_cast<int>(std::lround(bpm_lo * 2.0));
+        const int bi_hi = static_cast<int>(std::lround(bpm_hi * 2.0));
+        for (int bi = bi_lo; bi <= bi_hi; ++bi) {
             const double bpm = static_cast<double>(bi) * 0.5;
             double ph = 0.0;
             const double sc = eval_candidate(bpm, ph);
@@ -640,11 +733,27 @@ MediaAnalysis analyze_media_samples(const float* mono, size_t count, int sample_
             }
         }
 
+        // Explicit metrical octave/harmonic disambiguation (0.5x, 2x, 1.5x, 0.667x, 3x, 1/3x)
+        const double mults[] = { 0.5, 2.0, 1.5, 2.0 / 3.0, 3.0, 1.0 / 3.0 };
+        const double seed_bpm = best_bpm;
+        for (double m : mults) {
+            const double cand = seed_bpm * m;
+            if (cand < bpm_lo || cand > bpm_hi) continue;
+            double ph = 0.0;
+            const double sc = eval_candidate(cand, ph);
+            if (sc > best_total) {
+                best_total = sc;
+                best_bpm   = cand;
+                best_phase = ph;
+            }
+        }
+
+        // Stage 1 fine refinement: +-1.0 BPM at 0.05 BPM step
         double refined_bpm   = best_bpm;
         double refined_phase = best_phase;
         double refined_sc    = best_total;
         for (int k = -20; k <= 20; ++k) {
-            const double bpm = clamp_d(best_bpm + static_cast<double>(k) * 0.05, 60.0, 200.0);
+            const double bpm = clamp_d(best_bpm + static_cast<double>(k) * 0.05, bpm_lo, bpm_hi);
             double ph = 0.0;
             const double sc = eval_candidate(bpm, ph);
             if (sc > refined_sc) {
@@ -654,11 +763,24 @@ MediaAnalysis analyze_media_samples(const float* mono, size_t count, int sample_
             }
         }
 
-        eval_comb_tempo(osf_beat, f_hop, refined_bpm, refined_phase);
+        // Stage 2 ultra-fine refinement: +-0.15 BPM at 0.01 BPM step (prevents long-track drift!)
+        const double stage1_bpm = refined_bpm;
+        for (int k = -15; k <= 15; ++k) {
+            const double bpm = clamp_d(stage1_bpm + static_cast<double>(k) * 0.01, bpm_lo, bpm_hi);
+            double ph = 0.0;
+            const double sc = eval_candidate(bpm, ph);
+            if (sc > refined_sc) {
+                refined_sc    = sc;
+                refined_bpm   = bpm;
+                refined_phase = ph;
+            }
+        }
+
+        eval_comb_tempo(osf_clean, osf_low, f_hop, refined_bpm, refined_phase);
 
         res.bpm       = refined_bpm;
         const double beat_period_sec = 60.0 / refined_bpm;
-        double phase_sec = (refined_phase+1.) / f_hop;
+        double phase_sec = (refined_phase + 1.) / f_hop;
         while (phase_sec >= beat_period_sec) phase_sec -= beat_period_sec;
         if (phase_sec < 0.0) phase_sec = 0.0;
         if (beat_period_sec - phase_sec < 0.012 || phase_sec < .012) {
@@ -697,12 +819,40 @@ struct TempoEntry {
     int track;
     WIN32_FILE_ATTRIBUTE_DATA attributes;
     std::shared_ptr<const MediaAnalysis> data;
+    size_t estimated_bytes = 0;
 };
 std::mutex tempo_mutex;
 std::deque<TempoEntry> tempo_entries;
 uint64_t tempo_revision = 0;
+std::atomic<size_t> g_last_peak_decode_bytes{ 0 };
+
+size_t estimate_entry_bytes(const MediaAnalysis& m, const std::wstring& path) noexcept {
+    const auto& e = m.events;
+    size_t bytes = sizeof(MediaAnalysis);
+    bytes += m.power.capacity() * sizeof(BandPower);
+    bytes += (e.beat_times.capacity() + e.onset_times.capacity()
+            + e.kick_times.capacity() + e.snare_times.capacity()
+            + e.hat_times.capacity()) * sizeof(double);
+    bytes += (e.beat_frames.capacity() + e.onset_frames.capacity()
+            + e.kick_frames.capacity() + e.snare_frames.capacity()
+            + e.hat_frames.capacity()) * sizeof(int);
+    bytes += path.capacity() * sizeof(wchar_t);
+    return bytes;
+}
+
+void enforce_cache_budget_locked(size_t budget_bytes) noexcept {
+    size_t total_bytes = 0;
+    for (const auto& entry : tempo_entries) {
+        total_bytes += entry.estimated_bytes;
+    }
+    while (tempo_entries.size() > 32 || (total_bytes > budget_bytes && !tempo_entries.empty())) {
+        total_bytes -= tempo_entries.back().estimated_bytes;
+        tempo_entries.pop_back();
+    }
+}
 
 std::shared_ptr<const MediaAnalysis> cached_media(const std::wstring& path, int track, CACHE_HANDLE* cache) {
+    if (!is_audiokit_enabled()) return {};
     WIN32_FILE_ATTRIBUTE_DATA attrs{};
     if (path.empty()) return {};
     const bool cacheable = GetFileAttributesExW(path.c_str(),GetFileExInfoStandard,&attrs) &&
@@ -711,29 +861,39 @@ std::shared_ptr<const MediaAnalysis> cached_media(const std::wstring& path, int 
     {
         std::lock_guard<std::mutex> lock(tempo_mutex);
         revision = tempo_revision;
-        for (const auto& entry : tempo_entries) {
-            if (cacheable && entry.track == track && entry.file == path &&
-                entry.attributes.nFileSizeHigh == attrs.nFileSizeHigh &&
-                entry.attributes.nFileSizeLow == attrs.nFileSizeLow &&
-                CompareFileTime(&entry.attributes.ftLastWriteTime,&attrs.ftLastWriteTime) == 0)
-                return entry.data;
+        for (auto it = tempo_entries.begin(); it != tempo_entries.end(); ++it) {
+            if (cacheable && it->track == track && it->file == path &&
+                it->attributes.nFileSizeHigh == attrs.nFileSizeHigh &&
+                it->attributes.nFileSizeLow == attrs.nFileSizeLow &&
+                CompareFileTime(&it->attributes.ftLastWriteTime,&attrs.ftLastWriteTime) == 0) {
+                auto hit = it->data;
+                if (it != tempo_entries.begin()) {
+                    TempoEntry moved = std::move(*it);
+                    tempo_entries.erase(it);
+                    tempo_entries.push_front(std::move(moved));
+                }
+                return hit;
+            }
         }
     }
     // No mutex across host decoder callbacks or signal processing.
     std::vector<float> mono;
     int sr = 0;
     if (!decode_audio_media_mono(path, track, cache, mono, sr)) return {};
+    g_last_peak_decode_bytes.store(mono.capacity() * sizeof(float), std::memory_order_relaxed);
     auto data = std::make_shared<MediaAnalysis>(analyze_media_samples(mono.data(), mono.size(), sr));
+    const size_t entry_bytes = estimate_entry_bytes(*data, path);
     std::lock_guard<std::mutex> lock(tempo_mutex);
     if (cacheable && revision == tempo_revision) {
         std::erase_if(tempo_entries,[&](const TempoEntry& e) { return e.track==track && e.file==path; });
-        tempo_entries.push_front({path,track,attrs,data});
-        // Bound the retained power envelopes to ~16 MiB even for long clips.
-        size_t frames = 0;
-        for (const auto& entry : tempo_entries) frames += entry.data->power.size();
-        while (tempo_entries.size() > 32 || (frames > 1048576 && tempo_entries.size() > 1)) {
-            frames -= tempo_entries.back().data->power.size();
-            tempo_entries.pop_back();
+        const size_t limit_mb = static_cast<size_t>(std::clamp(g_mir_cache_limit_mb.load(std::memory_order_relaxed), 1, 64));
+        const size_t budget_bytes = limit_mb * 1024ULL * 1024ULL;
+        if (entry_bytes > budget_bytes) {
+            // Single entry exceeds budget: evict all other entries and do NOT pin oversized entry.
+            tempo_entries.clear();
+        } else {
+            tempo_entries.push_front({path, track, attrs, data, entry_bytes});
+            enforce_cache_budget_locked(budget_bytes);
         }
     }
     return data;
@@ -741,7 +901,7 @@ std::shared_ptr<const MediaAnalysis> cached_media(const std::wstring& path, int 
 
 TempoSummary summarize_tempo(const BeatAnalysisResult& source) {
     if (!source.ok || source.beat_times.size() < 4 || source.onset_times.size() < 3 ||
-        !std::isfinite(source.bpm) || source.bpm < 60 || source.bpm > 200) return {};
+        !std::isfinite(source.bpm) || source.bpm < 35.0 || source.bpm > 300.0) return {};
     // Count distinct beats supported by a nearby onset, not the number of
     // synthetic beat markers generated by the winning tempo candidate.
     size_t supported = 0;
@@ -763,7 +923,51 @@ void clear_tempo_cache() noexcept {
     tempo_entries.clear();
 }
 
+void get_cache_stats(size_t& resident_bytes, size_t& entries, size_t& last_decode_bytes) noexcept {
+    std::lock_guard<std::mutex> lock(tempo_mutex);
+    size_t total = 0;
+    for (const auto& entry : tempo_entries) {
+        total += entry.estimated_bytes;
+    }
+    resident_bytes    = total;
+    entries           = tempo_entries.size();
+    last_decode_bytes = g_last_peak_decode_bytes.load(std::memory_order_relaxed);
+}
+
+void set_mir_settings(const MirSettings& s) noexcept {
+    const int  new_min  = std::clamp(s.bpm_min, 40, 120);
+    const int  new_max  = std::clamp(s.bpm_max, 140, 280);
+    const bool new_hi   = s.prefer_high_bpm;
+    const int  new_sens = std::clamp(s.beat_sensitivity, 50, 200);
+    const int  new_mb   = std::clamp(s.cache_limit_mb, 1, 64);
+
+    // Apply the complete preset before deciding whether the analysis cache is stale.
+    bool analysis_changed = g_mir_bpm_min.exchange(new_min, std::memory_order_relaxed) != new_min;
+    analysis_changed |= g_mir_bpm_max.exchange(new_max, std::memory_order_relaxed) != new_max;
+    analysis_changed |= g_mir_prefer_high_bpm.exchange(new_hi, std::memory_order_relaxed) != new_hi;
+    analysis_changed |= g_mir_beat_sensitivity.exchange(new_sens, std::memory_order_relaxed) != new_sens;
+    g_mir_cache_limit_mb.store(new_mb, std::memory_order_relaxed);
+
+    if (analysis_changed) {
+        clear_tempo_cache();
+    } else {
+        std::lock_guard<std::mutex> lock(tempo_mutex);
+        enforce_cache_budget_locked(static_cast<size_t>(new_mb) * 1024ULL * 1024ULL);
+    }
+}
+
+MirSettings get_mir_settings() noexcept {
+    MirSettings s{};
+    s.bpm_min          = g_mir_bpm_min.load(std::memory_order_relaxed);
+    s.bpm_max          = g_mir_bpm_max.load(std::memory_order_relaxed);
+    s.prefer_high_bpm  = g_mir_prefer_high_bpm.load(std::memory_order_relaxed);
+    s.beat_sensitivity = g_mir_beat_sensitivity.load(std::memory_order_relaxed);
+    s.cache_limit_mb   = g_mir_cache_limit_mb.load(std::memory_order_relaxed);
+    return s;
+}
+
 TempoSummary cached_tempo(const std::wstring& path, int track, CACHE_HANDLE* cache) {
+    if (!is_audiokit_enabled()) return {};
     auto media = cached_media(path, track, cache);
     if (!media) return {};
     const auto& r = media->events;
@@ -772,6 +976,7 @@ TempoSummary cached_tempo(const std::wstring& path, int track, CACHE_HANDLE* cac
 }
 
 BeatAnalysisResult analyze_media_beats(const std::wstring& path, int track, CACHE_HANDLE* cache, double fps) {
+    if (!is_audiokit_enabled()) return {};
     auto media = cached_media(path, track, cache);
     if (!media) return {};
     auto res = media->events;
@@ -787,6 +992,7 @@ BeatAnalysisResult analyze_pcm_beats(const float* mono, size_t count, int sample
 
 MediaAudioPoint media_audio_at(const std::wstring& path, double sec, int track, double speed, CACHE_HANDLE* cache) {
     MediaAudioPoint point;
+    if (!is_audiokit_enabled()) return point;
     auto media = cached_media(path, track, cache);
     if (!media || media->power.empty() || !std::isfinite(sec) || sec < 0 || sec >= media->events.duration_sec)
         return point;

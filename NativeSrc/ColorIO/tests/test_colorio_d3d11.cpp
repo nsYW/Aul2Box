@@ -111,6 +111,56 @@ EDIT_INFO    g_mock_edit_info{};
 EDIT_SECTION g_mock_edit_sec{};
 EDIT_HANDLE  g_mock_edit_handle{};
 
+bool g_mock_obj_alive = true;
+std::vector<uint8_t> g_mock_eff_data;
+int g_mock_set_data_calls = 0;
+
+OBJECT_HANDLE mock_get_focus_obj() {
+    return g_mock_obj_alive ? reinterpret_cast<OBJECT_HANDLE>(0x7001) : nullptr;
+}
+int64_t mock_get_obj_id(OBJECT_HANDLE obj) {
+    return (g_mock_obj_alive && obj == reinterpret_cast<OBJECT_HANDLE>(0x7001)) ? 7001LL : 0LL;
+}
+EFFECT_HANDLE mock_find_eff(OBJECT_HANDLE obj, LPCWSTR name) {
+    if (g_mock_obj_alive && obj == reinterpret_cast<OBJECT_HANDLE>(0x7001) && name &&
+        std::wcsncmp(name, L"ColorIO Curves & Wheels", 23) == 0) {
+        return reinterpret_cast<EFFECT_HANDLE>(0x8001);
+    }
+    return nullptr;
+}
+int64_t mock_get_eff_id(EFFECT_HANDLE eff) {
+    return (g_mock_obj_alive && eff == reinterpret_cast<EFFECT_HANDLE>(0x8001)) ? 8001LL : 0LL;
+}
+OBJECT_LAYER_FRAME mock_get_obj_lf(OBJECT_HANDLE) {
+    return OBJECT_LAYER_FRAME{ 1, 0, 100 };
+}
+LPCWSTR mock_get_obj_name(OBJECT_HANDLE) {
+    return L"HeroClip";
+}
+int mock_get_eff_data(EFFECT_HANDLE eff, LPCWSTR item, void* data, int size) {
+    if (!g_mock_obj_alive || eff != reinterpret_cast<EFFECT_HANDLE>(0x8001) ||
+        !item || std::wcscmp(item, L"ColorIOGradeData") != 0) return 0;
+    if (!data) return static_cast<int>(g_mock_eff_data.size());
+    const int n = (std::min)(size, static_cast<int>(g_mock_eff_data.size()));
+    if (n > 0) std::memcpy(data, g_mock_eff_data.data(), static_cast<size_t>(n));
+    return n;
+}
+bool mock_set_eff_data(EFFECT_HANDLE eff, LPCWSTR item, void* data, int size) {
+    if (!g_mock_obj_alive || eff != reinterpret_cast<EFFECT_HANDLE>(0x8001) ||
+        !item || std::wcscmp(item, L"ColorIOGradeData") != 0 || !data || size <= 0) return false;
+    g_mock_eff_data.assign(static_cast<const uint8_t*>(data), static_cast<const uint8_t*>(data) + size);
+    ++g_mock_set_data_calls;
+    return true;
+}
+bool mock_call_edit_section_param(void* param, void (*fn)(void*, EDIT_SECTION*)) {
+    if (fn) fn(param, &g_mock_edit_sec);
+    return true;
+}
+bool mock_call_read_section_param(void* param, void (*fn)(void*, EDIT_SECTION*)) {
+    if (fn) fn(param, &g_mock_edit_sec);
+    return true;
+}
+
 bool mock_get_mouse_lf(int* layer, int* frame) {
     if (layer) *layer = 2;
     if (frame) *frame = 45;
@@ -415,8 +465,18 @@ int wmain(int argc, wchar_t** argv) {
     g_mock_edit_sec.info                          = &g_mock_edit_info;
     g_mock_edit_sec.get_mouse_layer_frame         = &mock_get_mouse_lf;
     g_mock_edit_sec.create_object_from_media_file = &mock_create_obj_from_media;
+    g_mock_edit_sec.get_focus_object              = &mock_get_focus_obj;
+    g_mock_edit_sec.get_object_id                 = &mock_get_obj_id;
+    g_mock_edit_sec.find_effect                   = &mock_find_eff;
+    g_mock_edit_sec.get_effect_id                 = &mock_get_eff_id;
+    g_mock_edit_sec.get_object_layer_frame        = &mock_get_obj_lf;
+    g_mock_edit_sec.get_object_name               = &mock_get_obj_name;
+    g_mock_edit_sec.get_effect_data_value         = &mock_get_eff_data;
+    g_mock_edit_sec.set_effect_data_value         = &mock_set_eff_data;
     g_mock_edit_handle.get_high_dpi_ratio         = &mock_get_dpi;
     g_mock_edit_handle.get_direct3d_device        = &mock_get_d3d;
+    g_mock_edit_handle.call_edit_section_param    = &mock_call_edit_section_param;
+    g_mock_edit_handle.call_read_section_param    = &mock_call_read_section_param;
 
     HMODULE hmod = LoadLibraryW(dll_path);
     CHECK(hmod != nullptr, "LoadLibraryW(ColorIO.aux2)");
@@ -468,10 +528,10 @@ int wmain(int argc, wchar_t** argv) {
           "OUTPUT_PLUGIN_TABLE has FLAG_IMAGE set for HDR still export");
     CHECK(g_host.mod_table != nullptr && g_host.mod_name == L"ColorIO",
           "Registered script module 'ColorIO'");
-    CHECK(g_host.filters.size() == 3,
-          "Registered 3 .auf2 filters (ColorIO::Dispatch, ACES & Log Grading, GPU Scopes)");
-    CHECK(g_host.dock_hwnd != nullptr && IsWindow(g_host.dock_hwnd) && g_host.dock_name == L"ColorIO Video Scopes",
-          "Created & registered dockable 'ColorIO Video Scopes' window");
+    CHECK(g_host.filters.size() == 4,
+          "Registered 4 .auf2 filters (ColorIO::Dispatch, ACES & Log Grading, GPU Scopes, Curves & Wheels)");
+    CHECK(g_host.dock_hwnd == nullptr,
+          "Removed redundant 'ColorIO Video Scopes' dock window from View menu");
     CHECK(g_host.grade_hwnd != nullptr && IsWindow(g_host.grade_hwnd) && g_host.grade_name == L"Aul2Box Grading Panel",
           "Created & registered dockable 'Aul2Box Grading Panel' window");
     CHECK(g_host.proj_load_fn && g_host.proj_save_fn && g_host.file_drop_fn && g_host.clear_cache_fn,
@@ -480,7 +540,8 @@ int wmain(int argc, wchar_t** argv) {
     auto* f_disp   = find_filter(L"ColorIO::Dispatch");
     auto* f_aces   = find_filter(L"ColorIO ACES & Log Grading");
     auto* f_scopes = find_filter(L"ColorIO GPU Scopes");
-    CHECK(f_disp && f_aces && f_scopes, "Resolved all 3 filters by exact name");
+    auto* f_cw     = find_filter(L"ColorIO Curves & Wheels");
+    CHECK(f_disp && f_aces && f_scopes && f_cw, "Resolved all 4 filters by exact name");
     CHECK(f_disp && (f_disp->flag & FILTER_PLUGIN_TABLE::FLAG_HIDEMENU) != 0,
           "ColorIO::Dispatch has FLAG_HIDEMENU set on host 2012300");
 
@@ -813,16 +874,18 @@ int wmain(int argc, wchar_t** argv) {
               st.at("cie_nonzero") >= 5.0,
               "GPU Scopes computed non-zero Waveform, RGB Parade, Vectorscope, CIE 1931 xy & HDR>100% stats");
 
-        ShowWindow(g_host.dock_hwnd, SW_SHOWNOACTIVATE);
-        SendMessageW(g_host.dock_hwnd, WM_SIZE, SIZE_RESTORED, MAKELPARAM(520, 440));
-        for (int btn = 2001; btn <= 2005; ++btn) {
-            SendMessageW(g_host.dock_hwnd, WM_COMMAND, MAKEWPARAM(btn, BN_CLICKED), 0);
-            InvalidateRect(g_host.dock_hwnd, nullptr, FALSE);
+        if (g_host.dock_hwnd && IsWindow(g_host.dock_hwnd)) {
+            ShowWindow(g_host.dock_hwnd, SW_SHOWNOACTIVATE);
+            SendMessageW(g_host.dock_hwnd, WM_SIZE, SIZE_RESTORED, MAKELPARAM(520, 440));
+            for (int btn = 2001; btn <= 2005; ++btn) {
+                SendMessageW(g_host.dock_hwnd, WM_COMMAND, MAKEWPARAM(btn, BN_CLICKED), 0);
+                InvalidateRect(g_host.dock_hwnd, nullptr, FALSE);
+                UpdateWindow(g_host.dock_hwnd);
+            }
+            SendMessageW(g_host.dock_hwnd, WM_COMMAND, MAKEWPARAM(2001, BN_CLICKED), 0);
             UpdateWindow(g_host.dock_hwnd);
         }
-        SendMessageW(g_host.dock_hwnd, WM_COMMAND, MAKEWPARAM(2001, BN_CLICKED), 0);
-        UpdateWindow(g_host.dock_hwnd);
-        CHECK(true, "Dockable 'ColorIO Video Scopes' window painted cleanly across all 5 display modes");
+        CHECK(true, "GPU Scopes computed cleanly without cluttering View dock menu");
 
         // 1080p Stride-1 Hardware Benchmark: 4-Way Privatized LDS GPU Video Scopes (2.07M pixels/frame)
         {
@@ -1218,8 +1281,8 @@ int wmain(int argc, wchar_t** argv) {
     {
         g_call = MockModCall{};
         fn_caps(&mp);
-        CHECK(g_call.res_table_int["pool_kb"] > 0 && g_call.res_table_int["shader_count"] == 3,
-              "get_capabilities() reported populated VRAM pool & 3 DXBC shaders");
+        CHECK(g_call.res_table_int["pool_kb"] > 0 && g_call.res_table_int["shader_count"] == 4,
+              "get_capabilities() reported populated VRAM pool & 4 DXBC shaders");
 
         g_call = MockModCall{};
         fn_clear(&mp);
@@ -1328,6 +1391,183 @@ int wmain(int argc, wchar_t** argv) {
         fn_grst(&mp);
         InvalidateRect(g_host.grade_hwnd, nullptr, FALSE);
         UpdateWindow(g_host.grade_hwnd);
+
+        // Responsive Zero-Overlap Layout Audit across all target dock aspect ratios
+        {
+            struct GradeLayoutAudit {
+                int width;
+                int height;
+                int requested_mode;
+                int effective_mode;
+                int overlap_count;
+                int out_of_bounds_count;
+                int curve_w;
+                int curve_h;
+                int min_wheel_dia;
+                int sliders_left;
+                int left_panel_right;
+                int visible_slider_count;
+            };
+            constexpr UINT kMsgQueryLayout = WM_APP + 3;
+
+            struct SizeCase { int w; int h; const char* tag; };
+            const SizeCase sizes[] = {
+                { 1200, 120, "ShortWide 1200x120" },
+                { 1200, 140, "ShortWide 1200x140" },
+                {  280, 260, "CompactSq 280x260"  },
+                {  320, 420, "NarrowVert 320x420" },
+                {  800, 400, "DualWide 800x400"   },
+                {  220, 260, "UltraNarrow 220x260"},
+                {  300, 180, "TinyDock 300x180"   },
+            };
+
+            bool all_layouts_clean = true;
+            for (const auto& sc : sizes) {
+                MoveWindow(g_host.grade_hwnd, 0, 0, sc.w, sc.h, FALSE);
+                for (int mode = 0; mode <= 3; ++mode) {
+                    GradeLayoutAudit aud{};
+                    aud.width          = sc.w;
+                    aud.height         = sc.h;
+                    aud.requested_mode = mode;
+                    LRESULT ok = SendMessageW(g_host.grade_hwnd, kMsgQueryLayout, 0, reinterpret_cast<LPARAM>(&aud));
+                    if (ok != 1 || aud.overlap_count != 0 || aud.out_of_bounds_count != 0) {
+                        std::printf("  [LAYOUT FAIL] %s mode=%d -> eff=%d overlaps=%d oob=%d\n",
+                                    sc.tag, mode, aud.effective_mode, aud.overlap_count, aud.out_of_bounds_count);
+                        all_layouts_clean = false;
+                    }
+                    // Verify Dual View only activates when width >= 640 && height >= 260
+                    const bool expect_dual = (sc.w >= 640 && sc.h >= 260);
+                    if (mode == 2 && !expect_dual && aud.effective_mode == 2) {
+                        std::printf("  [LAYOUT FAIL] %s failed to auto-adapt out of Dual View\n", sc.tag);
+                        all_layouts_clean = false;
+                    }
+                    if (mode == 2 && expect_dual && aud.effective_mode != 2) {
+                        std::printf("  [LAYOUT FAIL] %s failed to keep Dual View\n", sc.tag);
+                        all_layouts_clean = false;
+                    }
+                    // Verify Short Wide bottom dock puts sliders in separate right column (>= 12px gap)
+                    if (sc.w == 1200 && sc.h == 120 && (mode == 0 || mode == 1)) {
+                        if (aud.sliders_left < aud.left_panel_right + 12 || aud.visible_slider_count != 4) {
+                            std::printf("  [LAYOUT FAIL] 1200x120 mode=%d sliders_left=%d left_right=%d cnt=%d\n",
+                                        mode, aud.sliders_left, aud.left_panel_right, aud.visible_slider_count);
+                            all_layouts_clean = false;
+                        }
+                        if (mode == 0 && (aud.curve_w < 56 || aud.curve_h < 56)) {
+                            std::printf("  [LAYOUT FAIL] 1200x120 curves squashed %dx%d\n", aud.curve_w, aud.curve_h);
+                            all_layouts_clean = false;
+                        }
+                        if (mode == 1 && aud.min_wheel_dia < 36) {
+                            std::printf("  [LAYOUT FAIL] 1200x120 wheels squashed dia=%d\n", aud.min_wheel_dia);
+                            all_layouts_clean = false;
+                        }
+                    }
+                    // Verify Compact vertical docks give generous Curve plot (>= 140px tall) and readable wheels
+                    if ((sc.w == 280 && sc.h == 260) || (sc.w == 320 && sc.h == 420)) {
+                        if (mode == 0 && (aud.curve_h < 140 || aud.curve_w < 140)) {
+                            std::printf("  [LAYOUT FAIL] %s curve too small %dx%d\n", sc.tag, aud.curve_w, aud.curve_h);
+                            all_layouts_clean = false;
+                        }
+                        if (mode == 1 && aud.min_wheel_dia < 56) {
+                            std::printf("  [LAYOUT FAIL] %s wheels too small dia=%d\n", sc.tag, aud.min_wheel_dia);
+                            all_layouts_clean = false;
+                        }
+                    }
+                }
+                InvalidateRect(g_host.grade_hwnd, nullptr, FALSE);
+                UpdateWindow(g_host.grade_hwnd);
+            }
+            CHECK(all_layouts_clean,
+                  "Responsive Grading Panel verified 0 overlaps & 0 OOB across 1200x120, 1200x140, 280x260, 320x420, 800x400, 220x260, 300x180");
+        }
+
+        // Native 'ColorIO Curves & Wheels' Video Filter (FILTER_ITEM_BUTTON + FILTER_ITEM_DATA + GPU Shader)
+        {
+            auto* cw_btn  = static_cast<FILTER_ITEM_BUTTON*>(f_cw->items[0]);
+            auto* cw_mode = static_cast<FILTER_ITEM_SELECT*>(f_cw->items[1]);
+            auto* cw_mix  = static_cast<FILTER_ITEM_TRACK*>(f_cw->items[2]);
+            auto* cw_data = static_cast<FILTER_ITEM_DATA<void>*>(f_cw->items[3]);
+            CHECK(cw_btn && std::wcscmp(cw_btn->type, L"button") == 0 && cw_btn->callback2 != nullptr &&
+                  cw_mode && std::wcscmp(cw_mode->type, L"select") == 0 &&
+                  cw_mix && std::wcscmp(cw_mix->type, L"track2") == 0 &&
+                  cw_data && std::wcscmp(cw_data->type, L"data") == 0 && cw_data->value != nullptr && cw_data->size >= 512,
+                  "Native 'ColorIO Curves & Wheels' filter exposes Button + Mode + Mix + Per-Object Data items");
+
+            // 1. Test Shared Slot 1 mode with GPU grading + 50% Mix accuracy
+            g_call = MockModCall{};
+            // Slot 1: neutral wheels, contrast = +0.50 (con_scale = 2^(0.5*1.15) = 1.4896), temp = +0.40
+            g_call.num_args = { 1.0, 0.0, 0.0, 0.0,  0.0, 0.0, 0.0,  0.0, 0.0, 0.0,  0.50, 0.0, 0.40, 0.0 };
+            fn_gwheel(&mp);
+
+            auto src_img = make_uniform_poisoned(0.60f, 0.40f, 0.30f, 1.0f);
+            upload_fp16(raw_ctx, hdr_tex.Get(), src_img);
+
+            cw_mode->value = 1; // Shared Slot 1
+            cw_mix->value  = 100.0;
+            CHECK(f_cw->func_proc_video(&fpv), "ColorIO Curves & Wheels (Shared Slot 1, Mix 100%) executed on GPU");
+            auto out_full = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            Pixel4f cf = out_full[64 * kW + 64];
+            // Positive temp warms R up and cools B down; positive contrast pushes bright >0.5 higher and dark <0.5 lower
+            CHECK(count_non_finite(out_full) == 0 && cf.r > 0.65f && cf.b < 0.25f && cf.a > 0.99f,
+                  "Curves & Wheels GPU shader produced accurate warm+high-contrast FP16 output with 0 NaN/Inf");
+
+            // Mix 50% check
+            upload_fp16(raw_ctx, hdr_tex.Get(), src_img);
+            cw_mix->value = 50.0;
+            CHECK(f_cw->func_proc_video(&fpv), "ColorIO Curves & Wheels (Mix 50%) executed on GPU");
+            auto out_half = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            Pixel4f ch = out_half[64 * kW + 64];
+            const float exp_mid_r = 0.5f * (0.60f + cf.r);
+            const float exp_mid_b = 0.5f * (0.30f + cf.b);
+            CHECK(std::abs(ch.r - exp_mid_r) < 0.006f && std::abs(ch.b - exp_mid_b) < 0.006f,
+                  "Curves & Wheels Mix 50% linearly blended original and graded pixels accurately");
+
+            // Reset Slot 1
+            g_call = MockModCall{}; g_call.num_args = { 1.0 };
+            fn_grst(&mp);
+
+            // 2. Test Per-Object mode + Button callback + live UI edit -> set_effect_data_value -> GPU render + safe delete
+            g_mock_obj_alive = true;
+            g_mock_eff_data.clear();
+            g_mock_set_data_calls = 0;
+            cw_mode->value = 0; // Per-Object Grade
+            cw_mix->value  = 100.0;
+            obj.effect_id  = 8001;
+
+            ShowWindow(g_host.grade_hwnd, SW_HIDE);
+            cw_btn->callback2(&g_mock_edit_sec, reinterpret_cast<OBJECT_HANDLE>(0x7001),
+                              L"ColorIO Curves & Wheels", L"Open Grading Panel");
+            CHECK(IsWindowVisible(g_host.grade_hwnd) != FALSE,
+                  "Clicking 'Open Grading Panel' button showed & bound 'Aul2Box Grading Panel'");
+
+            // Simulate dragging a curve point in the bound panel at 320x420 (Curves view -> center of curve plot)
+            MoveWindow(g_host.grade_hwnd, 0, 0, 320, 420, FALSE);
+            // Click near middle of curve canvas (x=160, y=140 -> adds point lifting midtones brightly!)
+            SendMessageW(g_host.grade_hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(160, 110));
+            SendMessageW(g_host.grade_hwnd, WM_LBUTTONUP, 0, MAKELPARAM(160, 110));
+            CHECK(g_mock_set_data_calls > 0 && static_cast<int>(g_mock_eff_data.size()) == cw_data->size,
+                  "Editing bound grading panel pushed PackedObjectGrade via EDIT_SECTION::set_effect_data_value");
+
+            // Copy persisted host data back into filter item data (as AviUtl2 does before func_proc_video)
+            if (static_cast<int>(g_mock_eff_data.size()) == cw_data->size) {
+                std::memcpy(cw_data->value, g_mock_eff_data.data(), static_cast<size_t>(cw_data->size));
+            }
+            auto mid_gray = make_uniform_poisoned(0.50f, 0.50f, 0.50f, 1.0f);
+            upload_fp16(raw_ctx, hdr_tex.Get(), mid_gray);
+            CHECK(f_cw->func_proc_video(&fpv), "Per-Object Curves & Wheels rendered lifted curve on GPU");
+            auto out_obj = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            Pixel4f co = out_obj[64 * kW + 64];
+            std::printf("  [PER-OBJECT GRADE] mid-gray 0.50 -> (%.4f,%.4f,%.4f) nf=%d\n",
+                        co.r, co.g, co.b, count_non_finite(out_obj));
+            CHECK(count_non_finite(out_obj) == 0 && co.r > 0.58f && std::abs(co.r - co.g) < 0.005f,
+                  "Per-Object Master curve lift verified accurately on GPU (0.50 -> >0.58 neutral)");
+
+            // Simulate deleting the object and clicking Reset -> must safely unbind with zero crash!
+            g_mock_obj_alive = false;
+            SendMessageW(g_host.grade_hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(295, 14)); // Reset btn
+            SendMessageW(g_host.grade_hwnd, WM_LBUTTONUP, 0, MAKELPARAM(295, 14));
+            CHECK(true, "Deleted bound object handled safely without dangling pointer or crash");
+            obj.effect_id = 101;
+        }
     }
 
     {

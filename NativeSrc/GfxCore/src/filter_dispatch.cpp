@@ -84,15 +84,13 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     AU2_FILTER_TRY
     if (!video) return true;
     const wchar_t* text=g_disp_token_str.value;
+    const bool enabled = g_gfxcore_enabled.load(std::memory_order_relaxed);
     if (text && !std::wcsncmp(text,L"plan1:",6))
-        return plan::execute(video,text+6);
+        return enabled ? plan::execute(video,text+6) : true;
     constexpr wchar_t prefix[]=L"present@";
     constexpr size_t prefix_len=sizeof(prefix)/sizeof(*prefix)-1;
     if (text && std::wcsncmp(text,prefix,prefix_len)==0)
-        return finish_script_output(video,parse_present_id(text+prefix_len));
-    if (!video->get_image_texture2d || !g_cmd_queue || !g_gpu_engine) {
-        return true;
-    }
+        return enabled ? finish_script_output(video,parse_present_id(text+prefix_len)) : true;
 
     int32_t tok = parse_dispatch_token(text);
     if (tok <= 0) {
@@ -100,8 +98,22 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     }
     aul2_dispatch::Receipt receipt(tok);
 
+    if (!enabled) {
+        if (g_cmd_queue) {
+            GpuCommand discarded{};
+            g_cmd_queue->consume(tok, discarded);
+        }
+        receipt.status = aul2_dispatch::unavailable;
+        return true;
+    }
+    if (!video->get_image_texture2d || !g_cmd_queue || !g_gpu_engine) {
+        receipt.status = aul2_dispatch::unavailable;
+        return true;
+    }
+
     GpuCommand cmd{};
     if (!g_cmd_queue->consume(tok, cmd)) {
+        receipt.status = aul2_dispatch::unavailable;
         return true;
     }
 
@@ -234,6 +246,7 @@ void* g_rc_items[] = {
 
 bool proc_video_radiance_gi(FILTER_PROC_VIDEO* video) {
     AU2_FILTER_TRY
+    if (!g_gfxcore_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;
@@ -316,6 +329,7 @@ void* g_post_items[] = {
 
 bool proc_video_cinematic_post(FILTER_PROC_VIDEO* video) {
     AU2_FILTER_TRY
+    if (!g_gfxcore_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;

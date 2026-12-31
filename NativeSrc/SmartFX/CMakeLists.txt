@@ -36,8 +36,8 @@ aul2_compile_hlsl(SmartFX shaders/temporal_stab.hlsl           cs_5_0 cs_inpaint
 
 aul2_configure_native_binary(SmartFX ".aux2" "${CMAKE_SOURCE_DIR}/Plugin/SmartFX/SmartFX.aux2")
 
-# Strictly kernel32 only in PE IAT! d3d12.dll, DirectML.dll, dxgi.dll, onnxruntime.dll are all dynamically loaded!
-target_link_libraries(SmartFX PRIVATE kernel32)
+# Strictly kernel32/shell32 in PE IAT; d3d12.dll, DirectML.dll, dxgi.dll, onnxruntime.dll are dynamically loaded!
+target_link_libraries(SmartFX PRIVATE kernel32 shell32)
 
 aul2_add_native_test(test_smartfx_d3d11 SmartFX tests/test_smartfx_d3d11.cpp
     LIBS d3d11 dxgi

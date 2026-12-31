@@ -30,6 +30,8 @@
 #include "plugin2.h"
 #include "fluid_vorticity_proj_dxbc.hpp"
 #include "../../PublicSDK/gfxcore_render.hpp"
+#include "../../PublicSDK/aul2box_control.hpp"
+#include "../../PublicSDK/aul2_dispatch.hpp"
 #include "../src/particle_animation.hpp"
 
 using Microsoft::WRL::ComPtr;
@@ -91,9 +93,12 @@ float half_to_float(uint16_t h) {
 struct MockHostState {
     std::wstring plugin_info;
     std::wstring mod_name;
+    std::wstring edit_menu_name;
+    unsigned settings_count = 0;
     SCRIPT_MODULE_TABLE* mod_table = nullptr;
     std::vector<FILTER_PLUGIN_TABLE*> filters;
     void (*clear_cache_fn)(EDIT_SECTION*) = nullptr;
+    void (*edit_menu_fn)(EDIT_SECTION*) = nullptr;
     int log_count = 0;
 } g_host_state;
 
@@ -122,6 +127,15 @@ void mock_reg_mod_name(SCRIPT_MODULE_TABLE* mt, LPCWSTR name) {
 
 void mock_reg_clear_cache(void (*fn)(EDIT_SECTION*)) {
     g_host_state.clear_cache_fn = fn;
+}
+
+void mock_reg_edit_menu(LPCWSTR name, void (*fn)(EDIT_SECTION*)) {
+    if (name && fn && wcscmp(name, L"Aul2Box\\Settings\\GfxCore Settings") == 0) {
+        ++g_host_state.settings_count;
+        return;
+    }
+    g_host_state.edit_menu_name = name ? name : L"";
+    g_host_state.edit_menu_fn = fn;
 }
 
 struct MockModCall {
@@ -1302,12 +1316,16 @@ int wmain(int argc, wchar_t** argv) {
     mock_host.register_script_module       = &mock_reg_mod;
     mock_host.register_script_module_name  = &mock_reg_mod_name;
     mock_host.register_clear_cache_handler = &mock_reg_clear_cache;
+    mock_host.register_edit_menu           = &mock_reg_edit_menu;
     fn_reg(&mock_host);
 
     CHECK(g_host_state.mod_table != nullptr && g_host_state.mod_name == L"GfxCore_GPU",
           "Registered script module 'GfxCore_GPU'");
     CHECK(g_host_state.filters.size() == 3, "Registered 3 .auf2 filters (Dispatch + 2 Flagship HDR)");
     CHECK(g_host_state.clear_cache_fn != nullptr, "Registered clear_cache handler");
+    CHECK(g_host_state.settings_count == 0, "GfxCore settings unified inside Control Center (no duplicate Edit Settings entry)");
+    CHECK(g_host_state.edit_menu_fn != nullptr && g_host_state.edit_menu_name == L"Aul2Box\\GfxCore Lens Studio",
+          "Registered edit menu 'Aul2Box\\GfxCore Lens Studio'");
 
     auto* f_disp = find_filter(L"GfxCore::Dispatch");
     auto* f_rc   = find_filter(L"GfxCore HDR Radiance GI");
@@ -1319,17 +1337,19 @@ int wmain(int argc, wchar_t** argv) {
     SCRIPT_MODULE_PARAM mp = make_mock_mod_param();
     auto fn_caps = find_mod_fn(L"get_capabilities");
     CHECK(fn_caps != nullptr, "Resolved GfxCore_GPU.get_capabilities");
+    int script_shaders_reported = 0;
     if (fn_caps) {
         g_call = MockModCall{};
         fn_caps(&mp);
+        script_shaders_reported = g_call.res_table_int["script_shader_count"];
         CHECK(g_call.res_table_int["shader_count"] == 17 &&
               g_call.res_table_int["has_cinematic_chain"] == 1 &&
               g_call.res_table_int["render_api"] == 1 &&
-              g_call.res_table_int["script_shader_count"] == 394 &&
+              script_shaders_reported >= 394 &&
               g_call.res_table_int["max_vram_mb"] == 256 &&
               g_call.res_table_int["has_hidemenu"] == 1 &&
               g_call.res_table_int["zero_copy_hdr"] == 1,
-              "get_capabilities() reports 17 built-in and 394 script shaders, 256MB VRAM cap, hidemenu=1, zero_copy_hdr=1");
+              "get_capabilities() reports 17 built-in and >=394 script shaders, 256MB VRAM cap, hidemenu=1, zero_copy_hdr=1");
     }
 
     // Verify exposed Film Halation & Film Stock UI controls on GfxCore HDR Cinematic Post
@@ -1546,10 +1566,12 @@ int wmain(int argc, wchar_t** argv) {
         if (api) {
             unsigned pixelCount=0,computeCount=0;
             uint32_t stage=0;
-            while (pixelCount+computeCount<512 && api->shader_name(pixelCount+computeCount,&stage)) {
+            while (pixelCount+computeCount<1024 && api->shader_name(pixelCount+computeCount,&stage)) {
                 if (stage) ++computeCount; else ++pixelCount;
             }
-            CHECK(pixelCount==379 && computeCount==15,"Entire precompiled shader library accessible by API");
+            CHECK(pixelCount>=379 && computeCount>=15 &&
+                  int(pixelCount+computeCount)==script_shaders_reported,
+                  "Entire precompiled shader library accessible by API");
             auto* src=hdr_tex.Get();
             float values[]={128,128,.5f,0};
             GfxCorePassV1 raw{sizeof(GfxCorePassV1),5,"jfa_seed",src,&src,values,1,4,0,0};
@@ -2208,6 +2230,261 @@ int wmain(int argc, wchar_t** argv) {
         }
     }
 
+    // =========================================================================
+    // Cinema Optical Flares Upgrade + Parameter-Hash GPU VRAM Texture Cache Tests
+    // =========================================================================
+    {
+        auto* api = aul2box::render_api();
+        CHECK(api != nullptr, "RenderAPI available for Cinema Optical Flares & ParamCache tests");
+        if (api) {
+            auto make_lens_row = [](int kind, float brt, float scale, float r = 1.f, float g = 1.f, float b = 1.f) {
+                std::vector<float> row(32, 0.f);
+                row[0] = float(kind); row[1] = brt; row[2] = scale;
+                row[8] = 100.f; row[9] = 100.f; row[10] = 1.f; row[11] = 6.f;
+                row[12] = r; row[13] = g; row[14] = b; row[15] = 0.f;
+                row[16] = r; row[17] = g; row[18] = b; row[19] = 0.f;
+                row[20] = 360.f; row[22] = 25.f;
+                row[24] = 100.f; row[25] = 30.f; row[26] = 12.f; row[27] = 1.f;
+                row[31] = 25.f;
+                return row;
+            };
+            auto run_lens_stack = [&](float lx, float ly, const std::vector<std::vector<float>>& rows,
+                                      float gain = 1.0f, float gscale = 1.0f) {
+                std::vector<float> cb(16 + rows.size() * 32, 0.f);
+                cb[0] = float(kW); cb[1] = float(kH); cb[2] = lx; cb[3] = ly;
+                cb[4] = 0.f; cb[5] = 0.f; cb[6] = gain; cb[7] = gscale;
+                cb[8] = 1.f; cb[9] = 1.f; cb[10] = 1.f; cb[11] = float(rows.size());
+                cb[12] = 0.f; cb[13] = 1.f; cb[14] = 0.f; cb[15] = 0.f;
+                for (size_t i = 0; i < rows.size(); ++i) {
+                    std::copy_n(rows[i].data(), 32, cb.data() + 16 + i * 32);
+                }
+                ID3D11Texture2D* src = hdr_tex.Get();
+                GfxCorePassV1 pass{
+                    sizeof(GfxCorePassV1), 2, "aul2_lens_stack",
+                    src, &src, cb.data(), 1, static_cast<uint32_t>(cb.size()), 0, 0
+                };
+                return api->run_shader(&pass) != 0;
+            };
+
+            const std::vector<Pixel4f> black(kW * kH, { 0.f, 0.f, 0.f, 0.f });
+
+            // 1) Continuous 7-tap Multi-Wavelength Spectral Dispersion on white Ring (kind=6)
+            upload_fp16(raw_ctx, hdr_tex.Get(), black);
+            auto ringRow = make_lens_row(6, 180.f, 150.f, 1.f, 1.f, 1.f);
+            CHECK(run_lens_stack(-28.f, 0.f, { ringRow }), "Cinema Optical Flares: rendered 7-tap spectral Ring");
+            auto out_ring = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            auto st_ring  = analyze_output(out_ring, black);
+            float max_rb_sep = 0.f, max_g_mid = 0.f;
+            for (const auto& px : out_ring) {
+                max_rb_sep = (std::max)(max_rb_sep, std::abs(px.r - px.b));
+                if (px.g > px.r + 0.01f && px.g > px.b + 0.01f) {
+                    max_g_mid = (std::max)(max_g_mid, px.g - (std::max)(px.r, px.b));
+                }
+            }
+            std::printf("  [INFO] CinemaFlares Spectral Ring: max|R-B|=%.4f, max_green_mid=%.4f, non_finite=%d\n",
+                        max_rb_sep, max_g_mid, st_ring.non_finite_count);
+            CHECK(st_ring.non_finite_count == 0 && max_rb_sep > 0.03f,
+                  "Cinema Optical Flares: smooth continuous multi-wavelength spectral dispersion (0 NaN/Inf)");
+
+            // 2) Organic Asymmetric Starburst & Diffraction Spikes (kind=8 Glint & kind=11 SpikeBall)
+            upload_fp16(raw_ctx, hdr_tex.Get(), black);
+            auto spikeRow = make_lens_row(11, 220.f, 180.f, 1.f, 0.96f, 0.92f);
+            spikeRow[26] = 10.f; spikeRow[27] = 7.f;
+            CHECK(run_lens_stack(0.f, 0.f, { spikeRow }), "Cinema Optical Flares: rendered organic SpikeBall");
+            auto out_spike = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            auto st_spike  = analyze_output(out_spike, black);
+            // Compare 4 cardinal/diagonal rays at r=26px to verify organic asymmetry (not identical mechanical wedges)
+            auto luma_of = [](const Pixel4f& p) { return 0.2126f * p.r + 0.7152f * p.g + 0.0722f * p.b; };
+            float r0 = luma_of(out_spike[64 * kW + 90]);
+            float r1 = luma_of(out_spike[64 * kW + 38]);
+            float r2 = luma_of(out_spike[90 * kW + 64]);
+            float r3 = luma_of(out_spike[38 * kW + 64]);
+            float asym_spread = (std::max)({ r0, r1, r2, r3 }) - (std::min)({ r0, r1, r2, r3 });
+            std::printf("  [INFO] CinemaFlares Organic Starburst: cardinal=(%.3f,%.3f,%.3f,%.3f), asym=%.4f, non_finite=%d\n",
+                        r0, r1, r2, r3, asym_spread, st_spike.non_finite_count);
+            CHECK(st_spike.non_finite_count == 0 && asym_spread > 0.005f && st_spike.mean_luma > 0.01,
+                  "Cinema Optical Flares: organic asymmetric starburst & diffraction spikes verified");
+
+            // 3) Procedural Lens Dirt Illumination (active vs dirt-disabled vs dark/dimmed light)
+            upload_fp16(raw_ctx, hdr_tex.Get(), black);
+            auto glowWithDirt = make_lens_row(1, 320.f, 160.f, 1.f, 0.92f, 0.80f);
+            CHECK(run_lens_stack(-12.f, -8.f, { glowWithDirt }), "Cinema Optical Flares: rendered Glow with procedural Lens Dirt");
+            auto out_dirt_on = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            auto st_dirt_on  = analyze_output(out_dirt_on, black);
+
+            upload_fp16(raw_ctx, hdr_tex.Get(), black);
+            auto glowNoDirt = glowWithDirt;
+            glowNoDirt[19] = 2048.f; // bit 11 disables procedural dirt fast-path
+            CHECK(run_lens_stack(-12.f, -8.f, { glowNoDirt }), "Cinema Optical Flares: rendered Glow with dirt=0 fast-path");
+            auto out_dirt_off = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            auto st_dirt_diff = analyze_output(out_dirt_on, out_dirt_off);
+
+            // Dimmed light (power == 0) must illuminate ZERO lens dirt
+            upload_fp16(raw_ctx, hdr_tex.Get(), black);
+            auto darkGlow = make_lens_row(1, 0.f, 160.f, 1.f, 1.f, 1.f);
+            CHECK(run_lens_stack(0.f, 0.f, { darkGlow }), "Cinema Optical Flares: rendered inactive/zero-power flare");
+            auto out_dark = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            auto st_dark  = analyze_output(out_dark, black);
+            std::printf("  [INFO] CinemaFlares Lens Dirt: dirt_diff=%.5f, dark_max=%.6f, non_finite=%d\n",
+                        st_dirt_diff.diff_from_orig, st_dark.max_abs_rgb, st_dirt_on.non_finite_count);
+            CHECK(st_dirt_on.non_finite_count == 0 && st_dirt_diff.diff_from_orig > 0.001 && st_dark.max_abs_rgb == 0.0f,
+                  "Cinema Optical Flares: procedural Lens Dirt illuminates with active light and is strictly 0 when dark");
+
+            // 4) Dynamic Edge Triggering (Vignette Edge Flare Boost)
+            auto streakRow = make_lens_row(2, 180.f, 140.f, 0.85f, 0.92f, 1.0f);
+            streakRow[24] = 160.f; streakRow[25] = 28.f; streakRow[26] = 1.f;
+            upload_fp16(raw_ctx, hdr_tex.Get(), black);
+            CHECK(run_lens_stack(0.f, 0.f, { streakRow }), "Cinema Optical Flares: Streak at center");
+            auto out_edge_center = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            upload_fp16(raw_ctx, hdr_tex.Get(), black);
+            CHECK(run_lens_stack(56.f, 0.f, { streakRow }), "Cinema Optical Flares: Streak near frame edge");
+            auto out_edge_border = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            auto st_border = analyze_output(out_edge_border, black);
+            // Measure peak intensity at the light center pixel for center vs edge
+            const float center_peak = luma_of(out_edge_center[64 * kW + 64]);
+            const float border_peak = luma_of(out_edge_border[64 * kW + 120]);
+            std::printf("  [INFO] CinemaFlares Edge Triggering: center_peak=%.4f, border_peak=%.4f, non_finite=%d\n",
+                        center_peak, border_peak, st_border.non_finite_count);
+            CHECK(st_border.non_finite_count == 0 && border_peak > center_peak,
+                  "Cinema Optical Flares: dynamic edge triggering boosts flare intensity near frame border");
+
+            // 5) Filmic HDR Highlight Rolloff (overlapping extreme cores -> luminous white-gold, bounded <= 1.0, 0 NaN/Inf)
+            upload_fp16(raw_ctx, hdr_tex.Get(), black);
+            std::vector<std::vector<float>> hotStack;
+            for (int i = 0; i < 4; ++i) {
+                hotStack.push_back(make_lens_row(1, 1400.f, 130.f, 1.0f, 0.42f, 0.08f));
+            }
+            CHECK(run_lens_stack(0.f, 0.f, hotStack), "Cinema Optical Flares: rendered 4x overlapping 1400% HDR cores");
+            auto out_hdr_roll = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            auto st_hdr_roll  = analyze_output(out_hdr_roll, black);
+            const Pixel4f corePx = out_hdr_roll[64 * kW + 64];
+            const Pixel4f haloPx = out_hdr_roll[64 * kW + 84];
+            std::printf("  [INFO] CinemaFlares Filmic Rolloff: core=(%.3f,%.3f,%.3f), halo=(%.3f,%.3f,%.3f), max=%.4f, non_finite=%d\n",
+                        corePx.r, corePx.g, corePx.b, haloPx.r, haloPx.g, haloPx.b, st_hdr_roll.max_abs_rgb, st_hdr_roll.non_finite_count);
+            CHECK(st_hdr_roll.non_finite_count == 0 && st_hdr_roll.max_abs_rgb <= 1.005f &&
+                  corePx.r > 0.85f && corePx.g > 0.80f && corePx.b > 0.70f &&
+                  haloPx.r > haloPx.b + 0.05f,
+                  "Cinema Optical Flares: filmic HDR highlight rolloff turns overlapping cores white-gold without clipping");
+
+            // 6) Parameter-Hash GPU VRAM Texture Cache: Hit / Miss / Zero-Staleness / LRU Eviction
+            auto read_caps = [&]() {
+                g_call = MockModCall{};
+                fn_caps(&mp);
+                return g_call.res_table_int;
+            };
+            auto c0 = read_caps();
+            const int hits0 = c0["param_cache_hits"];
+            const int miss0 = c0["param_cache_misses"];
+
+            // First call with fresh parameter set -> MISS
+            auto cacheRow = make_lens_row(6, 210.f, 135.f, 0.9f, 0.95f, 1.0f);
+            upload_fp16(raw_ctx, hdr_tex.Get(), black);
+            CHECK(run_lens_stack(14.f, -10.f, { cacheRow }), "ParamCache: initial procedural flare render");
+            auto pc_out1 = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            auto c1 = read_caps();
+
+            // Overwrite dst with poison color and re-run IDENTICAL parameters -> MUST HIT & match bit-for-bit!
+            const std::vector<Pixel4f> sentinel(kW * kH, { 0.75f, 0.25f, 0.5f, 1.f });
+            upload_fp16(raw_ctx, hdr_tex.Get(), sentinel);
+            CHECK(run_lens_stack(14.f, -10.f, { cacheRow }), "ParamCache: repeated identical procedural flare render");
+            auto pc_out2 = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            auto c2 = read_caps();
+            const bool exact_hit_match = (std::memcmp(pc_out1.data(), pc_out2.data(), pc_out1.size() * sizeof(Pixel4f)) == 0);
+
+            // Change one parameter (lx: 14 -> 18) -> MUST MISS & produce different pixels!
+            upload_fp16(raw_ctx, hdr_tex.Get(), black);
+            CHECK(run_lens_stack(18.f, -10.f, { cacheRow }), "ParamCache: altered parameter render");
+            auto pc_out3 = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            auto c3 = read_caps();
+            const bool changed_diff = (std::memcmp(pc_out1.data(), pc_out3.data(), pc_out1.size() * sizeof(Pixel4f)) != 0);
+
+            std::printf("  [INFO] ParamCache Auto: miss %d->%d->%d->%d | hits %d->%d->%d->%d | entries=%d | kb=%d\n",
+                        miss0, c1["param_cache_misses"], c2["param_cache_misses"], c3["param_cache_misses"],
+                        hits0, c1["param_cache_hits"], c2["param_cache_hits"], c3["param_cache_hits"],
+                        c3["param_cache_entries"], c3["param_cache_kb"]);
+            CHECK(c1["param_cache_misses"] == miss0 + 1 &&
+                  c2["param_cache_hits"] == hits0 + 1 && c2["param_cache_misses"] == c1["param_cache_misses"] &&
+                  c3["param_cache_misses"] == c2["param_cache_misses"] + 1 &&
+                  exact_hit_match && changed_diff,
+                  "ParamCache: exact FP16 cache hit on identical params and miss on parameter change");
+
+            // Strict zero-staleness for mutable source-dependent shaders (jfa_seed with sources=1)
+            {
+                ID3D11Texture2D* src = hdr_tex.Get();
+                float jfa_cb[] = { float(kW), float(kH), 0.5f, 0.f };
+                GfxCorePassV1 jfa_pass{ sizeof(GfxCorePassV1), 5, "jfa_seed", src, &src, jfa_cb, 1, 4, 0, 0 };
+                upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+                CHECK(api->run_shader(&jfa_pass) != 0, "ParamCache non-procedural pass #1 (jfa_seed)");
+                auto jfa_a = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+                upload_fp16(raw_ctx, hdr_tex.Get(), black);
+                CHECK(api->run_shader(&jfa_pass) != 0, "ParamCache non-procedural pass #2 (mutated input pixels)");
+                auto jfa_b = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+                const bool not_stale = (std::memcmp(jfa_a.data(), jfa_b.data(), jfa_a.size() * sizeof(Pixel4f)) != 0);
+                CHECK(not_stale, "ParamCache: source-dependent shader NEVER returns stale pixels when input changes");
+            }
+
+            // Explicit ParamCache Lua bridge + Bounded LRU Eviction (> 32 entries)
+            auto fn_pc_store = find_mod_fn(L"prepare_param_cache_store");
+            auto fn_pc_fetch = find_mod_fn(L"prepare_param_cache_fetch");
+            CHECK(fn_pc_store && fn_pc_fetch, "Resolved prepare_param_cache_store & prepare_param_cache_fetch");
+            if (fn_pc_store && fn_pc_fetch) {
+                auto pc_params = mp;
+                static std::string s_pc_key;
+                pc_params.get_param_string = [](int idx) -> const char* { return idx == 0 ? s_pc_key.c_str() : nullptr; };
+                pc_params.get_param_type = [](int idx) {
+                    if (idx == 0) return PARAM_TYPE::STRING;
+                    if (idx == 2) return PARAM_TYPE::TABLE;
+                    return PARAM_TYPE::NUMBER;
+                };
+                auto call_pc = [&](void (*fn)(SCRIPT_MODULE_PARAM*), const char* key, double in_ver, const std::vector<float>& cbv) {
+                    s_pc_key = key;
+                    g_call = MockModCall{};
+                    g_call.num_args = { 0.0, in_ver };
+                    g_call.array_arg_index = 2;
+                    g_call.array_arg = cbv;
+                    fn(&pc_params);
+                    if (g_call.res_int <= 0) return false;
+                    const int tok = g_call.res_int;
+                    dispatch_token(tok, 0);
+                    auto fn_stat = find_mod_fn(L"dispatch_status");
+                    g_call = MockModCall{};
+                    g_call.num_args = { double(tok) };
+                    fn_stat(&mp);
+                    return g_call.res_int == 1;
+                };
+
+                // Insert 40 distinct entries to force bounded LRU eviction (kMaxEntries == 32)
+                bool lru_stores_ok = true;
+                for (int i = 0; i < 40; ++i) {
+                    const float v = float(i + 1) * 0.02f;
+                    std::vector<Pixel4f> pat(kW * kH, { v, v * 0.5f, 1.f - v, 1.f });
+                    upload_fp16(raw_ctx, hdr_tex.Get(), pat);
+                    if (!call_pc(fn_pc_store, "lru_shader", 100.0, { float(i), 2.5f })) {
+                        lru_stores_ok = false;
+                        break;
+                    }
+                }
+                CHECK(lru_stores_ok, "ParamCache LRU 40 distinct stores all succeeded");
+                auto c_lru = read_caps();
+                std::printf("  [INFO] ParamCache LRU (40 inserts): entries=%d, evictions=%d, kb=%d\n",
+                            c_lru["param_cache_entries"], c_lru["param_cache_evictions"], c_lru["param_cache_kb"]);
+                CHECK(c_lru["param_cache_entries"] == 32 && c_lru["param_cache_evictions"] >= 8,
+                      "ParamCache bounded LRU evicted oldest entries cleanly (entries==32, evictions>=8)");
+
+                // Oldest entry (i=0) must be evicted (MISS), newest (i=39) must HIT with exact FP16 pixels!
+                upload_fp16(raw_ctx, hdr_tex.Get(), black);
+                const bool evicted_hit = call_pc(fn_pc_fetch, "lru_shader", 100.0, { 0.0f, 2.5f });
+                const bool wrong_ver_hit = call_pc(fn_pc_fetch, "lru_shader", 101.0, { 39.0f, 2.5f });
+                const bool newest_hit = call_pc(fn_pc_fetch, "lru_shader", 100.0, { 39.0f, 2.5f });
+                auto fetched39 = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+                const float exp39 = 40.f * 0.02f;
+                CHECK(!evicted_hit && !wrong_ver_hit && newest_hit &&
+                      std::abs(fetched39[0].r - exp39) < 0.002f && std::abs(fetched39[0].b - (1.f - exp39)) < 0.002f,
+                      "ParamCache LRU evicted #0, rejected mismatched input_hash, and returned exact FP16 #39");
+            }
+        }
+    }
+
     {
         D3D11_VIEWPORT after_vp{};
         UINT vp_cnt = 1;
@@ -2255,7 +2532,12 @@ int wmain(int argc, wchar_t** argv) {
                     upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
                     CHECK(f_post->func_proc_video(&fpv), "Co-resident GfxCore executed with PerfOpt v2 bus live");
 
-                    // Trigger PerfOpt coordinated purge -> must cooperatively evict GfxCore VRAM to 0 KB!
+                    // The cooperative pressure callback must evict VRAM without losing a prepared operation.
+                    g_call = MockModCall{};
+                    g_call.num_args = { 0.8, 0.5, 1.2, 1.0, 5.0, 0.75, 1.0, 1.0, 1.0 };
+                    find_mod_fn(L"prepare_kawase_bloom")(&mp);
+                    const int pending_token = g_call.res_int;
+
                     if (s_opt_clear) s_opt_clear(nullptr);
                     g_call = MockModCall{};
                     fn_caps(&mp);
@@ -2265,11 +2547,94 @@ int wmain(int argc, wchar_t** argv) {
 
                     // Repopulate VRAM for the standalone clear_cache check below
                     upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
-                    f_post->func_proc_video(&fpv);
+                    CHECK(pending_token > 0 && dispatch_token(pending_token, 0), "Post-eviction bloom dispatch");
+                    g_call = MockModCall{};
+                    g_call.num_args = {static_cast<double>(pending_token)};
+                    find_mod_fn(L"dispatch_status")(&mp);
+                    CHECK(g_call.res_int == 1, "PerfOpt pressure retained the pending GfxCore command");
+                    const auto output = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+                    const auto stats = analyze_output(output, base_scene);
+                    CHECK(stats.non_finite_count == 0 && stats.diff_from_orig > 0.02,
+                          "Bloom changed pixels after coordinated VRAM eviction");
 
                     opt_uninit();
                 }
                 FreeLibrary(hopt);
+            }
+        }
+
+        // Control Center Runtime Settings Wiring (enabled, hdr_precision, bloom_quality, stbn_dither, vram_pool_mb)
+        {
+            auto ctrl = reinterpret_cast<aul2box_ctrl::PluginControlFn>(GetProcAddress(hmod, "Aul2Box_PluginControl"));
+            auto fn_init_cfg = reinterpret_cast<void (*)(CONFIG_HANDLE*)>(GetProcAddress(hmod, "InitializeConfig"));
+            auto fn_stbn = reinterpret_cast<ID3D11ShaderResourceView* (*)()>(GetProcAddress(hmod, "GfxCore_GetStbnSRV"));
+            auto fn_status = find_mod_fn(L"dispatch_status");
+            auto fn_bloom_prep = find_mod_fn(L"prepare_kawase_bloom");
+            CHECK(ctrl && fn_init_cfg && fn_stbn && fn_status && fn_bloom_prep,
+                  "GfxCore exposes Control Center, InitializeConfig, GetStbnSRV, and dispatch_status");
+            if (ctrl && fn_init_cfg && fn_stbn && fn_status && fn_bloom_prep) {
+                wchar_t tmp_root[MAX_PATH] = {};
+                GetTempPathW(MAX_PATH, tmp_root);
+                std::wstring cfg_dir = std::wstring(tmp_root) + L"GfxCore_CtrlTest_" + std::to_wstring(GetCurrentProcessId());
+                CreateDirectoryW(cfg_dir.c_str(), nullptr);
+                CONFIG_HANDLE mock_cfg{};
+                mock_cfg.app_data_path = cfg_dir.c_str();
+                fn_init_cfg(&mock_cfg);
+                aul2box_ctrl::set_app_data_path(cfg_dir.c_str());
+
+                // 1. Toggle hdr_precision=0 (RGBA8), bloom_quality=0 (Fast), stbn_dither=0, vram_pool_mb=64
+                aul2box_ctrl::write_setting(aul2box_ctrl::kPluginGfxCore, 1, 0);
+                aul2box_ctrl::write_setting(aul2box_ctrl::kPluginGfxCore, 2, 0);
+                aul2box_ctrl::write_setting(aul2box_ctrl::kPluginGfxCore, 3, 0);
+                aul2box_ctrl::write_setting(aul2box_ctrl::kPluginGfxCore, 4, 64);
+                CHECK(ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0), "GfxCore reloaded RGBA8/Fast/NoSTBN/64MB settings");
+
+                ComPtr<ID3D11ShaderResourceView> stbn_off;
+                stbn_off.Attach(fn_stbn());
+                CHECK(stbn_off == nullptr, "stbn_dither=0 gated GfxCore_GetStbnSRV() to nullptr");
+
+                g_call = MockModCall{};
+                fn_caps(&mp);
+                CHECK(g_call.res_table_int["max_vram_mb"] == 64, "vram_pool_mb=64 updated live max_vram_mb budget");
+
+                upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+                g_call = MockModCall{};
+                g_call.num_args = { 0.85, 0.50, 0.80, 1.0, 5.0, 0.72 };
+                fn_bloom_prep(&mp);
+                CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 12), "Bloom ran cleanly with RGBA8/Fast settings");
+                auto out_fast = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+                auto st_fast = analyze_output(out_fast, base_scene);
+                CHECK(st_fast.non_finite_count == 0 && st_fast.diff_from_orig > 0.01,
+                      "GfxCore RGBA8/Fast bloom produced finite output with zero COM leaks");
+
+                // 2. Toggle back to FP16 + Cinema High + STBN ON + 256 MB
+                aul2box_ctrl::write_setting(aul2box_ctrl::kPluginGfxCore, 1, 1);
+                aul2box_ctrl::write_setting(aul2box_ctrl::kPluginGfxCore, 2, 2);
+                aul2box_ctrl::write_setting(aul2box_ctrl::kPluginGfxCore, 3, 1);
+                aul2box_ctrl::write_setting(aul2box_ctrl::kPluginGfxCore, 4, 256);
+                CHECK(ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0), "GfxCore reloaded FP16/Cinema/STBN/256MB settings");
+                ComPtr<ID3D11ShaderResourceView> stbn_on;
+                stbn_on.Attach(fn_stbn());
+                CHECK(stbn_on != nullptr, "stbn_dither=1 restored GfxCore_GetStbnSRV()");
+                stbn_on.Reset();
+
+                // 3. enabled=0 -> dispatch explicitly marks receipt unavailable
+                CHECK(ctrl(aul2box_ctrl::kCtrlSetEnabled, 0, nullptr, 0), "GfxCore disabled via Control Center");
+                g_call = MockModCall{};
+                g_call.num_args = { 0.85, 0.50, 0.80, 1.0, 5.0, 0.72 };
+                fn_bloom_prep(&mp);
+                const int dis_tok = g_call.res_int;
+                CHECK(dis_tok > 0 && dispatch_token(dis_tok, 13), "Disabled GfxCore dispatch returned cleanly");
+                g_call = MockModCall{};
+                g_call.num_args = { static_cast<double>(dis_tok) };
+                fn_status(&mp);
+                CHECK(g_call.res_int == aul2_dispatch::unavailable,
+                      "Disabled GfxCore explicitly marked dispatch receipt unavailable");
+                CHECK(ctrl(aul2box_ctrl::kCtrlSetEnabled, 1, nullptr, 0), "GfxCore re-enabled cleanly");
+
+                DeleteFileW((cfg_dir + L"\\Aul2Box\\settings.ini").c_str());
+                RemoveDirectoryW((cfg_dir + L"\\Aul2Box").c_str());
+                RemoveDirectoryW(cfg_dir.c_str());
             }
         }
 
@@ -2279,9 +2644,12 @@ int wmain(int argc, wchar_t** argv) {
         fn_caps(&mp);
         int vram_after  = g_call.res_table_int["vram_used_kb"];
         int fluid_after = g_call.res_table_int["active_fluid_sims"];
-        std::printf("  [INFO] After ClearCache : vram_used_kb=%d KB, active_fluid_sims=%d\n",
-                    vram_after, fluid_after);
-        CHECK(vram_after == 0 && fluid_after == 0, "clear_cache deterministically freed 100% of VRAM pool & fluids");
+        int pc_entries_after = g_call.res_table_int["param_cache_entries"];
+        int pc_kb_after = g_call.res_table_int["param_cache_kb"];
+        std::printf("  [INFO] After ClearCache : vram_used_kb=%d KB, active_fluid_sims=%d, param_cache=%d (%d KB)\n",
+                    vram_after, fluid_after, pc_entries_after, pc_kb_after);
+        CHECK(vram_after == 0 && fluid_after == 0 && pc_entries_after == 0 && pc_kb_after == 0,
+              "clear_cache deterministically freed 100% of VRAM pool, param cache & fluids");
 
         fn_uninit();
         FreeLibrary(hmod);

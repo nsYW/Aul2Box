@@ -247,7 +247,88 @@ function Aul2SdkMem.read(o, slot, dst) end
 ---@return table pingpong
 function Aul2SdkMem.pingpong(buf_a, buf_b) end
 
+---@class Aul2SdkPathBus
+---@field build function # build(ctrl_pts, opts)
+---@field publish function # publish(obj, slot, ctrl_pts, opts)
+---@field get function # get(slot)
+---@field sample function # sample(path_or_slot, u)
+---@field publish_from_alpha function # publish_from_alpha(obj, slot, max_pts, opts)
+
+---@class Aul2SdkField93
+---@field eval function # eval(obj, x, y, z, idx, total, cfg, prepared_mask)
+---@field combine function # combine(w_base, w_field, mode)
+
+---@class Aul2SdkCloner
+---@field compute_transforms function # compute_transforms(obj, cfg)
+---@field draw function # draw(obj, items, opts)
+
+---@class Aul2SdkMaskBus
+---@field buf_name function # buf_name(slot)
+---@field combine_value function # combine_value(prev, cur, bool_op)
+---@field get function # get(slot, obj)
+---@field clear function # clear(slot)
+---@field publish function # publish(obj, slot, opts)
+---@field apply_effect_mask function # apply_effect_mask(obj, pre_buf, slot, opts)
+
+---@class Aul2SdkVectorShape
+---@field build_points function # build_points(shape_type, cfg)
+---@field offset_polygon function # offset_polygon(pts, delta, closed, miter_limit)
+---@field trim_path function # trim_path(pts, trim0, trim1, offset, closed)
+---@field publish_to_pathbus function # publish_to_pathbus(obj, slot, pts, closed)
+---@field render_gpu function # render_gpu(obj, pts, cfg)
+
+---@class Aul2SdkWarpCore
+---@field buffer_name function # buffer_name(slot)
+---@field get function # get(slot, obj)
+---@field clear function # clear(obj, slot, w, h, max_range, opts)
+---@field accumulate_stage function # accumulate_stage(obj, slot, stage_kind, params)
+---@field resolve function # resolve(obj, slot, opts)
+
+---@class Aul2SdkFieldFluidBus
+---@field buffer_name function # buffer_name(slot)
+---@field get function # get(slot, obj)
+---@field publish function # publish(obj, slot, cfg)
+---@field sample_vel function # sample_vel(slot, x, y, z, t, obj)
+
+---@class Aul2SdkTrackBus
+---@field get function # get(slot, obj)
+---@field publish function # publish(obj, slot, cfg)
+---@field eval_offset function # eval_offset(slot, ref_x, ref_y)
+
+---@class Aul2SdkTimeDelayCore
+---@field has_gpu_ring function # has_gpu_ring(obj)
+---@field push_frame function # push_frame(obj, key, frame_idx, max_frames, src_buf)
+---@field has_frame function # has_frame(obj, key, target_frame)
+---@field fetch_frame function # fetch_frame(obj, key, target_frame, out_cache_name, opts)
+---@field eval_stagger function # eval_stagger(obj, idx, total, cfg)
+
+---@class Aul2SdkModulatorBus
+---@field publish function # publish(obj, slot, cfg)
+---@field get function # get(slot)
+---@field eval function # eval(slot, default_val, opts)
+
+---@class Aul2SdkScene3DBus
+---@field get_camera function # get_camera(obj)
+---@field publish_light function # publish_light(slot, light_cfg)
+---@field get_lights function # get_lights()
+---@field query_mesh3d_scene function # query_mesh3d_scene(obj)
+---@field project_point function # project_point(cam, px, py, pz)
+
+---@class Aul2SdkEngines
+---@field path? Aul2SdkPathBus
+---@field field93? Aul2SdkField93
+---@field cloner? Aul2SdkCloner
+---@field mask? Aul2SdkMaskBus
+---@field vector? Aul2SdkVectorShape
+---@field warp_core? Aul2SdkWarpCore
+---@field fluid_field? Aul2SdkFieldFluidBus
+---@field track? Aul2SdkTrackBus
+---@field time_delay? Aul2SdkTimeDelayCore
+---@field mod? Aul2SdkModulatorBus
+---@field scene3d? Aul2SdkScene3DBus
+
 ---@class Aul2Sdk
+---@field engine Aul2SdkEngines
 ---@field api_version integer Major API version
 ---@field version string SemVer string ("1.0.0")
 ---@field fx Aul2SdkFx

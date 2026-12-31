@@ -745,10 +745,52 @@ void mod_history_has(SCRIPT_MODULE_PARAM* p) {
 
 void mod_clear_vram_cache(SCRIPT_MODULE_PARAM* p) {
     AU2_MOD_TRY
-    if (g_cmd_queue) g_cmd_queue->clear();
     if (g_gpu_engine) g_gpu_engine->clear_vram_cache();
     if (p && p->push_result_boolean) p->push_result_boolean(true);
     AU2_MOD_CATCH(p)
+}
+
+void mod_prepare_param_cache_impl(SCRIPT_MODULE_PARAM* p, GpuOp op) {
+    AU2_MOD_TRY
+    if (!p || !p->push_result_int) return;
+    const uint64_t shader_hash = hash_history_key(p, 0);
+    const uint64_t input_hash  = hash_history_key(p, 1);
+    if (shader_hash == 0ULL) {
+        p->push_result_int(0);
+        return;
+    }
+    auto pass = std::make_shared<ScriptShader>();
+    if (is_param_table(p, 2) && p->get_param_array_num && p->get_param_array_double) {
+        const int k = p->get_param_array_num(2);
+        if (k < 0 || k > int(GpuEngine::kDynamicCbBytes / sizeof(float))) {
+            p->push_result_int(0);
+            return;
+        }
+        pass->constants.reserve(static_cast<size_t>(k));
+        for (int i = 0; i < k; ++i) {
+            const float v = static_cast<float>(p->get_param_array_double(2, i));
+            if (!std::isfinite(v)) {
+                p->push_result_int(0);
+                return;
+            }
+            pass->constants.push_back(v);
+        }
+    }
+    GpuCommand cmd{};
+    cmd.op           = op;
+    cmd.fluid.sim_id = static_cast<int64_t>(shader_hash);
+    cmd.draw.owner   = static_cast<int64_t>(input_hash);
+    cmd.shader       = std::move(pass);
+    push_enqueued(p, cmd);
+    AU2_MOD_CATCH(p)
+}
+
+void mod_prepare_param_cache_store(SCRIPT_MODULE_PARAM* p) {
+    mod_prepare_param_cache_impl(p, GpuEngine::kOpParamCacheStore);
+}
+
+void mod_prepare_param_cache_fetch(SCRIPT_MODULE_PARAM* p) {
+    mod_prepare_param_cache_impl(p, GpuEngine::kOpParamCacheFetch);
 }
 
 void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
@@ -767,6 +809,7 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
     const auto* renderer=GfxCore_GetRenderAPI(1,sizeof(GfxCoreRenderAPIv1));
     const int revision=renderer && renderer->read_stats(&totals) ? 1 : 0;
     auto counter=[](uint64_t n) { return static_cast<int>(std::min<uint64_t>(n,2147483647)); };
+    const ParamCacheStats pc_stats = g_gpu_engine ? g_gpu_engine->param_cache_stats() : ParamCacheStats{};
     static LPCSTR kKeys[] = {
         "api_version",
         "host_version",
@@ -783,13 +826,15 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         "script_shader_count",
         "render_api", "native_draws", "script_draws", "standard_draws",
         "render_fallbacks", "texture_draws", "raw_shader_passes",
-        "sprite_draws", "sprite_fallbacks", "has_cinematic_chain"
+        "sprite_draws", "sprite_fallbacks", "has_cinematic_chain",
+        "param_cache_hits", "param_cache_misses", "param_cache_evictions",
+        "param_cache_entries", "param_cache_kb"
     };
     int vals[] = {
         static_cast<int>(kGfxCoreApiVersion),
         static_cast<int>(host_v),
         static_cast<int>(GpuEngine::kShaderCount),
-        static_cast<int>(kDefaultMaxVramBytes / (1024ULL * 1024ULL)),
+        clamp_i(g_gfxcore_vram_pool_mb.load(std::memory_order_relaxed), 64, 1024),
         vram_kb,
         fluids,
         luts,
@@ -804,7 +849,12 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         counter(totals.texture_draws),counter(totals.shader_passes),
         counter(sprite_draws.load(std::memory_order_relaxed)),
         counter(sprite_fallbacks.load(std::memory_order_relaxed)),
-        1
+        1,
+        counter(pc_stats.hits),
+        counter(pc_stats.misses),
+        counter(pc_stats.evictions),
+        static_cast<int>(pc_stats.entries),
+        counter(pc_stats.bytes / 1024ULL)
     };
     static_assert(std::size(kKeys) == std::size(vals));
     p->push_result_table_int(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));
@@ -869,6 +919,8 @@ SCRIPT_MODULE_FUNCTION g_gfxcore_mod_functions[] = {
     { L"prepare_history_push",      &mod_prepare_history_push },
     { L"prepare_history_fetch",     &mod_prepare_history_fetch },
     { L"history_has",               &mod_history_has },
+    { L"prepare_param_cache_store", &mod_prepare_param_cache_store },
+    { L"prepare_param_cache_fetch", &mod_prepare_param_cache_fetch },
     { L"clear_vram_cache",          &mod_clear_vram_cache },
     { L"get_capabilities",          &mod_get_capabilities },
     { nullptr,                      nullptr }

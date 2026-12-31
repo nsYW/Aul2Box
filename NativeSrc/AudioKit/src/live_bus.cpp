@@ -244,7 +244,7 @@ void AudioLiveBusHub::ingest_block(
     uint64_t                 frame_id,
     const DynamicsTelemetry* dyn_opt) noexcept
 {
-    if (!l || n <= 0) return;
+    if (!is_audiokit_enabled() || !l || n <= 0) return;
     const int sr = clamp_sr(sample_rate);
     const bool stereo = (r != nullptr);
 
@@ -395,6 +395,16 @@ void AudioLiveBusHub::ingest_block(
 }
 
 bool AudioLiveBusHub::read_snapshot(Aul2AudioLiveBus& out) const noexcept {
+    if (!is_audiokit_enabled()) {
+        out = Aul2AudioLiveBus{};
+        out.struct_size    = static_cast<uint32_t>(sizeof(Aul2AudioLiveBus));
+        out.lufs_momentary = -70.0f;
+        out.lufs_short     = -70.0f;
+        out.reserved[0]    = -70.0f;
+        out.reserved[1]    = -144.0f;
+        out.reserved[4]    = -144.0f;
+        return false;
+    }
     for (int tries = 0; tries < 8; ++tries) {
         const uint64_t s0 = m_seq.load(std::memory_order_acquire);
         if ((s0 & 1ULL) != 0ULL) continue;

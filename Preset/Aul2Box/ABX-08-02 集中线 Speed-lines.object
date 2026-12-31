@@ -1,0 +1,15 @@
+[Object]
+frame=0,89
+[Object.0]
+effect.name=集中線@Aul2Box_GFX
+集中線種別=放射衝撃線
+内径X=210
+内径Y=124
+[Object.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0

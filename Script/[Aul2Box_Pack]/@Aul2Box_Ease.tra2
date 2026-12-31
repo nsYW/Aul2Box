@@ -2,7 +2,13 @@
 --information:Aul2Box かんたん緩急
 --label:Aul2Box\イージング
 --param:動き方/select/等速=1/両端遅・強=12/滑らかな始動と停止=42/さらに滑らか=43/ゆっくり始動=49/ゆっくり停止=50/行き過ぎて戻る=35/着地でバウンド=39/終わりに弾性=31/終わりにばね=45/弾まずに収束=48/最後に切替=0/加速・弱=2/減速・弱=3/両端遅・弱=4/中央遅・弱=5/加速・中=6/減速・中=7/両端遅・中=8/中央遅・中=9/加速・強=10/減速・強=11/中央遅・強=13/加速・最強=14/減速・最強=15/両端遅・最強=16/中央遅・最強=17/加速・正弦=18/減速・正弦=19/両端遅・正弦=20/中央遅・正弦=21/加速・指数=22/減速・指数=23/両端遅・指数=24/中央遅・指数=25/加速・円弧=26/減速・円弧=27/両端遅・円弧=28/中央遅・円弧=29/始めに弾性=30/両端弾性=32/中央弾性=33/始めに反動=34/両端反動=36/中央反動=37/始めにバウンド=38/両端バウンド=40/中央バウンド=41/始めにばね=44/両端ばね=46/中央ばね=47,12
---param:中間点の扱い/select/すべて通る=0/始点と終点だけ=1/奇数番を飛ばす=2/偶数番を飛ばす=3/最初の中間点を飛ばす=4/最後の中間点を飛ばす=5,0
+--param:中間点の扱い/select/すべて通る=0/始点と終点だけ=1/奇数番を飛ばす=2/偶数番を飛ばす=3/最初の中間点を飛ばす=4/最後の中間点を飛ばす=5/指定中点を無視=6/設定槽ID連動=7,0
+--param:除外開始番号,1
+--param:除外終了番号,0
+--param:除外間隔,1
+--param:追加除外A,0
+--param:追加除外B,0
+--param:追加除外C,0
 
 local B = package and package.loaded and package.loaded.aul2box
 if type(B) ~= "table" then
@@ -19,15 +25,23 @@ if type(B) ~= "table" then
     B = ok and type(mod)=="table" and mod or nil
 end
 local get = obj.getpoint
-local id, scope = get("param")
+local id, scope, skip_first, skip_last, skip_step, extra_a, extra_b, extra_c = get("param")
 id, scope = tonumber(id) or 12, tonumber(scope) or 0
 local n = get("num") or 0
 if n < 2 then return get(0) or 0 end
+local active_rule = nil
 if n > 2 and scope >= 2 and B and B.track_points then
     if (scope == 2 or scope == 3) and scope - 1 <= n - 2 then
         get = B.track_points(obj, scope - 1, n - 2, 2)
     elseif scope == 4 or scope == 5 then
         get = B.track_points(obj, scope == 4 and 1 or n - 2, 0, 1)
+    elseif scope == 6 then
+        get = B.track_points(obj, skip_first, skip_last, skip_step, extra_a, extra_b, extra_c)
+    elseif scope == 7 and B.read_midpoint_rule and B.track_points_mask then
+        active_rule = B.read_midpoint_rule(obj, skip_first)
+        if active_rule then
+            get = B.track_points_mask(obj, active_rule.mask, active_rule.all == true)
+        end
     end
     n = get("num")
 end
@@ -45,10 +59,504 @@ end
 local a, b = get(left), get(right)
 if t <= 0 then return a end
 if t >= 1 then return b end
-local u = B and B.motion_ease and B.motion_ease(obj, t, 1, id) or t
+local eff_id = id
+if active_rule then
+    local seg_eases = active_rule.seg_eases
+    if type(seg_eases) == "table" and seg_eases[left + 1] ~= nil then
+        eff_id = seg_eases[left + 1]
+    elseif active_rule.ease and active_rule.ease > 0 then
+        local map_ease = { [1]=12, [2]=3, [3]=2, [4]=20, [5]=35, [6]=31, [7]=39 }
+        eff_id = (active_rule.ease == 8) and (tonumber(active_rule.penner) or id) or (map_ease[active_rule.ease] or id)
+    end
+end
+local u = B and B.motion_ease and B.motion_ease(obj, t, 1, eff_id) or t
 return a + (b - a) * u
 
+@スマート補間
+--information:Aul2Box スマート補間 (中点自動スキップ・0:PCHIP / 1-50:51種緩急 / 101-116:曲線パネル槽 / 201-208:物理バネ&ぷよ弾性 / 301-302:CR&TCB)
+--label:Aul2Box\イージング
+--speed:0,0
+--param:補間モード/select/自動スキップ＋緩急=0/PCHIP連続曲線=1/Catmull-Rom連続曲線=2/TCB張力曲線=3/曲線パネル槽=4/ぷよ弾性着地=5,0
+--param:動き方・槽番号/select/PCHIP連続曲線=0/等速=1/両端遅・強=12/滑らかな始動と停止=42/さらに滑らか=43/ゆっくり始動=49/ゆっくり停止=50/行き過ぎて戻る=35/着地でバウンド=39/終わりに弾性=31/終わりにばね=45/弾まずに収束=48/加速・弱=2/減速・弱=3/両端遅・弱=4/中央遅・弱=5/加速・中=6/減速・中=7/両端遅・中=8/中央遅・中=9/加速・強=10/減速・強=11/中央遅・強=13/加速・最強=14/減速・最強=15/両端遅・最強=16/中央遅・最強=17/加速・正弦=18/減速・正弦=19/両端遅・正弦=20/中央遅・正弦=21/加速・指数=22/減速・指数=23/両端遅・指数=24/中央遅・指数=25/加速・円弧=26/減速・円弧=27/両端遅・円弧=28/中央遅・円弧=29/始めに弾性=30/両端弾性=32/中央弾性=33/始めに反動=34/両端反動=36/中央反動=37/始めにバウンド=38/両端バウンド=40/中央バウンド=41/始めにばね=44/両端ばね=46/中央ばね=47/物理バネ・標準=201/物理バネ・弾性=202/物理バネ・無振動=203/物理バネ・大反動=204/弾性着地=205/ゴム引き反動=206/重力バウンド=207/溜め弾性発射=208/Catmull-Rom連続曲線=301/TCB張力曲線=302/曲線槽01=101/曲線槽02=102/曲線槽03=103/曲線槽04=104/曲線槽05=105/曲線槽06=106/曲線槽07=107/曲線槽08=108/曲線槽09=109/曲線槽10=110/曲線槽11=111/曲線槽12=112/曲線槽13=113/曲線槽14=114/曲線槽15=115/曲線槽16=116,12
+--param:中点スキップ/select/自動(無変化・共線を除外)=0/無変化のみ除外=1/すべて通る=2/始終点のみ=3,0
+--param:張力・弾み強さ,0
+--param:スキップ許容誤差,0.001
+
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""
+        if dir ~= "" then paths = paths .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod) == "table" and mod or nil
+end
+
+local get        = obj.getpoint
+local math_abs   = math.abs
+local math_cos   = math.cos
+local math_exp   = math.exp
+local math_floor = math.floor
+local math_huge  = math.huge
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local TWO_PI     = 2.0 * math_pi
+
+local function is_finite(v)
+    return type(v) == "number" and v == v and v ~= math_huge and v ~= -math_huge
+end
+
+local function safe_num(v, def)
+    if B and type(B.safe_num) == "function" then return B.safe_num(v, def) end
+    if is_finite(v) then return v end
+    return def or 0.0
+end
+
+local function clamp(v, lo, hi)
+    if not (v >= lo) then return lo end
+    if not (v <= hi) then return hi end
+    return v
+end
+
+local function tail_win(t, s0)
+    if t <= s0 then return 1.0 end
+    if t >= 1.0 then return 0.0 end
+    local s = (t - s0) / (1.0 - s0)
+    return 1.0 - s * s * (3.0 - 2.0 * s)
+end
+
+local function eval_hermite(u, y0, y1, m0, m1)
+    local u2 = u * u
+    local u3 = u2 * u
+    return (2.0 * u3 - 3.0 * u2 + 1.0) * y0
+        + (u3 - 2.0 * u2 + u) * m0
+        + (-2.0 * u3 + 3.0 * u2) * y1
+        + (u3 - u2) * m1
+end
+
+local p_mode, p_id, p_skip, p_strength, p_eps = get("param")
+local mode      = math_floor(clamp(safe_num(tonumber(p_mode), 0), 0, 5) + 0.5)
+local param_id  = safe_num(tonumber(p_id), 12)
+local skip_mode = math_floor(clamp(safe_num(tonumber(p_skip), 0), 0, 3) + 0.5)
+local strength  = clamp(safe_num(tonumber(p_strength), 0.0), -100.0, 200.0)
+local eps       = clamp(safe_num(tonumber(p_eps), 0.001), 0.0, 0.5)
+
+local num = math_floor(safe_num(get("num"), 0) + 0.5)
+if num < 2 then return safe_num(get(0), 0.0) end
+if num > 65536 then num = 65536 end
+
+local vals  = {}
+local times = {}
+local v_min, v_max = math_huge, -math_huge
+local real_times = true
+
+for i = 0, num - 1 do
+    local v = safe_num(get(i), 0.0)
+    vals[i] = v
+    if v < v_min then v_min = v end
+    if v > v_max then v_max = v end
+    local ti = get("time", i)
+    if is_finite(ti) then
+        times[i] = ti
+        if i > 0 and not (ti > times[i - 1] + 1e-12) then
+            real_times = false
+        end
+    else
+        real_times = false
+    end
+end
+if real_times and not (times[num - 1] > times[0] + 1e-9) then
+    real_times = false
+end
+if not real_times then
+    for i = 0, num - 1 do
+        times[i] = i
+    end
+end
+
+if v_max - v_min <= 1e-15 then
+    return vals[0]
+end
+
+local cur_t = nil
+if real_times then
+    local tc_t = get("timecontrol", "time")
+    if is_finite(tc_t) then
+        cur_t = tc_t
+    else
+        local raw_t = get("time")
+        if is_finite(raw_t) then
+            cur_t = raw_t
+        end
+    end
+end
+if cur_t == nil then
+    local pos = get("timecontrol", "index")
+    if not is_finite(pos) then pos = get("index") end
+    pos = clamp(safe_num(pos, 0.0), 0.0, num - 1)
+    local pi = math_floor(pos)
+    if pi >= num - 1 then
+        cur_t = times[num - 1]
+    else
+        local pf = pos - pi
+        cur_t = times[pi] + (times[pi + 1] - times[pi]) * pf
+    end
+end
+cur_t = clamp(cur_t, times[0], times[num - 1])
+
+local v_span = math_max(1.0, v_max - v_min)
+local tol = eps * v_span
+
+-- Extract effective 0-based keyframe indices (always retaining 0 and num - 1)
+local eff
+if skip_mode == 3 or num == 2 then
+    eff = { 0, num - 1 }
+elseif skip_mode == 2 then
+    eff = {}
+    for i = 0, num - 1 do
+        eff[i + 1] = i
+    end
+else
+    -- Pass 1: drop redundant interior flat points while preserving hold-boundary corners
+    local kept = { 0 }
+    local k_cnt = 1
+    for i = 1, num - 2 do
+        local flat_prev = math_abs(vals[i] - vals[i - 1]) <= tol
+        local flat_next = math_abs(vals[i + 1] - vals[i]) <= tol
+        if not (flat_prev and flat_next) then
+            k_cnt = k_cnt + 1
+            kept[k_cnt] = i
+        end
+    end
+    k_cnt = k_cnt + 1
+    kept[k_cnt] = num - 1
+
+    if skip_mode == 1 or k_cnt <= 2 then
+        eff = kept
+    else
+        -- Pass 2: greedy collinearity reduction preserving hold-boundary corners
+        local out = { kept[1] }
+        local out_n = 1
+        local verify_inter = (num <= 512)
+        for p = 2, k_cnt - 1 do
+            local prev_i = out[out_n]
+            local cur_i  = kept[p]
+            local next_i = kept[p + 1]
+            local is_corner = (math_abs(vals[cur_i] - vals[prev_i]) <= tol)
+                or (math_abs(vals[next_i] - vals[cur_i]) <= tol)
+            local drop = false
+            if not is_corner then
+                local dt = times[next_i] - times[prev_i]
+                if dt > 1e-9 then
+                    local inv_dt = 1.0 / dt
+                    local dv = vals[next_i] - vals[prev_i]
+                    local alpha = (times[cur_i] - times[prev_i]) * inv_dt
+                    local v_pred = vals[prev_i] + dv * alpha
+                    if math_abs(vals[cur_i] - v_pred) <= tol then
+                        drop = true
+                        if verify_inter then
+                            for j = prev_i + 1, next_i - 1 do
+                                local aj = (times[j] - times[prev_i]) * inv_dt
+                                if math_abs(vals[j] - (vals[prev_i] + dv * aj)) > tol then
+                                    drop = false
+                                    break
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            if not drop then
+                out_n = out_n + 1
+                out[out_n] = cur_i
+            end
+        end
+        out_n = out_n + 1
+        out[out_n] = kept[k_cnt]
+        eff = out
+    end
+end
+
+local m = #eff
+local et, ev = {}, {}
+for i = 1, m do
+    local idx = eff[i]
+    et[i] = times[idx]
+    ev[i] = vals[idx]
+end
+
+if cur_t <= et[1] then return ev[1] end
+if cur_t >= et[m] then return ev[m] end
+
+local lo, hi = 1, m - 1
+while lo < hi do
+    local mid = math_floor((lo + hi) * 0.5)
+    if cur_t >= et[mid + 1] then
+        lo = mid + 1
+    else
+        hi = mid
+    end
+end
+local k = lo
+local dt_k = et[k + 1] - et[k]
+local u = (dt_k > 1e-12) and clamp((cur_t - et[k]) / dt_k, 0.0, 1.0) or 0.0
+if u <= 0.0 then return ev[k] end
+if u >= 1.0 then return ev[k + 1] end
+
+local function eval_pchip_seg()
+    -- Fritsch-Carlson Monotone Piecewise Cubic Hermite Interpolation (PCHIP)
+    local h, delta = {}, {}
+    for i = 1, m - 1 do
+        local hi_v = math_max(1e-9, et[i + 1] - et[i])
+        h[i] = hi_v
+        delta[i] = (ev[i + 1] - ev[i]) / hi_v
+    end
+    local d = {}
+    if m == 2 then
+        d[1] = delta[1]
+        d[2] = delta[1]
+    else
+        for i = 2, m - 1 do
+            local d_prev, d_next = delta[i - 1], delta[i]
+            if math_abs(d_prev) <= 1e-15 or math_abs(d_next) <= 1e-15 or (d_prev * d_next <= 0.0) then
+                d[i] = 0.0
+            else
+                local w1 = 2.0 * h[i] + h[i - 1]
+                local w2 = h[i] + 2.0 * h[i - 1]
+                local denom = w1 / d_prev + w2 / d_next
+                d[i] = (math_abs(denom) > 1e-15) and ((w1 + w2) / denom) or 0.0
+            end
+        end
+        local d1 = ((2.0 * h[1] + h[2]) * delta[1] - h[1] * delta[2]) / math_max(1e-9, h[1] + h[2])
+        if d1 * delta[1] <= 0.0 then
+            d1 = 0.0
+        elseif (delta[1] * delta[2] <= 0.0) and (math_abs(d1) > 3.0 * math_abs(delta[1])) then
+            d1 = 3.0 * delta[1]
+        end
+        d[1] = d1
+
+        local dm = ((2.0 * h[m - 1] + h[m - 2]) * delta[m - 1] - h[m - 1] * delta[m - 2]) / math_max(1e-9, h[m - 1] + h[m - 2])
+        if dm * delta[m - 1] <= 0.0 then
+            dm = 0.0
+        elseif (delta[m - 1] * delta[m - 2] <= 0.0) and (math_abs(dm) > 3.0 * math_abs(delta[m - 1])) then
+            dm = 3.0 * delta[m - 1]
+        end
+        d[m] = dm
+    end
+    local t_scale = clamp(1.0 - clamp(strength, -100.0, 100.0) * 0.01, 0.0, 1.5)
+    local hk = h[k]
+    local res = eval_hermite(u, ev[k], ev[k + 1], d[k] * t_scale * hk, d[k + 1] * t_scale * hk)
+    return safe_num(res, ev[k] + (ev[k + 1] - ev[k]) * u)
+end
+
+local function eval_cr_seg()
+    -- Non-uniform time-aware Catmull-Rom spline
+    local hk = math_max(1e-9, et[k + 1] - et[k])
+    local dk, dk1
+    if k == 1 then
+        dk = (ev[2] - ev[1]) / math_max(1e-9, et[2] - et[1])
+    else
+        dk = (ev[k + 1] - ev[k - 1]) / math_max(1e-9, et[k + 1] - et[k - 1])
+    end
+    if k + 1 == m then
+        dk1 = (ev[m] - ev[m - 1]) / math_max(1e-9, et[m] - et[m - 1])
+    else
+        dk1 = (ev[k + 2] - ev[k]) / math_max(1e-9, et[k + 2] - et[k])
+    end
+    local res = eval_hermite(u, ev[k], ev[k + 1], dk * hk, dk1 * hk)
+    return safe_num(res, ev[k] + (ev[k + 1] - ev[k]) * u)
+end
+
+local function eval_tcb_seg()
+    -- Time-aware TCB Hermite spline
+    local T = clamp(strength, -100.0, 100.0) * 0.01
+    local hk = math_max(1e-9, et[k + 1] - et[k])
+    local delta_k = (ev[k + 1] - ev[k]) / hk
+    local s_prev = (k == 1) and delta_k or ((ev[k] - ev[k - 1]) / math_max(1e-9, et[k] - et[k - 1]))
+    local s_next = (k + 1 == m) and delta_k or ((ev[k + 2] - ev[k + 1]) / math_max(1e-9, et[k + 2] - et[k + 1]))
+    local m0 = 0.5 * (1.0 - T) * (s_prev + delta_k) * hk
+    local m1 = 0.5 * (1.0 - T) * (delta_k + s_next) * hk
+    local res = eval_hermite(u, ev[k], ev[k + 1], m0, m1)
+    return safe_num(res, ev[k] + (ev[k + 1] - ev[k]) * u)
+end
+
+local function eval_slot_seg(raw_slot)
+    local s_num = math_floor(raw_slot + 0.5)
+    if s_num >= 101 and s_num <= 116 then s_num = s_num - 100 end
+    local slot = math_floor(clamp(s_num, 1, 16) + 0.5)
+    local e = nil
+    if B and type(B.motion_ease) == "function" then
+        e = B.motion_ease(obj, u, 2, 0, slot)
+    else
+        local bus = _G._AUL2_BUS
+        local rec = bus and ((bus.bezier and bus.bezier[slot]) or (bus.bezier_slots and bus.bezier_slots[slot]))
+        if type(rec) == "table" and type(rec.lut) == "table" then
+            local n_lut = safe_num(rec.n, 0)
+            if n_lut >= 2 and n_lut == math_floor(n_lut) then
+                local p = clamp(u, 0.0, 1.0) * n_lut
+                local li = math_min(math_floor(p), n_lut - 1)
+                local la, lb = rec.lut[li], rec.lut[li + 1]
+                if is_finite(la) and is_finite(lb) then
+                    e = la + (lb - la) * (p - li)
+                end
+            end
+        end
+    end
+    e = safe_num(e, u)
+    return ev[k] + (ev[k + 1] - ev[k]) * e
+end
+
+local function eval_spring_puyo_seg(preset_id)
+    local pid = math_floor(preset_id + 0.5)
+    local e = u
+    if pid >= 201 and pid <= 204 then
+        -- 201..204: Physical 2nd-order Matrix Spring presets (Snappy / Bouncy / Smooth Critical / Heavy Overshoot)
+        local freqs = { [201] = 2.2, [202] = 3.2, [203] = 2.0, [204] = 2.6 }
+        local zetas = { [201] = 0.55, [202] = 0.30, [203] = 0.95, [204] = 0.22 }
+        local resps = { [201] = 0.30, [202] = 0.50, [203] = 0.00, [204] = 1.20 }
+        local fq = freqs[pid]
+        local zt = clamp(zetas[pid] * (1.0 - clamp(strength, -80.0, 100.0) * 0.005), 0.08, 3.0)
+        local rp = clamp(resps[pid] + clamp(strength, -100.0, 200.0) * 0.008, -2.0, 4.0)
+        if B and B.spring and type(B.spring.unit_step) == "function" then
+            e = safe_num(B.spring.unit_step(u, fq, zt, rp, true), u)
+        else
+            local wn = TWO_PI * fq
+            local env = math_exp(-zt * wn * u) * tail_win(u, 0.88)
+            if zt < 0.999 then
+                local wd = wn * math_sqrt(math_max(1e-6, 1.0 - zt * zt))
+                e = 1.0 - env * (math_cos(wd * u) + (zt * wn / wd) * math_sin(wd * u))
+            else
+                e = 1.0 - env * (1.0 + wn * u)
+            end
+        end
+    else
+        local amp  = clamp(1.0 + strength * 0.01, 0.0, 3.0)
+        local freq = clamp(2.5 + clamp(strength, -80.0, 200.0) * 0.01, 0.5, 8.0)
+        local damp = 4.5
+        if pid == 206 then
+            -- 206: Rubber-band dramatic overshoot
+            local om = 1.0 - u
+            local base = 1.0 - om * om * om * om * om
+            local env = (u < 0.18) and (u / 0.18) or 1.0
+            local dt_s = math_max(0.0, u - 0.10)
+            local over = 0.65 * amp * env * math_exp(-damp * 0.65 * math_max(0.0, u - 0.15))
+                * math_sin(TWO_PI * math_max(0.5, freq * 0.65) * dt_s) * tail_win(u, 0.86)
+            e = base + over
+        elseif pid == 207 then
+            -- 207: Physical gravity landing bounce
+            local n_b = math_max(1, math_min(12, math_floor(freq + 0.5)))
+            local r = clamp(math_exp(-damp * 0.16) * clamp(0.4 + 0.6 * amp, 0.1, 1.15), 0.12, 0.88)
+            local total_d = 1.0
+            local rk = r
+            for _ = 1, n_b do
+                total_d = total_d + 2.0 * rk
+                rk = rk * r
+            end
+            local pos = u * total_d
+            if pos <= 1.0 then
+                e = pos * pos
+            else
+                local acc = 1.0
+                rk = r
+                e = 1.0
+                for _ = 1, n_b do
+                    local span = 2.0 * rk
+                    if pos <= acc + span then
+                        local f = (pos - acc) / span * 2.0 - 1.0
+                        local h_b = rk * rk * math_min(1.5, amp)
+                        e = 1.0 - h_b * (1.0 - f * f)
+                        break
+                    end
+                    acc = acc + span
+                    rk = rk * r
+                end
+            end
+        elseif pid == 208 then
+            -- 208: Anticipation pullback -> elastic launch
+            local t_split = 0.35
+            if u < t_split then
+                local p = u / t_split
+                e = -0.32 * amp * math_sin(math_pi * p) * (1.0 - 0.35 * p)
+            else
+                local q = (u - t_split) / (1.0 - t_split)
+                local om = 1.0 - q
+                local base = 1.0 - om * om * om
+                local ring = 0.18 * amp * math_exp(-damp * q)
+                    * math_sin(TWO_PI * math_max(0.5, freq * 0.6) * q) * tail_win(q, 0.85)
+                e = base + ring
+            end
+        else
+            -- 205 (default): Damped Puyopuyo elastic overshoot landing
+            local om = 1.0 - u
+            local base = 1.0 - om * om * om
+            local s_resp = 1.0 - math_exp(-damp * u) * math_cos(TWO_PI * freq * u) * tail_win(u, 0.86)
+            e = base + amp * (s_resp - base)
+        end
+    end
+    e = safe_num(e, u)
+    return ev[k] + (ev[k + 1] - ev[k]) * e
+end
+
+local pid = math_floor(param_id + 0.5)
+local eff_kind
+if mode == 0 then
+    if pid == 0 then
+        eff_kind = "pchip"
+    elseif pid >= 101 and pid <= 116 then
+        eff_kind = "slot"
+    elseif pid >= 201 and pid <= 208 then
+        eff_kind = "spring"
+    elseif pid == 301 then
+        eff_kind = "cr"
+    elseif pid == 302 then
+        eff_kind = "tcb"
+    else
+        eff_kind = "ease"
+    end
+elseif mode == 1 then
+    eff_kind = "pchip"
+elseif mode == 2 then
+    eff_kind = "cr"
+elseif mode == 3 then
+    eff_kind = "tcb"
+elseif mode == 4 then
+    eff_kind = "slot"
+else
+    eff_kind = "spring"
+end
+
+if math_abs(ev[k + 1] - ev[k]) <= 1e-15 and eff_kind ~= "cr" and eff_kind ~= "tcb" then
+    return ev[k]
+end
+
+if eff_kind == "pchip" then
+    return eval_pchip_seg()
+elseif eff_kind == "cr" then
+    return eval_cr_seg()
+elseif eff_kind == "tcb" then
+    return eval_tcb_seg()
+elseif eff_kind == "slot" then
+    return eval_slot_seg(param_id)
+elseif eff_kind == "spring" then
+    local sp_id = (pid >= 201 and pid <= 208) and pid or ((pid >= 1 and pid <= 8) and (200 + pid) or 205)
+    return eval_spring_puyo_seg(sp_id)
+else
+    local eid = math_floor(clamp(param_id, 0, 50) + 0.5)
+    local e = (B and type(B.motion_ease) == "function") and B.motion_ease(obj, u, 1, eid) or u
+    e = safe_num(e, u)
+    return ev[k] + (ev[k + 1] - ev[k]) * e
+end
+
 @解析補間
+--hidemenu
 --information:Aul2Box 解析補間 (41種Penner/向心CR/TCB/クロソイド/乱数/カスタム反発/PennerCR/部分到達＋前区間結合)
 --label:Aul2Box\イージング
 --speed:0,0
@@ -579,6 +1087,7 @@ else
 end
 
 @物理バネ
+--hidemenu
 --information:Aul2Box 物理バネ (AE 2x2行列指数2次バネ物理 C1終端閉包・ぽよよん超過弾み)
 --label:Aul2Box\イージング
 --speed:0,0
@@ -689,6 +1198,7 @@ local e = (B and B.spring) and B.spring.unit_step(ratio, freq, zeta, resp, true)
 return st + (ed - st) * e
 
 @ベジェ速度
+--hidemenu
 --information:Aul2Box ベジェ速度 (AE速度影響度・3次ベジェ Newton-Raphson 1e-15・視覚軌道槽連動)
 --label:Aul2Box\イージング
 --speed:0,0
@@ -838,13 +1348,13 @@ end
 return st + (ed - st) * ratio
 
 @間引と音連動
---information:Aul2Box 間引と音連動 (カクカクステップ間引き Posterize・音声バス連動 Audio-Link)
+--information:Aul2Box 間引と音連動 (定格FPS/分割ステップ間引き・自動AGC音声連動・ビートパルス・音進行)
 --label:Aul2Box\イージング
 --speed:0,0
---param:動作種/select/コマ落=0/音連動=1/旧音声連動=2,0
+--param:動作種/select/コマ落=0/音連動=1/定格FPS=3/音進行=4,0
 --param:コマ数,8
 --param:丸め/select/切捨て=0/四捨五=1/切上げ=2,0
---param:補間番,0
+--param:補間番/select/等速=0/両端遅・強=12/滑らかな始動と停止=42/さらに滑らか=43/ゆっくり始動=49/ゆっくり停止=50/行き過ぎて戻る=35/着地でバウンド=39/終わりに弾性=31/終わりにばね=45/弾まずに収束=48/加速・弱=2/減速・弱=3/両端遅・弱=4/中央遅・弱=5/加速・中=6/減速・中=7/両端遅・中=8/中央遅・中=9/加速・強=10/減速・強=11/中央遅・強=13/加速・最強=14/減速・最強=15/両端遅・最強=16/中央遅・最強=17/加速・正弦=18/減速・正弦=19/両端遅・正弦=20/中央遅・正弦=21/加速・指数=22/減速・指数=23/両端遅・指数=24/中央遅・指数=25/加速・円弧=26/減速・円弧=27/両端遅・円弧=28/中央遅・円弧=29/始めに弾性=30/両端弾性=32/中央弾性=33/始めに反動=34/両端反動=36/中央反動=37/始めにバウンド=38/両端バウンド=40/中央バウンド=41/始めにばね=44/両端ばね=46/中央ばね=47,0
 --param:音声枠,1
 --param:帯域/select/実効値=0/ピーク=1/低音=2/中音=3/高音=4/ビート=5/指定帯域=6,0
 --param:閾値,0.05
@@ -883,6 +1393,7 @@ local math_exp   = math.exp
 local math_floor = math.floor
 local math_log   = math.log
 local math_max   = math.max
+local math_min   = math.min
 local math_modf  = math.modf
 local math_sqrt  = math.sqrt
 
@@ -890,6 +1401,19 @@ local function safe_num(v, def)
     if B then return B.safe_num(v, def) end
     if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
     return v
+end
+
+local function apply_base_ease(q, ease_v)
+    if ease_v >= 1.0 and B then
+        local e_idx = math_floor(ease_v + 0.5)
+        if e_idx < 1 then e_idx = 1 elseif e_idx > 50 then e_idx = 50 end
+        if type(B.motion_ease) == "function" then
+            return safe_num(B.motion_ease(obj, q, 1, e_idx), q)
+        elseif type(B.ease) == "function" then
+            return safe_num(B.ease(math_min(e_idx, 41), q, 0.0, 1.0, 1.0, 1.70158), q)
+        end
+    end
+    return q
 end
 
 local mode, p_steps, p_round, p_ease, p_ch, p_band, p_thresh, p_smooth, p_gain, span_all, skip_first, skip_last, skip_step, extra_a, extra_b, extra_c = getpoint("param")
@@ -914,18 +1438,23 @@ local tc_idx = getpoint("timecontrol", "index")
 if tc_idx == nil then tc_idx = getpoint("index") or 0.0 end
 tc_idx = safe_num(tc_idx, 0.0)
 
-local index, ratio, st, ed
+local index, ratio, st, ed, seg_t0, seg_t1
 if span_all then
-    local total_t = safe_num(getpoint("time", num - 1), 1.0)
+    seg_t0 = safe_num(getpoint("time", 0), 0.0)
+    seg_t1 = safe_num(getpoint("time", num - 1), 1.0)
+    local total_t = seg_t1 - seg_t0
     local cur_t   = safe_num(getpoint("timecontrol", "time") or getpoint("time"), 0.0)
-    ratio = (total_t > 1e-12) and (cur_t / total_t) or 0.0
+    ratio = (total_t > 1e-12) and ((cur_t - seg_t0) / total_t) or 0.0
     if not (ratio >= 0.0) then ratio = 0.0 elseif ratio > 1.0 then ratio = 1.0 end
+    index = 0
     st = safe_num(getpoint(0), 0.0)
     ed = safe_num(getpoint(num - 1), st)
 else
     index, ratio = math_modf(tc_idx)
     if index < 0 then index = 0; ratio = 0.0
     elseif index > num - 2 then index = num - 2; ratio = 1.0 end
+    seg_t0 = getpoint("time", index)
+    seg_t1 = getpoint("time", index + 1)
     st = safe_num(getpoint(index), 0.0)
     ed = safe_num(getpoint(index + 1), st)
 end
@@ -949,8 +1478,8 @@ if mode == 2 then
         local ok,n,_,buf=block("spectrum",64)
         data={}
         if ok and type(buf)=="table" then
-            for i=1,math.min(n or 0,#buf,64) do
-                data[i]=math_max(0,math.min(1,safe_num(buf[i],0)*0.0025))
+            for i=1,math_min(n or 0,#buf,64) do
+                data[i]=math_max(0,math_min(1,safe_num(buf[i],0)*0.0025))
             end
         end
     end
@@ -963,7 +1492,7 @@ if mode == 2 then
             for i=1,#data do sum=sum+safe_num(data[i],0) end
             value=sum/#data
         end
-    else value = data[math.min(#data,k)] end
+    else value = data[math_min(#data,k)] end
     return st + (ed-st)*safe_num(value,0)
 end
 if mode == 0 then
@@ -988,14 +1517,41 @@ if mode == 0 then
         q = math_floor(ratio * steps) / steps
     end
     if q < 0.0 then q = 0.0 elseif q > 1.0 then q = 1.0 end
-
-    if p_ease >= 1.0 and B and B.ease then
-        local e_idx = math_floor(p_ease + 0.5)
-        if e_idx < 1 then e_idx = 1 elseif e_idx > 41 then e_idx = 41 end
-        q = B.ease(e_idx, q, 0.0, 1.0, 1.0, 1.70158)
+    q = apply_base_ease(q, p_ease)
+    return st + (ed - st) * q
+elseif mode == 3 then
+    -- Kakukaku stepped FPS time quantization (folded @カクカク定格)
+    if ratio <= 0.0 then return st end
+    if ratio >= 1.0 then return ed end
+    local fps_v = (p_steps > 0.001) and p_steps or 12.0
+    local function quantize_pos(pos, denom)
+        local k
+        if p_round >= 2 then
+            k = math_ceil(pos - 1e-9)
+        elseif p_round == 1 then
+            k = math_floor(pos + 0.5)
+        else
+            k = math_floor(pos + 1e-9)
+        end
+        local qv = k / math_max(denom, 1e-9)
+        if qv < 0.0 then qv = 0.0 elseif qv > 1.0 then qv = 1.0 end
+        return qv
     end
+    local q
+    local cur_t = getpoint("timecontrol", "time") or getpoint("time")
+    if type(seg_t0) == "number" and type(seg_t1) == "number" and type(cur_t) == "number" and seg_t1 > seg_t0 + 1e-9 then
+        local seg_dur = seg_t1 - seg_t0
+        local dt_seg = math_max(0.0, math_min(seg_dur, cur_t - seg_t0))
+        q = quantize_pos(dt_seg * fps_v, seg_dur * fps_v)
+    else
+        local seg_dur = safe_num(obj.totaltime, 1.0) / (span_all and 1.0 or math_max(1.0, num - 1.0))
+        local n_ticks = math_max(1.0, seg_dur * fps_v)
+        q = quantize_pos(ratio * n_ticks, n_ticks)
+    end
+    q = apply_base_ease(q, p_ease)
     return st + (ed - st) * q
 else
+    -- mode == 1 (Live Adaptive-AGC Audio-Link) or mode == 4 (Audio-Driven Cumulative Progress)
     _G._AUL2_BUS = _G._AUL2_BUS or {}
     _G._AUL2_BUS.audio = _G._AUL2_BUS.audio or {}
     local ch = p_ch
@@ -1010,9 +1566,22 @@ else
     if gain > 20.0 then gain = 20.0 end
 
     local link_i = safe_num(getpoint("link"), 0)
-    local cur_fr = (type(obj.frame) == "number") and math_floor(safe_num(obj.frame, 0)) or math_floor(safe_num(getpoint("time"), 0.0) * 1000.0 + 0.5)
-    local fps = math_max(1.0, safe_num(obj.framerate, 60.0))
-    local dt = 1.0 / fps
+    local cur_t_raw = getpoint("timecontrol", "time") or getpoint("time")
+    local has_time = (type(cur_t_raw) == "number" and cur_t_raw == cur_t_raw and cur_t_raw ~= math.huge and cur_t_raw ~= -math.huge)
+    local fps_raw = obj.framerate or getpoint("framerate")
+    local has_fps = (type(fps_raw) == "number" and fps_raw == fps_raw and fps_raw >= 1.0 and fps_raw <= 1000.0)
+    local fps = has_fps and fps_raw or 30.0
+    local cur_t
+    if has_time then
+        cur_t = cur_t_raw
+    elseif type(obj.frame) == "number" then
+        cur_t = safe_num(obj.frame, 0) / fps
+    else
+        cur_t = ratio * math_max(0.1, safe_num(obj.totaltime, 1.0))
+    end
+    local has_fr = (type(obj.frame) == "number")
+    local cur_fr = has_fr and math_floor(safe_num(obj.frame, 0)) or nil
+
     _G._AU2_TRA_AUDIO = _G._AU2_TRA_AUDIO or {}
     _G._AU2_TRA_AUDIO_SEQ = (_G._AU2_TRA_AUDIO_SEQ or 0) + 1
     local tkey = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1) .. ":" .. tostring(ch) .. ":" .. tostring(band) .. ":" .. tostring(link_i)
@@ -1025,16 +1594,57 @@ else
             if s < oldest_seq then oldest_seq = s; oldest_k = k end
         end
         if n_live >= 64 and oldest_k then _G._AU2_TRA_AUDIO[oldest_k] = nil end
-        st_a = { frame = -1, prev_env = nil, env = 0.0, prev_spec = {}, cur_spec = {}, prev_beat = 0.0, beat_env = 0.0, prev_rms = 0.0, cur_rms = 0.0, was_seek = true, seq = _G._AU2_TRA_AUDIO_SEQ }
+        st_a = {
+            frame = -1, last_t = -1e9, dt_est = 1.0 / fps,
+            prev_env = nil, env = 0.0,
+            prev_spec = {}, cur_spec = {},
+            prev_beat = 0.0, beat_env = 0.0,
+            prev_rms = 0.0, cur_rms = 0.0,
+            prev_rms_avg = 0.0, rms_avg = 0.0,
+            prev_rms_dev = 0.04, rms_dev = 0.04,
+            prev_flux_avg = 0.0, flux_avg = 0.0,
+            prev_flux_dev = 0.05, flux_dev = 0.05,
+            prev_onset_hi = 0.45, onset_hi = 0.45,
+            prev_agc_hi = 0.0, agc_hi = 0.0,
+            prev_agc_lo = 0.0, agc_lo = 0.0,
+            prev_agc_mean = 0.0, agc_mean = 0.0,
+            prev_agc_dev = 0.05, agc_dev = 0.05,
+            prev_agc_init = false, agc_init = false,
+            prev_prog = 0.0, prog = 0.0,
+            was_seek = true,
+            seq = _G._AU2_TRA_AUDIO_SEQ,
+        }
         _G._AU2_TRA_AUDIO[tkey] = st_a
     else
         st_a.seq = _G._AU2_TRA_AUDIO_SEQ
     end
     local first, duration = obj.frame_s or 0, obj.totalframe or 0
-    local trimmed = first ~= st_a.first or duration ~= st_a.duration
+    local trimmed = (st_a.first ~= nil and first ~= st_a.first) or (st_a.duration ~= nil and duration ~= st_a.duration)
     st_a.first, st_a.duration = first, duration
-    local frame_changed = trimmed or (cur_fr ~= st_a.frame)
-    local is_seek = frame_changed and (trimmed or cur_fr == 0 or cur_fr ~= st_a.frame + 1)
+
+    -- Frame-rate-agnostic sequential playback detection (works at 24/25/30/60/120/240fps even when obj.frame & obj.framerate are nil!)
+    local frame_changed, is_seek, dt
+    if has_fr then
+        frame_changed = trimmed or (cur_fr ~= st_a.frame)
+        is_seek = frame_changed and (trimmed or st_a.frame < 0 or cur_fr == 0 or cur_fr ~= st_a.frame + 1)
+        if frame_changed and not is_seek and st_a.last_t > -1e8 then
+            local dt_o = cur_t - st_a.last_t
+            if dt_o > 1e-4 and dt_o <= 0.25 then
+                st_a.dt_est = dt_o
+            end
+        end
+        dt = has_fps and (1.0 / fps) or (st_a.dt_est or (1.0 / 30.0))
+    else
+        local dt_obs = cur_t - (st_a.last_t or -1e9)
+        frame_changed = trimmed or (st_a.last_t < -1e8) or (math_abs(dt_obs) > 1e-5)
+        is_seek = frame_changed and (trimmed or st_a.last_t < -1e8 or dt_obs < -1e-5 or dt_obs > 0.14)
+        if frame_changed and not is_seek and dt_obs > 1e-4 and dt_obs <= 0.14 then
+            st_a.dt_est = dt_obs
+        end
+        dt = st_a.dt_est or (1.0 / fps)
+    end
+    if not (dt >= 0.001 and dt <= 0.25) then dt = 1.0 / 30.0 end
+
     if frame_changed then
         if is_seek then
             st_a.prev_env = nil
@@ -1042,21 +1652,45 @@ else
             st_a.prev_beat = 0.0
             st_a.beat_env = 0.0
             st_a.prev_rms = 0.0
+            st_a.prev_rms_avg, st_a.rms_avg = 0.0, 0.0
+            st_a.prev_rms_dev, st_a.rms_dev = 0.04, 0.04
+            st_a.prev_flux_avg, st_a.flux_avg = 0.0, 0.0
+            st_a.prev_flux_dev, st_a.flux_dev = 0.05, 0.05
+            st_a.prev_onset_hi, st_a.onset_hi = 0.45, 0.45
+            st_a.prev_agc_hi, st_a.agc_hi = 0.0, 0.0
+            st_a.prev_agc_lo, st_a.agc_lo = 0.0, 0.0
+            st_a.prev_agc_mean, st_a.agc_mean = 0.0, 0.0
+            st_a.prev_agc_dev, st_a.agc_dev = 0.05, 0.05
+            st_a.prev_agc_init, st_a.agc_init = false, false
+            st_a.prev_prog, st_a.prog = ratio, ratio
             st_a.was_seek = true
         else
             st_a.prev_env = st_a.env
             st_a.prev_spec = st_a.cur_spec or {}
             st_a.prev_beat = st_a.beat_env or 0.0
             st_a.prev_rms = st_a.cur_rms or 0.0
+            st_a.prev_rms_avg = st_a.rms_avg or 0.0
+            st_a.prev_rms_dev = st_a.rms_dev or 0.04
+            st_a.prev_flux_avg = st_a.flux_avg or 0.0
+            st_a.prev_flux_dev = st_a.flux_dev or 0.05
+            st_a.prev_onset_hi = st_a.onset_hi or 0.45
+            st_a.prev_agc_hi = st_a.agc_hi or 0.0
+            st_a.prev_agc_lo = st_a.agc_lo or 0.0
+            st_a.prev_agc_mean = st_a.agc_mean or 0.0
+            st_a.prev_agc_dev = st_a.agc_dev or 0.05
+            st_a.prev_agc_init = (st_a.agc_init == true)
+            st_a.prev_prog = st_a.prog or ratio
             st_a.was_seek = false
         end
-        st_a.frame = cur_fr
+        st_a.frame = cur_fr or -1
+        st_a.last_t = cur_t
     end
     local eff_seek = frame_changed and is_seek or (st_a.was_seek == true)
 
     local ad = current_channel(_G._AUL2_BUS.audio[ch]) or current_channel(_G._AUL2_BUS.audio[1])
-    local raw_e = nil
+    local raw_e, src_kind = nil, "pcm"
     if type(ad) == "table" then
+        src_kind = (band == 5) and "beat" or "bus"
         if band == 1 then raw_e = safe_num(ad.peak, 0.0)
         elseif band == 2 then raw_e = safe_num(ad.bass, 0.0)
         elseif band == 3 then raw_e = safe_num(ad.mid, 0.0)
@@ -1068,46 +1702,88 @@ else
         local function read_spectrum()
             local ok_s, n_spec, _, spec_buf = block("spectrum", 256)
             if ok_s and type(spec_buf) == "table" and (n_spec or 0) > 0 then
-                local ns = math.min(#spec_buf, n_spec, 256)
+                local ns = math_min(#spec_buf, n_spec, 256)
                 if band == 5 then
-                    local flux = 0.0
+                    -- Weighted half-wave log-spectral flux with adaptive whitening & running peak AGC
+                    local flux, wsum = 0.0, 0.0
                     local cur_sp = frame_changed and {} or nil
+                    local low_cut = math_max(1, math_floor(ns * 0.40))
                     for i = 1, ns do
-                        local sv = math_max(0.0, safe_num(spec_buf[i], 0.0) * 0.0025)
-                        local lv = math_log(1.0 + sv * 12.0)
+                        local sv = math_max(0.0, safe_num(spec_buf[i], 0.0))
+                        local lv = math_log(1.0 + sv * 0.015)
+                        local w = (i <= low_cut) and 1.6 or 0.45
                         if not eff_seek then
                             local pv = st_a.prev_spec[i] or lv
-                            if lv > pv then flux = flux + (lv - pv) end
+                            if lv > pv then flux = flux + (lv - pv) * w end
                         end
+                        wsum = wsum + w
                         if cur_sp then cur_sp[i] = lv end
                     end
                     if cur_sp then st_a.cur_spec = cur_sp end
-                    local onset = flux / math_max(ns * 0.12, 1.0)
-                    local b_env = eff_seek and onset or math_max(onset, (st_a.prev_beat or 0.0) * math_exp(-dt * 7.5))
+                    local flux_n = flux / math_max(wsum * 0.16, 1.0)
+                    local f_avg, f_dev, o_hi, onset
+                    if eff_seek then
+                        f_avg, f_dev, o_hi, onset = 0.0, 0.04, 0.45, 0.0
+                        -- On seek/single frames, pull pre-analyzed AudioKit transient if available
+                        if B and type(B.media_audio) == "function" then
+                            local ok_m, m = pcall(B.media_audio, obj, 0, 0)
+                            if ok_m and type(m) == "table" then
+                                onset = math_max(safe_num(m.kick, 0.0), safe_num(m.beat, 0.0), safe_num(m.onset, 0.0))
+                            end
+                        end
+                    else
+                        local p_avg = st_a.prev_flux_avg or 0.0
+                        local p_dev = st_a.prev_flux_dev or 0.04
+                        local p_ohi = st_a.prev_onset_hi or 0.45
+                        local a_avg = 1.0 - math_exp(-dt / 0.40)
+                        local a_dev = 1.0 - math_exp(-dt / 0.50)
+                        f_avg = p_avg + (flux_n - p_avg) * a_avg
+                        f_dev = p_dev + (math_abs(flux_n - p_avg) - p_dev) * a_dev
+                        local local_thr = p_avg + 0.35 * p_dev
+                        local raw_on = (flux_n > local_thr) and ((flux_n - local_thr) / math_max(p_dev, 0.035)) or 0.0
+                        local a_ohi = (raw_on > p_ohi) and (1.0 - math_exp(-dt / 0.05)) or (1.0 - math_exp(-dt / 2.4))
+                        o_hi = math_max(0.35, p_ohi + (raw_on - p_ohi) * a_ohi)
+                        onset = math_min(1.35, raw_on / math_max(o_hi * 0.82, 0.25))
+                    end
+                    local b_env = eff_seek and onset or math_max(onset, (st_a.prev_beat or 0.0) * math_exp(-dt * 8.5))
+                    st_a.flux_avg = f_avg
+                    st_a.flux_dev = f_dev
+                    st_a.onset_hi = o_hi
                     st_a.beat_env = b_env
-                    return b_env
+                    return b_env, "beat"
                 end
                 local i0, i1 = 1, ns
-                if band == 2 then i1 = math_floor(ns * 0.25)
-                elseif band == 3 then i0 = math_floor(ns * 0.25) + 1; i1 = math_floor(ns * 0.65)
-                elseif band == 4 then i0 = math_floor(ns * 0.65) + 1 end
+                if band == 2 then
+                    i1 = math_max(1, math_floor(ns * 0.16))
+                elseif band == 3 then
+                    i0 = math_floor(ns * 0.16) + 1
+                    i1 = math_floor(ns * 0.55)
+                elseif band == 4 then
+                    i0 = math_floor(ns * 0.55) + 1
+                elseif band == 6 and p_steps >= 1.0 then
+                    local ck = math_max(1, math_min(ns, math_floor(p_steps + 0.5)))
+                    i0 = math_max(1, ck - 1)
+                    i1 = math_min(ns, ck + 1)
+                end
                 if i0 < 1 then i0 = 1 end
                 if i1 < i0 then i1 = i0 end
                 if i1 > ns then i1 = ns end
                 local acc, pk = 0.0, 0.0
                 for i = i0, i1 do
-                    local sv = safe_num(spec_buf[i], 0.0) * 0.0025
-                    acc = acc + sv
-                    if sv > pk then pk = sv end
+                    local sv = math_max(0.0, safe_num(spec_buf[i], 0.0))
+                    -- Square-root compression preserves punchy transient contrast much better than heavy log on loud masters
+                    local lv = math_sqrt(sv * 0.0025)
+                    acc = acc + lv
+                    if lv > pk then pk = lv end
                 end
-                return (band == 1) and pk or (acc / (i1 - i0 + 1))
+                return ((band == 1) and pk or (acc / (i1 - i0 + 1))), "spec"
             end
-            return nil
+            return nil, nil
         end
         local function read_pcm()
             local ok_p, n_pcm, _, pcm_buf = block("pcm", 512)
             if ok_p and type(pcm_buf) == "table" and (n_pcm or 0) > 0 then
-                local np = math.min(#pcm_buf, n_pcm, 512)
+                local np = math_min(#pcm_buf, n_pcm, 512)
                 local s2, pk = 0.0, 0.0
                 for i = 1, np do
                     local v = safe_num(pcm_buf[i], 0.0) / 32768.0
@@ -1115,38 +1791,428 @@ else
                     if av > pk then pk = av end
                     s2 = s2 + v * v
                 end
-                local rms_v = math_sqrt(s2 / (np > 0 and np or 1)) * 2.5
+                -- True unclipped RMS in [0, 1] (no fixed *2.5 pre-clipping!)
+                local rms_v = math_sqrt(s2 / (np > 0 and np or 1))
                 if band == 5 then
                     if frame_changed then st_a.cur_rms = rms_v end
-                    local onset = (not eff_seek and rms_v > (st_a.prev_rms or 0.0)) and ((rms_v - (st_a.prev_rms or 0.0)) * 3.0) or 0.0
-                    local b_env = eff_seek and onset or math_max(onset, (st_a.prev_beat or 0.0) * math_exp(-dt * 7.5))
+                    local r_avg, r_dev, o_hi, onset
+                    if eff_seek then
+                        r_avg = rms_v
+                        r_dev = math_max(rms_v * 0.15, 0.025)
+                        o_hi = 0.45
+                        onset = 0.0
+                        if B and type(B.media_audio) == "function" then
+                            local ok_m, m = pcall(B.media_audio, obj, 0, 0)
+                            if ok_m and type(m) == "table" then
+                                onset = math_max(safe_num(m.kick, 0.0), safe_num(m.beat, 0.0), safe_num(m.onset, 0.0))
+                            end
+                        end
+                    else
+                        local p_avg = st_a.prev_rms_avg or rms_v
+                        local p_dev = st_a.prev_rms_dev or 0.03
+                        local p_ohi = st_a.prev_onset_hi or 0.45
+                        local a_avg = 1.0 - math_exp(-dt / 0.30)
+                        local a_dev = 1.0 - math_exp(-dt / 0.40)
+                        r_avg = p_avg + (rms_v - p_avg) * a_avg
+                        r_dev = p_dev + (math_abs(rms_v - p_avg) - p_dev) * a_dev
+                        local diff = math_max(0.0, rms_v - (st_a.prev_rms or 0.0))
+                        local excess = math_max(0.0, rms_v - (p_avg + 0.25 * p_dev))
+                        local raw_on = (diff * 2.2 + excess * 1.6) / math_max(p_dev, 0.025)
+                        local a_ohi = (raw_on > p_ohi) and (1.0 - math_exp(-dt / 0.05)) or (1.0 - math_exp(-dt / 2.2))
+                        o_hi = math_max(0.40, p_ohi + (raw_on - p_ohi) * a_ohi)
+                        onset = math_min(1.35, raw_on / math_max(o_hi * 0.80, 0.25))
+                    end
+                    local b_env = eff_seek and onset or math_max(onset, (st_a.prev_beat or 0.0) * math_exp(-dt * 8.5))
+                    st_a.rms_avg = r_avg
+                    st_a.rms_dev = r_dev
+                    st_a.onset_hi = o_hi
                     st_a.beat_env = b_env
-                    return b_env
+                    return b_env, "beat"
                 end
-                return (band == 1) and pk or rms_v
+                -- Blend peak with RMS so brickwall-limited masters still retain dynamic contour
+                return ((band == 1) and (0.55 * pk + 0.45 * rms_v) or rms_v), "pcm"
             end
-            return nil
+            return nil, nil
         end
         if band >= 2 then
-            raw_e = read_spectrum()
-            if raw_e == nil then raw_e = read_pcm() end
+            raw_e, src_kind = read_spectrum()
+            if raw_e == nil then raw_e, src_kind = read_pcm() end
         else
-            raw_e = read_pcm()
-            if raw_e == nil then raw_e = read_spectrum() end
+            raw_e, src_kind = read_pcm()
+            if raw_e == nil then raw_e, src_kind = read_spectrum() end
+        end
+    end
+
+    -- Fallback to unclipped B.media_audio / B.frame_audio_level when direct buffer is unavailable
+    if raw_e == nil and B then
+        if type(B.media_audio) == "function" then
+            local ok_m, m = pcall(B.media_audio, obj, 0, 0)
+            if ok_m and type(m) == "table" then
+                src_kind = (band == 5) and "beat" or "media"
+                if band == 1 then
+                    local rv = safe_num(m.rms, 0.0)
+                    local pv = safe_num(m.peak, rv)
+                    raw_e = 0.55 * pv + 0.45 * rv
+                elseif band == 2 then raw_e = safe_num(m.bass, 0.0)
+                elseif band == 3 then raw_e = safe_num(m.mid, 0.0)
+                elseif band == 4 then raw_e = safe_num(m.treble, 0.0)
+                elseif band == 5 then raw_e = math_max(safe_num(m.kick, 0.0), safe_num(m.beat, 0.0), safe_num(m.onset, 0.0))
+                else raw_e = safe_num(m.rms, 0.0) end
+            end
+        end
+        if raw_e == nil and type(B.frame_audio_level) == "function" then
+            local b_map = ({ [0] = 1, [1] = 13, [2] = 2, [3] = 3, [4] = 4, [5] = 5, [6] = 1 })[band] or 1
+            local ok_l, lv = pcall(B.frame_audio_level, obj, b_map, 0, 0)
+            if ok_l and type(lv) == "number" then
+                raw_e = safe_num(lv, 0.0)
+                src_kind = (band == 5) and "beat" or "media"
+            end
         end
     end
 
     raw_e = safe_num(raw_e, 0.0)
-    local raw_env = (raw_e - thresh) * gain
-    if not (raw_env >= 0.0) then raw_env = 0.0 elseif raw_env > 1.0 then raw_env = 1.0 end
+    if raw_e < 0.0 then raw_e = 0.0 end
+
+    -- Rolling Local Contrast AGC: tracks local baseline + deviation so loud -6 LUFS pop masters
+    -- still pump vividly across the full [0, 1] dynamic range without pegging or squashing!
+    local norm_e
+    if raw_e <= 1e-4 then
+        norm_e = 0.0
+        if st_a.prev_agc_init and not eff_seek then
+            local a_dn = 1.0 - math_exp(-dt / 1.4)
+            st_a.agc_hi = (st_a.prev_agc_hi or 0.0) * (1.0 - a_dn)
+            st_a.agc_lo = (st_a.prev_agc_lo or 0.0) * (1.0 - (1.0 - math_exp(-dt / 0.12)))
+            st_a.agc_mean = (st_a.prev_agc_mean or 0.0) * (1.0 - a_dn)
+            st_a.agc_dev = (st_a.prev_agc_dev or 0.05) * (1.0 - a_dn)
+            st_a.agc_init = true
+        else
+            st_a.agc_hi, st_a.agc_lo, st_a.agc_mean, st_a.agc_dev = 0.0, 0.0, 0.0, 0.05
+            st_a.agc_init = false
+        end
+    elseif src_kind == "beat" then
+        norm_e = raw_e
+    elseif src_kind == "bus" and eff_seek and raw_e <= 1.0 then
+        -- Preserve exact single-frame / seek-frame Audio Bus reading
+        st_a.agc_hi, st_a.agc_lo, st_a.agc_mean, st_a.agc_dev = 1.0, 0.0, raw_e, 0.25
+        st_a.agc_init = true
+        norm_e = raw_e
+    else
+        local min_ceil = (src_kind == "spec") and 0.28 or ((src_kind == "bus") and 0.25 or 0.08)
+        local hi, lo, mu, dev
+        if eff_seek or not st_a.prev_agc_init then
+            -- Never divide raw_e by k*raw_e on seek frames (that would cancel to a constant!)
+            local ref_full = (src_kind == "spec") and 1.15 or ((src_kind == "bus") and 1.0 or 0.55)
+            hi = math_max(raw_e * 1.15, min_ceil)
+            lo = raw_e * 0.50
+            mu = raw_e
+            dev = math_max(raw_e * 0.20, min_ceil * 0.25)
+            st_a.agc_hi, st_a.agc_lo, st_a.agc_mean, st_a.agc_dev = hi, lo, mu, dev
+            st_a.agc_init = true
+            norm_e = math_min(1.0, raw_e / ref_full)
+        else
+            local prev_hi = st_a.prev_agc_hi or raw_e
+            local prev_lo = st_a.prev_agc_lo or raw_e
+            local prev_mu = st_a.prev_agc_mean or raw_e
+            local prev_dv = st_a.prev_agc_dev or math_max(raw_e * 0.20, 0.04)
+            local a_hi = (raw_e > prev_hi) and (1.0 - math_exp(-dt / 0.035)) or (1.0 - math_exp(-dt / 1.1))
+            local a_lo = (raw_e < prev_lo) and (1.0 - math_exp(-dt / 0.14)) or (1.0 - math_exp(-dt / 0.42))
+            local a_mu = 1.0 - math_exp(-dt / 0.45)
+            local a_dv = 1.0 - math_exp(-dt / 0.55)
+            hi = prev_hi + (raw_e - prev_hi) * a_hi
+            lo = prev_lo + (raw_e - prev_lo) * a_lo
+            if lo > hi then lo = hi end
+            mu = prev_mu + (raw_e - prev_mu) * a_mu
+            dev = prev_dv + (math_abs(raw_e - prev_mu) - prev_dv) * a_dv
+            st_a.agc_hi, st_a.agc_lo, st_a.agc_mean, st_a.agc_dev = hi, lo, mu, dev
+            st_a.agc_init = true
+
+            -- Local contrast floor tracks recent valley/baseline so loud compressed music pumps 0 -> 1 cleanly!
+            local local_floor = math_max(0.0, mu - 0.85 * dev)
+            local eff_floor = math_max(lo * 0.88, local_floor)
+            local min_span = math_max(min_ceil * 0.25, hi * 0.14, dev * 1.6)
+            local eff_ceil = math_max(hi * 0.96, mu + 1.25 * dev, eff_floor + min_span)
+            norm_e = (raw_e - eff_floor) / math_max(eff_ceil - eff_floor, 1e-5)
+            if norm_e < 0.0 then norm_e = 0.0 end
+        end
+    end
+
+    local raw_env = (norm_e - thresh) * gain
+    if not (raw_env >= 0.0) then
+        raw_env = 0.0
+    elseif raw_env > 0.88 and (src_kind ~= "bus" or gain > 1.001 or raw_env > 1.0) then
+        -- Gentle top-end soft knee preserves full punch across [0, 0.88] while preventing harsh flat-topping
+        local z = (raw_env - 0.88) / 0.12
+        local ez = math_exp(-2.0 * z)
+        local th = (1.0 - ez) / (1.0 + ez)
+        raw_env = 0.88 + 0.12 * th
+    elseif raw_env > 1.0 then
+        raw_env = 1.0
+    end
 
     local env = raw_env
     if smooth_a > 0.001 and not eff_seek and st_a.prev_env ~= nil then
         env = st_a.prev_env * smooth_a + raw_env * (1.0 - smooth_a)
     end
+    if not (env >= 0.0) then env = 0.0 elseif env > 1.0 then env = 1.0 end
     st_a.env = env
+
+    if mode == 4 then
+        -- Audio-driven monotonic progress scaled smoothly across the full segment duration
+        if ratio <= 0.0 then st_a.prog = 0.0; return st end
+        if ratio >= 1.0 then st_a.prog = 1.0; return ed end
+        local prog
+        if eff_seek then
+            prog = ratio
+        else
+            local seg_dur
+            if type(seg_t0) == "number" and type(seg_t1) == "number" and seg_t1 > seg_t0 + 1e-6 then
+                seg_dur = seg_t1 - seg_t0
+            else
+                seg_dur = math_max(dt, safe_num(obj.totaltime, 1.0) / (span_all and 1.0 or math_max(1.0, num - 1.0)))
+            end
+            local p_prev = st_a.prev_prog or ratio
+            local rem = math_max(0.0, 1.0 - p_prev)
+            local rem_t = math_max(dt, (1.0 - ratio) * seg_dur)
+            local step = (rem / rem_t) * dt * (0.15 + 1.70 * env)
+            prog = p_prev + step
+            if prog < 0.0 then prog = 0.0 elseif prog > 1.0 then prog = 1.0 end
+        end
+        st_a.prog = prog
+        local q = apply_base_ease(prog, p_ease)
+        return st + (ed - st) * q
+    end
+
     return st + (ed - st) * env
 end
+
+@カクカク定格
+--hidemenu
+--information:Aul2Box カクカク定格 (FPS時間量子化・分割ステップ・51種イージング対応)
+--label:Aul2Box\イージング
+--speed:0,0
+--param:FPS(0で分割数),12
+--param:分割ステップ数,8
+--param:基本イージング(0-50),0
+--param:丸め/select/切捨て=0/四捨五入=1/切上げ=2,0
+
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
+end
+
+local getpoint   = obj.getpoint
+local math_ceil  = math.ceil
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_modf  = math.modf
+
+local function safe_num(v, def)
+    if B and type(B.safe_num) == "function" then return B.safe_num(v, def) end
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
+    return v
+end
+
+local p_fps, p_steps, p_ease, p_round = getpoint("param")
+local fps_v   = safe_num(tonumber(p_fps), 12)
+local steps_v = safe_num(tonumber(p_steps), 8)
+local ease_id = math_floor(safe_num(tonumber(p_ease), 0) + 0.5)
+local rnd_m   = math_floor(safe_num(tonumber(p_round), 0) + 0.5)
+
+local num = safe_num(getpoint("num"), 2)
+if num < 2 then return safe_num(getpoint(0), 0.0) end
+
+local tc_idx = getpoint("timecontrol", "index")
+if tc_idx == nil then tc_idx = getpoint("index") or 0.0 end
+tc_idx = safe_num(tc_idx, 0.0)
+
+local index, ratio = math_modf(tc_idx)
+if index < 0 then index = 0; ratio = 0.0
+elseif index > num - 2 then index = num - 2; ratio = 1.0 end
+
+local st = safe_num(getpoint(index), 0.0)
+local ed = safe_num(getpoint(index + 1), st)
+if ratio <= 0.0 then return st end
+if ratio >= 1.0 then return ed end
+
+local function quantize_pos(pos, denom)
+    local k
+    if rnd_m >= 2 then
+        k = math_ceil(pos - 1e-9)
+    elseif rnd_m == 1 then
+        k = math_floor(pos + 0.5)
+    else
+        k = math_floor(pos + 1e-9)
+    end
+    local q = k / math_max(denom, 1e-9)
+    if q < 0.0 then q = 0.0 elseif q > 1.0 then q = 1.0 end
+    return q
+end
+
+local q
+if fps_v > 0.001 then
+    local t0 = getpoint("time", index)
+    local t1 = getpoint("time", index + 1)
+    local cur_t = getpoint("timecontrol", "time") or getpoint("time")
+    if type(t0) == "number" and type(t1) == "number" and type(cur_t) == "number" and t1 > t0 + 1e-9 then
+        local seg_dur = t1 - t0
+        local dt_seg = math_max(0.0, math_min(seg_dur, cur_t - t0))
+        q = quantize_pos(dt_seg * fps_v, seg_dur * fps_v)
+    else
+        local seg_dur = safe_num(obj.totaltime, 1.0) / math_max(1.0, num - 1.0)
+        local n_ticks = math_max(1.0, seg_dur * fps_v)
+        q = quantize_pos(ratio * n_ticks, n_ticks)
+    end
+else
+    local n_steps = math_max(1, math_min(100000, math_floor(steps_v + 0.5)))
+    q = quantize_pos(ratio * n_steps, n_steps)
+end
+
+if ease_id >= 2 and ease_id <= 50 and B and type(B.motion_ease) == "function" then
+    q = safe_num(B.motion_ease(obj, q, 1, ease_id), q)
+end
+return st + (ed - st) * q
+
+@ぷよ弾性バウンス
+--hidemenu
+--information:Aul2Box ぷよ弾性バウンス (ぷよ弾み着地・ゴム過伸展・着地バウンド・溜め飛び出し・ゼロ依存純数式)
+--label:Aul2Box\イージング
+--speed:0,0
+--param:種別/select/ぷよ弾み着地=0/ゴム過伸展=1/着地バウンド=2/溜め飛び出し=3,0
+--param:弾み回数,2.5
+--param:減衰率,4.5
+--param:強さ(%),100
+
+local getpoint   = obj.getpoint
+local math_cos   = math.cos
+local math_exp   = math.exp
+local math_floor = math.floor
+local math_huge  = math.huge
+local math_max   = math.max
+local math_min   = math.min
+local math_modf  = math.modf
+local math_pi    = math.pi
+local math_sin   = math.sin
+local TWO_PI     = 2.0 * math_pi
+
+local function safe_num(v, def)
+    if type(v) == "number" and v == v and v ~= math_huge and v ~= -math_huge then
+        return v
+    end
+    return def or 0.0
+end
+
+local function clamp(v, lo, hi)
+    if not (v >= lo) then return lo end
+    if not (v <= hi) then return hi end
+    return v
+end
+
+local function tail_win(t, s0)
+    if t <= s0 then return 1.0 end
+    if t >= 1.0 then return 0.0 end
+    local s = (t - s0) / (1.0 - s0)
+    return 1.0 - s * s * (3.0 - 2.0 * s)
+end
+
+local p_kind, p_freq, p_damp, p_str = getpoint("param")
+local kind = math_floor(clamp(safe_num(tonumber(p_kind), 0), 0, 3) + 0.5)
+local freq = clamp(safe_num(tonumber(p_freq), 2.5), 0.25, 20.0)
+local damp = clamp(safe_num(tonumber(p_damp), 4.5), 0.1, 20.0)
+local amp  = clamp(safe_num(tonumber(p_str), 100.0), 0.0, 400.0) * 0.01
+
+local num = safe_num(getpoint("num"), 2)
+if num < 2 then return safe_num(getpoint(0), 0.0) end
+
+local tc_idx = getpoint("timecontrol", "index")
+if tc_idx == nil then tc_idx = getpoint("index") or 0.0 end
+tc_idx = safe_num(tc_idx, 0.0)
+
+local index, t = math_modf(tc_idx)
+if index < 0 then
+    index = 0
+    t = 0.0
+elseif index > num - 2 then
+    index = num - 2
+    t = 1.0
+end
+
+local st = safe_num(getpoint(index), 0.0)
+local ed = safe_num(getpoint(index + 1), st)
+if t <= 0.0 then return st end
+if t >= 1.0 then return ed end
+
+local u = t
+if kind == 0 then
+    -- 0: ぷよ弾み着地 (Puyopuyo damped elastic landing)
+    local base = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t)
+    local s_resp = 1.0 - math_exp(-damp * t) * math_cos(TWO_PI * freq * t) * tail_win(t, 0.86)
+    u = base + amp * (s_resp - base)
+elseif kind == 1 then
+    -- 1: ゴム過伸展 (Rubber-band dramatic overshoot)
+    local om = 1.0 - t
+    local base = 1.0 - om * om * om * om * om
+    local env = (t < 0.18) and (t / 0.18) or 1.0
+    local dt = math_max(0.0, t - 0.10)
+    local over = 0.65 * amp * env * math_exp(-damp * 0.65 * math_max(0.0, t - 0.15))
+        * math_sin(TWO_PI * math_max(0.5, freq * 0.65) * dt) * tail_win(t, 0.86)
+    u = base + over
+elseif kind == 2 then
+    -- 2: 着地バウンド (Physical gravity landing bounce)
+    local n_b = math_max(1, math_min(12, math_floor(freq + 0.5)))
+    local r = clamp(math_exp(-damp * 0.16) * clamp(0.4 + 0.6 * amp, 0.1, 1.15), 0.12, 0.88)
+    local total_d = 1.0
+    local rk = r
+    for _ = 1, n_b do
+        total_d = total_d + 2.0 * rk
+        rk = rk * r
+    end
+    local pos = t * total_d
+    if pos <= 1.0 then
+        u = pos * pos
+    else
+        local acc = 1.0
+        rk = r
+        u = 1.0
+        for _ = 1, n_b do
+            local span = 2.0 * rk
+            if pos <= acc + span then
+                local f = (pos - acc) / span * 2.0 - 1.0
+                local h = rk * rk * math_min(1.5, amp)
+                u = 1.0 - h * (1.0 - f * f)
+                break
+            end
+            acc = acc + span
+            rk = rk * r
+        end
+    end
+else
+    -- 3: 溜め飛び出し (Anticipation pullback -> high-speed elastic launch)
+    local t_split = 0.35
+    if t < t_split then
+        local p = t / t_split
+        u = -0.32 * amp * math_sin(math_pi * p) * (1.0 - 0.35 * p)
+    else
+        local q = (t - t_split) / (1.0 - t_split)
+        local om = 1.0 - q
+        local base = 1.0 - om * om * om
+        local ring = 0.18 * amp * math_exp(-damp * q)
+            * math_sin(TWO_PI * math_max(0.5, freq * 0.6) * q) * tail_win(q, 0.85)
+        u = base + ring
+    end
+end
+
+return st + (ed - st) * u
 
 @中点無視
 --hidemenu

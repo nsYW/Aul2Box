@@ -1,122 +1,50 @@
 @残像遅延
 --hidemenu
---information:Aul2Box 残像と個別遅延
+--information:Aul2Box 残像遅延 (履歴＋軌道エコー・多色着色・緩急対応)
 --label:Aul2Box\レイヤ連携
 --require:2003500
---select@delay_mode:遅延の種類=0,残像のみ=0,個別遅延のみ=1,個別遅延と残像=2
---group@grp_individual:個別の遅延時間,true
---hide@grp_individual:delay_mode==0
---select@dm_span:遅延の単位=0,隣同士の間隔=0,先頭から最後まで=1
---hide@dm_span:delay_mode==0
---track@dm_total:全体の時間差秒,-10,10,0.6,0.01
---hide@dm_total:delay_mode==0
---hide@dm_total:dm_span==0
---track@dm_delay:遅延時間,-500,500,60,0.1
---hide@dm_delay:delay_mode==0
---hide@dm_delay:dm_span==1
---select@dm_order:順序=0,先頭順=0,末尾順=1,中央から=2,両端から=3,ランダム=4,交互=5,左から右=6,上から下=7,中央列から=8,中央行から=9,中心から放射=10,左上から=11,重複なしでシャッフル=12,番号を無視=13
---hide@dm_order:delay_mode==0
---check@dm_rev:逆順,0
---hide@dm_rev:delay_mode==0
---check@dm_comp:時間補正,1
---hide@dm_comp:delay_mode==0
---check@dm_preview:順序を濃淡で確認,0
---hide@dm_preview:delay_mode==0
---group@grp_wob:揺らぎ,false
---hide@grp_wob:delay_mode==0
---track@dm_rand:乱数遅延,0,200,0,0.1
---hide@dm_rand:delay_mode==0
---track@dm_wob:時間ブレ,0,200,0,0.1
---hide@dm_wob:delay_mode==0
---track@dm_wper:ブレ周期,0.1,10,1.2,0.01
---hide@dm_wper:delay_mode==0
---track@dm_seed:個別乱数種,0,9999,1,1
---hide@dm_seed:delay_mode==0
---group@grp_response:応答倍率,false
---hide@grp_response:delay_mode==0
---track@dm_mscale:移動倍率,0,300,100,1
---hide@dm_mscale:delay_mode==0
---track@dm_rscale:回転倍率,0,300,100,1
---hide@dm_rscale:delay_mode==0
---track@dm_spr:バネ追従,0,100,0,1
---hide@dm_spr:delay_mode==0
---track@dm_parent_slot:親スロット(0:自身),0,16,0,1
---hide@dm_parent_slot:delay_mode==0
---check@dm_grprot:グループ回転,0
---hide@dm_grprot:delay_mode==0
-
 --group@grp_trails:残像の間隔と減衰,true
---hide@grp_trails:delay_mode==1
 --select@dd_eng:残像方式=0,履歴＋軌道=0,軌道エコー=1
---hide@dd_eng:delay_mode==1
 --track@dd_taps:残像数,1,200,8,1
---hide@dd_taps:delay_mode==1
 --track@dd_delay:遅延F,0.2,24,1.5,0.1
---hide@dd_delay:delay_mode==1
 --track@dd_decay:減衰率,0.1,0.98,0.78,0.01
---hide@dd_decay:delay_mode==1
 --group@grp_tint:着色設定,true
---hide@grp_tint:delay_mode==1
 --track@dd_hue:色相ずれ,-180,180,18,0.1
---hide@dd_hue:delay_mode==1
 --check@dd_use_clist:多色リスト使用,0
---hide@dd_use_clist:delay_mode==1
 --color@dd_tint:着色1,0x38bdf8
---hide@dd_tint:delay_mode==1
 --hide@dd_tint:dd_use_clist~=0
 --check@dd_grad:二色遷移,0
---hide@dd_grad:delay_mode==1
 --hide@dd_grad:dd_use_clist~=0
 --color@dd_tint2:着色2,0xf43f5e
---hide@dd_tint2:delay_mode==1
 --hide@dd_tint2:dd_use_clist~=0
 --hide@dd_tint2:dd_grad==0
 --colorlist@dd_cols:多色1|多色2|多色3,0x38bdf8|0xa855f7|0xf43f5e,8,position
---hide@dd_cols:delay_mode==1
 --hide@dd_cols:dd_use_clist==0
 --track@dd_tamt:着色率,0,100,25,0.1
---hide@dd_tamt:delay_mode==1
 --group@grp_orbit:軌道変化,false
---hide@grp_orbit:delay_mode==1
 --track@dd_rand:乱数揺れ,0,100,0,0.1
---hide@dd_rand:delay_mode==1
 --track@dd_randp:位置乱数,0,100,0,0.1
---hide@dd_randp:delay_mode==1
 --track@dd_rands:拡大乱数,0,100,0,0.1
---hide@dd_rands:delay_mode==1
 --track@dd_randt:時間乱数,0,100,0,0.1
---hide@dd_randt:delay_mode==1
 --track@dd_seed:乱数種,0,9999,1,1
---hide@dd_seed:delay_mode==1
 --track@dd_indelay:個別遅延F,-30,30,0,0.1
---hide@dd_indelay:delay_mode==1
 --select@dd_inord:個別順序=0,先頭順=0,末尾順=1,中央から=2,ランダム=3
---hide@dd_inord:delay_mode==1
 --track@dd_dx:追加X,-300,300,-16,0.1
---hide@dd_dx:delay_mode==1
 --track@dd_dy:追加Y,-300,300,0,0.1
---hide@dd_dy:delay_mode==1
 --trackgroup@dd_dx,dd_dy:追加XY
 --track@dd_dsc:拡大変化,-30,30,-2,0.1
---hide@dd_dsc:delay_mode==1
 --track@dd_drot:回転変化,-60,60,0,0.1
---hide@dd_drot:delay_mode==1
 --group@grp_mix:合成設定,true
---hide@grp_mix:delay_mode==1
 --select@dd_blend:合成法=0,通常=0,加算=1,スクリーン=2
---hide@dd_blend:delay_mode==1
 --check@dd_front:元画前面,1
---hide@dd_front:delay_mode==1
 --check@dd_rev:描画逆順,0
---hide@dd_rev:delay_mode==1
 --track@dd_pad:余白,0,800,180,1
---hide@dd_pad:delay_mode==1
 
 --group@grp_easing:動きの緩急,false
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -198,6 +126,7 @@ if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end 
 local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local delay_mode = 0
 local B = package and package.loaded and package.loaded.aul2box
 if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
@@ -214,15 +143,6 @@ if type(B) ~= "table" then
 end
 local motion = ease_mode and ease_mode ~= 0 and function(u)
     return B.motion_ease(obj,u,ease_mode,ease_id,ease_slot,ease_x1,ease_y1,ease_x2,ease_y2)
-end
-if delay_mode == 1 or delay_mode == 2 then
-    B.individual_delay(obj, {
-        dm_delay = dm_delay, dm_order = dm_order, dm_rev = dm_rev, dm_comp = dm_comp,
-        dm_rand = dm_rand, dm_wob = dm_wob, dm_wper = dm_wper, dm_seed = dm_seed,
-        dm_mscale = dm_mscale, dm_rscale = dm_rscale, dm_spr = dm_spr, dm_parent_slot = dm_parent_slot,
-        dm_grprot = dm_grprot, dm_span = dm_span, dm_total = dm_total, dm_preview = dm_preview, ease = motion,
-    })
-    if delay_mode == 1 then return end
 end
 
 local raw_type   = _G.type
@@ -740,40 +660,6 @@ obj.setoption("drawtarget", "framebuffer")
 --check@bf_lalp:透明リンク,1
 --hide@bf_lalp:bf_op~=7
 --hide@bf_lalp:bf_lrole==0
---group@grp_easing:動きの緩急,false
---hide@grp_easing:bf_op~=5
---hide@grp_easing:bf_stretch==0
---select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
---hide@ease_mode:bf_op~=5
---hide@ease_mode:bf_stretch==0
---select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
---hide@ease_pick:bf_op~=5
---hide@ease_pick:bf_stretch==0
---hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
---hide@ease_id:bf_op~=5
---hide@ease_id:bf_stretch==0
---hide@ease_id:ease_mode~=1
---track@ease_slot:緩急スロット,1,16,1,1
---hide@ease_slot:bf_op~=5
---hide@ease_slot:bf_stretch==0
---hide@ease_slot:ease_mode~=2
---track@ease_x1:緩急X1,0,1,0.25,0.01
---hide@ease_x1:bf_op~=5
---hide@ease_x1:bf_stretch==0
---hide@ease_x1:ease_mode~=3
---track@ease_y1:緩急Y1,-3,4,0.1,0.01
---hide@ease_y1:bf_op~=5
---hide@ease_y1:bf_stretch==0
---hide@ease_y1:ease_mode~=3
---track@ease_x2:緩急X2,0,1,0.25,0.01
---hide@ease_x2:bf_op~=5
---hide@ease_x2:bf_stretch==0
---hide@ease_x2:ease_mode~=3
---track@ease_y2:緩急Y2,-3,4,1,0.01
---hide@ease_y2:bf_op~=5
---hide@ease_y2:bf_stretch==0
---hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_lb_rgb_noise:
 Texture2D baseTex : register(t0);
@@ -913,12 +799,7 @@ if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end 
 local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
-if ease_mode and ease_mode ~= 0 and bf_op == 5 and bf_stretch ~= 0 then
-    local B = require("aul2box")
-    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
-end
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -1473,241 +1354,38 @@ obj.setoption("drawtarget", "framebuffer")
 --check@ik_cstr:長さ伸縮,0
 --hide@ik_cstr:ik_role~=2
 
-local _abok, _ablib = pcall(require, "aul2box")
-local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
-local raw_type   = _G.type
-local math_abs   = math.abs
-local math_atan2 = math.atan2
-local math_floor = math.floor
-local math_max   = math.max
-local math_min   = math.min
-local math_sqrt  = math.sqrt
-local RAD2DEG    = 180.0 / math.pi
-
-local B = package and package.loaded and package.loaded.aul2box
-if type(B) ~= "table" then
-    local ok, mod = pcall(require, "aul2box")
-    B = ok and type(mod)=="table" and mod or nil
-end
-
-local function safe_clamp(v, lo, hi, def)
-    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
-    if not (v >= lo) then return lo end
-    if not (v <= hi) then return hi end
-    return v
-end
-
-local function sat01(x)
-    if not (x >= 0.0) then return 0.0 end
-    if not (x <= 1.0) then return 1.0 end
-    return x
-end
-
-local function hex_rgb01(col)
-    local c = math_floor(safe_clamp(tonumber(col), 0, 16777215, 0))
-    return (math_floor(c / 65536) % 256) / 255.0,
-           (math_floor(c / 256) % 256) / 255.0,
-           (c % 256) / 255.0
-end
-
-local function push_line_quad(verts, vn, ax, ay, bx, by, half_w, r, g, b, a)
-    local dx, dy = bx - ax, by - ay
-    local len = math_sqrt(dx * dx + dy * dy)
-    if len < 1e-4 then return vn end
-    local nx, ny = -dy * (half_w / len), dx * (half_w / len)
-    local pr, pg, pb = r * a, g * a, b * a
-    verts[vn + 1] = { ax - nx, ay - ny, 0.0, pr, pg, pb, a }
-    verts[vn + 2] = { bx - nx, by - ny, 0.0, pr, pg, pb, a }
-    verts[vn + 3] = { bx + nx, by + ny, 0.0, pr, pg, pb, a }
-    verts[vn + 4] = { ax + nx, ay + ny, 0.0, pr, pg, pb, a }
-    return vn + 4
-end
-
-local function push_quad_col(verts, vn, x0, y0, x1, y1, x2, y2, x3, y3, r, g, b, a)
-    local pr, pg, pb = r * a, g * a, b * a
-    verts[vn + 1] = { x0, y0, 0.0, pr, pg, pb, a }
-    verts[vn + 2] = { x1, y1, 0.0, pr, pg, pb, a }
-    verts[vn + 3] = { x2, y2, 0.0, pr, pg, pb, a }
-    verts[vn + 4] = { x3, y3, 0.0, pr, pg, pb, a }
-    return vn + 4
-end
-
-local w, h = obj.getpixel()
-if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and h >= 1) then return end
-w = math_floor(safe_clamp(w, 1, 8192, 1))
-h = math_floor(safe_clamp(h, 1, 8192, 1))
-
-local frame = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
-local nat   = B and B.core() or nil
-
-_G._AUL2_BUS = _G._AUL2_BUS or {}
-_G._AUL2_BUS.bones = _G._AUL2_BUS.bones or {}
-
-local role   = math_floor(safe_clamp(ik_role, 0, 2, 0))
-local slot   = math_floor(safe_clamp(ik_slot, 1, 16, 1))
-local jcount = math_floor(safe_clamp(ik_jcnt, 2, 8, 4))
-local tx     = safe_clamp(ik_tx, -4000.0, 4000.0, 200.0)
-local ty     = safe_clamp(ik_ty, -4000.0, 4000.0, -120.0)
-local tz     = safe_clamp(ik_tz, -4000.0, 4000.0, 0.0)
-local ik_w   = safe_clamp(ik_wt, 0.0, 100.0, 100.0) * 0.01
-local iters  = math_floor(safe_clamp(ik_iter, 1, 32, 12))
-local is_3d  = (safe_clamp(ik_3d, 0, 1, 0) >= 0.5)
-local c_idx  = math_floor(safe_clamp(ik_cidx, 1, 7, 1))
-local c_t    = sat01(safe_clamp(ik_ct, 0.0, 1.0, 0.5))
-local c_rot  = (safe_clamp(ik_crot, 0, 1, 1) >= 0.5)
-local c_str  = (safe_clamp(ik_cstr, 0, 1, 0) >= 0.5)
-local gr, gg, gb = hex_rgb01(ik_gcol)
-
-if role == 2 then
-    local rig = _G._AUL2_BUS.bones[slot]
-    if raw_type(rig) ~= "table" or raw_type(rig.bones) ~= "table" or #rig.bones == 0 then return end
-    local bn = rig.bones[math_max(1, math_min(#rig.bones, c_idx))]
-    local bx = bn.x0 + (bn.x1 - bn.x0) * c_t
-    local by = bn.y0 + (bn.y1 - bn.y0) * c_t
-    local bz = bn.z0 + (bn.z1 - bn.z0) * c_t
-    obj.ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0) + (bx - safe_clamp(obj.x, -1e5, 1e5, 0.0))
-    obj.oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0) + (by - safe_clamp(obj.y, -1e5, 1e5, 0.0))
-    obj.oz = safe_clamp(obj.oz, -1e5, 1e5, 0.0) + (bz - safe_clamp(obj.z, -1e5, 1e5, 0.0))
-    if c_rot then obj.rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0) + bn.rz_deg end
-    if c_str and bn.rest_len > 1.0 then obj.zoom = safe_clamp(obj.zoom, 0.01, 100.0, 1.0) * (bn.len / bn.rest_len) end
-    return
-end
-
-local def_j = { -220, 0, 0, -70, -30, 0, 80, 30, 0, 230, 0, 0, 340, 0, 0, 440, 0, 0, 540, 0, 0, 640, 0, 0 }
-local def_sub = {}
-for i = 1, jcount * 3 do def_sub[i] = def_j[i] or 0 end
-if raw_type(obj.setanchor) == "function" then
-    pcall(obj.setanchor, "ik_joints", jcount, "xyz", "line", "color", 0x38bdf8, def_sub)
-    if is_3d then
-        pcall(obj.setanchor, "ik_tx,ik_ty,ik_tz", 0, "xyz", "small", "color", 0xf43f5e)
-    else
-        pcall(obj.setanchor, "ik_tx,ik_ty", 0, "small", "color", 0xf43f5e)
-    end
-    tx = safe_clamp(ik_tx, -4000.0, 4000.0, tx)
-    ty = safe_clamp(ik_ty, -4000.0, 4000.0, ty)
-    tz = is_3d and safe_clamp(ik_tz, -4000.0, 4000.0, tz) or 0.0
-elseif not is_3d then
-    tz = 0.0
-end
-
-local jsrc = (raw_type(ik_joints) == "table" and #ik_joints >= jcount * 3) and ik_joints or def_sub
-local rest_j, rest_lens = {}, {}
-for i = 1, jcount do
-    local b = (i - 1) * 3
-    local jx = safe_clamp(tonumber(jsrc[b + 1]), -4000, 4000, def_j[b + 1] or ((i - 1) * 140 - 200))
-    local jy = safe_clamp(tonumber(jsrc[b + 2]), -4000, 4000, def_j[b + 2] or 0.0)
-    local jz = is_3d and safe_clamp(tonumber(jsrc[b + 3]), -4000, 4000, def_j[b + 3] or 0.0) or 0.0
-    rest_j[i] = { jx, jy, jz }
-end
-for i = 1, jcount - 1 do
-    local dx, dy, dz = rest_j[i + 1][1] - rest_j[i][1], rest_j[i + 1][2] - rest_j[i][2], rest_j[i + 1][3] - rest_j[i][3]
-    rest_lens[i] = math_max(1e-3, math_sqrt(dx * dx + dy * dy + dz * dz))
-end
-
-local solved = nil
-if nat and raw_type(nat.fabrik_solve) == "function" then
-    local flat = {}
-    for i = 1, jcount do
-        local b = (i - 1) * 3
-        flat[b + 1], flat[b + 2], flat[b + 3] = rest_j[i][1], rest_j[i][2], rest_j[i][3]
-    end
-    local ok_f, res = pcall(nat.fabrik_solve, flat, tx, ty, tz, iters, 1e-4)
-    if ok_f and raw_type(res) == "table" and #res >= jcount * 3 then
-        solved = {}
-        for i = 1, jcount do
-            local b = (i - 1) * 3
-            solved[i] = { res[b + 1], res[b + 2], res[b + 3] }
+local _sfx = package and package.loaded and package.loaded["aul2_lib.shared_fx"]
+if type(_sfx) ~= "table" then
+    local ok, mod = pcall(require, "aul2_lib.shared_fx")
+    if not ok and package and package.path then
+        local old = package.path
+        local dir = obj and type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""
+        if dir ~= "" then
+            package.path = old .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua"
+            ok, mod = pcall(require, "aul2_lib.shared_fx")
+            package.path = old
         end
     end
-end
-if not solved and B and raw_type(B.fabrik_solve) == "function" then
-    solved = B.fabrik_solve(rest_j, { tx, ty, tz }, iters, 1e-3)
-end
-if not solved then
-    solved = {}
-    local total_l = 0.0
-    for i = 1, jcount do solved[i] = { rest_j[i][1], rest_j[i][2], rest_j[i][3] } end
-    for i = 1, jcount - 1 do total_l = total_l + rest_lens[i] end
-    local root = { rest_j[1][1], rest_j[1][2], rest_j[1][3] }
-    local rdx, rdy, rdz = tx - root[1], ty - root[2], tz - root[3]
-    local rd = math_sqrt(rdx * rdx + rdy * rdy + rdz * rdz)
-    if rd >= total_l then
-        local inv = (rd > 1e-6) and (1.0 / rd) or 0.0
-        for i = 1, jcount - 1 do
-            solved[i + 1][1] = solved[i][1] + rdx * inv * rest_lens[i]
-            solved[i + 1][2] = solved[i][2] + rdy * inv * rest_lens[i]
-            solved[i + 1][3] = solved[i][3] + rdz * inv * rest_lens[i]
-        end
-    else
-        for _ = 1, iters do
-            solved[jcount][1], solved[jcount][2], solved[jcount][3] = tx, ty, tz
-            for i = jcount - 1, 1, -1 do
-                local dx, dy, dz = solved[i][1] - solved[i + 1][1], solved[i][2] - solved[i + 1][2], solved[i][3] - solved[i + 1][3]
-                local s = rest_lens[i] / math_max(1e-6, math_sqrt(dx * dx + dy * dy + dz * dz))
-                solved[i][1], solved[i][2], solved[i][3] = solved[i + 1][1] + dx * s, solved[i + 1][2] + dy * s, solved[i + 1][3] + dz * s
-            end
-            solved[1][1], solved[1][2], solved[1][3] = root[1], root[2], root[3]
-            for i = 1, jcount - 1 do
-                local dx, dy, dz = solved[i + 1][1] - solved[i][1], solved[i + 1][2] - solved[i][2], solved[i + 1][3] - solved[i][3]
-                local s = rest_lens[i] / math_max(1e-6, math_sqrt(dx * dx + dy * dy + dz * dz))
-                solved[i + 1][1], solved[i + 1][2], solved[i + 1][3] = solved[i][1] + dx * s, solved[i][2] + dy * s, solved[i][3] + dz * s
+    if not (ok and type(mod) == "table") and type(loadfile) == "function" then
+        local ch = loadfile("Script/aul2_lib/shared_fx.lua") or loadfile("aul2_lib/shared_fx.lua") or loadfile("../Script/aul2_lib/shared_fx.lua")
+        if type(ch) == "function" then
+            ok, mod = pcall(ch)
+            if ok and type(mod) == "table" and package and package.loaded then
+                package.loaded["aul2_lib.shared_fx"] = mod
             end
         end
     end
+    _sfx = ok and type(mod) == "table" and mod or nil
 end
-
-local ox_w = safe_clamp(obj.x, -1e5, 1e5, 0.0) + safe_clamp(obj.ox, -1e5, 1e5, 0.0)
-local oy_w = safe_clamp(obj.y, -1e5, 1e5, 0.0) + safe_clamp(obj.oy, -1e5, 1e5, 0.0)
-local oz_w = safe_clamp(obj.z, -1e5, 1e5, 0.0) + safe_clamp(obj.oz, -1e5, 1e5, 0.0)
-
-local final_j = {}
-for i = 1, jcount do
-    final_j[i] = {
-        rest_j[i][1] + (solved[i][1] - rest_j[i][1]) * ik_w,
-        rest_j[i][2] + (solved[i][2] - rest_j[i][2]) * ik_w,
-        rest_j[i][3] + (solved[i][3] - rest_j[i][3]) * ik_w
+if _sfx then
+    local _p = {
+        ik_role=ik_role, ik_slot=ik_slot, ik_jcnt=ik_jcnt, ik_joints=ik_joints, ik_tx=ik_tx, ik_ty=ik_ty,
+        ik_tz=ik_tz, ik_wt=ik_wt, ik_iter=ik_iter, ik_3d=ik_3d, ik_gcol=ik_gcol, ik_cidx=ik_cidx,
+        ik_ct=ik_ct, ik_crot=ik_crot, ik_cstr=ik_cstr
     }
-end
-
-local bones = {}
-for i = 1, jcount - 1 do
-    local a, b = final_j[i], final_j[i + 1]
-    local dx, dy, dz = b[1] - a[1], b[2] - a[2], b[3] - a[3]
-    bones[i] = {
-        x0 = a[1] + ox_w, y0 = a[2] + oy_w, z0 = a[3] + oz_w,
-        x1 = b[1] + ox_w, y1 = b[2] + oy_w, z1 = b[3] + oz_w,
-        len = math_sqrt(dx * dx + dy * dy + dz * dz), rest_len = rest_lens[i],
-        rz_deg = (math_abs(dx) + math_abs(dy) > 1e-5) and (math_atan2(dy, dx) * RAD2DEG) or 0.0
-    }
-end
-_G._AUL2_BUS.bones[slot] = { joints = final_j, bones = bones, frame = frame, layer = obj.layer or 0 }
-
-if role == 0 then
-    local tw = math_min(8192, math_max(w, w + 240))
-    local th = math_min(8192, math_max(h, h + 240))
-    obj.setoption("drawtarget", "tempbuffer", tw, th)
-    obj.clearbuffer("tempbuffer", tw, th)
-    obj.draw(0, 0, 0, 1.0, 1.0)
-    local verts, vn = {}, 0
-    for i = 1, jcount - 1 do
-        local a, b = final_j[i], final_j[i + 1]
-        local dx, dy = b[1] - a[1], b[2] - a[2]
-        local len = math_max(1e-3, math_sqrt(dx * dx + dy * dy))
-        local nx, ny = -dy / len, dx / len
-        local mx, my = a[1] + dx * 0.22, a[2] + dy * 0.22
-        local bw_d = math_min(14.0, len * 0.14)
-        vn = push_quad_col(verts, vn, a[1], a[2], mx + nx * bw_d, my + ny * bw_d, b[1], b[2], mx - nx * bw_d, my - ny * bw_d, gr, gg, gb, 0.85)
-    end
-    for i = 1, jcount do
-        local j = final_j[i]
-        local r = (i == 1) and 9.0 or 6.5
-        vn = push_quad_col(verts, vn, j[1] - r, j[2] - r, j[1] + r, j[2] - r, j[1] + r, j[2] + r, j[1] - r, j[2] + r, 0.98, 0.99, 1.0, 0.95)
-    end
-    vn = push_line_quad(verts, vn, tx - 14, ty, tx + 14, ty, 2.0, 0.96, 0.25, 0.37, 0.95)
-    vn = push_line_quad(verts, vn, tx, ty - 14, tx, ty + 14, 2.0, 0.96, 0.25, 0.37, 0.95)
-    if vn >= 4 then obj.drawpoly(verts, 4) end
-    obj.copybuffer("object", "tempbuffer")
-    obj.setoption("drawtarget", "framebuffer")
+    _sfx.run_bone_ik(obj, _p, function()
+        _p.ik_joints, _p.ik_tx, _p.ik_ty, _p.ik_tz = ik_joints, ik_tx, ik_ty, ik_tz
+    end)
 end
 @疑似グループ
 --hidemenu
@@ -2201,7 +1879,7 @@ return B.individual_delay(obj, {
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2

@@ -97,6 +97,10 @@ struct MockHostState {
     std::vector<FILTER_PLUGIN_TABLE*> filters;
     void (*clear_cache_fn)(EDIT_SECTION*)           = nullptr;
     void (*config_menu_fn)(HWND, HINSTANCE)         = nullptr;
+    std::wstring                     config_menu_name;
+    void (*edit_menu_fn)(EDIT_SECTION*)             = nullptr;
+    std::wstring                     edit_menu_name;
+    unsigned                         settings_count = 0;
     HWND                             dock_hwnd      = nullptr;
     std::wstring                     dock_name;
     std::vector<RegisteredEvent>     events;
@@ -184,7 +188,15 @@ void mock_reg_filter(FILTER_PLUGIN_TABLE* ft) { if (ft) g_host.filters.push_back
 void mock_reg_mod(SCRIPT_MODULE_TABLE* mt) { g_host.mod_table = mt; g_host.mod_name = L"PerfOpt"; }
 void mock_reg_mod_name(SCRIPT_MODULE_TABLE* mt, LPCWSTR name) { g_host.mod_table = mt; g_host.mod_name = name ? name : L""; }
 void mock_reg_clear_cache(void (*fn)(EDIT_SECTION*)) { g_host.clear_cache_fn = fn; }
-void mock_reg_config_menu(LPCWSTR , void (*fn)(HWND, HINSTANCE)) { g_host.config_menu_fn = fn; }
+void mock_reg_config_menu(LPCWSTR name, void (*fn)(HWND, HINSTANCE)) { g_host.config_menu_name = name ? name : L""; g_host.config_menu_fn = fn; }
+void mock_reg_edit_menu(LPCWSTR name, void (*fn)(EDIT_SECTION*)) {
+    if (name && fn && wcscmp(name, L"Aul2Box\\Settings\\PerfOpt Settings") == 0) {
+        ++g_host.settings_count;
+        return;
+    }
+    g_host.edit_menu_name = name ? name : L"";
+    g_host.edit_menu_fn = fn;
+}
 void mock_reg_window_client(LPCWSTR name, HWND hwnd) { g_host.dock_name = name ? name : L""; g_host.dock_hwnd = hwnd; }
 void mock_reg_event(EVENT_TYPE type, void* param, void (*fn)(void*)) { g_host.events.push_back({ type, param, fn }); }
 
@@ -549,6 +561,7 @@ int wmain(int argc, wchar_t** argv) {
     mock_host.register_script_module_name  = &mock_reg_mod_name;
     mock_host.register_clear_cache_handler = &mock_reg_clear_cache;
     mock_host.register_config_menu         = &mock_reg_config_menu;
+    mock_host.register_edit_menu           = &mock_reg_edit_menu;
     mock_host.register_window_client       = &mock_reg_window_client;
     mock_host.create_edit_handle           = &mock_create_edit_handle;
     mock_host.register_event_listener      = &mock_reg_event;
@@ -558,9 +571,20 @@ int wmain(int argc, wchar_t** argv) {
           "Registered script module 'PerfOpt'");
     CHECK(g_host.filters.size() == 7, "Registered 7 .auf2 filters (PerfOpt::Dispatch + 6 Everyday Fast-Path)");
     CHECK(g_host.clear_cache_fn != nullptr, "Registered clear_cache handler");
+    CHECK(g_host.config_menu_fn == nullptr && g_host.settings_count == 0,
+          "PerfOpt settings unified inside Control Center without duplicate Edit/Config settings entries");
+    CHECK(g_host.edit_menu_fn != nullptr && g_host.edit_menu_name == L"Aul2Box\\PerfOpt Audit Timeline",
+          "Registered edit menu 'Aul2Box\\PerfOpt Audit Timeline'");
+    if (g_host.edit_menu_fn) {
+        EDIT_INFO menu_info{};
+        mock_get_edit_info(&menu_info, sizeof(menu_info));
+        g_mock_edit_sec.info = &menu_info;
+        g_host.edit_menu_fn(&g_mock_edit_sec);
+        g_mock_edit_sec.info = nullptr;
+    }
     CHECK(g_host.events.size() == 3, "Registered 3 event listeners (FRAME, SCENE, STATE) for Async Pre-Warmer");
-    CHECK(g_host.dock_hwnd != nullptr && IsWindow(g_host.dock_hwnd) && g_host.dock_name == L"PerfOpt Performance Monitor",
-          "Created & registered dockable 'PerfOpt Performance Monitor' Win32 window");
+    CHECK(g_host.dock_hwnd == nullptr,
+          "Removed redundant 'PerfOpt Performance Monitor' dock window from View menu");
 
     auto* f_disp    = find_filter(L"PerfOpt::Dispatch");
     auto* f_blur    = find_filter(L"PerfOpt Fast Blur");
@@ -611,14 +635,7 @@ int wmain(int argc, wchar_t** argv) {
     }
 
     {
-        ShowWindow(g_host.dock_hwnd, SW_SHOWNOACTIVATE);
-        SendMessageW(g_host.dock_hwnd, WM_SIZE, SIZE_RESTORED, MAKELPARAM(440, 540));
-        InvalidateRect(g_host.dock_hwnd, nullptr, FALSE);
-        UpdateWindow(g_host.dock_hwnd);
-
-        SendMessageW(g_host.dock_hwnd, WM_COMMAND, MAKEWPARAM(1001, BN_CLICKED), 0);
-        UpdateWindow(g_host.dock_hwnd);
-        CHECK(g_host.read_sec_calls >= 1, "Dock window WM_PAINT + 1-Click 'Audit Timeline' invoked call_read_section");
+        CHECK(!g_host.dock_hwnd, "PerfOpt removed redundant dock window cleanly");
 
         g_host.edit_state = EDIT_HANDLE::EDIT_STATE_SAVE;
         for (const auto& ev : g_host.events) {
@@ -1221,9 +1238,10 @@ int wmain(int argc, wchar_t** argv) {
         fn_repgpu("GfxCore::RadianceGI", 420.0, 2.35, 32768.0, 8, 0);
         fn_repgpu("Mesh3D::PBR", 310.0, 1.80, 65536.0, 12, 0);
 
-        // Repaint Dock Monitor with live multi-plugin GPU ms + CPU ms + VRAM MB table
-        InvalidateRect(g_host.dock_hwnd, nullptr, FALSE);
-        UpdateWindow(g_host.dock_hwnd);
+        if (g_host.dock_hwnd && IsWindow(g_host.dock_hwnd)) {
+            InvalidateRect(g_host.dock_hwnd, nullptr, FALSE);
+            UpdateWindow(g_host.dock_hwnd);
+        }
 
         g_call = MockModCall{}; fn_getm(&mp);
         double pool_before = g_call.res_table_double["pool_kb"];

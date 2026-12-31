@@ -475,7 +475,6 @@ void mod_prepare_laplacian_blend(SCRIPT_MODULE_PARAM* p) {
 
 void mod_clear_cache(SCRIPT_MODULE_PARAM* p) {
     SCOMP_MOD_TRY
-    if (g_cmd_queue) g_cmd_queue->clear();
     uint64_t freed = g_gpu_engine ? g_gpu_engine->request_purge() : 0ULL;
     if (p && p->push_result_int) {
         p->push_result_int(static_cast<int>(freed / 1024ULL));

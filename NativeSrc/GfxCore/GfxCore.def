@@ -14,3 +14,4 @@ EXPORTS
     GfxCore_RenderSurfaceV1
     GfxCore_GetStbnSRV
     Aul2Box_GetAovMeta
+    Aul2Box_PluginControl

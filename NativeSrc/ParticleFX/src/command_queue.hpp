@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common_volfx.hpp"
+#include "../../PublicSDK/aul2_dispatch.hpp"
 
 namespace volfx {
 
@@ -47,8 +48,21 @@ struct alignas(16) ParticleField {
     uint32_t history_action{};
     uint32_t grid_flags{};
     float grid_progress{}, grid_line_y{}, grid_diagonal{};
+    uint32_t child_motion{}, extra_motion{};
+    float child_amplitude{}, child_frequency{};
+    float src_width{}, src_height{};
+    uint32_t use_life_lut{}, _pad_src{};
 };
-static_assert(sizeof(ParticleField) == 480);
+static_assert(sizeof(ParticleField) == 512);
+
+struct FieldLifeLut {
+    // 65 samples for u = 0/64 .. 64/64
+    // rgb_size[i]    = { linear_r, linear_g, linear_b, size_mul }
+    // alpha_speed[i] = { alpha_mul, speed_mul, cum_speed_integral, has_color_lut }
+    float rgb_size[65][4]{};
+    float alpha_speed[65][4]{};
+};
+static_assert(sizeof(FieldLifeLut) == 65 * 8 * sizeof(float));
 
 struct FieldHistory {
     struct Sample {
@@ -70,6 +84,7 @@ struct FieldHistory {
 
 struct ParticleParams {
     std::shared_ptr<FieldHistory> history;
+    std::shared_ptr<FieldLifeLut> life_lut;
     ParticleField field{};
     int64_t  sim_id           = 1;
     int      width            = 0;
@@ -255,6 +270,17 @@ public:
         m_cursor = (chosen + 1u) & kSlotMask;
 
         Slot& slot = m_slots[chosen];
+        if (slot.active && slot.token > 0) {
+            // Queue overflow / TTL eviction: explicitly mark the evicted token
+            // unavailable in the receipt table so callers never mistake eviction
+            // for success, and bump generation so the expired token can never
+            // consume the newly enqueued command occupying this slot.
+            const uint32_t evicted_id = static_cast<uint32_t>(slot.token);
+            aul2_dispatch::receipts[evicted_id % 1024].store(
+                (static_cast<uint64_t>(evicted_id) << 32) | aul2_dispatch::unavailable,
+                std::memory_order_release);
+            aul2_dispatch::failures.fetch_add(1, std::memory_order_relaxed);
+        }
         slot.generation = (slot.generation + 1u) & kGenMask;
         if (slot.generation == 0u) slot.generation = 1u;
 

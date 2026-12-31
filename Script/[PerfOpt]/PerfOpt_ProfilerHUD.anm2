@@ -1,4 +1,5 @@
 --label:GfxCore
+--hidemenu
 --information:PerfOpt On-Canvas Live Performance Profiler HUD, LuaJIT Trace/NYI X-Ray & Zero-Copy GPU Benchmark v1.0
 --require:2003500
 --filter

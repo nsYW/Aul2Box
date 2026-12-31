@@ -170,7 +170,7 @@ void mod_prepare_particles(SCRIPT_MODULE_PARAM* p) {
         int sid = tbl_i(p, 0, "sim_id", 1);
         q.sim_id          = (sid != 0) ? static_cast<int64_t>(sid) : 1;
         int cnt = tbl_i(p, 0, "count", static_cast<int>(q.particle_count));
-        if (cnt > 0) q.particle_count = static_cast<uint32_t>(clamp_i(cnt, engine == 1 ? 1 : static_cast<int>(kMinParticles), static_cast<int>(kMaxParticles)));
+        if (cnt > 0) q.particle_count = static_cast<uint32_t>(clamp_i(cnt, engine == 1 ? 1 : static_cast<int>(kMinParticles), static_cast<int>(active_max_particles())));
         q.blend_mode      = clamp_i(tbl_i(p, 0, "blend_mode", q.blend_mode), 0, 1);
         int sd = tbl_i(p, 0, "seed", static_cast<int>(q.seed));
         if (sd > 0) q.seed = static_cast<uint32_t>(sd);
@@ -225,6 +225,10 @@ void mod_prepare_particles(SCRIPT_MODULE_PARAM* p) {
             a.seed = q.seed;
             a.source = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"source",0),0,7));
             a.sprite = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"sprite",0),0,3));
+            a.child_motion = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"child_motion",0),0,15));
+            a.extra_motion = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"extra_motion",0),0,4));
+            a.child_amplitude = f("child_amplitude",0,200,40);
+            a.child_frequency = f("child_frequency",.5f,30,6);
             a.time = f("time",0,1e6f);
             a.lifetime = q.life_sec;
             a.rate = f("rate",0,1048576);
@@ -315,12 +319,54 @@ void mod_prepare_particles(SCRIPT_MODULE_PARAM* p) {
             a.focus_z = f("focus_z",-8192,8192);
             a.lens_blur = f("lens_blur",0,64);
             if (a.collision_steps) q.history = read_history(p, a);
-            // The source must not be reallocated before the dispatch reads it.
-            q.width = q.height = 0;
+            // Parse optional 65-sample GPU lifecycle LUT ("r,g,b,size,alpha,speed;..." in sRGB 0..1)
+            if (p->get_param_table_string) {
+                if (const char* lut_str = p->get_param_table_string(0, "life_lut"); lut_str && lut_str[0]) {
+                    auto lut = std::make_shared<FieldLifeLut>();
+                    const char* cur = lut_str;
+                    int parsed = 0;
+                    float cum_sp = 0.0f;
+                    constexpr float du = 1.0f / 64.0f;
+                    for (int i = 0; i < 65; ++i) {
+                        float vals[6] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+                        bool row_ok = true;
+                        for (int c = 0; c < 6; ++c) {
+                            while (*cur == ' ' || *cur == ',' || *cur == ';') ++cur;
+                            if (!*cur) { row_ok = false; break; }
+                            char* endp = nullptr;
+                            float v = std::strtof(cur, &endp);
+                            if (endp == cur || !std::isfinite(v)) { row_ok = false; break; }
+                            vals[c] = v;
+                            cur = endp;
+                        }
+                        if (!row_ok) break;
+                        lut->rgb_size[i][0] = srgb_to_linear(clamp_f(vals[0], 0.0f, 1.0f));
+                        lut->rgb_size[i][1] = srgb_to_linear(clamp_f(vals[1], 0.0f, 1.0f));
+                        lut->rgb_size[i][2] = srgb_to_linear(clamp_f(vals[2], 0.0f, 1.0f));
+                        lut->rgb_size[i][3] = clamp_f(vals[3], 0.0f, 16.0f);
+                        const float sp = clamp_f(vals[5], 0.0f, 16.0f);
+                        if (i > 0) {
+                            cum_sp += 0.5f * (lut->alpha_speed[i - 1][1] + sp) * du;
+                        }
+                        lut->alpha_speed[i][0] = clamp_f(vals[4], 0.0f, 1.0f);
+                        lut->alpha_speed[i][1] = sp;
+                        lut->alpha_speed[i][2] = cum_sp;
+                        lut->alpha_speed[i][3] = 1.0f;
+                        ++parsed;
+                    }
+                    if (parsed == 65) {
+                        q.life_lut = std::move(lut);
+                        a.use_life_lut = 1u;
+                    }
+                }
+            }
+            // Optional post-copy canvas expansion (never pre-reallocates before reading source).
+            q.width  = clamp_i(tbl_i(p, 0, "canvas_w", 0), 0, 4096);
+            q.height = clamp_i(tbl_i(p, 0, "canvas_h", 0), 0, 4096);
         }
     } else {
         q.sim_id          = static_cast<int64_t>(arg_i(p, 0, 1));
-        q.particle_count  = static_cast<uint32_t>(clamp_i(arg_i(p, 1, static_cast<int>(q.particle_count)), static_cast<int>(kMinParticles), static_cast<int>(kMaxParticles)));
+        q.particle_count  = static_cast<uint32_t>(clamp_i(arg_i(p, 1, static_cast<int>(q.particle_count)), static_cast<int>(kMinParticles), static_cast<int>(active_max_particles())));
         q.emitter_shape   = clamp_i(arg_i(p, 2, q.emitter_shape), 0, 4);
         q.attractor_type  = clamp_i(arg_i(p, 3, q.attractor_type), 0, 4);
         q.curl_strength   = clamp_f(arg_f(p, 4, q.curl_strength), -50.0f, 50.0f);
@@ -592,7 +638,6 @@ void mod_prepare_mpm_2d(SCRIPT_MODULE_PARAM* p) {
 
 void mod_clear_cache(SCRIPT_MODULE_PARAM* p) {
     VOLFX_MOD_TRY
-    if (g_cmd_queue)  g_cmd_queue->clear();
     if (g_gpu_engine) g_gpu_engine->clear_cache();
     if (p && p->push_result_boolean) p->push_result_boolean(true);
     VOLFX_MOD_CATCH(p)
@@ -628,7 +673,8 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         "mpm_max_grid_res",
         "has_half_res_clouds",
         "has_particle_field",
-        "has_getcolor_grid"
+        "has_getcolor_grid",
+        "has_field_animation"
     };
     int vals[] = {
         static_cast<int>(kApiVersion),
@@ -650,8 +696,10 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         256,
         1,
         host_v >= kVerParamType ? 1 : 0,
+        host_v >= kVerParamType ? 1 : 0,
         host_v >= kVerParamType ? 1 : 0
     };
+    static_assert(sizeof(vals)/sizeof(*vals) == sizeof(kKeys)/sizeof(*kKeys));
     p->push_result_table_int(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));
     VOLFX_MOD_CATCH(p)
 }

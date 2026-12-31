@@ -1,0 +1,330 @@
+脚本,分节ID,简体中文名称,入口,处理对象,MaskBus现状,MaskBus决策,内部缓动现状,内部缓动决策,空间或流体场现状,效应场决策,依据与建议,调用证据
+Script/@Aul2Box_Shader.anm2,SDF_JFA@Aul2Box_Shader,SDF_JFA,隐藏,内部着色器,无,不需要,无统一入口,不需要,无,不需要,内部 GPU 阶段由调用它的脚本传参。内部调用,
+Script/@Aul2Box_Shader.anm2,RadianceCascades@Aul2Box_Shader,RadianceCascades,隐藏,内部着色器,无,不需要,无统一入口,不需要,无,不需要,内部 GPU 阶段由调用它的脚本传参。内部调用,
+Script/@Aul2Box_Shader.anm2,LightingPBR@Aul2Box_Shader,LightingPBR,隐藏,内部着色器,无,不需要,无统一入口,不需要,无,不需要,内部 GPU 阶段由调用它的脚本传参。内部调用,
+Script/@Aul2Box_Shader.anm2,NoiseTurbulence@Aul2Box_Shader,NoiseTurbulence,隐藏,内部着色器,无,不需要,无统一入口,不需要,无,不需要,内部 GPU 阶段由调用它的脚本传参。内部调用,
+Script/@Aul2Box_Shader.anm2,DeformWarp@Aul2Box_Shader,DeformWarp,隐藏,内部着色器,无,不需要,无统一入口,不需要,无,不需要,内部 GPU 阶段由调用它的脚本传参。内部调用,
+Script/@Aul2Box_Shader.anm2,CinematicPost@Aul2Box_Shader,CinematicPost,隐藏,内部着色器,无,不需要,无统一入口,不需要,无,不需要,内部 GPU 阶段由调用它的脚本传参。内部调用,
+Script/@Aul2Box_Shader.anm2,FluidReaction@Aul2Box_Shader,FluidReaction,隐藏,内部着色器,无,不需要,无统一入口,不需要,无,不需要,内部 GPU 阶段由调用它的脚本传参。内部调用,
+Script/@Aul2Box_Shader.anm2,SDF_Raymarch3D@Aul2Box_Shader,SDF_Raymarch3D,隐藏,内部着色器,无,不需要,无统一入口,不需要,无,不需要,内部 GPU 阶段由调用它的脚本传参。内部调用,
+Script/@Aul2Box_Shader.anm2,FrontierGeom@Aul2Box_Shader,FrontierGeom,隐藏,内部着色器,无,不需要,无统一入口,不需要,无,不需要,内部 GPU 阶段由调用它的脚本传参。内部调用,
+Script/@Aul2Box_Shader.anm2,FrontierVFX@Aul2Box_Shader,FrontierVFX,隐藏,内部着色器,无,不需要,无统一入口,不需要,无,不需要,内部 GPU 阶段由调用它的脚本传参。内部调用,
+Script/@Aul2Box_Shader.anm2,SDF_IQ2D@Aul2Box_Shader,SDF_IQ2D,隐藏,内部着色器,无,不需要,无统一入口,不需要,无,不需要,内部 GPU 阶段由调用它的脚本传参。内部调用,
+Script/@Aul2Box_Shader.anm2,Mesh3DView@Aul2Box_Shader,Mesh3DView,隐藏,内部着色器,无,不需要,无统一入口,不需要,无,不需要,内部 GPU 阶段由调用它的脚本传参。内部调用,
+Script/[Aul2Box_Pack]/@Aul2Box_Audio.anm2,BPM同期MAD@Aul2Box_Audio,BPM 同步,菜单,音频时钟,无,不需要,单拍包络,保留专用,无,不需要,保持拍点和音频同步，只让单拍响应包络改变形状,
+Script/[Aul2Box_Pack]/@Aul2Box_Audio.anm2,音リアクト@Aul2Box_Audio,音频响应,隐藏,音频时钟,无,不需要,音频驱动,不需要,无,不需要,采样以音频或节拍为准，响应包络可调。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Audio.anm2,音声バス@Aul2Box_Audio,音频总线,隐藏,音频时钟,无,不需要,音频驱动,不需要,无,不需要,采样以音频或节拍为准，响应包络可调。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Audio.anm2,画像波形@Aul2Box_Audio,图像波形,隐藏,音频时钟,无,不需要,内部时钟,保留兼容,无,不需要,采样以音频或节拍为准，响应包络可调。隐藏入口不再扩展,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Audio.anm2,音声パネル@Aul2Box_Audio,AudioKit 音画联动,菜单,音频时钟,无,不需要,内部时钟,按模式限用,无,不需要,采样以音频或节拍为准，响应包络可调,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Blur.anm2,レンズボケ@Aul2Box_Blur,高斯与镜头模糊,菜单,局部像素,前后合成,需要,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合,em_slot→MaskBus.apply_effect_mask
+Script/[Aul2Box_Pack]/@Aul2Box_Blur.anm2,抗閃光発光@Aul2Box_Blur,高级发光,菜单,局部像素,前后合成,需要,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合,em_slot→MaskBus.apply_effect_mask
+Script/[Aul2Box_Pack]/@Aul2Box_Blur.anm2,動感ブラー@Aul2Box_Blur,动感模糊,菜单,局部像素,前后合成,需要,无统一入口,不需要,无,不需要,只裁剪输出，运动向量仍需读取相邻区,em_slot→MaskBus.apply_effect_mask
+Script/[Aul2Box_Pack]/@Aul2Box_Blur.anm2,CAS鮮鋭化@Aul2Box_Blur,智能锐化,菜单,局部像素,无,建议补齐,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。只锐化主体，避开暗部噪点,
+Script/[Aul2Box_Pack]/@Aul2Box_Blur.anm2,光条星芒@Aul2Box_Blur,多线星芒,菜单,局部像素,无,建议补齐,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。只在选区内保留星芒，光源选择另算,
+Script/[Aul2Box_Pack]/@Aul2Box_Blur.anm2,エッジ保持@Aul2Box_Blur,表面模糊 / 磨皮去噪,菜单,局部像素,前后合成,需要,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合,em_slot→MaskBus.apply_effect_mask
+Script/[Aul2Box_Pack]/@Aul2Box_Blur.anm2,畳み込み核@Aul2Box_Blur,方框模糊与卷积,菜单,局部像素,无,建议补齐,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。只在选区内显示卷积输出,
+Script/[Aul2Box_Pack]/@Aul2Box_Blur.anm2,領域内処理@Aul2Box_Blur,区域内滤波,菜单,像素遮罩,无,不需要,无统一入口,不需要,无,不需要,自身已生成或使用遮罩，避免重复叠加,
+Script/[Aul2Box_Pack]/@Aul2Box_Camera.cam2,空間曲線カメラ@Aul2Box_Camera,空间曲线与拆轴摄像机,菜单,摄像机,无,不需要,分轴轨迹,保留专用,无,不需要,镜头整体动作可重映射，逐像素遮罩无目标,
+Script/[Aul2Box_Pack]/@Aul2Box_Camera.cam2,螺旋カメラ@Aul2Box_Camera,螺旋摄像机,菜单,摄像机,无,不需要,时间和进度,需要,无,不需要,镜头整体动作可重映射，逐像素遮罩无目标,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Camera.cam2,カメラ揺れ@Aul2Box_Camera,镜头震动,菜单,摄像机,无,不需要,内部时钟,需要,无,不需要,镜头整体动作可重映射，逐像素遮罩无目标,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Camera.cam2,平行カメラ@Aul2Box_Camera,平行摄像机,菜单,摄像机,无,不需要,无统一入口,不需要,无,不需要,镜头整体动作可重映射，逐像素遮罩无目标,
+Script/[Aul2Box_Pack]/@Aul2Box_Camera.cam2,基準点カメラ逆算@Aul2Box_Camera,参考点反求摄像机,菜单,摄像机,无,不需要,无统一入口,不需要,无,不需要,镜头整体动作可重映射，逐像素遮罩无目标,
+Script/[Aul2Box_Pack]/@Aul2Box_Camera.cam2,自動追従@Aul2Box_Camera,自动追踪,菜单,摄像机,无,不需要,内部进度,需要,无,不需要,镜头整体动作可重映射，逐像素遮罩无目标,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Classic.anm2,旧画像処理@Aul2Box_Classic,经典图像处理,隐藏,局部像素,无,不需要,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Classic.anm2,減色パレット@Aul2Box_Classic,减色调色板,隐藏,局部像素,无,不需要,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Classic.anm2,相対座標共有@Aul2Box_Classic,共享相对坐标,隐藏,控制总线,无,不需要,无统一入口,不需要,无,不需要,发布或接收控制数据，选择明确的槽和时间基准。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Classic.anm2,剥ぎコラ@Aul2Box_Classic,剥ぎコラ（愚人节）,隐藏,像素遮罩,无,不需要,无统一入口,不需要,无,不需要,自身已生成或使用遮罩，避免重复叠加。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Classic.obj2,色変換RGB@Aul2Box_Classic,RGB 十六进制文字,隐藏,局部像素,无,不需要,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Classic.obj2,旧図形@Aul2Box_Classic,经典图形,隐藏,图形,无,不需要,无统一入口,不需要,无,不需要,生成新图形，没有同尺寸处理前图层。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Classic.obj2,カメラ材質情報@Aul2Box_Classic,相机与材质信息,隐藏,控制总线,无,不需要,无统一入口,不需要,无,不需要,发布或接收控制数据，选择明确的槽和时间基准。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Color.anm2,シネマ調色@Aul2Box_Color,电影调色,菜单,局部像素,前后合成,需要,无统一入口,不需要,无,不需要,选区在调色和面板调整后合成，限制最终写入,em_slot→MaskBus.apply_effect_mask
+Script/[Aul2Box_Pack]/@Aul2Box_Color.anm2,グラデ地図@Aul2Box_Color,渐变映射,菜单,局部像素,前后合成,需要,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合,em_slot→MaskBus.apply_effect_mask
+Script/[Aul2Box_Pack]/@Aul2Box_Color.anm2,3DLUT@Aul2Box_Color,3D LUT 调色,菜单,局部像素,无,建议补齐,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。对主体与背景分开调色,
+Script/[Aul2Box_Pack]/@Aul2Box_Color.anm2,ディザ二値@Aul2Box_Color,抖动二值化,菜单,局部像素,前后合成,需要,无统一入口,不需要,无,不需要,保留阈值专属曲线，清理失去入口的二次缓动,em_slot→MaskBus.apply_effect_mask
+Script/[Aul2Box_Pack]/@Aul2Box_Color.anm2,ハレーション@Aul2Box_Color,胶片光晕,菜单,局部像素,无,建议补齐,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。限制光晕输出，注明扩光跨边界,
+Script/[Aul2Box_Pack]/@Aul2Box_Color.anm2,自動補正@Aul2Box_Color,自动影调校正,菜单,局部像素,无,建议补齐,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。局部应用校正，直方图仍按原图统计,
+Script/[Aul2Box_Pack]/@Aul2Box_Color.anm2,色域ミキサ@Aul2Box_Color,色域混合器,菜单,局部像素,无,建议补齐,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。空间选区与颜色范围相乘,
+Script/[Aul2Box_Pack]/@Aul2Box_Color.anm2,減色と形態@Aul2Box_Color,减色与形态学处理,菜单,局部像素,无,建议补齐,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。仅混合处理后像素，避免二次阈值,
+Script/[Aul2Box_Pack]/@Aul2Box_Color.anm2,環境馴染み@Aul2Box_Color,环境融合光,菜单,局部像素,无,建议补齐,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。只修正前景，背景继续作为参考,
+Script/[Aul2Box_Pack]/@Aul2Box_Color.anm2,階調カーブ@Aul2Box_Color,色调曲线,隐藏,局部像素,无,不需要,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Color.anm2,色取得@Aul2Box_Color,调色板提取与换色,菜单,采样读写,无,不需要,无统一入口,不需要,无,不需要,采样或传递数据，保留原始坐标和时钟,
+Script/[Aul2Box_Pack]/@Aul2Box_Ease.tra2,かんたん緩急@Aul2Box_Ease,常用缓动,菜单,属性插值,无,不需要,原属性插值,不需要重复,无,不需要,本身负责原生参数插值，避免重复套曲线,
+Script/[Aul2Box_Pack]/@Aul2Box_Ease.tra2,スマート補間@Aul2Box_Ease,智能跨段缓动,菜单,属性插值,无,不需要,原属性插值,不需要重复,无,不需要,本身负责原生参数插值，避免重复套曲线,
+Script/[Aul2Box_Pack]/@Aul2Box_Ease.tra2,解析補間@Aul2Box_Ease,高级缓动,隐藏,属性插值,无,不需要,原属性插值,不需要重复,无,不需要,本身负责原生参数插值，避免重复套曲线。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Ease.tra2,物理バネ@Aul2Box_Ease,物理弹簧,隐藏,属性插值,无,不需要,原属性插值,不需要重复,无,不需要,本身负责原生参数插值，避免重复套曲线。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Ease.tra2,ベジェ速度@Aul2Box_Ease,贝塞尔速度,隐藏,属性插值,无,不需要,原属性插值,不需要重复,无,不需要,本身负责原生参数插值，避免重复套曲线。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Ease.tra2,間引と音連動@Aul2Box_Ease,定格抽帧与音频联动,菜单,属性插值,无,不需要,原属性插值,不需要重复,无,不需要,本身负责原生参数插值，避免重复套曲线,
+Script/[Aul2Box_Pack]/@Aul2Box_Ease.tra2,カクカク定格@Aul2Box_Ease,定格抽帧,隐藏,属性插值,无,不需要,原属性插值,不需要重复,无,不需要,本身负责原生参数插值，避免重复套曲线。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Ease.tra2,ぷよ弾性バウンス@Aul2Box_Ease,弹性过冲,隐藏,属性插值,无,不需要,原属性插值,不需要重复,无,不需要,本身负责原生参数插值，避免重复套曲线。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Ease.tra2,中点無視@Aul2Box_Ease,忽略中间点,隐藏,属性插值,无,不需要,原属性插值,不需要重复,无,不需要,本身负责原生参数插值，避免重复套曲线。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Fracture.anm2,ガラス破砕@Aul2Box_Fracture,玻璃破碎,隐藏,实例,无,不需要,时间和进度,保留兼容,无,不需要,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Fracture.anm2,斬撃カット@Aul2Box_Fracture,斩击切割,隐藏,实例,无,不需要,内部进度,保留兼容,无,不需要,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Fracture.anm2,ジグソー@Aul2Box_Fracture,拼图碎散,隐藏,实例,无,不需要,内部进度,保留兼容,无,不需要,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Fracture.anm2,ドミノ倒壊@Aul2Box_Fracture,多米诺倒塌,隐藏,实例,无,不需要,内部进度,保留兼容,无,不需要,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Fracture.anm2,燃焼と溶解@Aul2Box_Fracture,燃烧与溶解,菜单,进度,无,不需要,内部进度,需要,无,不需要,以阶段进度或局部延时驱动，保留端点,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Fracture.anm2,破片と崩壊@Aul2Box_Fracture,碎片与破坏,菜单,实例,无,不需要,时间和进度,需要,空间场与内置球,需要,无有效场维持原进度，某些模式零进度仍允许有效场主动触发,fr_ef_slot→bus.effect_field、motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2,レンズフレア光源@Aul2Box_GFX,光学耀斑,菜单,图形,无,不需要,无统一入口,不需要,无,不需要,生成新图形，没有同尺寸处理前图层,
+Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2,集中線@Aul2Box_GFX,集中线,菜单,图形,无,不需要,无统一入口,不需要,无,不需要,生成新图形，没有同尺寸处理前图层,
+Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2,スマート矢印@Aul2Box_GFX,路径与智能箭头,菜单,图形,无,不需要,无统一入口,不需要,无,不需要,生成新图形，没有同尺寸处理前图层,
+Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2,分岐稲妻@Aul2Box_GFX,分支闪电,菜单,程序动画,无,不需要,内部时钟,需要,无,不需要,局部时间驱动图案或运动，相位可独立调整,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2,3D空間光源@Aul2Box_GFX,3D空间光源 (独立物件),菜单,控制总线,无,不需要,无统一入口,不需要,无,不需要,发布或接收控制数据，选择明确的槽和时间基准,
+Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2,魔法陣HUD@Aul2Box_GFX,魔法阵,菜单,程序动画,无,不需要,内部时钟,需要,无,不需要,局部时间驱动图案或运动，相位可独立调整,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2,時計と図表@Aul2Box_GFX,时钟、计时器与图表,菜单,程序动画,无,不需要,时间和进度,需要,无,不需要,局部时间驱动图案或运动，相位可独立调整,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2,動的図形@Aul2Box_GFX,动态图形,菜单,程序动画,无,不需要,时间和进度,需要,无,不需要,局部时间驱动图案或运动，相位可独立调整,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2,インク飛沫@Aul2Box_GFX,墨水飞溅,菜单,程序动画,无,不需要,时间和进度,需要,无,不需要,局部时间驱动图案或运动，相位可独立调整,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2,紙飛行機@Aul2Box_GFX,纸飞机与彩纸,菜单,程序动画,无,不需要,内部时钟,需要,无,不需要,局部时间驱动图案或运动，相位可独立调整,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2,和柄模様@Aul2Box_GFX,和风纹样,隐藏,程序动画,无,不需要,内部时钟,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2,装飾枠線@Aul2Box_GFX,装饰边框,隐藏,程序动画,无,不需要,时间和进度,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2,光学と質感@Aul2Box_GFX,光学与质感,隐藏,程序动画,无,不需要,内部时钟,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2,UI基本図形@Aul2Box_GFX,基础 UI 控件,隐藏,图形,无,不需要,无统一入口,不需要,无,不需要,生成新图形，没有同尺寸处理前图层。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2,運動図形@Aul2Box_GFX,物理运动图形,隐藏,程序动画,无,不需要,无统一入口,不需要,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2,順次出現形@Aul2Box_GFX,依次出现图形,隐藏,程序动画,无,不需要,无统一入口,不需要,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2,色彩スコープ@Aul2Box_GFX,色彩示波器,隐藏,监测,无,不需要,无统一入口,不需要,无,不需要,监测需反映真实输入和执行时序。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2,テーブル罫線@Aul2Box_GFX,表格框线,隐藏,图形,无,不需要,无统一入口,不需要,无,不需要,生成新图形，没有同尺寸处理前图层。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2,造形図形@Aul2Box_GFX,创意造型图形,隐藏,程序动画,无,不需要,时间和进度,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2,スプライト字@Aul2Box_GFX,精灵图文字,隐藏,图形,无,不需要,无统一入口,不需要,无,不需要,生成新图形，没有同尺寸处理前图层。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2,編集画面UI@Aul2Box_GFX,剪辑界面,隐藏,程序动画,无,不需要,时间和进度,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2,計測補助@Aul2Box_GFX,测量辅助线,隐藏,监测,无,不需要,无统一入口,不需要,无,不需要,监测需反映真实输入和执行时序。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_LayerBus.anm2,残像遅延@Aul2Box_LayerBus,残影与独立化延迟,隐藏,时间采样,无,不需要,内部进度,保留兼容,无,不需要,采样帧或速度已是核心参数，避免二次变速。隐藏入口不再扩展,motion_ease、motion_samples
+Script/[Aul2Box_Pack]/@Aul2Box_LayerBus.anm2,共有バッファ@Aul2Box_LayerBus,共享缓冲,菜单,控制总线,无,不需要,无统一入口,不需要,无,不需要,发布或接收控制数据，选择明确的槽和时间基准,
+Script/[Aul2Box_Pack]/@Aul2Box_LayerBus.anm2,ボーンIK@Aul2Box_LayerBus,骨骼IK,隐藏,跟踪,无,不需要,无统一入口,不需要,无,不需要,逐帧依赖源时刻，时间扭曲会错开跟踪对象。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_LayerBus.anm2,疑似グループ@Aul2Box_LayerBus,虚拟组控制,隐藏,布局,无,不需要,无统一入口,不需要,无,不需要,按原属性、坐标或网格布局，优先宿主轨道。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_LayerBus.anm2,視差配置@Aul2Box_LayerBus,视差排布,隐藏,布局,无,不需要,无统一入口,不需要,无,不需要,按原属性、坐标或网格布局，优先宿主轨道。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_LayerBus.anm2,前フレーム差@Aul2Box_LayerBus,帧间差分,隐藏,时间采样,无,不需要,无统一入口,不需要,无,不需要,采样帧或速度已是核心参数，避免二次变速。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_LayerBus.anm2,個別遅延@Aul2Box_LayerBus,独立化延迟,隐藏,时间采样,无,不需要,无统一入口,不需要,无,不需要,采样帧或速度已是核心参数，避免二次变速。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_LayerBus.anm2,レイヤ連結線@Aul2Box_LayerBus,图层连线,菜单,进度,无,不需要,内部进度,需要,无,不需要,以阶段进度或局部延时驱动，保留端点,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_LayerBus.anm2,2D投影追従@Aul2Box_LayerBus,2D投影追踪,菜单,跟踪,无,不需要,无统一入口,不需要,无,不需要,逐帧依赖源时刻，时间扭曲会错开跟踪对象,
+Script/[Aul2Box_Pack]/@Aul2Box_LayerBus.anm2,範囲変化@Aul2Box_LayerBus,按距离联动,菜单,控制总线,无,不需要,无统一入口,不需要,空间场读写,需要,发布或接收控制数据，选择明确的槽和时间基准,rf_slot→stamp_render
+Script/[Aul2Box_Pack]/@Aul2Box_LayerBus.anm2,バス追従配置@Aul2Box_LayerBus,总线追踪排布,隐藏,布局,无,不需要,无统一入口,不需要,无,不需要,按原属性、坐标或网格布局，优先宿主轨道。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_LayerBus.anm2,レイヤ連動駆動@Aul2Box_LayerBus,图层参数联动,菜单,控制总线,无,不需要,无统一入口,不需要,无,不需要,发布或接收控制数据，选择明确的槽和时间基准,
+Script/[Aul2Box_Pack]/@Aul2Box_LayerBus.anm2,座標レイアウト槽@Aul2Box_LayerBus,坐标布局总线槽,隐藏,控制总线,无,不需要,无统一入口,不需要,无,不需要,发布或接收控制数据，选择明确的槽和时间基准。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_LayerBus.anm2,トラッキングバス@Aul2Box_LayerBus,追踪总线,隐藏,跟踪,无,不需要,无统一入口,不需要,无,不需要,逐帧依赖源时刻，时间扭曲会错开跟踪对象。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Layout3D.anm2,統一クローン配列@Aul2Box_Layout3D,克隆与路径阵列,菜单,实例,实例权重,需要,实例延迟与弹簧,保留专用,本地 Field93,需要,遮罩作场与直接裁剪分开选择，重复选择可能平方权重,cl_mask_slot→mask_slot、cl_f_shape→cl_f_mode
+Script/[Aul2Box_Pack]/@Aul2Box_Layout3D.anm2,3D螺旋軌道@Aul2Box_Layout3D,3D螺旋与多棱柱曲面,菜单,实例,无,不需要,内部进度,需要,无,建议补齐,多个元素可各自计算时间或空间权重。按实例世界位置调制旋转和尺寸,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Layout3D.anm2,3D貼付立体@Aul2Box_Layout3D,3D 立体贴图,菜单,三维渲染,无,不需要,内部进度,需要,无,不需要,由材质、实例或深度处理，可见性在合成前决定,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Layout3D.anm2,追従目標点@Aul2Box_Layout3D,追踪目标点,菜单,跟踪,无,不需要,无统一入口,不需要,无,不需要,逐帧依赖源时刻，时间扭曲会错开跟踪对象,
+Script/[Aul2Box_Pack]/@Aul2Box_Layout3D.anm2,3D配列@Aul2Box_Layout3D,3D阵列排布,隐藏,实例,无,不需要,内部进度,保留兼容,无,不需要,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Layout3D.anm2,ベジェ移動@Aul2Box_Layout3D,贝塞尔移动,隐藏,进度,无,不需要,内部进度,保留兼容,无,不需要,以阶段进度或局部延时驱动，保留端点。隐藏入口不再扩展,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Layout3D.anm2,連番配列@Aul2Box_Layout3D,序列帧阵列,隐藏,实例,无,不需要,内部时钟,保留兼容,无,不需要,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Layout3D.anm2,3D円軌道@Aul2Box_Layout3D,3D 圆形轨道排布,隐藏,实例,无,不需要,无统一入口,不需要,无,不需要,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Lens.anm2,レンズ歪み@Aul2Box_Lens,镜头畸变,菜单,变形,无,不需要,无统一入口,不需要,无,不需要,变形先改采样位置，终色混合可能带来双边,
+Script/[Aul2Box_Pack]/@Aul2Box_Lens.anm2,四点透視@Aul2Box_Lens,四点透视,菜单,变形,无,不需要,无统一入口,不需要,无,不需要,变形先改采样位置，终色混合可能带来双边,
+Script/[Aul2Box_Pack]/@Aul2Box_Lens.anm2,タイル配置@Aul2Box_Lens,平铺镜像,菜单,布局,无,不需要,无统一入口,不需要,无,不需要,按原属性、坐标或网格布局，优先宿主轨道,
+Script/[Aul2Box_Pack]/@Aul2Box_Lens.anm2,液化ブラシ@Aul2Box_Lens,液化与图像形变,菜单,变形,无,不需要,无统一入口,不需要,无,不需要,变形先改采样位置，终色混合可能带来双边,
+Script/[Aul2Box_Pack]/@Aul2Box_Lens.anm2,パペット@Aul2Box_Lens,木偶变形,菜单,变形,无,不需要,无统一入口,不需要,无,不需要,变形先改采样位置，终色混合可能带来双边,
+Script/[Aul2Box_Pack]/@Aul2Box_Lens.anm2,風揺れ布@Aul2Box_Lens,风吹布料,菜单,变形,无,不需要,内部时钟,需要,流体场风力,需要,仅分形风分支读取流体速度，不同步其他变形,fw_fslot→fluid_fields、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Lens.anm2,伸縮と変形@Aul2Box_Lens,伸缩与变形,菜单,变形,前后合成,需要,无统一入口,不需要,无,不需要,扩展画布按中心对齐，两端图像尺寸可不同,em_slot→MaskBus.apply_effect_mask
+Script/[Aul2Box_Pack]/@Aul2Box_Lens.anm2,光学波紋@Aul2Box_Lens,光学波纹,菜单,变形,无,不需要,时间和进度,需要,无,不需要,变形先改采样位置，终色混合可能带来双边,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Lens.anm2,等角変形@Aul2Box_Lens,共形变形,菜单,变形,无,不需要,无统一入口,不需要,无,不需要,变形先改采样位置，终色混合可能带来双边,
+Script/[Aul2Box_Pack]/@Aul2Box_Lens.anm2,輝度伸縮光@Aul2Box_Lens,亮度光柱拉伸,菜单,变形,无,不需要,无统一入口,不需要,无,不需要,变形先改采样位置，终色混合可能带来双边,
+Script/[Aul2Box_Pack]/@Aul2Box_Lens.anm2,画像モーフ@Aul2Box_Lens,图像形变融合,隐藏,变形,无,不需要,时间和进度,保留兼容,无,不需要,变形先改采样位置，终色混合可能带来双边。隐藏入口不再扩展,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Lens.anm2,流体反応@Aul2Box_Lens,2D流体与反应扩散,隐藏,物理,无,不需要,无统一入口,不需要,无,不需要,积分步长由模拟器管理，时钟变化需核对历史。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Lens.anm2,ボーンIK@Aul2Box_Lens,骨骼IK,隐藏,跟踪,无,不需要,无统一入口,不需要,无,不需要,逐帧依赖源时刻，时间扭曲会错开跟踪对象。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Lens.anm2,ワープ統合出力@Aul2Box_Lens,无损扭曲链 / UV 场,菜单,变形,位移权重,需要,无统一入口,不需要,流体场位移,需要,遮罩调制本阶段 UV 位移，流场选择第 4 种阶段,wp_mslot→mask_slot、wp_fslot→fslot
+Script/[Aul2Box_Pack]/@Aul2Box_Lens.anm2,流体力場バス@Aul2Box_Lens,统一噪声与流体力场,菜单,控制总线,无,不需要,无统一入口,不需要,流体场发布,需要,发布或接收控制数据，选择明确的槽和时间基准,ff_slot→FieldFluidBus.publish
+Script/[Aul2Box_Pack]/@Aul2Box_Light.anm2,2D間接光@Aul2Box_Light,2D 全局光照,菜单,局部像素,无,按模式评估,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。只在同画布输出支路做后混合,
+Script/[Aul2Box_Pack]/@Aul2Box_Light.anm2,体積光線@Aul2Box_Light,体积光线,菜单,局部像素,无,按模式评估,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。只在同画布输出支路做后混合,
+Script/[Aul2Box_Pack]/@Aul2Box_Light.anm2,光刃@Aul2Box_Light,光剑与能量描边,菜单,程序动画,无,不需要,内部时钟,需要,无,不需要,局部时间驱动图案或运动，相位可独立调整,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Light.anm2,プラズマ弧@Aul2Box_Light,等离子电弧,隐藏,程序动画,无,不需要,内部时钟,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Light.anm2,光学フレア@Aul2Box_Light,光学耀斑 (图层叠加),隐藏,程序动画,无,不需要,内部时钟,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Light.anm2,3D光源@Aul2Box_Light,3D空间光源 (图层),菜单,三维渲染,无,不需要,无统一入口,不需要,无,不需要,由材质、实例或深度处理，可见性在合成前决定,
+Script/[Aul2Box_Pack]/@Aul2Box_Light.anm2,3D材質光@Aul2Box_Light,3D材质光照,菜单,三维渲染,无,不需要,无统一入口,不需要,无,不需要,由材质、实例或深度处理，可见性在合成前决定,
+Script/[Aul2Box_Pack]/@Aul2Box_Mask.anm2,マスクと切り抜き@Aul2Box_Mask,遮罩与裁剪,菜单,像素遮罩,无,不需要,时间和进度（2个子页）,需要,无,不需要,自身已生成或使用遮罩，避免重复叠加,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Mask.anm2,輝度マップ保存@Aul2Box_Mask,保存亮度图,隐藏,控制总线,无,不需要,无统一入口,不需要,无,不需要,发布或接收控制数据，选择明确的槽和时间基准。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Mask.anm2,ハーフトーン抜@Aul2Box_Mask,半调遮罩,隐藏,像素遮罩,无,不需要,时间和进度,保留兼容,无,不需要,自身已生成或使用遮罩，避免重复叠加。隐藏入口不再扩展,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Mask.anm2,図形マスク@Aul2Box_Mask,图形遮罩,隐藏,像素遮罩,无,不需要,时间和进度,保留兼容,无,不需要,自身已生成或使用遮罩，避免重复叠加。隐藏入口不再扩展,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Mask.anm2,高度合成@Aul2Box_Mask,高级混合,菜单,像素遮罩,无,不需要,无统一入口,不需要,无,不需要,自身已生成或使用遮罩，避免重复叠加,
+Script/[Aul2Box_Pack]/@Aul2Box_Mask.anm2,多帯域融合@Aul2Box_Mask,多频融合,隐藏,像素遮罩,无,不需要,内部进度,保留兼容,无,不需要,自身已生成或使用遮罩，避免重复叠加。隐藏入口不再扩展,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Mask.anm2,影とリム光@Aul2Box_Mask,阴影与轮廓光,菜单,像素遮罩,无,不需要,无统一入口,不需要,无,不需要,自身已生成或使用遮罩，避免重复叠加,
+Script/[Aul2Box_Pack]/@Aul2Box_Mask.anm2,解析ワイプ@Aul2Box_Mask,解析擦除,隐藏,像素遮罩,无,不需要,内部进度,保留兼容,无,不需要,自身已生成或使用遮罩，避免重复叠加。隐藏入口不再扩展,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Mask.anm2,特殊クリップ@Aul2Box_Mask,异形裁切,隐藏,像素遮罩,无,不需要,时间和进度,保留兼容,无,不需要,自身已生成或使用遮罩，避免重复叠加。隐藏入口不再扩展,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Mask.anm2,筆跡マスク@Aul2Box_Mask,笔迹路径遮罩,菜单,像素遮罩,无,不需要,内部进度,需要,无,不需要,自身已生成或使用遮罩，避免重复叠加,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Mask.anm2,背景差分抜@Aul2Box_Mask,背景差分抠像,菜单,像素遮罩,无,不需要,无统一入口,不需要,无,不需要,自身已生成或使用遮罩，避免重复叠加,
+Script/[Aul2Box_Pack]/@Aul2Box_Mask.anm2,滑らか縁取@Aul2Box_Mask,柔滑SDF描边,菜单,像素遮罩,无,不需要,无统一入口,不需要,无,不需要,自身已生成或使用遮罩，避免重复叠加,
+Script/[Aul2Box_Pack]/@Aul2Box_Mask.anm2,マスクバス発行@Aul2Box_Mask,遮罩与矢量总线,菜单,控制总线,发布,需要,无统一入口,不需要,无,不需要,同次渲染先发布后读取，预览设为关闭可保留原图,mb_slot→MaskBus.publish
+Script/[Aul2Box_Pack]/@Aul2Box_Mask.anm2,ベクター図形@Aul2Box_Mask,矢量形状引擎,隐藏,图形,发布,保留兼容,无统一入口,不需要,无,不需要,生成新图形，没有同尺寸处理前图层。隐藏入口不再扩展,vs_mask_slot→mask_slot
+Script/[Aul2Box_Pack]/@Aul2Box_Model3D.obj2,3Dモデル@Aul2Box_Model3D,3D模型,隐藏,三维渲染,无,不需要,时间和进度,保留兼容,无,不需要,由材质、实例或深度处理，可见性在合成前决定。隐藏入口不再扩展,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Model3D.obj2,基本3D立体@Aul2Box_Model3D,基础3D几何,隐藏,三维渲染,无,不需要,内部时钟,保留兼容,无,不需要,由材质、实例或深度处理，可见性在合成前决定。隐藏入口不再扩展,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Model3D.obj2,3Dトンネル@Aul2Box_Model3D,3D赛博隧道,菜单,三维渲染,无,不需要,内部时钟,需要,无,不需要,由材质、实例或深度处理，可见性在合成前决定,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Model3D.obj2,立体モデル@Aul2Box_Model3D,三维模型,菜单,三维渲染,无,不需要,时间和进度,需要,无,不需要,由材质、实例或深度处理，可见性在合成前决定,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,独立遅延@Aul2Box_Motion,独立化延迟,菜单,时间采样,无,不需要,无统一入口,不需要,无,不需要,采样帧或速度已是核心参数，避免二次变速,
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,空間パス曲線@Aul2Box_Motion,空间路径曲线,菜单,属性插值,无,不需要,原属性插值,不需要重复,无,不需要,本身负责原生参数插值，避免重复套曲线,
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,軸分離イージング@Aul2Box_Motion,属性轴分离缓动,菜单,属性插值,无,不需要,原属性插值,不需要重复,无,不需要,本身负责原生参数插值，避免重复套曲线,
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,分離軸と空間曲線@Aul2Box_Motion,分离轴与空间曲线,隐藏,属性插值,无,不需要,原属性插值,不需要重复,无,不需要,本身负责原生参数插值，避免重复套曲线。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,ぷよ弾性アニメ@Aul2Box_Motion,弹性与果冻动效,隐藏,属性插值,无,不需要,原属性插值,不需要重复,无,不需要,本身负责原生参数插值，避免重复套曲线。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,入場と分割@Aul2Box_Motion,预制转场,菜单,实例,无,不需要,共享动作函数,需要,无,建议补齐,多个元素可各自计算时间或空间权重。实例进度可按空间延迟，保留原有时间排序,ga_motion、motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,形状分割@Aul2Box_Motion,物件分割＋,菜单,实例,无,不需要,局部起动曲线,保留专用,空间场与内置球,需要,按片中心采样，独立延迟的起动曲线与物件轨道分开,sh_ef_slot→bus.effect_field
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,枠と輪郭@Aul2Box_Motion,边框与修剪路径,菜单,进度,无,不需要,时间和进度,需要,无,不需要,以阶段进度或局部延时驱动，保留端点,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,残像遅延@Aul2Box_Motion,残影,菜单,时间采样,无,不需要,内部进度,按模式限用,无,不需要,采样帧或速度已是核心参数，避免二次变速,motion_ease、motion_samples
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,カード折紙@Aul2Box_Motion,卡片翻转与折纸,菜单,实例,无,不需要,时间和进度,需要,无,不需要,多个元素可各自计算时间或空间权重,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,塗りと分割@Aul2Box_Motion,涂抹与裂开,菜单,实例,无,不需要,内部进度,需要,无,不需要,多个元素可各自计算时间或空间权重,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,動的グリッド@Aul2Box_Motion,分屏与拼贴排版,菜单,实例,无,不需要,内部进度,需要,无,建议补齐,多个元素可各自计算时间或空间权重。格点可按距离逐格响应,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,時間置換@Aul2Box_Motion,时间置换,菜单,时间采样,无,不需要,无统一入口,不需要,无,不需要,采样帧或速度已是核心参数，避免二次变速,
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,巻物と渦3D@Aul2Box_Motion,3D卷轴与漩涡,菜单,进度,无,不需要,内部进度,需要,无,不需要,以阶段进度或局部延时驱动，保留端点,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,周回と軌道@Aul2Box_Motion,环绕与轨迹,菜单,程序动画,无,不需要,内部时钟,需要,无,不需要,局部时间驱动图案或运动，相位可独立调整,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,パズル組替@Aul2Box_Motion,拼图重组动效,菜单,实例,无,不需要,内部进度,需要,无,建议补齐,多个元素可各自计算时间或空间权重。按片中心偏移展开时刻，避免打乱配对,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,弾幕と追向@Aul2Box_Motion,弹幕与朝向,菜单,实例,无,不需要,时间和进度,需要,无,不需要,多个元素可各自计算时间或空间权重,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,硝子と斜影@Aul2Box_Motion,磨砂与斜影,菜单,变形,无,不需要,无统一入口,不需要,无,不需要,变形先改采样位置，终色混合可能带来双边,
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,定番登場@Aul2Box_Motion,经典入场,隐藏,进度,无,不需要,无统一入口,不需要,无,不需要,以阶段进度或局部延时驱动，保留端点。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,展開と立方@Aul2Box_Motion,展开与魔方,隐藏,进度,无,不需要,内部进度,保留兼容,无,不需要,以阶段进度或局部延时驱动，保留端点。隐藏入口不再扩展,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,複製配列@Aul2Box_Motion,复制阵列,隐藏,实例,无,不需要,时间和进度,保留兼容,无,不需要,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,塗りと焦げ@Aul2Box_Motion,涂抹与灼烧,隐藏,进度,无,不需要,内部进度,保留兼容,无,不需要,以阶段进度或局部延时驱动，保留端点。隐藏入口不再扩展,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,分割登場@Aul2Box_Motion,分割入场动画,隐藏,实例,无,不需要,无统一入口,不需要,无,不需要,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,スライド切替@Aul2Box_Motion,多层滑动擦除,隐藏,进度,无,不需要,内部进度,保留兼容,无,不需要,以阶段进度或局部延时驱动，保留端点。隐藏入口不再扩展,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,Trackingライン適用@Aul2Box_Motion,沿追踪线运动,隐藏,跟踪,无,不需要,内部进度,保留兼容,无,不需要,逐帧依赖源时刻，时间扭曲会错开跟踪对象。隐藏入口不再扩展,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Motion.anm2,モジュレータバス@Aul2Box_Motion,调制总线,隐藏,控制总线,无,不需要,无统一入口,不需要,无,不需要,发布或接收控制数据，选择明确的槽和时间基准。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Particle.anm2,粒子本体@Aul2Box_Particle,全能粒子引擎,菜单,实例,无,不需要,时间和进度,需要,空间场与内置球,需要,统一发射器的场配置有效，附加路径遮罩和流体槽只在修饰器链暴露,p_ef_cfg→bus.effect_field、motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Particle.anm2,発生パス@Aul2Box_Particle,发射路径,隐藏,粒子修改器,配置发射区,保留兼容,无统一入口,不需要,无,不需要,修改粒子数据，时钟跟随发射器或粒龄。隐藏入口不再扩展,ep_mask_slot→mask_slot
+Script/[Aul2Box_Pack]/@Aul2Box_Particle.anm2,寿命と表裏@Aul2Box_Particle,粒子寿命与翻面,隐藏,粒子修改器,无,不需要,无统一入口,不需要,无,不需要,修改粒子数据，时钟跟随发射器或粒龄。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Particle.anm2,回転と向@Aul2Box_Particle,旋转与朝向,隐藏,粒子修改器,无,不需要,无统一入口,不需要,无,不需要,修改粒子数据，时钟跟随发射器或粒龄。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Particle.anm2,風と乱流@Aul2Box_Particle,风力与湍流,隐藏,粒子修改器,无,不需要,无统一入口,不需要,配置流体槽,保留兼容,修改粒子数据，时钟跟随发射器或粒龄。隐藏入口不再扩展,wf_fluid_slot→fluid_slot
+Script/[Aul2Box_Pack]/@Aul2Box_Particle.anm2,集結と引力@Aul2Box_Particle,汇聚与引力,隐藏,粒子修改器,无,不需要,无统一入口,不需要,无,不需要,修改粒子数据，时钟跟随发射器或粒龄。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Particle.anm2,衝突バウンド@Aul2Box_Particle,碰撞反弹,隐藏,粒子修改器,无,不需要,无统一入口,不需要,无,不需要,修改粒子数据，时钟跟随发射器或粒龄。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Particle.anm2,変色と音@Aul2Box_Particle,粒子变色与音频联动,隐藏,粒子修改器,无,不需要,无统一入口,不需要,无,不需要,修改粒子数据，时钟跟随发射器或粒龄。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Particle.anm2,軌跡と線@Aul2Box_Particle,轨迹与连线,隐藏,粒子修改器,无,不需要,无统一入口,不需要,无,不需要,修改粒子数据，时钟跟随发射器或粒龄。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Particle.anm2,粒子化崩解@Aul2Box_Particle,粒子化崩解,菜单,实例,无,不需要,内部进度,需要,无,建议补齐,多个元素可各自计算时间或空间权重。按粒子出生位置调制分解时间,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Particle.anm2,画素3D展開@Aul2Box_Particle,像素3D展开,隐藏,实例,无,不需要,时间和进度,保留兼容,无,不需要,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Particle.anm2,格子粒子@Aul2Box_Particle,网格粒子,隐藏,实例,无,不需要,内部进度,保留兼容,无,不需要,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Particle.anm2,粒子出力@Aul2Box_Particle,粒子输出,隐藏,粒子修改器,修饰器链消费,保留兼容,无统一入口,不需要,修饰器链消费,保留兼容,消费附加路径和风力修饰器的槽，不再独立加时间曲线。隐藏入口不再扩展,maskbus_record、sample_fluid_field
+Script/[Aul2Box_Pack]/@Aul2Box_Particle.anm2,粒子分裂@Aul2Box_Particle,粒子分裂与公转,隐藏,粒子修改器,无,不需要,无统一入口,不需要,无,不需要,修改粒子数据，时钟跟随发射器或粒龄。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Particle.anm2,粒子素材@Aul2Box_Particle,粒子素材来源,隐藏,粒子修改器,无,不需要,无统一入口,不需要,无,不需要,修改粒子数据，时钟跟随发射器或粒龄。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Particle.anm2,粒子衛星@Aul2Box_Particle,粒子卫星环,隐藏,粒子修改器,无,不需要,无统一入口,不需要,无,不需要,修改粒子数据，时钟跟随发射器或粒龄。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Particle.anm2,粒子時間場@Aul2Box_Particle,粒子时间场,隐藏,粒子修改器,无,不需要,无统一入口,不需要,无,不需要,修改粒子数据，时钟跟随发射器或粒龄。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Physics2D.anm2,2D剛体@Aul2Box_Physics2D,2D刚体,菜单,物理,无,不需要,无统一入口,不需要,无,不需要,不对数值积分逐帧套曲线,
+Script/[Aul2Box_Pack]/@Aul2Box_PhysicsWorld.obj2,2D物理場@Aul2Box_PhysicsWorld,2D物理场,菜单,物理,无,不需要,无统一入口,不需要,无,不需要,碰撞与约束由物理世界管理，区别于空间权重,
+Script/[Aul2Box_Pack]/@Aul2Box_PixelCloud.anm2,色取得@Aul2Box_PixelCloud,调色板提取与换色,隐藏,采样读写,无,不需要,无统一入口,不需要,无,不需要,采样或传递数据，保留原始坐标和时钟。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_PixelCloud.anm2,点群変形@Aul2Box_PixelCloud,粒子形态变换,隐藏,实例,无,不需要,内部进度,保留兼容,无,不需要,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_PixelCloud.anm2,3D点群@Aul2Box_PixelCloud,3D点云网格,隐藏,实例,无,不需要,内部进度,保留兼容,本地多点场,保留兼容,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,gv_field_count→gv_field_radius、motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_PixelCloud.anm2,モザイク画@Aul2Box_PixelCloud,马赛克画,隐藏,局部像素,无,不需要,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_PixelCloud.anm2,Draw(Mein)@Aul2Box_PixelCloud,取色点阵,隐藏,实例,无,不需要,无统一入口,不需要,无,不需要,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_PixelCloud.anm2,DrawLine@Aul2Box_PixelCloud,DrawLine 点阵连线,隐藏,实例,无,不需要,无统一入口,不需要,无,不需要,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_PixelCloud.anm2,DrawPolygon@Aul2Box_PixelCloud,DrawPolygon 网格铺面,隐藏,实例,无,不需要,无统一入口,不需要,无,不需要,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_PixelCloud.anm2,画素3D展開@Aul2Box_PixelCloud,像素3D展开,隐藏,实例,无,不需要,时间和进度,保留兼容,无,不需要,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Sim.obj2,10万粒子@Aul2Box_Sim,十万粒子,隐藏,物理,无,不需要,内部时钟,保留兼容,无,不需要,积分步长由模拟器管理，时钟变化需核对历史。隐藏入口不再扩展,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Sim.obj2,連結と群衆@Aul2Box_Sim,粒子连线与群聚,隐藏,物理,无,不需要,内部时钟,保留兼容,无,不需要,积分步长由模拟器管理，时钟变化需核对历史。隐藏入口不再扩展,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Sim.obj2,流体と波紋@Aul2Box_Sim,流体与波纹,隐藏,物理,无,不需要,内部时钟,保留兼容,无,不需要,积分步长由模拟器管理，时钟变化需核对历史。隐藏入口不再扩展,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Sim.obj2,連続体MPM@Aul2Box_Sim,连续介质模拟,隐藏,物理,无,不需要,无统一入口,不需要,无,不需要,积分步长由模拟器管理，时钟变化需核对历史。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Spectrum.obj2,棒スペクトル@Aul2Box_Spectrum,音频频谱,隐藏,音频时钟,无,不需要,内部时钟,保留兼容,无,不需要,采样以音频或节拍为准，响应包络可调。隐藏入口不再扩展,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Spectrum.obj2,円スペクトル@Aul2Box_Spectrum,环形频谱,隐藏,音频时钟,无,不需要,音频驱动,不需要,无,不需要,采样以音频或节拍为准，响应包络可调。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Spectrum.obj2,波形オシロ@Aul2Box_Spectrum,波形示波器,隐藏,音频时钟,无,不需要,内部时钟,保留兼容,无,不需要,采样以音频或节拍为准，响应包络可调。隐藏入口不再扩展,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Spectrum.obj2,3D立体波形@Aul2Box_Spectrum,3D立体波形,隐藏,音频时钟,无,不需要,内部时钟,保留兼容,无,不需要,采样以音频或节拍为准，响应包络可调。隐藏入口不再扩展,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Spectrum.obj2,音声ビジュアライザー@Aul2Box_Spectrum,音频可视化,菜单,音频时钟,无,不需要,内部时钟（3个子页）,按模式限用,无,不需要,频谱采样按音频时刻，动画相位可单独缓动,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Spline.obj2,滑らか曲線@Aul2Box_Spline,平滑曲线,隐藏,进度,无,不需要,时间和进度,保留兼容,无,不需要,以阶段进度或局部延时驱动，保留端点。隐藏入口不再扩展,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Spline.obj2,3Dリボン@Aul2Box_Spline,3D 丝带与管道,隐藏,进度,无,不需要,时间和进度,保留兼容,无,不需要,以阶段进度或局部延时驱动，保留端点。隐藏入口不再扩展,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Spline.obj2,移動軌跡線@Aul2Box_Spline,运动轨迹线,隐藏,进度,无,不需要,内部时钟,保留兼容,无,不需要,以阶段进度或局部延时驱动，保留端点。隐藏入口不再扩展,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Spline.obj2,ベジェ軌道@Aul2Box_Spline,贝塞尔轨道槽,隐藏,进度,无,不需要,无统一入口,不需要,无,不需要,以阶段进度或局部延时驱动，保留端点。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Spline.obj2,Trackingライン@Aul2Box_Spline,绘制追踪线,隐藏,进度,无,不需要,时间和进度,保留兼容,无,不需要,以阶段进度或局部延时驱动，保留端点。隐藏入口不再扩展,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Spline.obj2,ベジェ曲線エディタ@Aul2Box_Spline,贝塞尔曲线图,菜单,控制总线,无,不需要,曲线发布,保留专用,无,不需要,发布或接收控制数据，选择明确的槽和时间基准,
+Script/[Aul2Box_Pack]/@Aul2Box_Spline.obj2,パスと曲線@Aul2Box_Spline,路径与曲线,隐藏,进度,无,不需要,时间和进度,保留兼容,无,不需要,以阶段进度或局部延时驱动，保留端点。隐藏入口不再扩展,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Stylize.anm2,ランダムフィルタ@Aul2Box_Stylize,随机触发滤镜,菜单,局部像素,无,按模式评估,内部时钟,按模式限用,无,不需要,同一画布可在效果前后按 Alpha 混合。只在同画布输出支路做后混合,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Stylize.anm2,油絵筆致@Aul2Box_Stylize,油画笔触,隐藏,局部像素,无,不需要,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Stylize.anm2,線画スケッチ@Aul2Box_Stylize,线稿素描,隐藏,局部像素,无,不需要,内部时钟,保留兼容,无,不需要,同一画布可在效果前后按 Alpha 混合。隐藏入口不再扩展,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Stylize.anm2,ピクセル整列@Aul2Box_Stylize,像素排序,隐藏,局部像素,无,不需要,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Stylize.anm2,デジタル崩壊@Aul2Box_Stylize,数字故障,隐藏,局部像素,无,不需要,内部时钟,保留兼容,无,不需要,同一画布可在效果前后按 Alpha 混合。隐藏入口不再扩展,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Stylize.anm2,VHSテープ@Aul2Box_Stylize,VHS磁带,隐藏,局部像素,无,不需要,内部时钟,保留兼容,无,不需要,同一画布可在效果前后按 Alpha 混合。隐藏入口不再扩展,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Stylize.anm2,クラフト加工@Aul2Box_Stylize,手工质感,隐藏,局部像素,无,不需要,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Stylize.anm2,ペン版画調@Aul2Box_Stylize,钢笔版画风,隐藏,局部像素,无,不需要,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Stylize.anm2,引き延ばし@Aul2Box_Stylize,像素拉伸,菜单,变形,无,不需要,无统一入口,不需要,无,不需要,变形先改采样位置，终色混合可能带来双边,
+Script/[Aul2Box_Pack]/@Aul2Box_Stylize.anm2,等高線@Aul2Box_Stylize,等高线地形,菜单,局部像素,无,建议补齐,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。局部轮廓强调,
+Script/[Aul2Box_Pack]/@Aul2Box_Stylize.anm2,質感トゥーン@Aul2Box_Stylize,网点卡通风,隐藏,局部像素,无,不需要,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Stylize.anm2,低ポリ幾何@Aul2Box_Stylize,低多边形几何,菜单,局部像素,无,建议补齐,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。背景局部低多边形化,
+Script/[Aul2Box_Pack]/@Aul2Box_Stylize.anm2,信号グリッチ@Aul2Box_Stylize,数字故障,菜单,局部像素,前后合成,需要,内部时钟（2个子页）,按模式限用,无,不需要,遮罩只管最终输出，时间重映射只给数字故障和 VHS 子页,em_slot→MaskBus.apply_effect_mask、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Stylize.anm2,アートスタイル@Aul2Box_Stylize,艺术风格化,菜单,局部像素,前后合成,需要,无统一入口,不需要,无,不需要,风格页共用后混合，不重复添加五套遮罩,em_slot→MaskBus.apply_effect_mask
+Script/[Aul2Box_Pack]/@Aul2Box_Stylize.anm2,前フレーム差@Aul2Box_Stylize,帧间差分,菜单,局部像素,无,按模式评估,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。只在同画布输出支路做后混合,
+Script/[Aul2Box_Pack]/@Aul2Box_Stylize.anm2,モザイク画@Aul2Box_Stylize,马赛克画,菜单,局部像素,无,建议补齐,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。局部马赛克，保持区域外像素,
+Script/[Aul2Box_Pack]/@Aul2Box_Text.anm2,文字標準アニメ@Aul2Box_Text,标准文字动画,菜单,实例,无,不需要,逐字进出与弹簧,保留专用,空间场与内置球,需要,进出场按字计时，效应场只调制字形实例,ta_ef_slot→bus.effect_field
+Script/[Aul2Box_Pack]/@Aul2Box_Text.anm2,文字アニメーション@Aul2Box_Text,文字动画,隐藏,实例,无,不需要,时间和进度,保留兼容,无,不需要,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Text.anm2,文字組版@Aul2Box_Text,文字排版,隐藏,实例,无,不需要,时间和进度,保留兼容,无,不需要,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Text.anm2,文字グリッチ@Aul2Box_Text,文字故障,菜单,实例,无,不需要,无统一入口,可选局部,无,不需要,多个元素可各自计算时间或空间权重,
+Script/[Aul2Box_Pack]/@Aul2Box_Text.anm2,文字ビート@Aul2Box_Text,文字节拍,菜单,音频时钟,无,不需要,音频响应包络,保留专用,无,不需要,采样以音频或节拍为准，响应包络可调,
+Script/[Aul2Box_Pack]/@Aul2Box_Text.anm2,TA空間場@Aul2Box_Text,空间效应场,菜单,控制总线,无,不需要,无统一入口,不需要,空间场发布,需要,发布空间权重，按世界坐标求值，不接相机目标槽,ef_slot→stamp_render
+Script/[Aul2Box_Pack]/@Aul2Box_Text.anm2,切抜枠文字@Aul2Box_Text,剪贴框文字,隐藏,图形,无,不需要,无统一入口,不需要,无,不需要,生成新图形，没有同尺寸处理前图层。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Text.anm2,文字統合@Aul2Box_Text,文字合并与立体化,隐藏,实例,无,不需要,时间和进度,保留兼容,无,不需要,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,motion_ease、motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Text.anm2,TA定番演出@Aul2Box_Text,经典文字动效,隐藏,实例,无,不需要,无统一入口,不需要,无,不需要,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,
+Script/[Aul2Box_Pack]/@Aul2Box_Text3D.obj2,文字筆画分解@Aul2Box_Text3D,文字笔画拆分,菜单,实例,无,不需要,笔画进度,保留专用,无,建议补齐,多个元素可各自计算时间或空间权重。按笔画质心延迟书写,
+Script/[Aul2Box_Pack]/@Aul2Box_Text3D.obj2,立体文字@Aul2Box_Text3D,3D立体字,菜单,三维渲染,无,不需要,无统一入口,不需要,无,不需要,由材质、实例或深度处理，可见性在合成前决定,
+Script/[Aul2Box_Pack]/@Aul2Box_Text3D.obj2,ネオン面取字@Aul2Box_Text3D,霓虹倒角字,菜单,三维渲染,无,不需要,无统一入口,不需要,无,不需要,由材质、实例或深度处理，可见性在合成前决定,
+Script/[Aul2Box_Pack]/@Aul2Box_Text3D.obj2,パス文字@Aul2Box_Text3D,路径文字,菜单,实例,无,不需要,内部进度,需要,无,建议补齐,多个元素可各自计算时间或空间权重。按路径上的字心调制缩放与透明度,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Text3D.obj2,打鍵変換@Aul2Box_Text3D,打字与字符转换,菜单,实例,无,不需要,内部进度,需要,无,不需要,多个元素可各自计算时间或空间权重,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Text3D.obj2,自在文字配置@Aul2Box_Text3D,自由文字排布,隐藏,实例,无,不需要,内部时钟,保留兼容,无,不需要,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Transition.scn2,多帯域切替@Aul2Box_Transition,多频转场,隐藏,转场,无,不需要,内部进度,保留兼容,无,不需要,两幅画面共用转场进度，首尾帧保持完整。隐藏入口不再扩展,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Transition.scn2,網点ディザ切@Aul2Box_Transition,网点与像素抖动转场,隐藏,转场,无,不需要,内部进度,保留兼容,无,不需要,两幅画面共用转场进度，首尾帧保持完整。隐藏入口不再扩展,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Transition.scn2,シャッター切@Aul2Box_Transition,快门与百叶窗转场,隐藏,转场,无,不需要,内部进度,保留兼容,无,不需要,两幅画面共用转场进度，首尾帧保持完整。隐藏入口不再扩展,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Transition.scn2,3D回転切替@Aul2Box_Transition,3D旋转转场,隐藏,转场,无,不需要,内部进度,保留兼容,无,不需要,两幅画面共用转场进度，首尾帧保持完整。隐藏入口不再扩展,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Transition.scn2,モザイク切替@Aul2Box_Transition,马赛克转场,隐藏,转场,无,不需要,内部进度,保留兼容,无,不需要,两幅画面共用转场进度，首尾帧保持完整。隐藏入口不再扩展,motion_ease
+Script/[Aul2Box_Pack]/@Aul2Box_Transition.scn2,波紋と閃光切@Aul2Box_Transition,波纹与闪光转场,隐藏,转场,无,不需要,内部进度,保留兼容,无,不需要,两幅画面共用转场进度，首尾帧保持完整。隐藏入口不再扩展,motion_ease、whip_motion
+Script/[Aul2Box_Pack]/@Aul2Box_Transition.scn2,レンズスライド@Aul2Box_Transition,镜头运动转场,隐藏,转场,无,不需要,内部进度,保留兼容,无,不需要,两幅画面共用转场进度，首尾帧保持完整。隐藏入口不再扩展,motion_ease、whip_motion
+Script/[Aul2Box_Pack]/@Aul2Box_Transition.scn2,複合トランジション@Aul2Box_Transition,高级转场,菜单,转场,无,不需要,内部进度,需要,无,不需要,场景切换以转场进度为准，避免对整段媒体再缓动,motion_ease、whip_motion
+Script/[Aul2Box_Pack]/@Aul2Box_Utility.anm2,アンカー位置調整@Aul2Box_Utility,锚点定位工具,菜单,布局,无,不需要,无统一入口,不需要,无,不需要,按原属性、坐标或网格布局，优先宿主轨道,
+Script/[Aul2Box_Pack]/@Aul2Box_Utility.anm2,ドット拡大@Aul2Box_Utility,像素整数放大,菜单,布局,无,不需要,无统一入口,不需要,无,不需要,按原属性、坐标或网格布局，优先宿主轨道,
+Script/[Aul2Box_Pack]/@Aul2Box_Utility.anm2,画面フィット@Aul2Box_Utility,画面适配,菜单,布局,无,不需要,无统一入口,不需要,无,不需要,按原属性、坐标或网格布局，优先宿主轨道,
+Script/[Aul2Box_Pack]/@Aul2Box_Utility.anm2,XY微調整@Aul2Box_Utility,XY 坐标微调,菜单,布局,无,不需要,无统一入口,不需要,无,不需要,按原属性、坐标或网格布局，优先宿主轨道,
+Script/[Aul2Box_Pack]/@Aul2Box_Utility.anm2,画像入出力@Aul2Box_Utility,图片序列与单帧导出,隐藏,采样读写,无,不需要,内部时钟,保留兼容,无,不需要,采样或传递数据，保留原始坐标和时钟。隐藏入口不再扩展,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Utility.anm2,間引と素数@Aul2Box_Utility,抽帧定格,菜单,时间采样,无,不需要,无统一入口,不需要,无,不需要,采样帧或速度已是核心参数，避免二次变速,
+Script/[Aul2Box_Pack]/@Aul2Box_Utility.anm2,スロット切替@Aul2Box_Utility,媒体轮播切换,菜单,时间采样,无,不需要,无统一入口,不需要,无,不需要,切换进度走原轨道，自动切换保留平滑插值,
+Script/[Aul2Box_Pack]/@Aul2Box_Utility.anm2,4対3端埋め@Aul2Box_Utility,竖屏与 4:3 画面补边,菜单,布局,无,不需要,无统一入口,不需要,无,不需要,按原属性、坐标或网格布局，优先宿主轨道,
+Script/[Aul2Box_Pack]/@Aul2Box_Utility.anm2,可変動画@Aul2Box_Utility,变速视频播放,隐藏,时间采样,无,不需要,内部时钟,保留兼容,无,不需要,单独使用脚本时间映射，避免再叠宿主变速。隐藏入口不再扩展,motion_time
+Script/[Aul2Box_Pack]/@Aul2Box_Utility.anm2,中点無視設定@Aul2Box_Utility,忽略中间点设置,隐藏,属性插值,无,不需要,原属性插值,不需要重复,无,不需要,本身负责原生参数插值，避免重复套曲线。隐藏入口不再扩展,
+Script/[ColorIO]/ColorIO_ACES.anm2,ColorIO_ACES,ColorIO ACES 2.0 电影调色与示波器桥接,隐藏,局部像素,无,不需要,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。隐藏入口不再扩展,
+Script/[CompKit]/CompKit_ProFX.anm2,CompKit_ProFX,CompKit 影视级光流与混合特效集成,隐藏,局部像素,无,不需要,内部进度,保留兼容,无,不需要,同一画布可在效果前后按 Alpha 混合。隐藏入口不再扩展,motion_ease
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,震える@ExEdit_Plus,震动@ExEdit_Plus,隐藏,程序动画,无,不需要,内部时钟,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,motion_time
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,振り子@ExEdit_Plus,摆动@ExEdit_Plus,隐藏,程序动画,无,不需要,共享动作函数,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,ga_motion
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,弾む@ExEdit_Plus,弹跳@ExEdit_Plus,隐藏,程序动画,无,不需要,共享动作函数,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,ga_motion
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,座標の拡大縮小(個別オブジェクト)@ExEdit_Plus,坐标缩放(物件独立化)@ExEdit_Plus,隐藏,布局,无,不需要,无统一入口,不需要,无,不需要,按原属性、坐标或网格布局，优先宿主轨道。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,画面外から登場@ExEdit_Plus,画面外入场@ExEdit_Plus,隐藏,进度,无,不需要,共享动作函数,保留兼容,无,不需要,以阶段进度或局部延时驱动，保留端点。隐藏入口不再扩展,ga_motion
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,ランダム方向から登場@ExEdit_Plus,随机方向入场@ExEdit_Plus,隐藏,进度,无,不需要,共享动作函数,保留兼容,无,不需要,以阶段进度或局部延时驱动，保留端点。隐藏入口不再扩展,ga_motion
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,拡大縮小して登場@ExEdit_Plus,缩放入场@ExEdit_Plus,隐藏,进度,无,不需要,入场剩余量,保留兼容,无,不需要,以阶段进度或局部延时驱动，保留端点。隐藏入口不再扩展,motion_remaining
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,ランダム間隔で落ちながら登場@ExEdit_Plus,随机间隔降落入场@ExEdit_Plus,隐藏,进度,无,不需要,共享动作函数,保留兼容,无,不需要,以阶段进度或局部延时驱动，保留端点。隐藏入口不再扩展,ga_motion
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,弾んで登場@ExEdit_Plus,弹跳入场@ExEdit_Plus,隐藏,进度,无,不需要,入场剩余量,保留兼容,无,不需要,以阶段进度或局部延时驱动，保留端点。隐藏入口不再扩展,motion_remaining
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,広がって登場@ExEdit_Plus,展开入场@ExEdit_Plus,隐藏,进度,无,不需要,入场剩余量,保留兼容,无,不需要,以阶段进度或局部延时驱动，保留端点。隐藏入口不再扩展,motion_remaining
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,起き上がって登場@ExEdit_Plus,弹出入场@ExEdit_Plus,隐藏,进度,无,不需要,入场剩余量,保留兼容,无,不需要,以阶段进度或局部延时驱动，保留端点。隐藏入口不再扩展,motion_remaining
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,何処からともなく登場@ExEdit_Plus,随机入场@ExEdit_Plus,隐藏,进度,无,不需要,共享动作函数,保留兼容,无,不需要,以阶段进度或局部延时驱动，保留端点。隐藏入口不再扩展,ga_motion
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,反復移動@ExEdit_Plus,往复运动@ExEdit_Plus,隐藏,程序动画,无,不需要,共享动作函数,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,ga_motion
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,座標の回転(個別オブジェクト)@ExEdit_Plus,坐标旋转(物件独立化)@ExEdit_Plus,隐藏,布局,无,不需要,无统一入口,不需要,无,不需要,按原属性、坐标或网格布局，优先宿主轨道。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,立方体(カメラ制御)@ExEdit_Plus,正方体(摄像机控制)@ExEdit_Plus,隐藏,三维渲染,无,不需要,无统一入口,不需要,无,不需要,由材质、实例或深度处理，可见性在合成前决定。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,球体(カメラ制御)@ExEdit_Plus,球体(摄像机控制)@ExEdit_Plus,隐藏,三维渲染,无,不需要,无统一入口,不需要,无,不需要,由材质、实例或深度处理，可见性在合成前决定。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,砕け散る@ExEdit_Plus,破碎@ExEdit_Plus,隐藏,程序动画,无,不需要,内部时钟,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,motion_time
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,点滅@ExEdit_Plus,闪烁@ExEdit_Plus,隐藏,程序动画,无,不需要,内部时钟,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,motion_time
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,点滅して登場@ExEdit_Plus,闪烁入场@ExEdit_Plus,隐藏,进度,无,不需要,入场剩余量,保留兼容,无,不需要,以阶段进度或局部延时驱动，保留端点。隐藏入口不再扩展,motion_remaining
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,簡易変形@ExEdit_Plus,简易变形@ExEdit_Plus,隐藏,变形,无,不需要,无统一入口,不需要,无,不需要,变形先改采样位置，终色混合可能带来双边。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,簡易変形(カメラ制御)@ExEdit_Plus,简易变形(摄像机控制)@ExEdit_Plus,隐藏,变形,无,不需要,无统一入口,不需要,无,不需要,变形先改采样位置，终色混合可能带来双边。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,リール回転@ExEdit_Plus,胶片滚动@ExEdit_Plus,隐藏,程序动画,无,不需要,时间和进度,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,motion_ease、motion_time
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,万華鏡@ExEdit_Plus,万花筒@ExEdit_Plus,隐藏,变形,无,不需要,无统一入口,不需要,无,不需要,变形先改采样位置，终色混合可能带来双边。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,円形配置@ExEdit_Plus,圆轨分布@ExEdit_Plus,隐藏,布局,无,不需要,无统一入口,不需要,无,不需要,按原属性、坐标或网格布局，优先宿主轨道。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.anm2,ランダム配置@ExEdit_Plus,随机分布@ExEdit_Plus,隐藏,布局,无,不需要,共享动作函数,保留兼容,无,不需要,按原属性、坐标或网格布局，优先宿主轨道。隐藏入口不再扩展,ga_motion
+Script/[ExEdit_Plus]/@ExEdit_Plus.cam2,手ぶれ@ExEdit_Plus,手持摇动@ExEdit_Plus,隐藏,摄像机,无,不需要,内部时钟,保留兼容,无,不需要,镜头整体动作可重映射，逐像素遮罩无目标。隐藏入口不再扩展,motion_time
+Script/[ExEdit_Plus]/@ExEdit_Plus.cam2,目標中心回転@ExEdit_Plus,目标中心旋转@ExEdit_Plus,隐藏,摄像机,无,不需要,无统一入口,不需要,无,不需要,镜头整体动作可重映射，逐像素遮罩无目标。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.cam2,目標サイズ固定視野角@ExEdit_Plus,目标尺寸固定视角@ExEdit_Plus,隐藏,摄像机,无,不需要,无统一入口,不需要,无,不需要,镜头整体动作可重映射，逐像素遮罩无目标。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.obj2,集中線@ExEdit_Plus,集中线@ExEdit_Plus,隐藏,程序动画,无,不需要,内部时钟,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,motion_time
+Script/[ExEdit_Plus]/@ExEdit_Plus.obj2,走査線@ExEdit_Plus,扫描线@ExEdit_Plus,隐藏,局部像素,无,不需要,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.obj2,カウンター@ExEdit_Plus,计数器@ExEdit_Plus,隐藏,程序动画,无,不需要,内部时钟,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,motion_time
+Script/[ExEdit_Plus]/@ExEdit_Plus.obj2,レンズフレア@ExEdit_Plus,镜头光晕@ExEdit_Plus,隐藏,程序动画,无,不需要,内部时钟,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,motion_time
+Script/[ExEdit_Plus]/@ExEdit_Plus.obj2,雲@ExEdit_Plus,云@ExEdit_Plus,隐藏,程序动画,无,不需要,内部时钟,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,motion_time
+Script/[ExEdit_Plus]/@ExEdit_Plus.obj2,星@ExEdit_Plus,星@ExEdit_Plus,隐藏,程序动画,无,不需要,内部时钟,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,motion_time
+Script/[ExEdit_Plus]/@ExEdit_Plus.obj2,雪@ExEdit_Plus,雪@ExEdit_Plus,隐藏,程序动画,无,不需要,内部时钟,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,motion_time
+Script/[ExEdit_Plus]/@ExEdit_Plus.obj2,雨@ExEdit_Plus,雨@ExEdit_Plus,隐藏,程序动画,无,不需要,内部时钟,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,motion_time
+Script/[ExEdit_Plus]/@ExEdit_Plus.obj2,ランダム小物配置(カメラ制御)@ExEdit_Plus,零碎随机分布(摄像机控制)@ExEdit_Plus,隐藏,程序动画,无,不需要,内部时钟,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,motion_time
+Script/[ExEdit_Plus]/@ExEdit_Plus.obj2,ライン(移動軌跡)@ExEdit_Plus,线条(运动轨迹)@ExEdit_Plus,隐藏,程序动画,无,不需要,内部时钟,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,motion_time
+Script/[ExEdit_Plus]/@ExEdit_Plus.obj2,扇型@ExEdit_Plus,扇形@ExEdit_Plus,隐藏,图形,无,不需要,无统一入口,不需要,无,不需要,生成新图形，没有同尺寸处理前图层。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.obj2,多角形@ExEdit_Plus,多边形@ExEdit_Plus,隐藏,图形,无,不需要,无统一入口,不需要,无,不需要,生成新图形，没有同尺寸处理前图层。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.obj2,周辺ボケ光量@ExEdit_Plus,朦胧光晕@ExEdit_Plus,隐藏,局部像素,无,不需要,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.obj2,フレア@ExEdit_Plus,耀光@ExEdit_Plus,隐藏,程序动画,无,不需要,内部时钟,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,motion_time
+Script/[ExEdit_Plus]/@ExEdit_Plus.obj2,水面@ExEdit_Plus,水面@ExEdit_Plus,隐藏,程序动画,无,不需要,内部时钟,保留兼容,无,不需要,局部时间驱动图案或运动，相位可独立调整。隐藏入口不再扩展,motion_time
+Script/[ExEdit_Plus]/@ExEdit_Plus.scn2,発光@ExEdit_Plus,发光@ExEdit_Plus,隐藏,局部像素,无,不需要,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.scn2,レンズブラー@ExEdit_Plus,镜头模糊@ExEdit_Plus,隐藏,局部像素,无,不需要,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.scn2,ドア@ExEdit_Plus,门@ExEdit_Plus,隐藏,转场,无,不需要,无统一入口,不需要,无,不需要,两幅画面共用转场进度，首尾帧保持完整。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.scn2,起き上がる@ExEdit_Plus,起身@ExEdit_Plus,隐藏,转场,无,不需要,无统一入口,不需要,无,不需要,两幅画面共用转场进度，首尾帧保持完整。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.scn2,リール回転(シーン)@ExEdit_Plus,胶片滚动(转场)@ExEdit_Plus,隐藏,转场,无,不需要,无统一入口,不需要,无,不需要,两幅画面共用转场进度，首尾帧保持完整。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.scn2,図形ワイプ@ExEdit_Plus,图形擦除@ExEdit_Plus,隐藏,转场,无,不需要,无统一入口,不需要,无,不需要,两幅画面共用转场进度，首尾帧保持完整。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.scn2,図形で隠す@ExEdit_Plus,图形掩盖@ExEdit_Plus,隐藏,转场,无,不需要,无统一入口,不需要,无,不需要,两幅画面共用转场进度，首尾帧保持完整。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.scn2,図形で隠す(放射)@ExEdit_Plus,图形掩盖(放射)@ExEdit_Plus,隐藏,转场,无,不需要,无统一入口,不需要,无,不需要,两幅画面共用转场进度，首尾帧保持完整。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.scn2,砕け散る(シーン)@ExEdit_Plus,破碎(转场)@ExEdit_Plus,隐藏,转场,无,不需要,无统一入口,不需要,无,不需要,两幅画面共用转场进度，首尾帧保持完整。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.scn2,ページめくり@ExEdit_Plus,翻页@ExEdit_Plus,隐藏,转场,无,不需要,无统一入口,不需要,无,不需要,两幅画面共用转场进度，首尾帧保持完整。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.tra2,補間移動@ExEdit_Plus,插值运动@ExEdit_Plus,隐藏,属性插值,无,不需要,原属性插值,不需要重复,无,不需要,本身负责原生参数插值，避免重复套曲线。隐藏入口不再扩展,
+Script/[ExEdit_Plus]/@ExEdit_Plus.tra2,回転@ExEdit_Plus,旋转@ExEdit_Plus,隐藏,属性插值,无,不需要,原属性插值,不需要重复,无,不需要,本身负责原生参数插值，避免重复套曲线。隐藏入口不再扩展,
+Script/[GfxCore]/GfxCore_Render.anm2,GfxCore_Render,GfxCore 间接光与胶片调色,隐藏,局部像素,无,不需要,无统一入口,不需要,无,不需要,同一画布可在效果前后按 Alpha 混合。隐藏入口不再扩展,
+Script/[Mesh3D]/Mesh3D_HardwarePBR.obj2,Mesh3D_HardwarePBR,Mesh3D 三维模型渲染（PBR）,隐藏,三维渲染,无,不需要,内部时钟,保留兼容,无,不需要,由材质、实例或深度处理，可见性在合成前决定。隐藏入口不再扩展,motion_time
+Script/[ParticleFX]/ParticleFX_GPU.obj2,ParticleFX_GPU,ParticleFX GPU 百万粒子与 3D 体积特效,隐藏,物理,无,不需要,内部时钟,保留兼容,无,不需要,积分步长由模拟器管理，时钟变化需核对历史。隐藏入口不再扩展,motion_time
+Script/[PerfOpt]/PerfOpt_ProfilerHUD.anm2,PerfOpt_ProfilerHUD,PerfOpt 实时性能分析 HUD 与基准测试,菜单,监测,无,不需要,无统一入口,不需要,无,不需要,监测需反映真实输入和执行时序,
+Script/[SmartFX]/SmartFX_NeuralFX.anm2,SmartFX_NeuralFX,SmartFX 神经网络视觉特效集成,隐藏,局部像素,无,不需要,内部进度,保留兼容,无,不需要,同一画布可在效果前后按 Alpha 混合。隐藏入口不再扩展,motion_ease
+Script/[TextVec]/TextVec_Motion.obj2,TextVec_Motion,TextVec 矢量动画、可变字体与形状图层集成,隐藏,实例,无,不需要,时间和进度,保留兼容,无,不需要,多个元素可各自计算时间或空间权重。隐藏入口不再扩展,motion_ease、motion_time

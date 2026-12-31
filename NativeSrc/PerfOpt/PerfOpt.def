@@ -12,3 +12,4 @@ EXPORTS
     PerfOpt_ReportMetrics
     Aul2Box_BusRegisterPluginV2
     PerfOpt_ReportGpuMetrics
+    Aul2Box_PluginControl

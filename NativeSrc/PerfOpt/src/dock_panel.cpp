@@ -230,7 +230,7 @@ bool PerfDockPanel::create_and_register(HOST_APP_TABLE* host) {
     GetClientRect(m_hwnd, &rc);
     layout_buttons(rc.right - rc.left, rc.bottom - rc.top);
 
-    SetTimer(m_hwnd, kTimerId, kTimerMs, nullptr);
+    SetTimer(m_hwnd, kTimerId, get_perfopt_timer_ms(), nullptr);
 
     if (host && host->register_window_client) {
         host->register_window_client(kWindowTitle, m_hwnd);
@@ -264,6 +264,19 @@ void PerfDockPanel::shutdown() {
 void PerfDockPanel::request_repaint() noexcept {
     if (m_hwnd && IsWindow(m_hwnd)) {
         InvalidateRect(m_hwnd, nullptr, FALSE);
+    }
+}
+
+void PerfDockPanel::update_refresh_rate(int hz) noexcept {
+    const UINT safe_hz = static_cast<UINT>(std::clamp(hz, 2, 30));
+    const UINT interval_ms = (std::max)(33u, 1000u / safe_hz);
+    HWND hwnd = m_hwnd;
+    if (hwnd && IsWindow(hwnd)) {
+        if (GetWindowThreadProcessId(hwnd, nullptr) == GetCurrentThreadId()) {
+            SetTimer(hwnd, kTimerId, interval_ms, nullptr);
+        } else {
+            PostMessageW(hwnd, kMsgUpdateTimer, static_cast<WPARAM>(interval_ms), 0);
+        }
     }
 }
 
@@ -319,7 +332,7 @@ LRESULT PerfDockPanel::handle_message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
         case WM_TIMER:
             if (wp == kTimerId) {
-                if (g_mem_gov) g_mem_gov->poll(false);
+                if (is_perfopt_enabled() && g_mem_gov) g_mem_gov->poll(false);
                 const bool visible = dock_visible(hwnd);
                 s_visible.store(visible, std::memory_order_relaxed);
                 if (visible) {
@@ -356,6 +369,12 @@ LRESULT PerfDockPanel::handle_message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             s_visible.store(dock_visible(hwnd), std::memory_order_relaxed);
             on_paint(hwnd);
             return 0;
+
+        case kMsgUpdateTimer: {
+            const UINT interval_ms = (std::max)(33u, static_cast<UINT>(wp));
+            SetTimer(hwnd, kTimerId, interval_ms, nullptr);
+            return 0;
+        }
 
         case kMsgDestroyPanel:
             DestroyWindow(hwnd);

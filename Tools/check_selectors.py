@@ -49,12 +49,11 @@ def must(s):
     return msg
 
 
-must(
-    _build_mock_host_lua(root)
-    + '\npackage.preload["aul2box"]=assert(loadstring('
-    + quote(read(root / "aul2box.lua"))
-    + ', "@aul2box.lua"))\nreturn "ok"'
+preload_mods = "\n".join(
+    f'package.preload["{m.stem}"]=assert(loadstring(' + quote(read(m)) + f', "@{m.name}"))'
+    for m in sorted(root.rglob("aul2*.lua"))
 )
+must(_build_mock_host_lua(root) + "\n" + preload_mods + '\nreturn "ok"')
 must(r"""
 io.open=function() return nil end
 function prepare(src,pre,id)
@@ -104,8 +103,46 @@ function testcase(key,val,extra,profile)
     end
     fixture.dir_list=function() note("dir_list");return {"a.png","b.png","c.png"} end
     fixture.load_image_wic=function() note("load_image_wic");return true,32,48 end
-    fixture.ccl_label=function() note("ccl_label");return nil end
+    fixture.ccl_label=function() note("ccl_label");return {num_labels=1,bboxes={0,0,16,16},labels={1},areas={256}} end
+    fixture.palette_quantize=function() note("palette_quantize");return {} end
+    fixture.edge_trace=function() note("edge_trace");return {{0,0,16,0,16,16,0,16}} end
     B.core=function() return fixture end
+    if profile=="fixture" or profile=="multi_fixture" then
+      if profile=="multi_fixture" then obj.num=2 end
+      local ok_f,ffi=pcall(require,"ffi")
+      if ok_f and ffi then
+        local orig_gpd=obj.getpixeldata
+        obj.getpixeldata=function(buf,fmt)
+          local d,pw,ph=orig_gpd(buf,fmt)
+          if d and pw and ph and pw>=8 and ph>=8 then
+            local p=ffi.cast("uint8_t*",d)
+            for y=0,ph-1 do for x=0,pw-1 do
+              local o=(y*pw+x)*4
+              local inside=(x>=2 and x<pw-2 and y>=2 and y<ph-2)
+              p[o]=inside and 255 or 0; p[o+1]=inside and 255 or 0; p[o+2]=inside and 255 or 0; p[o+3]=inside and 255 or 0
+            end end
+          end
+          return d,pw,ph
+        end
+      end
+      _G._AUL2_BUS=_G._AUL2_BUS or {}
+      _G._AUL2_BUS.lights3d={[1]={x=0,y=0,z=0,r=1,g=1,b=1,intensity=1,radius=300,kind=0,valid=true}}
+      _G._AUL2_BUS.kinematics={[1]={history={[14]={x=0,y=0,z=0,vx=10,vy=5,vz=2,rx=0,ry=0,rz=0,zoom=1,alpha=1},[15]={x=10,y=5,z=2,vx=10,vy=5,vz=2,rx=0,ry=0,rz=0,zoom=1,alpha=1},[16]={x=20,y=10,z=4,vx=10,vy=5,vz=2,rx=0,ry=0,rz=0,zoom=1,alpha=1}}}}
+      _G.global=_G.global or {}
+      local info=obj.getinfo
+      local pass=table.concat({obj.scene_id or 0,obj.originframe or (obj.frame_s or 0)+obj.frame,info and info("rendering_id") or 0,info and info("reference_frame")==true and 1 or 0},":").."|"
+      _G.global["Aul2Box_flare_1"]=pass.."0,0,0,0,0,0,-1,1,1,1,1,100,100,100,1"
+      if B.bus and B.bus.stamp_render and B.bus.render_key then
+        local cells={}
+        for r=1,4 do cells[r]={}; for c=1,4 do cells[r][c]={x=(c-2.5)*50,y=(r-2.5)*50,w=50,h=50} end end
+        local trec=B.bus.stamp_render({rows=4,cols=4,x=0,y=0,w=200,h=200,widths={50,50,50,50},heights={50,50,50,50},cells=cells,xs={-100,-50,0,50,100},ys={-100,-50,0,50,100}},obj)
+        _G._AUL2_BUS.table_cells={[B.bus.render_key(obj,1)]=trec}
+      end
+    end
+    if profile=="audio_filter" then
+      local info=obj.getinfo
+      obj.getinfo=function(k) if k=="filter" then return true end;return info(k) end
+    end
     local bridge=__aul2_make_obj(19,60,.5,2,false).module
     obj.module=function(name)
       if name=="aul2box_core" then return fixture end
@@ -165,12 +202,23 @@ return "ok"
 # Valid host prerequisites for selectors behind an early return. These
 # settings never supply the control under test. The script must read it.
 PROFILES = {
+    "音声パネル": {"filter_bpm_source": "filter_pub_on=1,filter_beat_bpm_sync=1"},
+    "レンズボケ": {"adc_shape": "lb_preset=0,bk_kernel=1,adc_time=1"},
     "基本3D立体": {"sdf_tonemap": "prim_kind=8,sdf_override=1"},
     "ハーフトーン抜": {"pm_coverage": "hm_preset=1,pm_shape=3"},
-    "動感ブラー": {"*": "mb_preset=3,ab_chroma=110"},
+    "動感ブラー": {"*": "mb_preset=3,ab_chroma=110", "adc_shape": "mb_preset=1,adc_time=1"},
     "旧画像処理": {"*": "cv_legacy=1"},
     "シネマ調色": {"cp_rgb_op": "cc_preset=2,cp_preset=13", "cp_spl_ch": "cc_preset=2,cp_preset=12"},
+    "減色と形態": {"quant_pal_preset": "qm_mode=0,quant_algo=4"},
     "燃焼と溶解": {"*": "bm_mode=2"},
+    "共有バッファ": {"bf_src2": "bf_op=8,bf_direct=10,bf_layer1=2,bf_layer2=2,bf_layer3=2", "bf_src3": "bf_op=8,bf_direct=10,bf_layer1=2,bf_layer2=2,bf_layer3=2"},
+    "3D配列": {"bf_chain": "layout=8,bf_seq=1,bf_tslot=1"},
+    "Trackingライン適用": {"tla_axis": "tla_mode=2,tla_orient=1,tla_plane=1,tla_slot=1", "tla_plane": "tla_mode=2,tla_orient=1,tla_slot=1"},
+    "入場と分割": {"sp_pair": "km_type=3,sp_oblique=1,sp_rgb=8"},
+    "塗りと分割": {"cb_map_calc": "cb_preset=0,cb_map_on=1,cb_map_layer=2"},
+    "TA空間場": {"tf_kernel": "tas_cat=3,tf_offset=200,tf_near=10,tf_nfade=10,tf_far=10,tf_ffade=10,tf_radius=12"},
+    "スロット切替": {"sl_order": 'sl_mode=3,sl_dir="frames"'},
+    "SmartFX_NeuralFX": {"rf_mask": "ai_mode=7,rf_src=2,rf_layer=2,rf_mix=100"},
     "3Dモデル": {"*": "fmt_mode=2,sync_cam=0,render_style=0,res_w=64,res_h=64"},
     "TA定番演出": {
         "tx_py_pol": "ta_cat=1,tx_mode=3",
@@ -193,6 +241,20 @@ PROFILES = {
 }
 PARTICLE = {n for p, n, _, _ in N.values() if p.name == "@Aul2Box_Particle.anm2" and n != "粒子本体"}
 controls_with_fixture = {
+    "filter_bpm_source",
+    "adc_shape",
+    "quant_pal_preset",
+    "ccl_order",
+    "bf_src2",
+    "bf_src3",
+    "bf_chain",
+    "tla_axis",
+    "tla_plane",
+    "sp_pair",
+    "cb_map_calc",
+    "tf_kernel",
+    "sl_order",
+    "rf_mask",
     "pm_coverage",
     "ab_ctype",
     "cv_kind",
@@ -238,6 +300,11 @@ controls_with_fixture = {
     "shp_join",
 }
 CHECK_PROFILES = {
+    "音声パネル": ("filter_pub_on=1,filter_beat_bpm_sync=1", "audio_filter"),
+    "螺旋カメラ": ("cam_mode=4,tr_link=1,tr_layer=2", "fixture"),
+    "レンズフレア光源": ("lf_src=1,lf_slot=1", "fixture"),
+    "光学波紋": ("ow_mode=9,uv_sub=3,uv_mesh_dots=12", "fixture"),
+    "枠と輪郭": ("ol_type=2,ol_pixel=1,ol_w=8", "fixture"),
     "画素3D展開": ("p3_preset=4,gc_faces=1", "fixture"),
     "旧画像処理": ("cv_kind=1", "fixture"),
     "伸縮と変形": ("sd_mode=3,ap_manual=1", "fixture"),
@@ -349,7 +416,7 @@ with args.report.open("x", encoding="utf-8-sig", newline="") as f:
                 if n in PARTICLE or (n in PROFILES and k in controls_with_fixture):
                     setup = PROFILES.get(n, {})
                     opts = setup.get(k, setup.get("*", ""))
-                    profile = "particle" if n in PARTICLE else "fixture"
+                    profile = "particle" if n in PARTICLE else ("audio_filter" if n == "音声パネル" else ("multi_fixture" if n == "3D配列" else "fixture"))
                     if execute(k, t, num, opts, profile):
                         continue
                 if any(execute(k, t, num, opts, profile) for opts, profile in contexts(k)):

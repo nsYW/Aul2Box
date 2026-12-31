@@ -11,6 +11,7 @@ SCRIPTS = {
     "gradient": ("Color.anm2", "グラデ地図"),
     "scene": ("Transition.scn2", "複合トランジション"),
     "raster": ("Stylize.anm2", "ランダムフィルタ"),
+    "ow": ("Lens.anm2", "光学波紋"),
 }
 
 CASES = r"""
@@ -141,7 +142,7 @@ local nested=new()
 nested.getoption=function(k) if k=="drawtarget" then return "tempbuffer" end end
 apply('raster',nested,{rf_preset=7,rf_octaves=6,rf_block=87})
 assert(shader=='ps_octave_mosaic' and cb[3]==6 and cb[4]==87)
-apply('raster',new(),{rf_preset=8,rf_axis=45,rf_amp=22,rf_len=130,rf_period=-2})
+apply('ow',new(),{ow_mode=12,ow_r_axis=45,ow_r_amp=22,ow_r_len=130,ow_r_period=-2})
 assert(shader=='ps_angled_raster' and cb[5]==22 and cb[6]==130)
 close(cb[3],math.sqrt(.5))
 close(cb[4],-math.sqrt(.5))

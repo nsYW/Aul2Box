@@ -1,0 +1,32 @@
+[Object]
+frame=0,89
+[Object.0]
+effect.name=テキスト
+サイズ=128
+フォント=Yu Gothic UI
+文字色=fe796f
+文字揃え=中央揃え[中]
+B=1
+テキスト=RGB / 03
+文字毎に個別オブジェクト=0
+オブジェクトの長さを自動調節=0
+[Object.1]
+effect.name=標準描画
+X=-172,172,直線移動,0
+Y=-64,64,直線移動,0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=-10,10,直線移動,0
+[Object.2]
+effect.name=滑らか縁取@Aul2Box_Mask
+縁幅=4
+第二縁幅=15
+内縁色=392383
+外縁色=80fff0
+[Object.3]
+effect.name=信号グリッチ@Aul2Box_Stylize
+方式=CrushJPG
+破壊数=28,228,直線移動,0
+ブロックずれ=52
+ブロックの反復=58

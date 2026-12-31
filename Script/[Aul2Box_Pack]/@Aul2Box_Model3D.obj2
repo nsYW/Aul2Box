@@ -144,7 +144,7 @@
 --hide@timing_scope:render_style~=4
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -666,6 +666,52 @@ local emit_v = safe_clamp(mat_emit, 0.0, 5.0, 0.0)
 local az, el = safe_clamp(light_az, -180.0, 180.0, 38.0) * DEG2RAD, safe_clamp(light_el, -89.0, 89.0, 48.0) * DEG2RAD
 local lx, ly, lz = math_cos(el)*math_sin(az), math_sin(el), math_cos(el)*math_cos(az)
 local l_int = safe_clamp(light_int, 0.0, 20.0, 4.5)
+do
+    local bus = _G._AUL2_BUS
+    local slots = bus and bus.lights3d and bus.lights3d.slots
+    if raw_type(slots) == "table" then
+        local cur_sc = obj.scene_id
+        local cur_tl = (obj.originframe ~= nil and tonumber(obj.originframe)) or ((tonumber(obj.frame_s) or 0) + (tonumber(obj.frame) or 0))
+        local best = nil
+        for si = 1, 8 do
+            local s = slots[si]
+            if raw_type(s) == "table" and (tonumber(s.intensity) or 0) > 1e-4 then
+                if (cur_sc == nil or s.scene == nil or s.scene == cur_sc) and
+                   (cur_tl == nil or s.timeline == nil or s.timeline == cur_tl) then
+                    best = s
+                    break
+                end
+            end
+        end
+        if best then
+            local ox = (tonumber(obj.x) or 0) + (tonumber(obj.ox) or 0)
+            local oy = (tonumber(obj.y) or 0) + (tonumber(obj.oy) or 0)
+            local oz = (tonumber(obj.z) or 0) + (tonumber(obj.oz) or 0)
+            local vx, vy, vz
+            if (tonumber(best.kind) or 0) == 1 then
+                vx = -(tonumber(best.dx) or 0.0)
+                vy =  (tonumber(best.dy) or 0.0)
+                vz =  (tonumber(best.dz) or -1.0)
+            else
+                vx =  ((tonumber(best.x) or 0.0) - ox)
+                vy = -((tonumber(best.y) or 0.0) - oy)
+                vz = -((tonumber(best.z) or 0.0) - oz)
+            end
+            local vl = math_sqrt(vx * vx + vy * vy + vz * vz)
+            if vl > 1e-5 then
+                lx, ly, lz = vx / vl, vy / vl, vz / vl
+                light_el = math.deg(math.asin(math_max(-1.0, math_min(1.0, ly))))
+                light_az = math.deg((math.atan2 or math.atan)(lx, lz))
+                az, el = light_az * DEG2RAD, light_el * DEG2RAD
+            end
+            lr_s = math_max(0.0, math_min(1.0, tonumber(best.r) or lr_s))
+            lg_s = math_max(0.0, math_min(1.0, tonumber(best.g) or lg_s))
+            lb_s = math_max(0.0, math_min(1.0, tonumber(best.b) or lb_s))
+            light_col = math_floor(lr_s * 255.0 + 0.5) * 65536 + math_floor(lg_s * 255.0 + 0.5) * 256 + math_floor(lb_s * 255.0 + 0.5)
+            l_int = math_max(0.0, math_min(20.0, (tonumber(best.intensity) or 1.4) * 3.0))
+        end
+    end
+end
 local ibl_v = safe_clamp(ibl_int, 0.0, 5.0, 0.85)
 local c_dist = safe_clamp(cam_dist, 1.2, 20.0, 4.2)
 local c_fov = safe_clamp(cam_fov, 15.0, 120.0, 42.0)
@@ -1207,7 +1253,7 @@ if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -1520,6 +1566,36 @@ if pk == 8 then
     mat_emit, wireframe, subdiv_lvl = sdf_glow, 0, 0
 end
 if pk == 8 and not cam3d_p then
+    do
+        local bus = _G._AUL2_BUS
+        local slots = bus and bus.lights3d and bus.lights3d.slots
+        if raw_type(slots) == "table" then
+            local cur_sc = obj.scene_id
+            local cur_tl = (obj.originframe ~= nil and tonumber(obj.originframe)) or ((tonumber(obj.frame_s) or 0) + (tonumber(obj.frame) or 0))
+            for si = 1, 8 do
+                local s = slots[si]
+                if raw_type(s) == "table" and (tonumber(s.intensity) or 0) > 1e-4 and
+                   (cur_sc == nil or s.scene == nil or s.scene == cur_sc) and
+                   (cur_tl == nil or s.timeline == nil or s.timeline == cur_tl) then
+                    local ox = (tonumber(obj.x) or 0) + (tonumber(obj.ox) or 0)
+                    local oy = (tonumber(obj.y) or 0) + (tonumber(obj.oy) or 0)
+                    local oz = (tonumber(obj.z) or 0) + (tonumber(obj.oz) or 0)
+                    local vx, vy, vz
+                    if (tonumber(s.kind) or 0) == 1 then
+                        vx, vy, vz = -(tonumber(s.dx) or 0.0), (tonumber(s.dy) or 0.0), (tonumber(s.dz) or -1.0)
+                    else
+                        vx, vy, vz = ((tonumber(s.x) or 0.0) - ox), -((tonumber(s.y) or 0.0) - oy), -((tonumber(s.z) or 0.0) - oz)
+                    end
+                    local vl = math_sqrt(vx * vx + vy * vy + vz * vz)
+                    if vl > 1e-5 then
+                        light_el = math.deg(math.asin(math_max(-1.0, math_min(1.0, vy / vl))))
+                        light_az = math.deg((math.atan2 or math.atan)(vx / vl, vz / vl))
+                    end
+                    break
+                end
+            end
+        end
+    end
     local sw = math_floor(safe_clamp(res_w, 64, 3840, 1280))
     local sh = math_floor(safe_clamp(res_h, 64, 2160, 720))
     obj.setoption("drawtarget", "tempbuffer", sw, sh)
@@ -1647,6 +1723,52 @@ local emit_v = safe_clamp(mat_emit, 0.0, 5.0, 0.0)
 local az, el = safe_clamp(light_az, -180.0, 180.0, 38.0) * DEG2RAD, safe_clamp(light_el, -89.0, 89.0, 48.0) * DEG2RAD
 local lx, ly, lz = math_cos(el)*math_sin(az), math_sin(el), math_cos(el)*math_cos(az)
 local l_int = safe_clamp(light_int, 0.0, 20.0, 4.5)
+do
+    local bus = _G._AUL2_BUS
+    local slots = bus and bus.lights3d and bus.lights3d.slots
+    if raw_type(slots) == "table" then
+        local cur_sc = obj.scene_id
+        local cur_tl = (obj.originframe ~= nil and tonumber(obj.originframe)) or ((tonumber(obj.frame_s) or 0) + (tonumber(obj.frame) or 0))
+        local best = nil
+        for si = 1, 8 do
+            local s = slots[si]
+            if raw_type(s) == "table" and (tonumber(s.intensity) or 0) > 1e-4 then
+                if (cur_sc == nil or s.scene == nil or s.scene == cur_sc) and
+                   (cur_tl == nil or s.timeline == nil or s.timeline == cur_tl) then
+                    best = s
+                    break
+                end
+            end
+        end
+        if best then
+            local ox = (tonumber(obj.x) or 0) + (tonumber(obj.ox) or 0)
+            local oy = (tonumber(obj.y) or 0) + (tonumber(obj.oy) or 0)
+            local oz = (tonumber(obj.z) or 0) + (tonumber(obj.oz) or 0)
+            local vx, vy, vz
+            if (tonumber(best.kind) or 0) == 1 then
+                vx = -(tonumber(best.dx) or 0.0)
+                vy =  (tonumber(best.dy) or 0.0)
+                vz =  (tonumber(best.dz) or -1.0)
+            else
+                vx =  ((tonumber(best.x) or 0.0) - ox)
+                vy = -((tonumber(best.y) or 0.0) - oy)
+                vz = -((tonumber(best.z) or 0.0) - oz)
+            end
+            local vl = math_sqrt(vx * vx + vy * vy + vz * vz)
+            if vl > 1e-5 then
+                lx, ly, lz = vx / vl, vy / vl, vz / vl
+                light_el = math.deg(math.asin(math_max(-1.0, math_min(1.0, ly))))
+                light_az = math.deg((math.atan2 or math.atan)(lx, lz))
+                az, el = light_az * DEG2RAD, light_el * DEG2RAD
+            end
+            lr_s = math_max(0.0, math_min(1.0, tonumber(best.r) or lr_s))
+            lg_s = math_max(0.0, math_min(1.0, tonumber(best.g) or lg_s))
+            lb_s = math_max(0.0, math_min(1.0, tonumber(best.b) or lb_s))
+            light_col = math_floor(lr_s * 255.0 + 0.5) * 65536 + math_floor(lg_s * 255.0 + 0.5) * 256 + math_floor(lb_s * 255.0 + 0.5)
+            l_int = math_max(0.0, math_min(20.0, (tonumber(best.intensity) or 1.4) * 3.0))
+        end
+    end
+end
 local ibl_v = safe_clamp(ibl_int, 0.0, 5.0, 0.85)
 local c_dist = safe_clamp(cam_dist, 1.2, 20.0, 4.2)
 local c_fov = safe_clamp(cam_fov, 15.0, 120.0, 42.0)
@@ -1873,7 +1995,7 @@ draw_shaded_triangles()
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -2483,7 +2605,7 @@ end
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
 --hide@ease_slot:ease_mode~=2
@@ -3443,6 +3565,52 @@ local emit_v = safe_clamp(mat_emit, 0.0, 5.0, 0.0)
 local az, el = safe_clamp(light_az, -180.0, 180.0, 38.0) * DEG2RAD, safe_clamp(light_el, -89.0, 89.0, 48.0) * DEG2RAD
 local lx, ly, lz = math_cos(el)*math_sin(az), math_sin(el), math_cos(el)*math_cos(az)
 local l_int = safe_clamp(light_int, 0.0, 20.0, 4.5)
+do
+    local bus = _G._AUL2_BUS
+    local slots = bus and bus.lights3d and bus.lights3d.slots
+    if raw_type(slots) == "table" then
+        local cur_sc = obj.scene_id
+        local cur_tl = (obj.originframe ~= nil and tonumber(obj.originframe)) or ((tonumber(obj.frame_s) or 0) + (tonumber(obj.frame) or 0))
+        local best = nil
+        for si = 1, 8 do
+            local s = slots[si]
+            if raw_type(s) == "table" and (tonumber(s.intensity) or 0) > 1e-4 then
+                if (cur_sc == nil or s.scene == nil or s.scene == cur_sc) and
+                   (cur_tl == nil or s.timeline == nil or s.timeline == cur_tl) then
+                    best = s
+                    break
+                end
+            end
+        end
+        if best then
+            local ox = (tonumber(obj.x) or 0) + (tonumber(obj.ox) or 0)
+            local oy = (tonumber(obj.y) or 0) + (tonumber(obj.oy) or 0)
+            local oz = (tonumber(obj.z) or 0) + (tonumber(obj.oz) or 0)
+            local vx, vy, vz
+            if (tonumber(best.kind) or 0) == 1 then
+                vx = -(tonumber(best.dx) or 0.0)
+                vy =  (tonumber(best.dy) or 0.0)
+                vz =  (tonumber(best.dz) or -1.0)
+            else
+                vx =  ((tonumber(best.x) or 0.0) - ox)
+                vy = -((tonumber(best.y) or 0.0) - oy)
+                vz = -((tonumber(best.z) or 0.0) - oz)
+            end
+            local vl = math_sqrt(vx * vx + vy * vy + vz * vz)
+            if vl > 1e-5 then
+                lx, ly, lz = vx / vl, vy / vl, vz / vl
+                light_el = math.deg(math.asin(math_max(-1.0, math_min(1.0, ly))))
+                light_az = math.deg((math.atan2 or math.atan)(lx, lz))
+                az, el = light_az * DEG2RAD, light_el * DEG2RAD
+            end
+            lr_s = math_max(0.0, math_min(1.0, tonumber(best.r) or lr_s))
+            lg_s = math_max(0.0, math_min(1.0, tonumber(best.g) or lg_s))
+            lb_s = math_max(0.0, math_min(1.0, tonumber(best.b) or lb_s))
+            light_col = math_floor(lr_s * 255.0 + 0.5) * 65536 + math_floor(lg_s * 255.0 + 0.5) * 256 + math_floor(lb_s * 255.0 + 0.5)
+            l_int = math_max(0.0, math_min(20.0, (tonumber(best.intensity) or 1.4) * 3.0))
+        end
+    end
+end
 local ibl_v = safe_clamp(ibl_int, 0.0, 5.0, 0.85)
 local c_dist = safe_clamp(cam_dist, 1.2, 20.0, 4.2)
 local c_fov = safe_clamp(cam_fov, 15.0, 120.0, 42.0)
@@ -4056,6 +4224,36 @@ if pk == 8 then
     mat_emit, wireframe, subdiv_lvl = sdf_glow, 0, 0
 end
 if pk == 8 and not cam3d_p then
+    do
+        local bus = _G._AUL2_BUS
+        local slots = bus and bus.lights3d and bus.lights3d.slots
+        if raw_type(slots) == "table" then
+            local cur_sc = obj.scene_id
+            local cur_tl = (obj.originframe ~= nil and tonumber(obj.originframe)) or ((tonumber(obj.frame_s) or 0) + (tonumber(obj.frame) or 0))
+            for si = 1, 8 do
+                local s = slots[si]
+                if raw_type(s) == "table" and (tonumber(s.intensity) or 0) > 1e-4 and
+                   (cur_sc == nil or s.scene == nil or s.scene == cur_sc) and
+                   (cur_tl == nil or s.timeline == nil or s.timeline == cur_tl) then
+                    local ox = (tonumber(obj.x) or 0) + (tonumber(obj.ox) or 0)
+                    local oy = (tonumber(obj.y) or 0) + (tonumber(obj.oy) or 0)
+                    local oz = (tonumber(obj.z) or 0) + (tonumber(obj.oz) or 0)
+                    local vx, vy, vz
+                    if (tonumber(s.kind) or 0) == 1 then
+                        vx, vy, vz = -(tonumber(s.dx) or 0.0), (tonumber(s.dy) or 0.0), (tonumber(s.dz) or -1.0)
+                    else
+                        vx, vy, vz = ((tonumber(s.x) or 0.0) - ox), -((tonumber(s.y) or 0.0) - oy), -((tonumber(s.z) or 0.0) - oz)
+                    end
+                    local vl = math_sqrt(vx * vx + vy * vy + vz * vz)
+                    if vl > 1e-5 then
+                        light_el = math.deg(math.asin(math_max(-1.0, math_min(1.0, vy / vl))))
+                        light_az = math.deg((math.atan2 or math.atan)(vx / vl, vz / vl))
+                    end
+                    break
+                end
+            end
+        end
+    end
     local sw = math_floor(safe_clamp(res_w, 64, 3840, 1280))
     local sh = math_floor(safe_clamp(res_h, 64, 2160, 720))
     obj.setoption("drawtarget", "tempbuffer", sw, sh)
@@ -4183,6 +4381,52 @@ local emit_v = safe_clamp(mat_emit, 0.0, 5.0, 0.0)
 local az, el = safe_clamp(light_az, -180.0, 180.0, 38.0) * DEG2RAD, safe_clamp(light_el, -89.0, 89.0, 48.0) * DEG2RAD
 local lx, ly, lz = math_cos(el)*math_sin(az), math_sin(el), math_cos(el)*math_cos(az)
 local l_int = safe_clamp(light_int, 0.0, 20.0, 4.5)
+do
+    local bus = _G._AUL2_BUS
+    local slots = bus and bus.lights3d and bus.lights3d.slots
+    if raw_type(slots) == "table" then
+        local cur_sc = obj.scene_id
+        local cur_tl = (obj.originframe ~= nil and tonumber(obj.originframe)) or ((tonumber(obj.frame_s) or 0) + (tonumber(obj.frame) or 0))
+        local best = nil
+        for si = 1, 8 do
+            local s = slots[si]
+            if raw_type(s) == "table" and (tonumber(s.intensity) or 0) > 1e-4 then
+                if (cur_sc == nil or s.scene == nil or s.scene == cur_sc) and
+                   (cur_tl == nil or s.timeline == nil or s.timeline == cur_tl) then
+                    best = s
+                    break
+                end
+            end
+        end
+        if best then
+            local ox = (tonumber(obj.x) or 0) + (tonumber(obj.ox) or 0)
+            local oy = (tonumber(obj.y) or 0) + (tonumber(obj.oy) or 0)
+            local oz = (tonumber(obj.z) or 0) + (tonumber(obj.oz) or 0)
+            local vx, vy, vz
+            if (tonumber(best.kind) or 0) == 1 then
+                vx = -(tonumber(best.dx) or 0.0)
+                vy =  (tonumber(best.dy) or 0.0)
+                vz =  (tonumber(best.dz) or -1.0)
+            else
+                vx =  ((tonumber(best.x) or 0.0) - ox)
+                vy = -((tonumber(best.y) or 0.0) - oy)
+                vz = -((tonumber(best.z) or 0.0) - oz)
+            end
+            local vl = math_sqrt(vx * vx + vy * vy + vz * vz)
+            if vl > 1e-5 then
+                lx, ly, lz = vx / vl, vy / vl, vz / vl
+                light_el = math.deg(math.asin(math_max(-1.0, math_min(1.0, ly))))
+                light_az = math.deg((math.atan2 or math.atan)(lx, lz))
+                az, el = light_az * DEG2RAD, light_el * DEG2RAD
+            end
+            lr_s = math_max(0.0, math_min(1.0, tonumber(best.r) or lr_s))
+            lg_s = math_max(0.0, math_min(1.0, tonumber(best.g) or lg_s))
+            lb_s = math_max(0.0, math_min(1.0, tonumber(best.b) or lb_s))
+            light_col = math_floor(lr_s * 255.0 + 0.5) * 65536 + math_floor(lg_s * 255.0 + 0.5) * 256 + math_floor(lb_s * 255.0 + 0.5)
+            l_int = math_max(0.0, math_min(20.0, (tonumber(best.intensity) or 1.4) * 3.0))
+        end
+    end
+end
 local ibl_v = safe_clamp(ibl_int, 0.0, 5.0, 0.85)
 local c_dist = safe_clamp(cam_dist, 1.2, 20.0, 4.2)
 local c_fov = safe_clamp(cam_fov, 15.0, 120.0, 42.0)

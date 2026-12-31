@@ -1,0 +1,14 @@
+[Object]
+frame=0,89
+[Object.0]
+effect.name=時計と図表@Aul2Box_GFX
+時刻秒=36604
+ステップ秒=1
+[Object.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0

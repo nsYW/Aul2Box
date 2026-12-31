@@ -40,6 +40,12 @@ void generate(int pattern) {
 
 int main() {
     using namespace saudio;
+    const auto saved = get_mir_settings();
+    set_mir_settings({45, 260, true, 150, 8});
+    const auto applied = get_mir_settings();
+    assert(applied.bpm_min == 45 && applied.bpm_max == 260 && applied.prefer_high_bpm);
+    assert(applied.beat_sensitivity == 150 && applied.cache_limit_mb == 8);
+    set_mir_settings(saved);
     std::vector<double> y(2048);
     assert(estimate_pitch_hz(y,sr)==0.);
     for (int i=0; i<2048; ++i) y[i]=std::sin(kTwoPi*440*i/sr);
@@ -89,5 +95,163 @@ int main() {
     assert(decodes==1);
     clear_tempo_cache();
     assert(media_audio_at(path,.02,0,1.,&cache).bass>.1 && decodes==2);
+
+    // Real-world loud (-6 LUFS) dense synth + 8th-note hi-hat + kick/snare BPM accuracy suite
+    const double test_bpms[] = { 92.0, 128.0, 140.0, 174.0, 186.0 };
+    for (double target_bpm : test_bpms) {
+        std::vector<float> pop(12 * sr, 0.f);
+        std::mt19937 rng(42);
+        std::uniform_real_distribution<double> u(-1.0, 1.0);
+        const double beat_sec = 60.0 / target_bpm;
+        const double half_beat = 0.5 * beat_sec;
+        double prev_w = 0.0;
+        for (size_t i = 0; i < pop.size(); ++i) {
+            const double t = static_cast<double>(i) / sr;
+            // Loud continuous wall-of-sound pad/chords (simulates brickwall-limited -6 LUFS anime pop)
+            double pad = 0.24 * std::sin(kTwoPi * 220.0 * t)
+                       + 0.20 * std::sin(kTwoPi * 329.63 * t)
+                       + 0.16 * std::sin(kTwoPi * 440.0 * t)
+                       + 0.12 * std::sin(kTwoPi * 659.25 * t);
+            const double b_pos = t / beat_sec;
+            const int b_idx = static_cast<int>(std::floor(b_pos));
+            const double dt_b = (b_pos - b_idx) * beat_sec;
+            const double dt_8 = std::fmod(t, half_beat);
+            const double w = u(rng);
+            // Four-on-the-floor / pop kick on beats 0, 2 and snare on beats 1, 3
+            double drum = 0.0;
+            if ((b_idx % 2) == 0) {
+                const double ph_k = kTwoPi * (55.0 * dt_b + 3.0 * (1.0 - std::exp(-45.0 * dt_b)));
+                drum += 0.95 * std::exp(-20.0 * dt_b) * std::sin(ph_k);
+            } else {
+                drum += 0.55 * std::exp(-24.0 * dt_b) * (w + 0.7 * std::sin(kTwoPi * 195.0 * dt_b));
+                drum += 0.40 * std::exp(-22.0 * dt_b) * std::sin(kTwoPi * 60.0 * dt_b);
+            }
+            // Loud 8th-note hi-hats (stress-tests off-beat immunity!)
+            drum += 0.26 * std::exp(-60.0 * dt_8) * (w - prev_w);
+            prev_w = w;
+            // Soft brickwall limiter pushing track toward -6 LUFS
+            pop[i] = static_cast<float>(std::tanh(1.5 * (pad + drum)));
+        }
+        const auto pr = analyze_pcm_beats(pop.data(), pop.size(), sr, 30.0);
+        if (!(pr.ok && std::abs(pr.bpm - target_bpm) < 0.75)) {
+            std::fprintf(stderr, "BPM mismatch: target=%.2f got=%.2f ok=%d support=%.3f\n",
+                         target_bpm, pr.bpm, pr.ok ? 1 : 0, pr.support);
+            assert(false);
+        }
+    }
+
+    // Verify enabled=false clean behavior (zero decodes, empty/idle return)
+    {
+        clear_tempo_cache();
+        const int decodes_before = decodes;
+        set_audiokit_enabled(false);
+        assert(!is_audiokit_enabled());
+        const auto t_dis = cached_tempo(path, 0, &cache);
+        assert(t_dis.bpm == 0.0 && t_dis.duration == 0.0 && t_dis.support == 0.0);
+        const auto pt_dis = media_audio_at(path, 0.5, 0, 1.0, &cache);
+        assert(!pt_dis.ok && pt_dis.rms == 0.0 && pt_dis.beat == 0.0);
+        const auto b_dis = analyze_media_beats(path, 0, &cache, 30.0);
+        assert(!b_dis.ok && b_dis.beat_times.empty());
+        assert(decodes == decodes_before);
+        set_audiokit_enabled(true);
+        assert(is_audiokit_enabled());
+    }
+
+    // Verify real resident-byte cache budget eviction, shrinking cache_limit_mb,
+    // oversized-entry non-pinning, and transient decode byte tracking.
+    {
+        clear_tempo_cache();
+        wchar_t tmp_dir[MAX_PATH]{};
+        GetTempPathW(MAX_PATH, tmp_dir);
+        const DWORD pid = GetCurrentProcessId();
+        std::vector<std::wstring> temp_files;
+        for (int idx = 0; idx < 5; ++idx) {
+            wchar_t fbuf[MAX_PATH]{};
+            swprintf_s(fbuf, L"%lsaul2_mir_budget_%lu_%d.tmp", tmp_dir, static_cast<unsigned long>(pid), idx);
+            HANDLE fh = CreateFileW(fbuf, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            assert(fh != INVALID_HANDLE_VALUE);
+            const char tag = static_cast<char>('A' + idx);
+            DWORD wr = 0;
+            WriteFile(fh, &tag, 1, &wr, nullptr);
+            CloseHandle(fh);
+            temp_files.emplace_back(fbuf);
+        }
+
+        // 15360 Hz => fft_size=512, hop=128, 120 hops/sec.
+        // 260s => 31,200 BandPower frames (~500 KB resident each).
+        // 600s => 72,000 BandPower frames (~1.15 MB resident, exceeds 1 MB budget alone!).
+        static constexpr int kBudgetSr = 15360;
+        static size_t g_mock_budget_samples = 260u * kBudgetSr;
+        static int    g_budget_decodes      = 0;
+
+        CACHE_HANDLE bcache{};
+        bcache.get_audio_file_info = [](LPCWSTR, AUDIO_INFO* ai, int) {
+            ++g_budget_decodes;
+            ai->sample_num = static_cast<int64_t>(g_mock_budget_samples);
+            ai->rate       = kBudgetSr;
+            ai->channel    = 1;
+            return true;
+        };
+        bcache.get_audio_file_data = [](LPCWSTR, int, int64_t start, int n, float* left, float*) {
+            const int64_t total = static_cast<int64_t>(g_mock_budget_samples);
+            const int avail = static_cast<int>(std::min<int64_t>(n, total - start));
+            std::fill_n(left, avail, 0.0f);
+            // Two isolated impulses (< 3 onsets) keep BandPower frames at full budget size
+            // while skipping O(N*lag) long-track ACF sweeps so the budget unit test finishes in <1s.
+            for (int64_t hit : { int64_t(kBudgetSr / 2), int64_t(kBudgetSr) }) {
+                const int64_t lo = std::max(start, hit);
+                const int64_t hi = std::min(start + avail, hit + 64);
+                for (int64_t idx = lo; idx < hi; ++idx) {
+                    left[idx - start] = 0.8f;
+                }
+            }
+            return avail;
+        };
+
+        MirSettings ms = get_mir_settings();
+        ms.cache_limit_mb = 2; // 2 MiB budget (~2,097,152 bytes)
+        set_mir_settings(ms);
+
+        g_mock_budget_samples = 260u * kBudgetSr; // ~500 KB resident each
+        for (int idx = 0; idx < 5; ++idx) {
+            auto pt = media_audio_at(temp_files[static_cast<size_t>(idx)], 1.0, 0, 1.0, &bcache);
+            assert(pt.ok);
+        }
+
+        size_t res_bytes = 0, res_entries = 0, last_dec = 0;
+        get_cache_stats(res_bytes, res_entries, last_dec);
+        assert(res_entries >= 1 && res_entries < 5);
+        assert(res_bytes > 0 && res_bytes <= 2u * 1024u * 1024u);
+        assert(last_dec >= g_mock_budget_samples * sizeof(float));
+
+        // Shrink budget 2 MB -> 1 MB: must immediately evict older entries below 1 MiB
+        ms.cache_limit_mb = 1;
+        set_mir_settings(ms);
+        get_cache_stats(res_bytes, res_entries, last_dec);
+        assert(res_entries >= 1 && res_entries <= 2);
+        assert(res_bytes <= 1u * 1024u * 1024u);
+
+        // Single entry exceeding 1 MiB (~1.15 MiB): must still succeed for caller,
+        // evict all other entries, and NOT remain pinned in cache!
+        clear_tempo_cache();
+        g_mock_budget_samples = 260u * kBudgetSr;
+        assert(media_audio_at(temp_files[0], 1.0, 0, 1.0, &bcache).ok);
+        get_cache_stats(res_bytes, res_entries, last_dec);
+        assert(res_entries == 1);
+
+        g_mock_budget_samples = 600u * kBudgetSr; // ~1.15 MiB > 1 MiB budget
+        const auto huge_pt = media_audio_at(temp_files[4], 1.0, 0, 1.0, &bcache);
+        assert(huge_pt.ok && huge_pt.tempo.duration > 590.0);
+        get_cache_stats(res_bytes, res_entries, last_dec);
+        assert(res_entries == 0 && res_bytes == 0);
+        assert(last_dec >= g_mock_budget_samples * sizeof(float));
+
+        for (const auto& f : temp_files) {
+            DeleteFileW(f.c_str());
+        }
+        clear_tempo_cache();
+        set_mir_settings(saved);
+    }
+
     std::puts("AudioKit MIR tests passed");
 }

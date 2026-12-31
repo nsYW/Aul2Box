@@ -468,19 +468,18 @@ bool GradeStateStore::fill_lut_rgba8(int slot_idx, uint8_t* dst, int width, int 
     return true;
 }
 
-bool GradeStateStore::export_cube_lut(int slot_idx, LPCWSTR path, int size_3d) const {
+bool GradeStateStore::export_baked_cube_lut(const BakedGradeSlot& baked, LPCWSTR title_tag, LPCWSTR path, int size_3d) {
     if (!path || path[0] == L'\0') return false;
-    const int s = clamp_i(slot_idx, 0, kGradeSlotCount - 1);
     const int n = clamp_i(size_3d, 2, 65);
-    const BakedGradeSlot baked = get_baked(s);
 
     FILE* fp = nullptr;
     if (_wfopen_s(&fp, path, L"wb") != 0 || !fp) {
         return false;
     }
 
+    const std::string tag_u8 = (title_tag && title_tag[0] != L'\0') ? wide_to_utf8(title_tag) : std::string("Grade");
     std::fprintf(fp, "# Exported by Aul2Box ColorIO Grading Panel\n");
-    std::fprintf(fp, "TITLE \"Aul2Box Grade Slot %d\"\n", s + 1);
+    std::fprintf(fp, "TITLE \"Aul2Box %s\"\n", tag_u8.c_str());
     std::fprintf(fp, "DOMAIN_MIN 0.0 0.0 0.0\n");
     std::fprintf(fp, "DOMAIN_MAX 1.0 1.0 1.0\n");
     std::fprintf(fp, "LUT_3D_SIZE %d\n", n);
@@ -505,6 +504,382 @@ bool GradeStateStore::export_cube_lut(int slot_idx, LPCWSTR path, int size_3d) c
     const bool ok = (std::ferror(fp) == 0);
     std::fclose(fp);
     return ok;
+}
+
+bool GradeStateStore::export_cube_lut(int slot_idx, LPCWSTR path, int size_3d) const {
+    if (!path || path[0] == L'\0') return false;
+    const int s = clamp_i(slot_idx, 0, kGradeSlotCount - 1);
+    const BakedGradeSlot baked = get_baked(s);
+    wchar_t tag[32];
+    std::swprintf(tag, 32, L"Grade Slot %d", s + 1);
+    return export_baked_cube_lut(baked, tag, path, size_3d);
+}
+
+uint64_t generate_grade_instance_uid() noexcept {
+    static std::atomic<uint32_t> s_seq{ 1u };
+    const uint64_t t = GetTickCount64() & 0xFFFFFFFFULL;
+    const uint64_t n = static_cast<uint64_t>(s_seq.fetch_add(1u, std::memory_order_relaxed));
+    uint64_t uid = ((t << 24) ^ (n * 2654435761ULL)) & 0x7FFFFFFFFFFFFFFFULL;
+    if (uid == 0ULL) uid = 1ULL;
+    return uid;
+}
+
+uint64_t make_object_grade_key(int64_t effect_id, uint64_t instance_uid) noexcept {
+    if (effect_id != 0) {
+        return (static_cast<uint64_t>(effect_id) & 0x7FFFFFFFFFFFFFFFULL) | (1ULL << 63);
+    }
+    return instance_uid & 0x7FFFFFFFFFFFFFFFULL;
+}
+
+void pack_grade_data(const GradeSlotData& src, uint64_t uid, uint64_t rev, PackedObjectGrade& dst) noexcept {
+    dst = PackedObjectGrade{};
+    dst.magic        = kPackedGradeMagic;
+    dst.version      = kPackedGradeVersion;
+    dst.instance_uid = uid;
+    dst.revision     = rev;
+
+    for (int ch = 0; ch < kGradeChCount; ++ch) {
+        const auto& pts = src.curves[static_cast<size_t>(ch)];
+        const size_t n = std::clamp<size_t>(pts.size(), 2u, static_cast<size_t>(kMaxCurvePoints));
+        dst.pt_count[ch] = static_cast<uint8_t>(n);
+        if (pts.size() >= 2u) {
+            for (size_t i = 0; i < n; ++i) {
+                dst.pt_x[ch][i] = clamp_f(pts[i].x, 0.0f, 1.0f);
+                dst.pt_y[ch][i] = clamp_f(pts[i].y, 0.0f, 1.0f);
+            }
+        } else {
+            dst.pt_count[ch] = 2u;
+            dst.pt_x[ch][0] = 0.0f; dst.pt_y[ch][0] = 0.0f;
+            dst.pt_x[ch][1] = 1.0f; dst.pt_y[ch][1] = 1.0f;
+        }
+    }
+
+    dst.lift[0]  = clamp_f(src.lift.dx,   -1.0f, 1.0f);
+    dst.lift[1]  = clamp_f(src.lift.dy,   -1.0f, 1.0f);
+    dst.lift[2]  = clamp_f(src.lift.luma, -1.0f, 1.0f);
+
+    dst.gamma[0] = clamp_f(src.gamma.dx,   -1.0f, 1.0f);
+    dst.gamma[1] = clamp_f(src.gamma.dy,   -1.0f, 1.0f);
+    dst.gamma[2] = clamp_f(src.gamma.luma, -1.0f, 1.0f);
+
+    dst.gain[0]  = clamp_f(src.gain.dx,   -1.0f, 1.0f);
+    dst.gain[1]  = clamp_f(src.gain.dy,   -1.0f, 1.0f);
+    dst.gain[2]  = clamp_f(src.gain.luma, -1.0f, 1.0f);
+
+    dst.contrast   = clamp_f(src.contrast,   -1.0f, 1.0f);
+    dst.saturation = clamp_f(src.saturation, -1.0f, 1.0f);
+    dst.temp       = clamp_f(src.temp,       -1.0f, 1.0f);
+    dst.tint       = clamp_f(src.tint,       -1.0f, 1.0f);
+}
+
+bool unpack_grade_data(const PackedObjectGrade& src, GradeSlotData& dst) {
+    dst.reset_all();
+    if (src.magic != kPackedGradeMagic || src.version != kPackedGradeVersion) {
+        return false;
+    }
+
+    for (int ch = 0; ch < kGradeChCount; ++ch) {
+        const int n = clamp_i(static_cast<int>(src.pt_count[ch]), 2, kMaxCurvePoints);
+        std::vector<CurvePoint> pts;
+        pts.reserve(static_cast<size_t>(n));
+        for (int i = 0; i < n; ++i) {
+            pts.push_back({ clamp_f(src.pt_x[ch][i], 0.0f, 1.0f), clamp_f(src.pt_y[ch][i], 0.0f, 1.0f) });
+        }
+        sanitize_curve(pts);
+        dst.curves[static_cast<size_t>(ch)] = std::move(pts);
+    }
+
+    dst.lift.dx    = src.lift[0];
+    dst.lift.dy    = src.lift[1];
+    dst.lift.luma  = src.lift[2];
+    dst.gamma.dx   = src.gamma[0];
+    dst.gamma.dy   = src.gamma[1];
+    dst.gamma.luma = src.gamma[2];
+    dst.gain.dx    = src.gain[0];
+    dst.gain.dy    = src.gain[1];
+    dst.gain.luma  = src.gain[2];
+    dst.contrast   = src.contrast;
+    dst.saturation = src.saturation;
+    dst.temp       = src.temp;
+    dst.tint       = src.tint;
+    clamp_disk(dst.lift.dx,  dst.lift.dy);
+    clamp_disk(dst.gamma.dx, dst.gamma.dy);
+    clamp_disk(dst.gain.dx,  dst.gain.dy);
+    dst.lift.luma  = clamp_f(dst.lift.luma,  -1.0f, 1.0f);
+    dst.gamma.luma = clamp_f(dst.gamma.luma, -1.0f, 1.0f);
+    dst.gain.luma  = clamp_f(dst.gain.luma,  -1.0f, 1.0f);
+    dst.contrast   = clamp_f(dst.contrast,   -1.0f, 1.0f);
+    dst.saturation = clamp_f(dst.saturation, -1.0f, 1.0f);
+    dst.temp       = clamp_f(dst.temp,       -1.0f, 1.0f);
+    dst.tint       = clamp_f(dst.tint,       -1.0f, 1.0f);
+    return true;
+}
+
+uint64_t hash_packed_grade(const PackedObjectGrade& p) noexcept {
+    uint64_t h = 14695981039346656037ULL;
+    auto mix_bytes = [&](const void* ptr, size_t len) {
+        const auto* b = static_cast<const uint8_t*>(ptr);
+        for (size_t i = 0; i < len; ++i) {
+            h ^= static_cast<uint64_t>(b[i]);
+            h *= 1099511628211ULL;
+        }
+    };
+    mix_bytes(p.pt_count, sizeof(p.pt_count));
+    for (int ch = 0; ch < kGradeChCount; ++ch) {
+        const int n = clamp_i(static_cast<int>(p.pt_count[ch]), 0, kMaxCurvePoints);
+        if (n > 0) {
+            mix_bytes(p.pt_x[ch], static_cast<size_t>(n) * sizeof(float));
+            mix_bytes(p.pt_y[ch], static_cast<size_t>(n) * sizeof(float));
+        }
+    }
+    mix_bytes(p.lift,       sizeof(p.lift));
+    mix_bytes(p.gamma,      sizeof(p.gamma));
+    mix_bytes(p.gain,       sizeof(p.gain));
+    mix_bytes(&p.contrast,  sizeof(p.contrast));
+    mix_bytes(&p.saturation,sizeof(p.saturation));
+    mix_bytes(&p.temp,      sizeof(p.temp));
+    mix_bytes(&p.tint,      sizeof(p.tint));
+    return h;
+}
+
+void GradeStateStore::bind_object(const BoundObjectTarget& target, const PackedObjectGrade& initial_packed) {
+    GradeSlotData clean;
+    unpack_grade_data(initial_packed, clean);
+    sanitize_slot(clean);
+
+    const uint64_t uid = (initial_packed.instance_uid != 0ULL) ? initial_packed.instance_uid : target.instance_uid;
+    const uint64_t key = (target.runtime_key != 0ULL) ? target.runtime_key : make_object_grade_key(target.effect_id, uid);
+
+    std::lock_guard<std::mutex> lk(m_mtx);
+    ObjectGradeEntry& e = m_objects[key];
+    e.instance_uid = (uid != 0ULL) ? uid : generate_grade_instance_uid();
+    e.revision     = (std::max)(e.revision, (std::max)(initial_packed.revision, 1ULL));
+    e.data         = clean;
+    pack_grade_data(e.data, e.instance_uid, e.revision, e.packed);
+    e.last_seen_hash      = hash_packed_grade(e.packed);
+    e.has_pending_ui_edit = false;
+    bake_slot(e.data, e.revision, e.baked);
+
+    m_bound_target              = target;
+    m_bound_target.active       = true;
+    m_bound_target.runtime_key  = key;
+    m_bound_target.instance_uid = e.instance_uid;
+    m_object_bound.store(true, std::memory_order_release);
+}
+
+void GradeStateStore::unbind_object() {
+    std::lock_guard<std::mutex> lk(m_mtx);
+    m_bound_target = BoundObjectTarget{};
+    m_object_bound.store(false, std::memory_order_release);
+}
+
+BoundObjectTarget GradeStateStore::bound_object() const {
+    std::lock_guard<std::mutex> lk(m_mtx);
+    return m_bound_target;
+}
+
+GradeSlotData GradeStateStore::get_active_data() const {
+    std::lock_guard<std::mutex> lk(m_mtx);
+    if (m_bound_target.active) {
+        auto it = m_objects.find(m_bound_target.runtime_key);
+        if (it != m_objects.end()) return it->second.data;
+    }
+    const int s = clamp_i(m_active_ui_slot.load(std::memory_order_relaxed), 0, kGradeSlotCount - 1);
+    return m_slots[static_cast<size_t>(s)];
+}
+
+BakedGradeSlot GradeStateStore::get_active_baked() const {
+    std::lock_guard<std::mutex> lk(m_mtx);
+    if (m_bound_target.active) {
+        auto it = m_objects.find(m_bound_target.runtime_key);
+        if (it != m_objects.end()) return it->second.baked;
+    }
+    const int s = clamp_i(m_active_ui_slot.load(std::memory_order_relaxed), 0, kGradeSlotCount - 1);
+    return m_baked[static_cast<size_t>(s)];
+}
+
+void GradeStateStore::set_active_data(const GradeSlotData& data, bool mark_dirty) {
+    GradeSlotData clean = data;
+    sanitize_slot(clean);
+
+    std::lock_guard<std::mutex> lk(m_mtx);
+    if (m_bound_target.active) {
+        ObjectGradeEntry& e = m_objects[m_bound_target.runtime_key];
+        if (e.instance_uid == 0ULL) {
+            e.instance_uid = (m_bound_target.instance_uid != 0ULL) ? m_bound_target.instance_uid : generate_grade_instance_uid();
+        }
+        e.revision += 1ULL;
+        e.data      = std::move(clean);
+        pack_grade_data(e.data, e.instance_uid, e.revision, e.packed);
+        e.last_seen_hash      = hash_packed_grade(e.packed);
+        e.has_pending_ui_edit = true;
+        bake_slot(e.data, e.revision, e.baked);
+        return;
+    }
+
+    const int s = clamp_i(m_active_ui_slot.load(std::memory_order_relaxed), 0, kGradeSlotCount - 1);
+    const uint64_t new_ver = m_versions[static_cast<size_t>(s)].load(std::memory_order_relaxed) + 1ULL;
+    m_slots[static_cast<size_t>(s)] = std::move(clean);
+    bake_slot(m_slots[static_cast<size_t>(s)], new_ver, m_baked[static_cast<size_t>(s)]);
+    m_versions[static_cast<size_t>(s)].store(new_ver, std::memory_order_release);
+    if (mark_dirty) {
+        m_dirty.store(true, std::memory_order_release);
+    }
+}
+
+void GradeStateStore::reset_active() {
+    GradeSlotData clean;
+    clean.reset_all();
+    set_active_data(clean, true);
+}
+
+void GradeStateStore::reset_active_channel(int ch) {
+    std::lock_guard<std::mutex> lk(m_mtx);
+    if (m_bound_target.active) {
+        ObjectGradeEntry& e = m_objects[m_bound_target.runtime_key];
+        e.data.reset_channel(ch);
+        e.revision += 1ULL;
+        pack_grade_data(e.data, e.instance_uid, e.revision, e.packed);
+        e.last_seen_hash      = hash_packed_grade(e.packed);
+        e.has_pending_ui_edit = true;
+        bake_slot(e.data, e.revision, e.baked);
+        return;
+    }
+
+    const int s = clamp_i(m_active_ui_slot.load(std::memory_order_relaxed), 0, kGradeSlotCount - 1);
+    m_slots[static_cast<size_t>(s)].reset_channel(ch);
+    const uint64_t new_ver = m_versions[static_cast<size_t>(s)].load(std::memory_order_relaxed) + 1ULL;
+    bake_slot(m_slots[static_cast<size_t>(s)], new_ver, m_baked[static_cast<size_t>(s)]);
+    m_versions[static_cast<size_t>(s)].store(new_ver, std::memory_order_release);
+    m_dirty.store(true, std::memory_order_release);
+}
+
+bool GradeStateStore::export_active_cube_lut(LPCWSTR path, int size_3d) const {
+    BakedGradeSlot baked;
+    std::wstring tag;
+    {
+        std::lock_guard<std::mutex> lk(m_mtx);
+        if (m_bound_target.active) {
+            auto it = m_objects.find(m_bound_target.runtime_key);
+            if (it != m_objects.end()) baked = it->second.baked;
+            tag = m_bound_target.display_label.empty() ? L"Object Grade" : m_bound_target.display_label;
+        } else {
+            const int s = clamp_i(m_active_ui_slot.load(std::memory_order_relaxed), 0, kGradeSlotCount - 1);
+            baked = m_baked[static_cast<size_t>(s)];
+            wchar_t buf[32];
+            std::swprintf(buf, 32, L"Grade Slot %d", s + 1);
+            tag = buf;
+        }
+    }
+    return export_baked_cube_lut(baked, tag.c_str(), path, size_3d);
+}
+
+bool GradeStateStore::get_bound_commit_payload(
+    BoundObjectTarget& out_target, PackedObjectGrade& out_packed, uint64_t& out_hash) const {
+    std::lock_guard<std::mutex> lk(m_mtx);
+    if (!m_bound_target.active) return false;
+    auto it = m_objects.find(m_bound_target.runtime_key);
+    if (it == m_objects.end()) return false;
+    out_target = m_bound_target;
+    out_packed = it->second.packed;
+    out_hash   = it->second.last_seen_hash;
+    return true;
+}
+
+void GradeStateStore::mark_bound_committed(
+    uint64_t runtime_key, uint64_t rev, uint64_t content_hash, int hint_layer, int hint_frame) {
+    std::lock_guard<std::mutex> lk(m_mtx);
+    auto it = m_objects.find(runtime_key);
+    if (it != m_objects.end()) {
+        if (it->second.revision == rev) {
+            it->second.has_pending_ui_edit = false;
+            it->second.last_seen_hash      = content_hash;
+        }
+    }
+    if (m_bound_target.active && m_bound_target.runtime_key == runtime_key) {
+        if (hint_layer >= 0) m_bound_target.hint_layer = hint_layer;
+        if (hint_frame >= 0) m_bound_target.hint_frame = hint_frame;
+    }
+}
+
+BakedGradeSlot GradeStateStore::sync_filter_object_grade(
+    int64_t effect_id, PackedObjectGrade& io_packed, bool& out_ui_needs_repaint) {
+    out_ui_needs_repaint = false;
+    if (io_packed.magic != kPackedGradeMagic || io_packed.version != kPackedGradeVersion) {
+        io_packed = PackedObjectGrade{};
+        io_packed.instance_uid = generate_grade_instance_uid();
+        io_packed.revision     = 1ULL;
+    } else if (io_packed.instance_uid == 0ULL) {
+        io_packed.instance_uid = generate_grade_instance_uid();
+    }
+
+    const uint64_t key     = make_object_grade_key(effect_id, io_packed.instance_uid);
+    const uint64_t uid_key = make_object_grade_key(0, io_packed.instance_uid);
+
+    std::lock_guard<std::mutex> lk(m_mtx);
+
+    // Prevent unbounded growth if hundreds of transient objects were edited over a long session
+    if (m_objects.size() > 256u) {
+        for (auto it = m_objects.begin(); it != m_objects.end(); ) {
+            if ((!m_bound_target.active || it->first != m_bound_target.runtime_key) && !it->second.has_pending_ui_edit) {
+                it = m_objects.erase(it);
+                if (m_objects.size() <= 192u) break;
+            } else {
+                ++it;
+            }
+        }
+    }
+
+    auto it = m_objects.find(key);
+    if (it == m_objects.end() && effect_id != 0) {
+        auto it_uid = m_objects.find(uid_key);
+        if (it_uid != m_objects.end()) {
+            // Migrate UID-keyed binding cleanly once effect_id becomes known
+            ObjectGradeEntry moved = std::move(it_uid->second);
+            m_objects.erase(it_uid);
+            auto ins = m_objects.emplace(key, std::move(moved));
+            it = ins.first;
+            if (m_bound_target.active && m_bound_target.runtime_key == uid_key) {
+                m_bound_target.runtime_key = key;
+                m_bound_target.effect_id   = effect_id;
+            }
+        }
+    }
+
+    if (it != m_objects.end() && it->second.has_pending_ui_edit) {
+        io_packed = it->second.packed;
+        return it->second.baked;
+    }
+
+    const uint64_t h = hash_packed_grade(io_packed);
+    if (it == m_objects.end()) {
+        ObjectGradeEntry e{};
+        unpack_grade_data(io_packed, e.data);
+        sanitize_slot(e.data);
+        e.instance_uid        = io_packed.instance_uid;
+        e.revision            = (std::max)(io_packed.revision, 1ULL);
+        e.packed              = io_packed;
+        e.last_seen_hash      = h;
+        e.has_pending_ui_edit = false;
+        bake_slot(e.data, e.revision, e.baked);
+        auto ins = m_objects.emplace(key, std::move(e));
+        return ins.first->second.baked;
+    }
+
+    if (it->second.last_seen_hash != h) {
+        // Host changed FILTER_ITEM_DATA (Undo, Redo, or project load) -> sync UI from host!
+        unpack_grade_data(io_packed, it->second.data);
+        sanitize_slot(it->second.data);
+        it->second.instance_uid   = io_packed.instance_uid;
+        it->second.revision       = (std::max)(io_packed.revision, 1ULL);
+        it->second.packed         = io_packed;
+        it->second.last_seen_hash = h;
+        bake_slot(it->second.data, it->second.revision, it->second.baked);
+        if (m_bound_target.active && m_bound_target.runtime_key == key) {
+            out_ui_needs_repaint = true;
+        }
+    }
+    return it->second.baked;
 }
 
 std::wstring GradeStateStore::default_ini_path() {

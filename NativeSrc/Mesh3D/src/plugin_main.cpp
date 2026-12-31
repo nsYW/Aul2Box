@@ -3,6 +3,7 @@
 #include "scene_output.hpp"
 #include "gpu_renderer.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
+#include "../../PublicSDK/aul2box_control.hpp"
 
 #include "../../PublicSDK/automatic_output.hpp"
 
@@ -13,6 +14,25 @@ LOG_HANDLE*        g_logger     = nullptr;
 CONFIG_HANDLE*     g_config     = nullptr;
 CACHE_HANDLE*      g_cache      = nullptr;
 HMODULE            g_dll_module = nullptr;
+static EDIT_HANDLE* g_edit_handle = nullptr;
+
+// Live settings (reloaded hot via Aul2Box_PluginControl)
+std::atomic<bool> g_cfg_enabled{ true };
+std::atomic<int>  g_cfg_msaa_mode{ 2 };
+std::atomic<int>  g_cfg_shadow_res{ 1 };
+std::atomic<bool> g_cfg_enable_oit{ true };
+std::atomic<int>  g_cfg_max_vram_mb{ 512 };
+
+static void reload_settings() noexcept {
+    g_cfg_enabled.store(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginMesh3D, 0) != 0, std::memory_order_relaxed);
+    g_cfg_msaa_mode.store(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginMesh3D, 1), std::memory_order_relaxed);
+    g_cfg_shadow_res.store(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginMesh3D, 2), std::memory_order_relaxed);
+    g_cfg_enable_oit.store(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginMesh3D, 3) != 0, std::memory_order_relaxed);
+    g_cfg_max_vram_mb.store(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginMesh3D, 4), std::memory_order_relaxed);
+    if (g_gpu_renderer) {
+        g_gpu_renderer->enforce_vram_budget();
+    }
+}
 
 // Explicit heap singletons: deterministically constructed in InitializePlugin()
 // and torn down in UninitializePlugin() — NEVER inside DllMain or static destructors!
@@ -52,7 +72,6 @@ static void on_project_load(PROJECT_FILE* project) noexcept {
 
 static void on_clear_cache(EDIT_SECTION*) {
     try {
-        if (g_cmd_queue)    g_cmd_queue->clear();
         if (g_gpu_renderer) g_gpu_renderer->clear_cache();
         log_info(L"Mesh3D: GPU model, IBL, VMD, texture, and render target caches cleared");
     } catch (...) {
@@ -79,6 +98,10 @@ extern "C" void InitializeLogger(LOG_HANDLE* logger) {
 
 extern "C" void InitializeConfig(CONFIG_HANDLE* config) {
     mesh3d::g_config = config;
+    if (config && config->app_data_path) {
+        aul2box_ctrl::set_app_data_path(config->app_data_path);
+    }
+    mesh3d::reload_settings();
 }
 
 extern "C" void InitializeCache(CACHE_HANDLE* cache) {
@@ -113,6 +136,7 @@ extern "C" void UninitializePlugin() {
             mesh3d::g_bus_consumer = nullptr;
         }
         if (mesh3d::g_cmd_queue) {
+            // In-flight dispatch tokens survive cache eviction. Cancel them only at shutdown.
             mesh3d::g_cmd_queue->clear();
             delete mesh3d::g_cmd_queue;
             mesh3d::g_cmd_queue = nullptr;
@@ -122,6 +146,7 @@ extern "C" void UninitializePlugin() {
             delete mesh3d::g_gpu_renderer;
             mesh3d::g_gpu_renderer = nullptr;
         }
+        mesh3d::g_edit_handle = nullptr;
     } catch (...) {
     }
 }
@@ -138,6 +163,10 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
 
         if (host->set_plugin_information) {
             host->set_plugin_information(L"Mesh3D Hardware D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engine v1.0.0");
+        }
+
+        if (host->create_edit_handle) {
+            mesh3d::g_edit_handle = host->create_edit_handle();
         }
 
         if (ver >= mesh3d::kVerScriptModuleName && host->register_script_module_name) {
@@ -231,6 +260,54 @@ extern "C" ID3D11ShaderResourceView* Mesh3D_AcquireCameraDepthV1(
 extern "C" bool Aul2Box_GetAovMeta(uint32_t channel_id, Aul2AovMeta* out_meta) {
     try {
         return mesh3d::g_gpu_renderer ? mesh3d::g_gpu_renderer->get_aov_meta(channel_id, out_meta) : false;
+    } catch (...) {
+        return false;
+    }
+}
+
+extern "C" bool Aul2Box_PluginControl(int cmd, int arg, wchar_t* out_buf, int out_cap) {
+    try {
+        switch (cmd) {
+        case aul2box_ctrl::kCtrlGetStatus: {
+            const bool en = mesh3d::g_cfg_enabled.load(std::memory_order_relaxed);
+            const int msaa = mesh3d::g_gpu_renderer
+                ? mesh3d::g_gpu_renderer->msaa_sample_count()
+                : static_cast<int>(mesh3d::requested_msaa_samples());
+            const uint32_t shadow = mesh3d::g_gpu_renderer
+                ? mesh3d::g_gpu_renderer->shadow_map_size()
+                : mesh3d::active_shadow_map_size();
+            const bool oit = mesh3d::g_cfg_enable_oit.load(std::memory_order_relaxed);
+            const int vram = mesh3d::clamp_i(mesh3d::g_cfg_max_vram_mb.load(std::memory_order_relaxed), 128, 2048);
+            wchar_t buf[160] = {};
+            swprintf_s(buf, L"%s | MSAA %dx | Shadow %u | OIT %s | VRAM %d MB",
+                       en ? L"Active" : L"Disabled", msaa, shadow, oit ? L"On" : L"Off", vram);
+            aul2box_ctrl::write_status_str(out_buf, out_cap, buf);
+            return true;
+        }
+        case aul2box_ctrl::kCtrlReloadSettings:
+            mesh3d::reload_settings();
+            aul2box_ctrl::write_status_str(out_buf, out_cap, L"Mesh3D settings reloaded");
+            return true;
+        case aul2box_ctrl::kCtrlEvictCache: {
+            const uint64_t freed = mesh3d::on_cooperative_evict(aul2box_bus::kPressureCrit, nullptr);
+            wchar_t buf[160] = {};
+            if (freed > 0) {
+                swprintf_s(buf, L"Mesh3D VRAM cleared (%.1f MB)", static_cast<double>(freed) / (1024.0 * 1024.0));
+            } else {
+                swprintf_s(buf, L"Mesh3D VRAM cleared");
+            }
+            aul2box_ctrl::write_status_str(out_buf, out_cap, buf);
+            return true;
+        }
+        case aul2box_ctrl::kCtrlOpenUI:
+            return false;
+        case aul2box_ctrl::kCtrlSetEnabled:
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginMesh3D, 0, arg ? 1 : 0);
+            mesh3d::reload_settings();
+            return true;
+        default:
+            return false;
+        }
     } catch (...) {
         return false;
     }

@@ -1,0 +1,24 @@
+[Object]
+frame=0,89
+[Object.0]
+effect.name=テキスト
+サイズ=88
+フォント=Yu Gothic UI
+文字色=fdd676
+文字揃え=中央揃え[中]
+B=1
+テキスト=DRIFT
+文字毎に個別オブジェクト=0
+オブジェクトの長さを自動調節=0
+[Object.1]
+effect.name=標準描画
+X=-280,280,直線移動,0
+Y=-102,102,直線移動,0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=-12,12,直線移動,0
+[Object.2]
+effect.name=間引と素数@Aul2Box_Utility
+更新間隔=5
+動きも間引=1

@@ -1,0 +1,14 @@
+[Object]
+frame=0,89
+[Object.0]
+effect.name=音声ビジュアライザー@Aul2Box_Spectrum
+効果の種類=棒スペクトル
+高さ倍率=2.2
+[Object.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0

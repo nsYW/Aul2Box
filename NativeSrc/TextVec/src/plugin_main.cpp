@@ -2,6 +2,7 @@
 #include "vector_types.hpp"
 #include "gpu_renderer.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
+#include "../../PublicSDK/aul2box_control.hpp"
 
 #include "../../PublicSDK/automatic_output.hpp"
 
@@ -12,6 +13,26 @@ LOG_HANDLE*        g_logger     = nullptr;
 CONFIG_HANDLE*     g_config     = nullptr;
 CACHE_HANDLE*      g_cache      = nullptr;
 HMODULE            g_dll_module = nullptr;
+static EDIT_HANDLE* g_edit_handle = nullptr;
+
+// Live settings (reloaded hot via Aul2Box_PluginControl)
+std::atomic<bool> g_cfg_enabled{ true };
+std::atomic<int>  g_cfg_glyph_cache_max{ 2048 };
+std::atomic<int>  g_cfg_stroke_precision{ 1 };
+std::atomic<int>  g_cfg_mtsdf_size{ 1 };
+
+static void reload_settings() noexcept {
+    g_cfg_enabled.store(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginTextVec, 0) != 0, std::memory_order_relaxed);
+    g_cfg_glyph_cache_max.store(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginTextVec, 1), std::memory_order_relaxed);
+    g_cfg_stroke_precision.store(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginTextVec, 2), std::memory_order_relaxed);
+    g_cfg_mtsdf_size.store(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginTextVec, 3), std::memory_order_relaxed);
+    if (g_gpu_renderer) {
+        try {
+            g_gpu_renderer->apply_settings();
+        } catch (...) {
+        }
+    }
+}
 
 // Deterministic heap singletons: constructed in InitializePlugin(), destroyed in UninitializePlugin()
 // NEVER inside DllMain or static destructors (immune to OS loader lock deadlocks!).
@@ -37,7 +58,6 @@ extern FILTER_PLUGIN_TABLE g_filter_dispatch;
 
 static void on_clear_cache(EDIT_SECTION* ) {
     try {
-        if (g_cmd_queue)    g_cmd_queue->clear();
         if (g_gpu_renderer) g_gpu_renderer->clear_cache();
         log_info(L"TextVec: SVG/Lottie, DirectWrite, MTSDF Atlas, and MSAA RT caches cleared");
     } catch (...) {
@@ -109,6 +129,10 @@ extern "C" void InitializeLogger(LOG_HANDLE* logger) {
 
 extern "C" void InitializeConfig(CONFIG_HANDLE* config) {
     textvec::g_config = config;
+    if (config && config->app_data_path) {
+        aul2box_ctrl::set_app_data_path(config->app_data_path);
+    }
+    textvec::reload_settings();
 }
 
 extern "C" void InitializeCache(CACHE_HANDLE* cache) {
@@ -142,6 +166,7 @@ extern "C" void UninitializePlugin() {
             textvec::g_bus_consumer = nullptr;
         }
         if (textvec::g_cmd_queue) {
+            // In-flight dispatch tokens survive cache eviction. Cancel them only at shutdown.
             textvec::g_cmd_queue->clear();
             delete textvec::g_cmd_queue;
             textvec::g_cmd_queue = nullptr;
@@ -151,6 +176,7 @@ extern "C" void UninitializePlugin() {
             delete textvec::g_gpu_renderer;
             textvec::g_gpu_renderer = nullptr;
         }
+        textvec::g_edit_handle = nullptr;
     } catch (...) {
     }
 }
@@ -168,6 +194,10 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
 
         if (host->set_plugin_information) {
             host->set_plugin_information(L"TextVec SVG/Lottie + DirectWrite Variable Fonts & Analytical MTSDF Engine v1.0.0");
+        }
+
+        if (host->create_edit_handle) {
+            textvec::g_edit_handle = host->create_edit_handle();
         }
 
         // Register Script Module "TextVec" (runtime-gated >= beta45 / 2004500)
@@ -210,5 +240,49 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
         textvec::log_info(L"TextVec: Registered TextVec module, 3 user media objects, TextVec::Dispatch, and SVG/JSON file drop");
     } catch (...) {
         textvec::log_error(L"TextVec: RegisterPlugin threw an unexpected exception");
+    }
+}
+
+extern "C" bool Aul2Box_PluginControl(int cmd, int arg, wchar_t* out_buf, int out_cap) {
+    try {
+        switch (cmd) {
+        case aul2box_ctrl::kCtrlGetStatus: {
+            const bool en = textvec::g_cfg_enabled.load(std::memory_order_relaxed);
+            const int cache_max = textvec::g_cfg_glyph_cache_max.load(std::memory_order_relaxed);
+            const int mtsdf_idx = textvec::g_cfg_mtsdf_size.load(std::memory_order_relaxed);
+            static constexpr int kMtsdfPx[3] = { 32, 48, 64 };
+            const int mtsdf_px = kMtsdfPx[(mtsdf_idx >= 0 && mtsdf_idx < 3) ? mtsdf_idx : 1];
+            wchar_t buf[160] = {};
+            swprintf_s(buf, L"%s | Cache %d | MTSDF %dpx",
+                       en ? L"Active" : L"Disabled", cache_max, mtsdf_px);
+            aul2box_ctrl::write_status_str(out_buf, out_cap, buf);
+            return true;
+        }
+        case aul2box_ctrl::kCtrlReloadSettings:
+            textvec::reload_settings();
+            aul2box_ctrl::write_status_str(out_buf, out_cap, L"TextVec settings reloaded");
+            return true;
+        case aul2box_ctrl::kCtrlEvictCache: {
+            const uint64_t freed = textvec::on_cooperative_evict(aul2box_bus::kPressureCrit, nullptr);
+            wchar_t buf[160] = {};
+            if (freed > 0) {
+                swprintf_s(buf, L"TextVec glyph cache cleared (%.1f MB)", static_cast<double>(freed) / (1024.0 * 1024.0));
+            } else {
+                swprintf_s(buf, L"TextVec glyph cache cleared");
+            }
+            aul2box_ctrl::write_status_str(out_buf, out_cap, buf);
+            return true;
+        }
+        case aul2box_ctrl::kCtrlOpenUI:
+            return false;
+        case aul2box_ctrl::kCtrlSetEnabled:
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginTextVec, 0, arg ? 1 : 0);
+            textvec::reload_settings();
+            return true;
+        default:
+            return false;
+        }
+    } catch (...) {
+        return false;
     }
 }

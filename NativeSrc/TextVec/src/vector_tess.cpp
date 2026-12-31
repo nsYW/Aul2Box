@@ -1260,6 +1260,8 @@ void tessellate_vector_scene(
                        Mat2D::translate(-scene_cx, -scene_cy);
 
     const bool has_global_trim = (mods.trim_start > 0.01f || mods.trim_end < 99.99f || std::abs(mods.trim_offset) > 0.01f);
+    const int  stroke_prec     = active_stroke_precision();
+    const float flat_tol       = (stroke_prec == 0) ? 0.75f : ((stroke_prec == 2) ? 0.15f : 0.35f);
 
     std::vector<Vec2>     tmp_v;
     std::vector<uint32_t> tmp_i;
@@ -1297,7 +1299,7 @@ void tessellate_vector_scene(
         std::vector<Polyline2D> polys;
         polys.reserve(shape.contours.size());
         for (const auto& c : shape.contours) {
-            Polyline2D pl = flatten_contour(c, xform, 0.35f);
+            Polyline2D pl = flatten_contour(c, xform, flat_tol);
             if (pl.pts.size() >= 2) polys.push_back(std::move(pl));
         }
         if (polys.empty()) continue;
@@ -1378,7 +1380,7 @@ void tessellate_vector_scene(
                 std::vector<Polyline2D> cpolys;
                 cpolys.reserve(cr.contours.size());
                 for (const auto& cc : cr.contours) {
-                    Polyline2D cpl = flatten_contour(cc, cxform, 0.35f);
+                    Polyline2D cpl = flatten_contour(cc, cxform, flat_tol);
                     if (cpl.pts.size() >= 3) {
                         cpl.closed = true;
                         cpolys.push_back(std::move(cpl));

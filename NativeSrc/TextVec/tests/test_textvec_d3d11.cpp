@@ -27,6 +27,8 @@
 #include "module2.h"
 #include "filter2.h"
 #include "plugin2.h"
+#include "../../PublicSDK/aul2box_control.hpp"
+#include "../../PublicSDK/aul2_dispatch.hpp"
 
 #include "vec_tri_vs_dxbc.hpp"
 #include "vec_tri_ps_dxbc.hpp"
@@ -194,23 +196,99 @@ bool mock_set_obj_item(OBJECT_HANDLE obj, LPCWSTR , LPCWSTR item, LPCSTR val) {
 }
 void mock_set_focus(OBJECT_HANDLE obj) { g_drop_res.focused = (obj != nullptr); }
 
+struct MockArg {
+    PARAM_TYPE          type = PARAM_TYPE::NONE;
+    int                 ival = 0;
+    double              dval = 0.0;
+    bool                bval = false;
+    std::string         sval;
+    void*               pval = nullptr;
+    std::vector<double> arr_dbl;
+    std::unordered_map<std::string, int> tbl_int;
+};
+
 struct MockModCall {
     std::string                                  str_arg0;
     std::unordered_map<std::string, double>      tbl_num;
     std::unordered_map<std::string, std::string> tbl_str;
     std::unordered_map<std::string, bool>        tbl_bool;
     bool                                         arg0_is_table = false;
+    std::vector<MockArg>                         pos_args;
 
-    int                                  res_int  = 0;
-    bool                                 res_bool = false;
-    std::string                          last_error;
-    std::unordered_map<std::string, int> res_table_int;
+    int                                     res_int  = 0;
+    bool                                    res_bool = false;
+    std::vector<double>                     res_doubles;
+    std::vector<double>                     res_arr_dbl;
+    std::string                             last_error;
+    std::unordered_map<std::string, int>    res_table_int;
+    std::unordered_map<std::string, double> res_table_dbl;
+    META_METHOD_FUNCTION*                   res_meta_funcs = nullptr;
+    void*                                   res_meta_ud    = nullptr;
 } g_call;
 
-int mock_get_param_num() { return (g_call.arg0_is_table || !g_call.str_arg0.empty()) ? 1 : 0; }
-LPCSTR mock_get_param_string(int idx) { return (idx == 0) ? g_call.str_arg0.c_str() : nullptr; }
+int mock_get_param_num() {
+    if (!g_call.pos_args.empty()) return static_cast<int>(g_call.pos_args.size());
+    return (g_call.arg0_is_table || !g_call.str_arg0.empty()) ? 1 : 0;
+}
+int mock_get_param_int(int idx) {
+    if (!g_call.pos_args.empty()) {
+        if (idx >= 0 && idx < static_cast<int>(g_call.pos_args.size())) {
+            const auto& a = g_call.pos_args[static_cast<size_t>(idx)];
+            if (a.type == PARAM_TYPE::NUMBER) return (a.ival != 0) ? a.ival : static_cast<int>(a.dval);
+            if (a.type == PARAM_TYPE::BOOLEAN) return a.bval ? 1 : 0;
+        }
+        return 0;
+    }
+    return 0;
+}
+double mock_get_param_double(int idx) {
+    if (!g_call.pos_args.empty()) {
+        if (idx >= 0 && idx < static_cast<int>(g_call.pos_args.size())) {
+            const auto& a = g_call.pos_args[static_cast<size_t>(idx)];
+            if (a.type == PARAM_TYPE::NUMBER) return (a.dval != 0.0) ? a.dval : static_cast<double>(a.ival);
+        }
+        return 0.0;
+    }
+    return 0.0;
+}
+bool mock_get_param_boolean(int idx) {
+    if (!g_call.pos_args.empty()) {
+        if (idx >= 0 && idx < static_cast<int>(g_call.pos_args.size())) {
+            const auto& a = g_call.pos_args[static_cast<size_t>(idx)];
+            if (a.type == PARAM_TYPE::BOOLEAN) return a.bval;
+            if (a.type == PARAM_TYPE::NUMBER) return (a.ival != 0 || a.dval != 0.0);
+        }
+        return false;
+    }
+    return false;
+}
+void* mock_get_param_data(int idx) {
+    if (!g_call.pos_args.empty() && idx >= 0 && idx < static_cast<int>(g_call.pos_args.size())) {
+        return g_call.pos_args[static_cast<size_t>(idx)].pval;
+    }
+    return nullptr;
+}
+LPCSTR mock_get_param_string(int idx) {
+    if (!g_call.pos_args.empty()) {
+        if (idx >= 0 && idx < static_cast<int>(g_call.pos_args.size()) &&
+            g_call.pos_args[static_cast<size_t>(idx)].type == PARAM_TYPE::STRING) {
+            return g_call.pos_args[static_cast<size_t>(idx)].sval.c_str();
+        }
+        return nullptr;
+    }
+    return (idx == 0) ? g_call.str_arg0.c_str() : nullptr;
+}
 int mock_get_param_table_int(int idx, LPCSTR key) {
-    if (idx != 0 || !key) return 0;
+    if (!key) return 0;
+    if (!g_call.pos_args.empty()) {
+        if (idx >= 0 && idx < static_cast<int>(g_call.pos_args.size())) {
+            const auto& m = g_call.pos_args[static_cast<size_t>(idx)].tbl_int;
+            auto it = m.find(key);
+            return (it != m.end()) ? it->second : 0;
+        }
+        return 0;
+    }
+    if (idx != 0) return 0;
     auto it = g_call.tbl_num.find(key);
     return (it != g_call.tbl_num.end()) ? static_cast<int>(it->second) : 0;
 }
@@ -231,33 +309,83 @@ bool mock_get_param_table_boolean(int idx, LPCSTR key) {
     auto itn = g_call.tbl_num.find(key);
     return (itn != g_call.tbl_num.end()) ? (itn->second != 0.0) : false;
 }
+int mock_get_param_array_num(int idx) {
+    if (!g_call.pos_args.empty() && idx >= 0 && idx < static_cast<int>(g_call.pos_args.size())) {
+        return static_cast<int>(g_call.pos_args[static_cast<size_t>(idx)].arr_dbl.size());
+    }
+    return 0;
+}
+double mock_get_param_array_double(int idx, int key) {
+    if (!g_call.pos_args.empty() && idx >= 0 && idx < static_cast<int>(g_call.pos_args.size())) {
+        const auto& a = g_call.pos_args[static_cast<size_t>(idx)].arr_dbl;
+        if (key >= 0 && key < static_cast<int>(a.size())) return a[static_cast<size_t>(key)];
+    }
+    return 0.0;
+}
 PARAM_TYPE mock_get_param_type(int idx) {
+    if (!g_call.pos_args.empty()) {
+        if (idx >= 0 && idx < static_cast<int>(g_call.pos_args.size())) {
+            return g_call.pos_args[static_cast<size_t>(idx)].type;
+        }
+        return PARAM_TYPE::NONE;
+    }
     if (idx == 0 && g_call.arg0_is_table) return PARAM_TYPE::TABLE;
     if (idx == 0 && !g_call.str_arg0.empty()) return PARAM_TYPE::STRING;
     return PARAM_TYPE::NONE;
 }
 void mock_push_result_int(int v) { g_call.res_int = v; }
+void mock_push_result_double(double v) { g_call.res_doubles.push_back(v); }
 void mock_push_result_boolean(bool v) { g_call.res_bool = v; }
 void mock_push_result_table_int(LPCSTR* keys, int* vals, int num) {
     g_call.res_table_int.clear();
     for (int i = 0; i < num; ++i) g_call.res_table_int[keys[i]] = vals[i];
 }
+void mock_push_result_table_double(LPCSTR* keys, double* vals, int num) {
+    g_call.res_table_dbl.clear();
+    for (int i = 0; i < num; ++i) g_call.res_table_dbl[keys[i]] = vals[i];
+}
+void mock_push_result_array_double(double* vals, int num) {
+    g_call.res_arr_dbl.clear();
+    if (vals && num > 0) g_call.res_arr_dbl.assign(vals, vals + num);
+}
+void mock_push_result_meta_table(META_METHOD_FUNCTION* funcs, void* ud) {
+    g_call.res_meta_funcs = funcs;
+    g_call.res_meta_ud    = ud;
+}
 void mock_set_error(LPCSTR msg) { g_call.last_error = msg ? msg : "unknown"; }
 
 SCRIPT_MODULE_PARAM make_mock_mod_param() {
     SCRIPT_MODULE_PARAM p{};
-    p.get_param_num           = &mock_get_param_num;
-    p.get_param_string        = &mock_get_param_string;
-    p.get_param_table_int     = &mock_get_param_table_int;
-    p.get_param_table_double  = &mock_get_param_table_double;
-    p.get_param_table_string  = &mock_get_param_table_string;
-    p.get_param_table_boolean = &mock_get_param_table_boolean;
-    p.get_param_type          = &mock_get_param_type;
-    p.push_result_int         = &mock_push_result_int;
-    p.push_result_boolean     = &mock_push_result_boolean;
-    p.push_result_table_int   = &mock_push_result_table_int;
-    p.set_error               = &mock_set_error;
+    p.get_param_num            = &mock_get_param_num;
+    p.get_param_int            = &mock_get_param_int;
+    p.get_param_double         = &mock_get_param_double;
+    p.get_param_string         = &mock_get_param_string;
+    p.get_param_data           = &mock_get_param_data;
+    p.get_param_boolean        = &mock_get_param_boolean;
+    p.get_param_table_int      = &mock_get_param_table_int;
+    p.get_param_table_double   = &mock_get_param_table_double;
+    p.get_param_table_string   = &mock_get_param_table_string;
+    p.get_param_table_boolean  = &mock_get_param_table_boolean;
+    p.get_param_array_num      = &mock_get_param_array_num;
+    p.get_param_array_double   = &mock_get_param_array_double;
+    p.get_param_type           = &mock_get_param_type;
+    p.push_result_int          = &mock_push_result_int;
+    p.push_result_double       = &mock_push_result_double;
+    p.push_result_boolean      = &mock_push_result_boolean;
+    p.push_result_table_int    = &mock_push_result_table_int;
+    p.push_result_table_double = &mock_push_result_table_double;
+    p.push_result_array_double = &mock_push_result_array_double;
+    p.push_result_meta_table   = &mock_push_result_meta_table;
+    p.set_error                = &mock_set_error;
     return p;
+}
+
+void (*find_meta_fn(META_METHOD_FUNCTION* tbl, const char* method))(SCRIPT_MODULE_PARAM*) {
+    if (!tbl || !method) return nullptr;
+    for (auto* m = tbl; m->method != nullptr; ++m) {
+        if (std::strcmp(m->method, method) == 0) return m->func;
+    }
+    return nullptr;
 }
 
 void (*find_mod_fn(const wchar_t* name))(SCRIPT_MODULE_PARAM*) {
@@ -387,14 +515,22 @@ int wmain(int argc, wchar_t** argv) {
           "'TextVec::Dispatch' has FLAG_HIDEMENU set on host 2012300");
 
     SCRIPT_MODULE_PARAM mp = make_mock_mod_param();
-    auto fn_prep_svg   = find_mod_fn(L"prepare_svg_lottie");
-    auto fn_prep_text  = find_mod_fn(L"prepare_mtsdf_text");
-    auto fn_prep_shape = find_mod_fn(L"prepare_shape");
-    auto fn_file_info  = find_mod_fn(L"get_file_info");
-    auto fn_clear      = find_mod_fn(L"clear_cache");
-    auto fn_caps       = find_mod_fn(L"get_capabilities");
-    CHECK(fn_prep_svg && fn_prep_text && fn_prep_shape && fn_file_info && fn_clear && fn_caps,
-          "Resolved all 6 TextVec script module functions");
+    auto fn_dispatch     = find_mod_fn(L"dispatch_status");
+    auto fn_prep_svg     = find_mod_fn(L"prepare_svg_lottie");
+    auto fn_prep_text    = find_mod_fn(L"prepare_mtsdf_text");
+    auto fn_prep_shape   = find_mod_fn(L"prepare_shape");
+    auto fn_file_info    = find_mod_fn(L"get_file_info");
+    auto fn_clear        = find_mod_fn(L"clear_cache");
+    auto fn_caps         = find_mod_fn(L"get_capabilities");
+    auto fn_split_stroke = find_mod_fn(L"split_text_strokes");
+    auto fn_render_unit  = find_mod_fn(L"render_stroke_units");
+    int mod_export_count = 0;
+    if (g_host.mod_table && g_host.mod_table->functions) {
+        for (auto* f = g_host.mod_table->functions; f->name != nullptr; ++f) ++mod_export_count;
+    }
+    CHECK(mod_export_count == 9 && fn_dispatch && fn_prep_svg && fn_prep_text && fn_prep_shape &&
+          fn_file_info && fn_clear && fn_caps && fn_split_stroke && fn_render_unit,
+          "Resolved all 9 TextVec script module functions (including split_text_strokes & render_stroke_units)");
 
     if (fn_caps) {
         g_call = MockModCall{};
@@ -403,14 +539,17 @@ int wmain(int argc, wchar_t** argv) {
                     g_call.res_table_int["shader_count"], g_call.res_table_int["msaa_samples"],
                     g_call.res_table_int["dwrite_available"], g_call.res_table_int["varfont_available"],
                     g_call.res_table_int["colr_available"], g_call.res_table_int["mtsdf_tile_size"]);
+        const int tile_sz = g_call.res_table_int["mtsdf_tile_size"];
+        const int exp_slots = (tile_sz > 0) ? ((2048 / tile_sz) * (2048 / tile_sz)) : 0;
         CHECK(g_call.res_table_int["shader_count"] == 8 &&
               g_call.res_table_int["dwrite_available"] == 1 &&
               g_call.res_table_int["colr_available"] == 1 &&
               g_call.res_table_int["atlas_size"] == 2048 &&
-              g_call.res_table_int["atlas_slots"] == 1024 &&
+              (tile_sz == 32 || tile_sz == 48 || tile_sz == 64) &&
+              g_call.res_table_int["atlas_slots"] == exp_slots &&
               g_call.res_table_int["has_hidemenu"] == 1 &&
               g_call.res_table_int["has_file_drop"] == 1,
-              "get_capabilities() reports 8 DXBC shaders, DirectWrite=1, COLR=1, 2048x2048 LRU atlas (1024 slots), hidemenu=1, file_drop=1");
+              "get_capabilities() reports 8 DXBC shaders, DirectWrite=1, COLR=1, dynamic 2048x2048 LRU atlas, hidemenu=1, file_drop=1");
     }
 
     auto* disp_tok_track = static_cast<FILTER_ITEM_TRACK*>(f_disp->items[0]);
@@ -1020,9 +1159,286 @@ int wmain(int argc, wchar_t** argv) {
         raw_ctx->Flush();
     }
 
+    // [V3] Native Vector Chinese/Unicode Stroke & Contour Splitter + Per-Unit AA Transformed Renderer
+    if (fn_split_stroke && fn_render_unit) {
+        auto make_str_arg = [](const std::string& s) {
+            MockArg a{}; a.type = PARAM_TYPE::STRING; a.sval = s; return a;
+        };
+        auto make_num_arg = [](double d) {
+            MockArg a{}; a.type = PARAM_TYPE::NUMBER; a.dval = d; a.ival = static_cast<int>(d); return a;
+        };
+        auto make_bool_arg = [](bool b) {
+            MockArg a{}; a.type = PARAM_TYPE::BOOLEAN; a.bval = b; return a;
+        };
+        auto make_ptr_arg = [](void* ptr) {
+            MockArg a{}; a.type = PARAM_TYPE::LIGHTUSERDATA; a.pval = ptr; return a;
+        };
+        auto make_arr_arg = [](std::vector<double> arr) {
+            MockArg a{}; a.type = PARAM_TYPE::TABLE; a.arr_dbl = std::move(arr); return a;
+        };
+
+        auto call_split = [&](const std::string& utf8_text, const std::string& font,
+                              double fsize, double weight, bool italic, int mode,
+                              int& out_count, double& out_tw, double& out_th,
+                              bool& out_all_valid_bbox) {
+            out_count = 0; out_tw = 0.0; out_th = 0.0; out_all_valid_bbox = true;
+            g_call = MockModCall{};
+            g_call.pos_args = {
+                make_str_arg(utf8_text), make_str_arg(font),
+                make_num_arg(fsize), make_num_arg(weight),
+                make_bool_arg(italic), make_num_arg(mode)
+            };
+            fn_split_stroke(&mp);
+            auto* meta = g_call.res_meta_funcs;
+            void* ud   = g_call.res_meta_ud;
+            if (!meta || !ud) { out_all_valid_bbox = false; return; }
+            if (g_call.res_doubles.size() >= 2) {
+                out_tw = g_call.res_doubles[0];
+                out_th = g_call.res_doubles[1];
+            }
+
+            auto fn_len = find_meta_fn(meta, "__len");
+            auto fn_idx = find_meta_fn(meta, "__index");
+            auto fn_gc  = find_meta_fn(meta, "__gc");
+
+            SCRIPT_MODULE_PARAM mp_meta = mp;
+            mp_meta.userdata = ud;
+
+            if (fn_len) {
+                g_call = MockModCall{};
+                fn_len(&mp_meta);
+                out_count = g_call.res_int;
+            }
+            if (fn_idx) {
+                int prev_char = 0;
+                for (int i = 1; i <= out_count; ++i) {
+                    g_call = MockModCall{};
+                    g_call.pos_args = { MockArg{}, make_num_arg(i) };
+                    fn_idx(&mp_meta);
+                    const auto& t = g_call.res_table_dbl;
+                    if (t.size() != 10) { out_all_valid_bbox = false; break; }
+                    double id = t.at("id"), ci = t.at("char_idx");
+                    double cx = t.at("cx"), cy = t.at("cy");
+                    double x0 = t.at("min_x"), y0 = t.at("min_y"), x1 = t.at("max_x"), y1 = t.at("max_y");
+                    double uw = t.at("w"), uh = t.at("h");
+                    if (static_cast<int>(id) != i || ci < prev_char ||
+                        uw <= 0.0 || uh <= 0.0 || x1 <= x0 || y1 <= y0 ||
+                        cx < x0 - 1e-3 || cx > x1 + 1e-3 || cy < y0 - 1e-3 || cy > y1 + 1e-3) {
+                        out_all_valid_bbox = false;
+                        break;
+                    }
+                    prev_char = static_cast<int>(ci);
+                }
+                // Verify .flat property returns count * 10 doubles
+                g_call = MockModCall{};
+                g_call.pos_args = { MockArg{}, make_str_arg("flat") };
+                fn_idx(&mp_meta);
+                if (static_cast<int>(g_call.res_arr_dbl.size()) != out_count * 10) {
+                    out_all_valid_bbox = false;
+                }
+            }
+            if (fn_gc) {
+                g_call = MockModCall{};
+                fn_gc(&mp_meta);
+            }
+        };
+
+        // UTF-8: "三明十" = \xE4\xB8\x89 \xE6\x98\x8E \xE5\x8D\x81
+        const std::string s_sanmingshi = "\xE4\xB8\x89\xE6\x98\x8E\xE5\x8D\x81";
+        int cnt_m0 = 0; double tw0 = 0.0, th0 = 0.0; bool valid0 = false;
+        call_split(s_sanmingshi, "Microsoft YaHei", 96.0, 400.0, false, 0, cnt_m0, tw0, th0, valid0);
+        std::printf("  [INFO] split_text_strokes('三明十', mode=0): units=%d layout=%.1fx%.1f valid_bbox=%d\n",
+                    cnt_m0, tw0, th0, valid0 ? 1 : 0);
+        CHECK(cnt_m0 >= 5 && valid0 && tw0 > 100.0 && th0 > 40.0,
+              "split_text_strokes('三明十', Microsoft YaHei, 96, 400, false, 0) returned >= 5 units with valid bboxes");
+
+        // UTF-8: "十木" = \xE5\x8D\x81 \xE6\x9C\xA8
+        const std::string s_shimu = "\xE5\x8D\x81\xE6\x9C\xA8";
+        int cnt_sm0 = 0, cnt_sm1 = 0; double tw1 = 0.0, th1 = 0.0; bool valid_sm0 = false, valid_sm1 = false;
+        call_split(s_shimu, "Microsoft YaHei", 96.0, 400.0, false, 0, cnt_sm0, tw1, th1, valid_sm0);
+        call_split(s_shimu, "Microsoft YaHei", 96.0, 400.0, false, 1, cnt_sm1, tw1, th1, valid_sm1);
+        std::printf("  [INFO] split_text_strokes('十木'): mode0_units=%d -> mode1_units=%d valid_bbox=%d\n",
+                    cnt_sm0, cnt_sm1, valid_sm1 ? 1 : 0);
+        CHECK(cnt_sm1 >= 3 && cnt_sm1 > cnt_sm0 && valid_sm1,
+              "split_text_strokes('十木', Microsoft YaHei, 96, 400, false, 1) cleanly sub-split intersecting strokes (>= 3 units)");
+
+        // Verify render_stroke_units into RGBA8 buffer (identity vs transformed + color override + alpha=0)
+        const int rw = 512, rh = 256;
+        std::vector<uint8_t> rgba_id(static_cast<size_t>(rw) * rh * 4, 0xCC);
+        std::vector<uint8_t> rgba_xf(static_cast<size_t>(rw) * rh * 4, 0xCC);
+        std::vector<uint8_t> rgba_zero(static_cast<size_t>(rw) * rh * 4, 0xCC);
+
+        auto call_render = [&](std::vector<uint8_t>& buf, const std::string& txt, int mode,
+                               const std::vector<double>& flat_xforms) -> bool {
+            g_call = MockModCall{};
+            g_call.pos_args = {
+                make_ptr_arg(buf.data()), make_num_arg(rw), make_num_arg(rh),
+                make_str_arg(txt), make_str_arg("Microsoft YaHei"),
+                make_num_arg(96.0), make_num_arg(400.0), make_bool_arg(false), make_num_arg(mode),
+                make_num_arg(255.0), make_num_arg(255.0), make_num_arg(255.0),
+                make_arr_arg(flat_xforms)
+            };
+            fn_render_unit(&mp);
+            return g_call.res_bool;
+        };
+
+        CHECK(call_render(rgba_id, s_sanmingshi, 0, {}), "render_stroke_units('三明十', identity) returned true");
+
+        int id_opaque = 0, id_aa = 0;
+        for (size_t i = 0; i < static_cast<size_t>(rw) * rh; ++i) {
+            uint8_t a = rgba_id[i * 4 + 3];
+            if (a >= 250) ++id_opaque;
+            else if (a > 5 && a < 250) ++id_aa;
+        }
+        bool corner_clear = (rgba_id[0] == 0 && rgba_id[1] == 0 && rgba_id[2] == 0 && rgba_id[3] == 0);
+        std::printf("  [INFO] render_stroke_units identity: opaque_px=%d aa_edge_px=%d corner_clear=%d\n",
+                    id_opaque, id_aa, corner_clear ? 1 : 0);
+        CHECK(corner_clear && id_opaque > 1500 && id_aa > 200,
+              "render_stroke_units produced crisp AA RGBA8 pixels with transparent corner");
+
+        // Per-unit transformed render: shift, rotate, Puyopuyo squash/stretch (sx, sy), partial alpha, RGB override
+        std::vector<double> xforms;
+        for (int i = 0; i < cnt_m0; ++i) {
+            double dx = (i - cnt_m0 * 0.5) * 18.0;
+            double dy = ((i & 1) ? -22.0 : 22.0);
+            double rot = (i - 2) * 14.0;
+            double sx = 1.30;
+            double sy = 0.75;
+            double alpha = (i == 0) ? 0.5 : 1.0;
+            double ur = (i == 0) ? 255.0 : -1.0;
+            double ug = (i == 0) ? 40.0  : -1.0;
+            double ub = (i == 0) ? 120.0 : -1.0;
+            xforms.insert(xforms.end(), { dx, dy, rot, sx, sy, alpha, ur, ug, ub });
+        }
+        CHECK(call_render(rgba_xf, s_sanmingshi, 0, xforms), "render_stroke_units('三明十', per-unit transforms) returned true");
+
+        int xf_diff_px = 0, xf_pink_px = 0;
+        for (size_t i = 0; i < static_cast<size_t>(rw) * rh; ++i) {
+            const uint8_t* a = &rgba_id[i * 4];
+            const uint8_t* b = &rgba_xf[i * 4];
+            if (std::abs(int(a[0]) - int(b[0])) + std::abs(int(a[1]) - int(b[1])) +
+                std::abs(int(a[2]) - int(b[2])) + std::abs(int(a[3]) - int(b[3])) > 32) {
+                ++xf_diff_px;
+            }
+            if (b[3] > 60 && b[0] > 200 && b[1] < 80 && b[2] > 80) {
+                ++xf_pink_px;
+            }
+        }
+        std::printf("  [INFO] render_stroke_units transformed: diff_px=%d color_override_px=%d\n",
+                    xf_diff_px, xf_pink_px);
+        CHECK(xf_diff_px > 1000 && xf_pink_px > 50,
+              "render_stroke_units accurately responded to per-unit (dx, dy, rot_deg, sx, sy, alpha, rgb)");
+
+        // All-zero alpha test
+        std::vector<double> zero_xforms;
+        for (int i = 0; i < cnt_m0; ++i) {
+            zero_xforms.insert(zero_xforms.end(), { 0, 0, 0, 1, 1, 0.0, -1, -1, -1 });
+        }
+        CHECK(call_render(rgba_zero, s_sanmingshi, 0, zero_xforms), "render_stroke_units(alpha=0) returned true");
+        int zero_lit = 0;
+        for (size_t i = 0; i < static_cast<size_t>(rw) * rh; ++i) {
+            if (rgba_zero[i * 4 + 3] > 0) ++zero_lit;
+        }
+        CHECK(zero_lit == 0, "render_stroke_units with alpha=0 produced 0 visible pixels");
+
+        // Mode 1 render check
+        std::vector<uint8_t> rgba_m1(static_cast<size_t>(rw) * rh * 4, 0);
+        CHECK(call_render(rgba_m1, s_shimu, 1, {}), "render_stroke_units('十木', mode=1) returned true");
+        int m1_lit = 0;
+        for (size_t i = 0; i < static_cast<size_t>(rw) * rh; ++i) {
+            if (rgba_m1[i * 4 + 3] > 128) ++m1_lit;
+        }
+        CHECK(m1_lit > 1000, "render_stroke_units('十木', mode=1) rendered > 1000 lit pixels");
+
+        // Verify stroke LRU cache populated before clear_cache
+        g_call = MockModCall{};
+        fn_caps(&mp);
+        CHECK(g_call.res_table_int["cached_stroke_splits"] >= 3,
+              "Stroke split LRU cache holds >= 3 decompositions before clear_cache()");
+    }
+
+    // Control Center Runtime Settings Wiring (enabled, glyph_cache_max, stroke_precision, mtsdf_size 32/48/64px)
+    {
+        auto ctrl = reinterpret_cast<aul2box_ctrl::PluginControlFn>(GetProcAddress(hmod, "Aul2Box_PluginControl"));
+        auto fn_init_cfg = reinterpret_cast<void (*)(CONFIG_HANDLE*)>(GetProcAddress(hmod, "InitializeConfig"));
+        CHECK(ctrl && fn_init_cfg, "TextVec exposes Aul2Box_PluginControl and InitializeConfig");
+        if (ctrl && fn_init_cfg) {
+            wchar_t tmp_root[MAX_PATH] = {};
+            GetTempPathW(MAX_PATH, tmp_root);
+            std::wstring cfg_dir = std::wstring(tmp_root) + L"TextVec_CtrlTest_" + std::to_wstring(GetCurrentProcessId());
+            CreateDirectoryW(cfg_dir.c_str(), nullptr);
+            CONFIG_HANDLE mock_cfg{};
+            mock_cfg.app_data_path = cfg_dir.c_str();
+            fn_init_cfg(&mock_cfg);
+            aul2box_ctrl::set_app_data_path(cfg_dir.c_str());
+
+            const int sizes[3] = { 32, 64, 48 };
+            const int idxs[3]  = { 0, 2, 1 };
+            for (int k = 0; k < 3; ++k) {
+                aul2box_ctrl::write_setting(aul2box_ctrl::kPluginTextVec, 1, 256);     // glyph_cache_max = 256
+                aul2box_ctrl::write_setting(aul2box_ctrl::kPluginTextVec, 2, k);       // stroke_precision = 0/1/2
+                aul2box_ctrl::write_setting(aul2box_ctrl::kPluginTextVec, 3, idxs[k]); // mtsdf_size = 32/64/48
+                CHECK(ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0), "TextVec reloaded MTSDF/cache/precision settings");
+
+                g_call = MockModCall{};
+                fn_caps(&mp);
+                const int exp_slots = (2048 / sizes[k]) * (2048 / sizes[k]);
+                CHECK(g_call.res_table_int["mtsdf_tile_size"] == sizes[k] &&
+                      g_call.res_table_int["atlas_slots"] == exp_slots &&
+                      g_call.res_table_int["cached_glyphs"] == 0,
+                      "TextVec flushed atlas & reported live mtsdf_tile_size and atlas_slots on tile switch");
+
+                g_call = MockModCall{};
+                g_call.arg0_is_table = true;
+                g_call.tbl_num["width"]     = kW;
+                g_call.tbl_num["height"]    = kH;
+                g_call.tbl_str["text"]      = "MTSDF Tile Switch 32/48/64";
+                g_call.tbl_str["font"]      = "Segoe UI";
+                g_call.tbl_num["font_size"] = 64.0;
+                fn_prep_text(&mp);
+                CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 0.0, tex_hdr.Get()),
+                      "Rendered MTSDF text cleanly after dynamic tile size switch");
+                auto img = readback_fp16(raw_ctx, tex_hdr.Get(), stg_hdr.Get(), kW, kH);
+                auto st = analyze_frame(img);
+                CHECK(st.non_finite == 0 && st.lit_pixels > 500,
+                      "Dynamic MTSDF tile render produced finite, crisp glyphs");
+            }
+
+            // Disabled state: dispatch marks receipt unavailable
+            CHECK(ctrl(aul2box_ctrl::kCtrlSetEnabled, 0, nullptr, 0), "TextVec disabled via Control Center");
+            g_call = MockModCall{};
+            g_call.arg0_is_table = true;
+            g_call.tbl_num["width"]  = kW;
+            g_call.tbl_num["height"] = kH;
+            g_call.tbl_str["text"]   = "Disabled Test";
+            fn_prep_text(&mp);
+            const int dis_tok = g_call.res_int;
+            CHECK(dis_tok > 0 && dispatch_token(dis_tok, 0.0, tex_hdr.Get()), "Disabled TextVec dispatch returned cleanly");
+            g_call = MockModCall{};
+            MockArg tok_arg{};
+            tok_arg.type = PARAM_TYPE::NUMBER;
+            tok_arg.ival = dis_tok;
+            tok_arg.dval = static_cast<double>(dis_tok);
+            g_call.pos_args.push_back(tok_arg);
+            fn_dispatch(&mp);
+            CHECK(g_call.res_int == aul2_dispatch::unavailable,
+                  "Disabled TextVec explicitly marked dispatch receipt unavailable");
+            CHECK(ctrl(aul2box_ctrl::kCtrlSetEnabled, 1, nullptr, 0), "TextVec re-enabled cleanly");
+
+            DeleteFileW((cfg_dir + L"\\Aul2Box\\settings.ini").c_str());
+            RemoveDirectoryW((cfg_dir + L"\\Aul2Box").c_str());
+            RemoveDirectoryW(cfg_dir.c_str());
+        }
+    }
+
     g_call = MockModCall{};
     fn_clear(&mp);
     CHECK(g_call.res_bool, "TextVec.clear_cache() returned true");
+
+    g_call = MockModCall{};
+    fn_caps(&mp);
+    CHECK(g_call.res_table_int["cached_stroke_splits"] == 0,
+          "TextVec.clear_cache() freed all cached stroke decompositions (cached_stroke_splits == 0)");
 
     fn_uninit();
     FreeLibrary(hmod);

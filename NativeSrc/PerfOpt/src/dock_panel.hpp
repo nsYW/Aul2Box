@@ -10,8 +10,9 @@ public:
     static constexpr const wchar_t* kWindowClass = L"PerfOptMonitorWndClass";
 
     static constexpr UINT_PTR kTimerId         = 101;
-    static constexpr UINT     kTimerMs         = 250;
+    static constexpr UINT     kTimerMs         = 100;
     static constexpr UINT     kMsgDestroyPanel = WM_APP + 1;
+    static constexpr UINT     kMsgUpdateTimer  = WM_APP + 2;
     static constexpr int      kBtnAuditId      = 1001;
     static constexpr int      kBtnPurgeId      = 1002;
     static constexpr int      kBtnResetId      = 1003;
@@ -26,8 +27,11 @@ public:
     void shutdown();
 
     HWND hwnd() const noexcept { return m_hwnd; }
-    static bool sampling_enabled() noexcept { return s_visible.load(std::memory_order_relaxed); }
+    static bool sampling_enabled() noexcept {
+        return is_perfopt_enabled() && s_visible.load(std::memory_order_relaxed);
+    }
     void request_repaint() noexcept;
+    void update_refresh_rate(int hz) noexcept;
 
 private:
     inline static std::atomic<bool> s_visible{false};

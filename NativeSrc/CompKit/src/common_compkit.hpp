@@ -59,6 +59,11 @@ extern CONFIG_HANDLE*     g_config;
 extern CACHE_HANDLE*      g_cache;
 extern HMODULE            g_dll_module;
 
+extern std::atomic<bool>  g_compkit_enabled;
+extern std::atomic<int>   g_compkit_flow_quality;
+extern std::atomic<int>   g_compkit_flow_cache_mb;
+extern std::atomic<bool>  g_compkit_use_fp16;
+
 inline void log_info(const wchar_t* msg) noexcept {
     if (!msg) return;
     if (g_logger && g_logger->info) {

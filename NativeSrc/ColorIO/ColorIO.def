@@ -10,3 +10,4 @@ EXPORTS
     ColorIO_GetLut3DSRV
     ColorIO_GetLastLutSRV
     Aul2Box_GetAovMeta
+    Aul2Box_PluginControl

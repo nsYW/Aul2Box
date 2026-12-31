@@ -131,6 +131,7 @@ public:
     void note_prewarm_trip() noexcept { m_prewarm_trips.fetch_add(1, std::memory_order_relaxed); }
 
     TelemetrySnapshot snapshot(size_t max_hotspots = 8, bool details = true) const;
+    double            total_plugin_vram_mb() const noexcept;
 
     // Cooperative memory bus v1 & v2 (never holds mutex across callbacks!)
     bool     register_consumer(const char* name, PerfOpt_EvictCallback cb, void* userdata);

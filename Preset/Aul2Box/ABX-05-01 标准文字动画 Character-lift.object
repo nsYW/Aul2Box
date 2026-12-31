@@ -1,0 +1,26 @@
+[Object]
+frame=0,89
+[Object.0]
+effect.name=テキスト
+サイズ=104
+フォント=Yu Gothic UI
+文字色=f7f4df
+文字揃え=中央揃え[中]
+B=1
+テキスト=K I N E T I C
+文字毎に個別オブジェクト=0
+オブジェクトの長さを自動調節=0
+[Object.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[Object.2]
+effect.name=文字標準アニメ@Aul2Box_Text
+演出スタイル=ぷよぷよ弾み
+適用単位=文字単位
+単位遅延(秒)=0.07
+入場時間(秒)=0.46

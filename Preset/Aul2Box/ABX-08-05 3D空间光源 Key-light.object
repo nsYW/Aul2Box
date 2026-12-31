@@ -1,0 +1,16 @@
+[Object]
+frame=0,89
+[Object.0]
+effect.name=3D空間光源@Aul2Box_GFX
+光源スロット=2
+発光表示=ソフト光球
+光強度=194
+光色=ffc684
+[Object.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0

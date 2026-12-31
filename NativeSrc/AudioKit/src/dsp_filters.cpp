@@ -76,6 +76,7 @@ bool run_planar_audio_filter(
     bool                      publish_dyn_telem = false)
 {
     SAUDIO_FILTER_TRY
+    if (!is_audiokit_enabled()) return true;
     if (!audio || !audio->object || !audio->scene || !audio->get_sample_data || !audio->set_sample_data) {
         return true;
     }

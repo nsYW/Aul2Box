@@ -57,6 +57,23 @@ extern CONFIG_HANDLE*     g_config;
 extern CACHE_HANDLE*      g_cache;
 extern HMODULE            g_dll_module;
 
+extern std::atomic<bool>  g_gfxcore_enabled;
+extern std::atomic<bool>  g_gfxcore_hdr_fp16;
+extern std::atomic<int>   g_gfxcore_bloom_quality;
+extern std::atomic<bool>  g_gfxcore_stbn_dither;
+extern std::atomic<int>   g_gfxcore_vram_pool_mb;
+
+inline uint64_t gfxcore_vram_pool_bytes() noexcept {
+    const int mb = std::clamp(g_gfxcore_vram_pool_mb.load(std::memory_order_relaxed), 64, 1024);
+    return static_cast<uint64_t>(mb) * 1024ULL * 1024ULL;
+}
+
+inline DXGI_FORMAT gfxcore_hdr_color_format() noexcept {
+    return g_gfxcore_hdr_fp16.load(std::memory_order_relaxed)
+        ? DXGI_FORMAT_R16G16B16A16_FLOAT
+        : DXGI_FORMAT_R8G8B8A8_UNORM;
+}
+
 inline double qpc_now_us() noexcept {
     static LARGE_INTEGER freq = []() {
         LARGE_INTEGER f{};

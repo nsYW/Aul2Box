@@ -48,7 +48,7 @@ aul2_compile_hlsl(CompKit shaders/laplacian_blend.hlsl   cs_5_0 cs_lap_reconstru
 
 aul2_configure_native_binary(CompKit ".aux2" "${CMAKE_SOURCE_DIR}/Plugin/CompKit/CompKit.aux2")
 
-target_link_libraries(CompKit PRIVATE kernel32)
+target_link_libraries(CompKit PRIVATE kernel32 shell32)
 
 aul2_add_native_test(test_compkit_d3d11 CompKit tests/test_compkit_d3d11.cpp
     LIBS d3d11 dxgi

@@ -54,6 +54,7 @@ struct AcesGradeParams {
     float        lut_strength = 0.0f;   // 0..1
     int          lut_space    = 0;      // 0=Post-ODT Display LUT, 1=Pre-ODT ACEScct Working Space LUT
     uint32_t     look_only    = 0;      // 1=file, 2..4=procedural look without IDT/ODT
+    int          working_space = -1;    // -1=auto (Control Center default), 0=ACEScg, 1=Linear sRGB, 2=Rec.709
 };
 
 struct ScopesParams {

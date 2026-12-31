@@ -196,6 +196,33 @@ inline std::string wide_to_utf8(const wchar_t* s) {
 
 uint64_t perform_coordinated_purge(int pressure_level) noexcept;
 
+// Live Control Center settings (hot-reloaded via Aul2Box_PluginControl)
+inline std::atomic<bool> g_perfopt_enabled{ true };
+inline std::atomic<int>  g_perfopt_vram_budget_mb{ 2048 }; // 256..8192
+inline std::atomic<bool> g_perfopt_auto_evict{ true };
+inline std::atomic<int>  g_perfopt_telemetry_hz{ 10 };     // 2..30
+
+inline bool is_perfopt_enabled() noexcept {
+    return g_perfopt_enabled.load(std::memory_order_relaxed);
+}
+
+inline int get_perfopt_vram_budget_mb() noexcept {
+    return std::clamp(g_perfopt_vram_budget_mb.load(std::memory_order_relaxed), 256, 8192);
+}
+
+inline bool is_perfopt_auto_evict_enabled() noexcept {
+    return g_perfopt_auto_evict.load(std::memory_order_relaxed);
+}
+
+inline int get_perfopt_telemetry_hz() noexcept {
+    return std::clamp(g_perfopt_telemetry_hz.load(std::memory_order_relaxed), 2, 30);
+}
+
+inline UINT get_perfopt_timer_ms() noexcept {
+    const UINT hz = static_cast<UINT>(get_perfopt_telemetry_hz());
+    return (std::max)(33u, 1000u / hz);
+}
+
 }
 
 // Strict C-ABI Exception Firewalls (zero C++ exceptions cross DLL boundary)

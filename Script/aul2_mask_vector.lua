@@ -91,7 +91,7 @@ end
 local function make_stamp(obj)
     if raw_type(obj) ~= "table" then return "0:0:0:0" end
     local sc = obj.scene_id or 0
-    local fr = obj.originframe or ((obj.frame_s or 0) + (obj.frame or 0))
+    local fr = math_floor(obj.originframe or ((obj.frame_s or 0) + (obj.frame or 0)))
     local rid = 0
     local ref = 0
     if raw_type(obj.getinfo) == "function" then
@@ -161,8 +161,52 @@ function MaskBus.combine_value(prev, cur, bool_op)
     return b
 end
 
+local function mask_matches(rec, obj)
+    return rec.stamp == make_stamp(obj)
+end
+
+-- Only CPU consumers request this view. Keep one owned Alpha plane per published
+-- version, never the host object or its pixel pointer. GPU users pay no readback.
+local function copy_alpha(ffi, data, count)
+    local rgba = ffi.cast("const uint8_t *", data)
+    if rgba == nil then return end
+    local a = ffi.new("uint8_t[?]", count)
+    for i = 0, count - 1 do a[i] = rgba[i * 4 + 3] end
+    return a
+end
+
+local function prepare_cpu(rec, obj)
+    if not rec:matches(obj) then return nil end
+    if rec.cpu then return rec.cpu end
+    if raw_type(obj.getpixeldata) ~= "function" then return nil end
+    local loaded, ffi = pcall(require, "ffi")
+    if not loaded then return nil end
+    local ok, data, w, h = pcall(obj.getpixeldata, rec.buf, "rgba")
+    if not ok or not data or w ~= rec.w or h ~= rec.h then return nil end
+    local pin = _G._AUL2_PIX_PIN
+    _G._AUL2_PIX_PIN = data
+    local copied, a = pcall(copy_alpha, ffi, data, w * h)
+    _G._AUL2_PIX_PIN = pin
+    if not copied or not a then return nil end
+    local function eval(x, y)
+        -- Object origin is at its centre. Pixel centres are half a pixel in.
+        local px, py = x + w * 0.5, y + h * 0.5
+        if not (px >= 0 and px < w and py >= 0 and py < h) then return 0, 0, 0 end
+        px, py = clamp(px - 0.5, 0, w - 1), clamp(py - 0.5, 0, h - 1)
+        local ix, iy = math_floor(px), math_floor(py)
+        local i, j = iy * w + ix, math_min(iy + 1, h - 1) * w + ix
+        local d = ix + 1 < w and 1 or 0
+        local u, v = px - ix, py - iy
+        local dx0, dx1 = a[i+d] - a[i], a[j+d] - a[j]
+        local top, bottom = a[i] + u * dx0, a[j] + u * dx1
+        return (top + v * (bottom - top)) / 255, (dx0 + v * (dx1 - dx0)) / 255, (bottom - top) / 255
+    end
+    rec.cpu = {eval = eval, width = w, height = h}
+    return rec.cpu
+end
+
 function MaskBus.get(slot, obj)
-    local s = safe_int(slot, 0, 16, 0)
+    local s = safe_int(slot, 0, 17, 0)
     if s < 1 or s > 16 then return nil end
     local g = _G._AUL2_BUS
     if raw_type(g) ~= "table" or raw_type(g.masks) ~= "table" then return nil end
@@ -173,14 +217,15 @@ function MaskBus.get(slot, obj)
     if not (rec.w and rec.h and rec.w > 0 and rec.h > 0) then
         return nil
     end
-    if raw_type(obj) == "table" and obj.scene_id ~= nil and rec.scene ~= nil and rec.scene ~= obj.scene_id then
-        return nil
+    if raw_type(obj) == "table" then
+        if rec.matches and not rec:matches(obj) then return nil end
+        if rec.scene ~= nil and rec.scene ~= (obj.scene_id or 0) then return nil end
     end
     return rec
 end
 
 function MaskBus.clear(slot)
-    local s = safe_int(slot, 0, 16, 0)
+    local s = safe_int(slot, 0, 17, 0)
     if s < 1 or s > 16 then return false end
     local g = _G._AUL2_BUS
     if raw_type(g) == "table" and raw_type(g.masks) == "table" then
@@ -248,21 +293,19 @@ function MaskBus.publish(obj, slot, opts)
     local h = safe_int(opts.h or obj.h, 0, 65535, 0)
     if w <= 0 or h <= 0 then return nil end
 
-    local s = safe_int(slot, 1, 16, 1)
+    local s = safe_int(slot, 0, 17, 1)
+    if s < 1 or s > 16 then return nil end
     local target_buf = MASK_BUF_PREFIX .. tostring(s)
     local g = ensure_bus()
     if raw_type(g.masks) ~= "table" then g.masks = {} end
 
-    local prev_rec = g.masks[s]
+    local prev_rec = MaskBus.get(s, obj)
     local bool_op  = safe_int(opts.bool_op, 0, 4, 0)
-    local has_prev = (bool_op ~= 0 and raw_type(prev_rec) == "table"
-                      and raw_type(prev_rec.buf) == "string" and prev_rec.buf ~= "")
+    local has_prev = bool_op ~= 0 and prev_rec ~= nil and raw_type(obj.copybuffer) == "function"
     local prev_buf = target_buf
     if has_prev then
         prev_buf = "cache:__aul2_mb_prev"
-        if raw_type(obj.copybuffer) == "function" then
-            obj.copybuffer(prev_buf, prev_rec.buf)
-        end
+        has_prev = obj.copybuffer(prev_buf, prev_rec.buf) ~= false
     end
 
     local src_buf, extract_mode = resolve_mask_source(obj, opts)
@@ -274,9 +317,10 @@ function MaskBus.publish(obj, slot, opts)
     local ktol  = safe_num(opts.key_tol, 0.0, 1.0, 0.25)
     local ksoft = safe_num(opts.key_soft, 0.0, 1.0, 0.15)
 
-    -- Ensure target buffer is allocated with matching dimensions
+    -- A failed overwrite must not publish a cleared or partially written buffer.
+    g.masks[s] = nil
     if raw_type(obj.clearbuffer) == "function" then
-        obj.clearbuffer(target_buf, w, h)
+        if obj.clearbuffer(target_buf, w, h) == false then return nil end
     end
 
     local need_morph = (math_abs(expand) >= 0.05) or (feather >= 0.05)
@@ -286,12 +330,12 @@ function MaskBus.publish(obj, slot, opts)
     if not need_morph then
         -- Fast single-pass GPU extract + boolean combine + invert directly into slot buffer
         local aux_in = has_prev and prev_buf or src_buf
-        run_pixel(obj, MASK_PREP_SHADER, target_buf, { src_buf, aux_in }, {
+        if run_pixel(obj, MASK_PREP_SHADER, target_buf, { src_buf, aux_in }, {
             w, h, 0.0, extract_mode,
             bool_op, has_prev and 1.0 or 0.0, 0.0, 0.0,
             invert, kr, kg, kb,
             ktol, ksoft, 0.0, opacity
-        }, "copy", "clamp", false)
+        }, "copy", "clamp", false) == false then return nil end
     else
         -- Pass 1: Extract + boolean combine (un-inverted) into raw buffer
         local raw_buf = "cache:__aul2_mb_raw"
@@ -299,12 +343,12 @@ function MaskBus.publish(obj, slot, opts)
             obj.clearbuffer(raw_buf, w, h)
         end
         local aux_in = has_prev and prev_buf or src_buf
-        run_pixel(obj, MASK_PREP_SHADER, raw_buf, { src_buf, aux_in }, {
+        if run_pixel(obj, MASK_PREP_SHADER, raw_buf, { src_buf, aux_in }, {
             w, h, 0.0, extract_mode,
             bool_op, has_prev and 1.0 or 0.0, 0.0, 0.0,
             0.0, kr, kg, kb,
             ktol, ksoft, 0.0, 1.0
-        }, "copy", "clamp", false)
+        }, "copy", "clamp", false) == false then return nil end
 
         -- Pass 2: Exact JFA Euclidean SDF (via B.jfa_sdf / GfxCore_GPU) when expand != 0
         -- or large radius requested; smooth HLSL multi-ring fallback otherwise
@@ -336,20 +380,20 @@ function MaskBus.publish(obj, slot, opts)
         end
 
         if has_sdf and sdf_buf then
-            run_pixel(obj, MASK_PREP_SHADER, target_buf, { raw_buf, sdf_buf }, {
+            if run_pixel(obj, MASK_PREP_SHADER, target_buf, { raw_buf, sdf_buf }, {
                 w, h, 2.0, 0.0,
                 0.0, 0.0, expand, feather,
                 invert, 0.0, 0.0, 0.0,
                 0.0, 0.0, 0.0, opacity
-            }, "copy", "clamp", false)
+            }, "copy", "clamp", false) == false then return nil end
         else
             -- Smooth multi-ring HLSL SDF morphology & Gaussian radial feather fallback
-            run_pixel(obj, MASK_PREP_SHADER, target_buf, { raw_buf, raw_buf }, {
+            if run_pixel(obj, MASK_PREP_SHADER, target_buf, { raw_buf, raw_buf }, {
                 w, h, 1.0, 0.0,
                 0.0, 0.0, expand, feather,
                 invert, 0.0, 0.0, 0.0,
                 0.0, 0.0, 0.0, opacity
-            }, "copy", "clamp", false)
+            }, "copy", "clamp", false) == false then return nil end
         end
     end
 
@@ -359,6 +403,8 @@ function MaskBus.publish(obj, slot, opts)
         w       = w,
         h       = h,
         stamp   = make_stamp(obj),
+        matches = mask_matches,
+        prepare_cpu = prepare_cpu,
         version = _mask_version_seq,
         scene   = obj.scene_id or 0,
         frame   = obj.frame or 0,
@@ -373,8 +419,8 @@ end
 -- Composites lerp(pre_buf, post_buf, mask * opacity) on GPU via ps_maskbus_compose.
 -- Zero-overhead no-op when slot == 0 or slot is empty.
 function MaskBus.apply_effect_mask(obj, pre_buf, slot, opts)
-    local s = safe_int(slot, 0, 16, 0)
-    if s <= 0 then return false end
+    local s = safe_int(slot, 0, 17, 0)
+    if s <= 0 or s > 16 then return false end
     local rec = MaskBus.get(s, obj)
     if not rec then return false end
     if raw_type(obj) ~= "table" then return false end
@@ -393,12 +439,11 @@ function MaskBus.apply_effect_mask(obj, pre_buf, slot, opts)
     local fth  = safe_num(opts.feather, 0.0, 200.0, 0.0)
     local is_final = (opts.final_write == true)
 
-    run_pixel(obj, MASK_COMPOSE_SHADER, dst, { pre, post, rec.buf }, {
+    return run_pixel(obj, MASK_COMPOSE_SHADER, dst, { pre, post, rec.buf }, {
         w, h, op, inv,
         exp, fth, 0.0, rec.w or w,
         rec.h or h, 0.0, 0.0, 0.0
-    }, "copy", "clamp", is_final)
-    return true
+    }, "copy", "clamp", is_final) ~= false
 end
 
 -- ============================================================================

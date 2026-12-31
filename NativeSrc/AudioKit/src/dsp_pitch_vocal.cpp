@@ -121,7 +121,7 @@ void PitchVocalState::process_wsola(float* l, float* r, int n, double ratio, boo
 }
 
 void PitchVocalState::process_block(float* l, float* r, int n, int sample_rate, const PitchVocalParams& p) {
-    if (!l || n <= 0) return;
+    if (!is_audiokit_enabled() || !l || n <= 0) return;
     const int sr = clamp_sr(sample_rate);
     const double fs = static_cast<double>(sr);
     const bool stereo = (r != nullptr);

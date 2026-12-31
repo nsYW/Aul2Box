@@ -1,3 +1,694 @@
+@BPM同期MAD
+--information:Aul2Box BPM同期 (自動BPM・拍グリッド・音声アタックで音MADやYTPMVの動きと画面効果を同期)
+--label:Aul2Box\便利機能
+--require:2003500
+--filter
+--select@bm_preset:音MADプリセット=1,カスタム(手動)=0,毎拍左右反転=1,4拍循環反転=2,ぷよ伸縮バウンス=3,左右スイング揺れ=4,ビートズーム連打=5,4拍ステップ移動=6,ネガ反転ストロボ=7,レインボー色相連打=8,縦ホップ跳ね=9,180度フリップ=10,グリッチ拍クラッシュ=11,4分割ミラー=12,9分割スポット=13,波打ち=14,横スライスずれ=15,万華鏡=16,モザイク打ち=17,分身エコー=18,ミラー開閉=19
+--track@bm_pstr:プリセット強度%,0,200,100,1
+--hide@bm_pstr:bm_preset==0
+--group@grp_bm_clk:拍速・同期設定,true
+--select@bm_src:BPM取得源=0,自動検出(AudioKit/グリッド)=0,手動BPM指定=1,実音アタック(Flux)=2,タイムラインのグリッド=3,指定レイヤーの音声=4
+--track@bm_layer:音声レイヤー,1,10000,1,1
+--hide@bm_layer:bm_src~=4
+--select@bm_div:音符間隔=2,1小節(4拍)=0,2分音符(2拍)=1,4分音符(1拍)=2,8分音符(半拍)=3,16分音符(1/4拍)=4,3連符(1/3拍)=5
+--hide@bm_div:bm_src==2
+--track@bm_bpm:手動BPM,30,300,128,0.1
+--hide@bm_bpm:bm_src~=1
+--track@bm_off_ms:位相補正(ms),-1000,1000,0,1
+--hide@bm_off_ms:bm_src==2
+--select@bm_curve:減衰カーブ=0,鋭いアタック(指数)=0,ぷよ弾性(バネ)=1,滑らかサイン=2,矩形ステップ=3,ノコギリ波=4
+--track@bm_decay:減衰の鋭さ,0.5,12,4.2,0.1
+--hide@bm_decay:bm_curve>1
+--group@grp_bm_mot:反転・伸縮・スイング,true
+--select@bm_flip:拍ごと反転=0,なし=0,左右反転(毎拍)=1,上下反転(毎拍)=2,4拍循環反転=3,180度回転反転=4,ランダム反転=5
+--track@bm_zoom:拍ズーム増減%,-100,200,0,0.1
+--track@bm_squash:伸縮スクイッシュ%,-100,100,0,0.1
+--check@bm_sq_alt:伸縮軸を毎拍交互,0
+--track@bm_mx:拍X移動,-500,500,0,1
+--track@bm_my:拍Y移動,-500,500,0,1
+--track@bm_rot:拍Z回転,-180,180,0,0.1
+--check@bm_alt_dir:移動・回転を毎拍交互反転,1
+--group@grp_bm_fx:フラッシュ・色・ブラー,false
+--track@bm_flash:拍フラッシュ%,-100,200,0,1
+--track@bm_rgb:拍RGB色ずれ,0,60,0,0.1
+--track@bm_hue:毎拍色相シフト,-180,180,0,1
+--check@bm_invert:拍ごとネガ反転,0
+--track@bm_blur:拍ズームブラー,0,100,0,0.1
+--select@bm_pattern:画面パターン=0,プリセットに従う=0,なし=1,4分割ミラー=2,9分割スポット=3,波打ち=4,横スライスずれ=5,万華鏡=6,モザイク打ち=7,分身エコー=8,ミラー開閉=9
+--track@bm_mix:パターン強度%,0,200,100,1
+--hide@bm_mix:bm_pattern==1
+--track@bm_seed:乱数シード,1,9999,101,1
+
+--[[pixelshader@ps_bpm_sync:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float flipX;
+    float flipY;
+    float scaleX;
+    float scaleY;
+    float shiftX;
+    float shiftY;
+    float rotCos;
+    float rotSin;
+    float blurAmt;
+    float rgbPx;
+    float hueCos;
+    float hueSin;
+    float invertOn;
+    float flashAmt;
+    float pattern;
+    float strength;
+    float beat;
+    float noiseSeed;
+};
+
+float san_bm(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 sample_bm_edge(float2 u) {
+    if (u.x < 0.0f || u.x > 1.0f || u.y < 0.0f || u.y > 1.0f) {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    float4 s = src.SampleLevel(smp, u, 0.0f);
+    return float4(
+        san_bm(s.r, 0.0f, 65000.0f),
+        san_bm(s.g, 0.0f, 65000.0f),
+        san_bm(s.b, 0.0f, 65000.0f),
+        saturate(san_bm(s.a, 0.0f, 1.0f))
+    );
+}
+
+float2 fold_bm(float2 uv) {
+    return 1.0f - abs(frac(uv * 0.5f) * 2.0f - 1.0f);
+}
+
+float4 ps_bpm_sync(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 sz = float2(
+        max(san_bm(width, 1.0f, 16384.0f), 1.0f),
+        max(san_bm(height, 1.0f, 16384.0f), 1.0f)
+    );
+    float2 invSz = 1.0f / sz;
+
+    // Filter-object UV transform (translation, rotation, zoom + squash/stretch)
+    float2 p = (uv - 0.5f) * sz - float2(san_bm(shiftX, -8192.0f, 8192.0f), san_bm(shiftY, -8192.0f, 8192.0f));
+    float cR = san_bm(rotCos, -1.0f, 1.0f);
+    float sR = san_bm(rotSin, -1.0f, 1.0f);
+    float2 pr = float2(p.x * cR + p.y * sR, -p.x * sR + p.y * cR);
+    float scX = max(san_bm(scaleX, 0.05f, 16.0f), 0.05f);
+    float scY = max(san_bm(scaleY, 0.05f, 16.0f), 0.05f);
+    float2 baseUv = (pr / float2(scX, scY)) * invSz + 0.5f;
+
+    // Mirror flip
+    float fx = (san_bm(flipX, 0.0f, 1.0f) > 0.5f) ? 1.0f : 0.0f;
+    float fy = (san_bm(flipY, 0.0f, 1.0f) > 0.5f) ? 1.0f : 0.0f;
+    baseUv.x = lerp(baseUv.x, 1.0f - baseUv.x, fx);
+    baseUv.y = lerp(baseUv.y, 1.0f - baseUv.y, fy);
+
+    // Apply one beat pattern in source space, then share its UV with RGB split and blur.
+    float2 originalUv = baseUv;
+    float gain = 1.0f;
+    float mixAmount = 1.0f;
+    float amp = clamp(strength, 0.0f, 2.0f);
+    float direction = frac(beat * 0.5f) > 0.25f ? -1.0f : 1.0f;
+    int mode = (int)pattern;
+    [branch]
+    if (mode > 0 && amp > 0.0f && all(baseUv >= 0.0f) && all(baseUv <= 1.0f)) {
+        if (mode == 1) {
+            baseUv = fold_bm(baseUv * 2.0f);
+            if (direction < 0.0f) baseUv.x = 1.0f - baseUv.x;
+            baseUv = (baseUv - 0.5f) / (1.0f + 0.18f * amp) + 0.5f;
+            mixAmount = saturate(amp);
+        } else if (mode == 2) {
+            float2 grid = min(baseUv * 3.0f, 2.99999f);
+            float cell = dot(floor(grid), float2(1.0f, 3.0f));
+            bool active = abs(cell - fmod(beat, 9.0f)) < 0.5f;
+            gain = active ? 1.0f + 0.32f * amp : 0.48f;
+            baseUv = (frac(grid) - 0.5f) / (active ? 1.0f + 0.22f * amp : 1.0f) + 0.5f;
+            mixAmount = saturate(amp);
+        } else if (mode == 3) {
+            float phase = direction * amp * 3.14159265f;
+            baseUv = fold_bm(baseUv + float2(sin(baseUv.y * 18.849556f + phase),
+                0.25f * cos(baseUv.x * 12.566371f - phase)) * (0.085f * amp * direction));
+        } else if (mode == 4) {
+            float row = floor(baseUv.y * 24.0f);
+            float hash = frac((row + noiseSeed) * 0.1031f);
+            hash = frac(hash * (hash + 33.33f) * (hash + hash));
+            baseUv.x = frac(baseUv.x + (hash - 0.5f) * 0.45f * amp);
+        } else if (mode == 5) {
+            // Fold into a 45-degree wedge; use pixel space to keep sectors round.
+            float2 d = (baseUv - 0.5f) * sz;
+            float sn, cs;
+            sincos(0.65f * direction * amp, sn, cs);
+            d = abs(float2(d.x * cs - d.y * sn, d.x * sn + d.y * cs));
+            baseUv = fold_bm(0.5f + float2(max(d.x,d.y), min(d.x,d.y)) * invSz);
+            mixAmount = saturate(amp);
+        } else if (mode == 6) {
+            float block = 1.0f + floor(amp * min(sz.x,sz.y) * 0.05f);
+            baseUv = min((floor(baseUv * sz / block) + 0.5f) * block, sz - 0.5f) * invSz;
+        } else if (mode == 8) {
+            float spread = abs(baseUv.x - 0.5f) * 2.0f;
+            baseUv.x = fold_bm(float2(spread + amp * 0.28f, 0.0f)).x;
+            if (direction < 0.0f) baseUv.x = 1.0f - baseUv.x;
+            mixAmount = saturate(amp);
+        }
+    }
+    float4 col = sample_bm_edge(baseUv);
+
+    // 12-tap IGN-jittered radial zoom blur
+    float bAmt = san_bm(blurAmt, 0.0f, 0.45f);
+    if (bAmt > 0.0005f) {
+        float ign = frac(52.9829189f * frac(dot(pos.xy, float2(0.06711056f, 0.00583715f))));
+        float2 toCtr = 0.5f - baseUv;
+        float4 acc = float4(0.0f, 0.0f, 0.0f, 0.0f);
+        float wSum = 0.0f;
+        [unroll]
+        for (int i = 0; i < 12; ++i) {
+            float fi = ((float)i + ign) * (1.0f / 12.0f);
+            float w = 1.0f - fi * 0.45f;
+            float2 tuv = baseUv + toCtr * (fi * bAmt);
+            acc += sample_bm_edge(tuv) * w;
+            wSum += w;
+        }
+        col = acc / max(wSum, 1e-5f);
+    }
+
+    // Crisp radial/horizontal RGB chromatic split
+    float rPx = san_bm(rgbPx, 0.0f, 120.0f);
+    if (rPx > 0.05f) {
+        float2 fromC = baseUv - 0.5f;
+        float2 rDir = float2(0.65f, 0.0f) + fromC * 1.4f;
+        float2 dUv = rDir * (rPx * invSz);
+        float4 red = sample_bm_edge(baseUv + dUv);
+        float4 blue = sample_bm_edge(baseUv - dUv);
+        float rgbMix = (bAmt > 0.0005f) ? 0.78f : 1.0f;
+        col.r = lerp(col.r, red.r, rgbMix);
+        col.b = lerp(col.b, blue.b, rgbMix);
+        col.a = saturate(max(col.a, max(red.a, blue.a) * rgbMix));
+    }
+    col.rgb *= gain;
+    if (mixAmount < 1.0f) col = lerp(sample_bm_edge(originalUv), col, mixAmount);
+    if (mode == 7 && amp > 0.0f) {
+        float2 stepUv = float2(direction * 0.085f, -0.025f) * amp;
+        float4 echoes = sample_bm_edge(baseUv + stepUv) * 0.62f
+                      + sample_bm_edge(baseUv + 2.0f * stepUv) * 0.38f;
+        col = lerp(col, echoes, saturate(amp) * 0.52f);
+    }
+
+    float a = saturate(col.a);
+    float3 rgb = (a > 1e-5f) ? (col.rgb / a) : float3(0.0f, 0.0f, 0.0f);
+
+    // Exact Rodrigues hue rotation around (1,1,1)/sqrt(3)
+    float cH = san_bm(hueCos, -1.0f, 1.0f);
+    float sH = san_bm(hueSin, -1.0f, 1.0f);
+    if (abs(sH) > 1e-4f || cH < 0.9999f) {
+        const float3 kAxis = float3(0.57735027f, 0.57735027f, 0.57735027f);
+        float3 rotRgb = rgb * cH + cross(kAxis, rgb) * sH + kAxis * (dot(kAxis, rgb) * (1.0f - cH));
+        rgb = max(rotRgb, 0.0f);
+    }
+
+    // Beat color inversion (straight RGB, premultiplied-alpha safe)
+    if (san_bm(invertOn, 0.0f, 1.0f) > 0.5f) {
+        rgb = max(1.0f - rgb, 0.0f);
+    }
+
+    // Beat exposure flash / dark dip in linear light
+    float fAmt = san_bm(flashAmt, -1.0f, 4.0f);
+    if (abs(fAmt) > 0.001f) {
+        float3 lin = pow(max(rgb, 0.0f), 2.2f);
+        if (fAmt > 0.0f) {
+            lin = lin * (1.0f + fAmt * 2.2f) + float3(1.0f, 1.0f, 1.0f) * (fAmt * 0.22f);
+        } else {
+            float atten = max(0.0f, 1.0f + fAmt);
+            lin = lin * (atten * atten);
+        }
+        rgb = pow(max(lin, 0.0f), 1.0f / 2.2f);
+    }
+
+    float3 outRgb = float3(
+        san_bm(rgb.r * a, 0.0f, 65000.0f),
+        san_bm(rgb.g * a, 0.0f, 65000.0f),
+        san_bm(rgb.b * a, 0.0f, 65000.0f)
+    );
+    return float4(outRgb, a);
+}
+]]
+
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old .. ";" .. old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+        local dir = obj and type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""
+        if dir ~= "" then paths = paths .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod) == "table" and mod or nil
+end
+
+local math_abs, math_cos, math_exp, math_floor, math_max, math_min, math_pi, math_sin, math_sqrt =
+    math.abs, math.cos, math.exp, math.floor, math.max, math.min, math.pi, math.sin, math.sqrt
+local DEG2RAD = math_pi / 180.0
+
+local function finite_num(x, def)
+    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def end
+    return x
+end
+
+local function safe_clamp(x, lo, hi, def)
+    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+
+local function det_hash4(idx, sd)
+    local a = ((math_floor(idx) % 65536) * 1103515245 + (math_floor(sd) % 10000) * 12345 + 67891) % 2147483647
+    local b = ((a % 65536) * 48271 + math_floor(a / 65536) * 16807) % 2147483647
+    return math_floor(b / 1024) % 4
+end
+
+-- Read all visible controls cleanly
+local preset_id    = math_floor(safe_clamp(bm_preset, 0, 19, 1) + 0.5)
+local preset_scale = (preset_id ~= 0) and (safe_clamp(bm_pstr, 0.0, 200.0, 100.0) * 0.01) or 0.0
+local src_mode     = math_floor(safe_clamp(bm_src, 0, 4, 0) + 0.5)
+local div_idx      = (src_mode ~= 2) and math_floor(safe_clamp(bm_div, 0, 5, 2) + 0.5) or 2
+local manual_bpm   = (src_mode == 1) and safe_clamp(bm_bpm, 30.0, 300.0, 128.0) or 128.0
+local off_sec      = (src_mode ~= 2) and (safe_clamp(bm_off_ms, -1000.0, 1000.0, 0.0) * 0.001) or 0.0
+local curve_id     = math_floor(safe_clamp(bm_curve, 0, 4, 0) + 0.5)
+local decay_val    = (curve_id ~= 3) and safe_clamp(bm_decay, 0.5, 12.0, 4.2) or 4.2
+
+local flip_user    = math_floor(safe_clamp(bm_flip, 0, 5, 0) + 0.5)
+local zoom_user    = safe_clamp(bm_zoom, -100.0, 200.0, 0.0)
+local squash_user  = safe_clamp(bm_squash, -100.0, 100.0, 0.0)
+local sq_alt_user  = bm_sq_alt == 1 or bm_sq_alt == true
+local mx_user      = safe_clamp(bm_mx, -500.0, 500.0, 0.0)
+local my_user      = safe_clamp(bm_my, -500.0, 500.0, 0.0)
+local rot_user     = safe_clamp(bm_rot, -180.0, 180.0, 0.0)
+local alt_dir_user = (bm_alt_dir ~= 0 and bm_alt_dir ~= false)
+
+local flash_user   = safe_clamp(bm_flash, -100.0, 200.0, 0.0)
+local rgb_user     = safe_clamp(bm_rgb, 0.0, 60.0, 0.0)
+local hue_user     = safe_clamp(bm_hue, -180.0, 180.0, 0.0)
+local inv_user     = bm_invert == 1 or bm_invert == true
+local blur_user    = safe_clamp(bm_blur, 0.0, 100.0, 0.0)
+local seed_val     = math_floor(safe_clamp(bm_seed, 1, 9999, 101) + 0.5)
+
+local fps = math_max(1.0, safe_clamp(obj.framerate, 1.0, 1000.0, 60.0))
+local dt = 1.0 / fps
+local frame = math_floor(safe_clamp(obj.frame, 0.0, 1e8, 0.0))
+local cur_time = safe_clamp(obj.time, -1e6, 1e6, frame * dt)
+local fs_val = finite_num(obj.frame_s, nil)
+if fs_val == nil and type(obj.getpoint) == "function" then
+    local ok_fs, gfs = pcall(obj.getpoint, "frame_s")
+    if ok_fs and type(gfs) == "number" and gfs == gfs then fs_val = gfs end
+end
+local scene_t = (fs_val ~= nil) and ((fs_val + frame) * dt) or cur_time
+local filter_flag = type(obj.getinfo) == "function" and obj.getinfo("filter")
+local is_filter = filter_flag == true or filter_flag == 1
+
+local DIV_MUL = { 0.25, 0.5, 1.0, 2.0, 4.0, 3.0 }
+local div_mul = DIV_MUL[div_idx + 1] or 1.0
+
+local function read_unclipped_flux_energy()
+    if type(obj.getaudio) ~= "function" then return 0.0 end
+    local sources = { "audiobuffer" }
+    if type(obj.getvalue) == "function" then
+        local ok_vf, vf = pcall(obj.getvalue, "動画ファイル", "ファイル")
+        if ok_vf and type(vf) == "string" and vf ~= "" then sources[#sources + 1] = vf end
+        local ok_af, af = pcall(obj.getvalue, "音声ファイル", "ファイル")
+        if ok_af and type(af) == "string" and af ~= "" and af ~= vf then sources[#sources + 1] = af end
+    end
+    local function fetch_buf(src_a, kind, sz)
+        local ok_1, n1, _, b1 = pcall(obj.getaudio, nil, src_a, kind, sz)
+        if ok_1 and type(n1) == "number" and n1 >= 1 and type(b1) == "table" and #b1 >= 1 then
+            return math_min(sz, math_floor(n1), #b1), b1
+        end
+        local tbuf = {}
+        local ok_2, n2 = pcall(obj.getaudio, tbuf, src_a, kind, sz)
+        if ok_2 and type(n2) == "number" and n2 >= 1 and #tbuf >= 1 then
+            return math_min(sz, math_floor(n2), #tbuf), tbuf
+        end
+        return 0, nil
+    end
+    for si = 1, #sources do
+        local src_a = sources[si]
+        local lo_e, pcm_e = 0.0, 0.0
+        local n_s, sbuf = fetch_buf(src_a, "spectrum", 32)
+        if n_s >= 1 and sbuf then
+            local n_lo = math_min(6, n_s)
+            local sum_lo = 0.0
+            for bi = 1, n_lo do
+                sum_lo = sum_lo + math_abs(tonumber(sbuf[bi]) or 0.0)
+            end
+            lo_e = (sum_lo / n_lo) * 0.0025
+        end
+        local n_p, pbuf = fetch_buf(src_a, "pcm", 1024)
+        if n_p >= 1 and pbuf then
+            local acc2 = 0.0
+            for pi = 1, n_p do
+                local pv = tonumber(pbuf[pi]) or 0.0
+                if math_abs(pv) > 1.5 then pv = pv * (1.0 / 32768.0) end
+                acc2 = acc2 + pv * pv
+            end
+            pcm_e = math_sqrt(acc2 / n_p)
+        end
+        local live_e = (lo_e > 1e-5) and (lo_e * 0.72 + pcm_e * 0.28) or pcm_e
+        if live_e > 1e-5 then return live_e end
+    end
+    return 0.0
+end
+
+local beat_idx, frac = 0, 0.0
+local flux_strength = 1.0
+
+if src_mode == 2 then
+    -- Unclipped linear energy-flux transient detector (works cleanly even on -6 LUFS loud pop/EDM)
+    local ref = type(obj.getinfo) == "function" and obj.getinfo("reference_frame")
+    local is_ref = ref == true or ref == 1
+    local inst_key = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)
+    local ma = B and type(B.media_audio) == "function" and B.media_audio(obj, 0)
+    local kick = ma and finite_num(ma.kick, 0.0) or 0.0
+    local onset = ma and finite_num(ma.onset, 0.0) or 0.0
+    local live_e = read_unclipped_flux_energy()
+
+    local fcache = _G._AUL2_BM_FLUX
+    if type(fcache) ~= "table" then fcache = {}; _G._AUL2_BM_FLUX = fcache end
+    _G._AUL2_BM_FLUX_SEQ = (_G._AUL2_BM_FLUX_SEQ or 0) + 1
+    local st = fcache[inst_key]
+    if type(st) ~= "table" then
+        local n_live, oldest_k, oldest_seq = 0, nil, math.huge
+        for k, v in pairs(fcache) do
+            n_live = n_live + 1
+            local s = (type(v) == "table" and v.seq) or 0
+            if s < oldest_seq then oldest_seq = s; oldest_k = k end
+        end
+        if n_live >= 64 and oldest_k then fcache[oldest_k] = nil end
+        st = {
+            last_frame = -1, first = nil, duration = nil,
+            ema = live_e, prev_e = live_e, prev_trig = 0.0,
+            beat_idx = 0, last_hit_t = -1e9, est_period = 0.5,
+            hit_strength = 1.0, seq = _G._AUL2_BM_FLUX_SEQ,
+        }
+        fcache[inst_key] = st
+    else
+        st.seq = _G._AUL2_BM_FLUX_SEQ
+    end
+
+    local first_f, dur_f = obj.frame_s or 0, obj.totalframe or 0
+    local new_range = (first_f ~= st.first) or (dur_f ~= st.duration)
+    local is_seek = (not is_ref) and (new_range or frame == 0 or frame < st.last_frame or frame > st.last_frame + 2)
+    local frame_adv = (not is_ref) and (is_seek or frame ~= st.last_frame)
+
+    if frame_adv then
+        st.first, st.duration = first_f, dur_f
+        st.last_frame = frame
+        if is_seek then
+            st.ema = live_e
+            st.prev_e = live_e
+            st.prev_trig = 0.0
+            st.beat_idx = 0
+            st.last_hit_t = -1e9
+            st.est_period = 0.5
+            st.hit_strength = 1.0
+        end
+
+        local rel_ema = (live_e - st.ema * 1.12) / math_max(st.ema * 0.28, 0.015)
+        local rel_diff = (live_e - st.prev_e) / math_max(st.ema * 0.35, 0.015)
+        local flux_val = safe_clamp(math_max(rel_ema, rel_diff * 0.85), 0.0, 2.0, 0.0)
+        local ak_trig = math_max(kick, onset * 0.92)
+        local trig_sig = math_max(ak_trig, flux_val)
+
+        local since_hit = cur_time - st.last_hit_t
+        local armed = (st.prev_trig < 0.22) or (trig_sig > st.prev_trig + 0.18)
+        if trig_sig >= 0.32 and armed and since_hit >= 0.12 then
+            if st.last_hit_t > -1e5 and since_hit >= 0.15 and since_hit <= 1.5 then
+                st.est_period = st.est_period * 0.72 + since_hit * 0.28
+            end
+            st.beat_idx = st.beat_idx + 1
+            st.last_hit_t = cur_time
+            st.hit_strength = safe_clamp(0.55 + 0.45 * math_min(1.0, trig_sig), 0.55, 1.0, 1.0)
+        end
+
+        local alpha_ema = (live_e > st.ema) and 0.14 or 0.10
+        st.ema = st.ema + (live_e - st.ema) * alpha_ema
+        st.prev_e = live_e
+        st.prev_trig = trig_sig
+    end
+
+    if st.last_hit_t < -1e5 or cur_time < st.last_hit_t then return end
+    beat_idx = st.beat_idx
+    frac = safe_clamp((cur_time - st.last_hit_t) / math_max(0.15, st.est_period), 0.0, 0.9999, 0.0)
+    flux_strength = st.hit_strength
+else
+    -- Query at the requested scene time. AudioKit already accounts for speed,
+    -- reversal, frozen clips and loops. Repeated phases are not stalled clocks.
+    local t = scene_t - off_sec
+    local beats
+    if src_mode == 1 then
+        beats = t * manual_bpm / 60.0
+    elseif src_mode ~= 3 and B and type(B.media_tempo) == "function" then
+        local layer = src_mode == 4 and math_floor(safe_clamp(bm_layer, 1, 10000, 1)) or nil
+        local ok, phase = pcall(B.media_tempo, obj, layer and 2 or 0, layer, t)
+        if ok then beats = finite_num(phase, nil) end
+    end
+
+    if beats == nil and type(obj.getinfo) == "function" then
+        local ok, list = pcall(obj.getinfo, "bpm_list")
+        if ok and type(list) == "table" then
+            -- Integrate only valid, ordered markers. Preserve negative lead-in.
+            local start, rate, accumulated = nil, nil, 0
+            for i = 1, #list do
+                local seg = list[i]
+                local bpm = type(seg) == "table" and finite_num(seg.tempo, 0) or 0
+                if bpm >= 1 and bpm <= 1000 then
+                    local at = finite_num(seg.start, 0) + finite_num(seg.offset, 0)
+                    if start and t < at then break end
+                    if not start or at >= start then
+                        if start then accumulated = accumulated + (at - start) * rate end
+                        start, rate = at, bpm / 60.0
+                    end
+                end
+            end
+            if start then beats = accumulated + (t - start) * rate end
+        end
+        if beats == nil then
+            local valid, bpm, _, offset = pcall(obj.getinfo, "bpm")
+            if valid and finite_num(bpm, 0) >= 1 and bpm <= 1000 then
+                beats = (t - finite_num(offset, 0)) * bpm / 60.0
+            end
+        end
+    end
+    local pos = (beats or t * 128.0 / 60.0) * div_mul
+    -- Fractional rates and offsets can place exact hits one ULP before a beat.
+    beat_idx = math_floor(pos + 1e-9)
+    frac = math_max(0.0, pos - beat_idx)
+end
+
+-- Effective curve (Preset 3 gives spring overshoot feel when curve is default 0)
+local eff_curve = (preset_id == 3 and preset_scale > 0.0 and curve_id == 0) and 1 or curve_id
+local env
+if eff_curve == 0 then
+    env = math_exp(-frac * decay_val)
+elseif eff_curve == 1 then
+    env = math_exp(-frac * decay_val * 0.75) * math_cos(frac * math_pi * 2.5)
+elseif eff_curve == 2 then
+    env = 0.5 + 0.5 * math_cos(frac * math_pi * 2.0)
+elseif eff_curve == 3 then
+    env = ((beat_idx % 2) == 0) and 1.0 or 0.0
+else
+    env = 1.0 - frac
+end
+env = env * flux_strength
+local env_pos = math_max(0.0, env)
+local alt_sgn = ((beat_idx % 2) == 0) and 1.0 or -1.0
+
+-- Compose OtoMAD / YTPMV preset baselines (scaled by bm_pstr) + user additive/override controls
+local p_flip, p_zoom, p_squash, p_sq_alt = 0, 0.0, 0.0, false
+local p_mx, p_swing_hop, p_rot = 0.0, 0.0, 0.0
+local p_flash, p_rgb, p_hue, p_invert, p_blur = 0.0, 0.0, 0.0, false, 0.0
+local step_x, step_y = 0.0, 0.0
+local hop_y, sq_hop_norm = 0.0, 0.0
+
+if preset_id ~= 0 and preset_scale > 0.0 then
+    local ps = preset_scale
+    if preset_id == 1 then
+        p_flip = 1
+        p_zoom = 14.0 * ps
+    elseif preset_id == 2 then
+        p_flip = 3
+        p_zoom = 12.0 * ps
+    elseif preset_id == 3 then
+        p_squash = 32.0 * ps
+        p_sq_alt = true
+    elseif preset_id == 4 then
+        p_rot = 14.0 * ps
+        p_mx = 28.0 * ps
+        p_swing_hop = -14.0 * ps
+    elseif preset_id == 5 then
+        p_zoom = 34.0 * ps
+        p_blur = 28.0 * ps
+        p_flash = 38.0 * ps
+    elseif preset_id == 6 then
+        local m4 = beat_idx % 4
+        if m4 == 0 then step_x = -48.0 * ps
+        elseif m4 == 1 then step_y = -48.0 * ps
+        elseif m4 == 2 then step_x = 48.0 * ps
+        else step_y = 48.0 * ps end
+        p_flip = 1
+    elseif preset_id == 7 then
+        p_invert = true
+        p_rgb = 14.0 * ps
+        p_zoom = 16.0 * ps
+    elseif preset_id == 8 then
+        p_hue = 60.0 * ps
+        p_zoom = 16.0 * ps
+        p_rgb = 8.0 * ps
+    elseif preset_id == 9 then
+        local hop_u = math_min(1.0, frac * 1.15)
+        local hop_arc = 4.0 * hop_u * (1.0 - hop_u)
+        hop_y = -55.0 * ps * hop_arc * flux_strength
+        if frac < 0.40 then
+            sq_hop_norm = -0.24 * ps * math_exp(-frac * 6.0) * flux_strength
+        elseif frac >= 0.72 then
+            local lt = (frac - 0.72) / 0.28
+            sq_hop_norm = 0.24 * ps * math_sin(lt * math_pi) * flux_strength
+        end
+    elseif preset_id == 10 then
+        p_flip = 4
+        p_zoom = 18.0 * ps
+    elseif preset_id == 11 then
+        p_flip = 5
+        p_rgb = 22.0 * ps
+        p_flash = (((beat_idx % 2) == 0) and 45.0 or -35.0) * ps
+        p_blur = 24.0 * ps
+    elseif preset_id == 15 then
+        p_rgb = 10.0 * ps
+    elseif preset_id == 17 then
+        p_flash = 16.0 * ps
+    end
+end
+
+local eff_flip   = (flip_user ~= 0) and flip_user or p_flip
+local eff_zoom   = p_zoom + zoom_user
+local eff_squash = p_squash + squash_user
+local eff_sq_alt = sq_alt_user or p_sq_alt
+local eff_flash  = p_flash + flash_user
+local eff_rgb    = math_max(0.0, p_rgb + rgb_user)
+local eff_hue    = p_hue + hue_user
+local eff_invert = inv_user or p_invert
+local eff_blur   = math_max(0.0, p_blur + blur_user)
+
+-- Volume-preserving Squash & Stretch (sx_mul * sy_mul == 1)
+local sq_norm = (eff_squash * 0.01) * env * (eff_sq_alt and alt_sgn or 1.0) + sq_hop_norm
+local sx_mul = math_max(0.15, math_min(6.0, 1.0 + sq_norm))
+local sy_mul = math_max(0.15, math_min(6.0, 1.0 / sx_mul))
+local zm_mul = math_max(0.05, math_min(8.0, 1.0 + (eff_zoom * 0.01) * env))
+
+local dir_sgn = alt_dir_user and alt_sgn or 1.0
+local off_x = (p_mx + mx_user) * dir_sgn * env + step_x * env
+local off_y = (my_user * dir_sgn + p_swing_hop) * env + step_y * env + hop_y
+local rot_z = (p_rot + rot_user) * dir_sgn * env
+
+-- Flip state computation
+local odd_beat = ((beat_idx % 2) ~= 0)
+local sh_flip_x, sh_flip_y = 0.0, 0.0
+local rot_flip_180 = 0.0
+if eff_flip == 1 then
+    if odd_beat then sh_flip_x = 1.0 end
+elseif eff_flip == 2 then
+    if odd_beat then sh_flip_y = 1.0 end
+elseif eff_flip == 3 then
+    local m4 = beat_idx % 4
+    if m4 == 1 then sh_flip_x = 1.0
+    elseif m4 == 2 then sh_flip_x = 1.0; sh_flip_y = 1.0
+    elseif m4 == 3 then sh_flip_y = 1.0 end
+elseif eff_flip == 4 then
+    if odd_beat then
+        if is_filter then
+            sh_flip_x = 1.0; sh_flip_y = 1.0
+        else
+            rot_flip_180 = 180.0
+        end
+    end
+elseif eff_flip == 5 then
+    local h4 = det_hash4(beat_idx, seed_val)
+    if (h4 % 2) == 1 then sh_flip_x = 1.0 end
+    if math_floor(h4 / 2) == 1 then sh_flip_y = 1.0 end
+end
+
+-- Apply object transforms on non-filter objects; pass into shader on Filter Objects
+local sh_sx, sh_sy, sh_ox, sh_oy, sh_rot = 1.0, 1.0, 0.0, 0.0, 0.0
+if not is_filter then
+    if type(obj.sx) == "number" and type(obj.sy) == "number" then
+        obj.sx = safe_clamp(obj.sx, -100.0, 100.0, 1.0) * sx_mul
+        obj.sy = safe_clamp(obj.sy, -100.0, 100.0, 1.0) * sy_mul
+    elseif type(obj.aspect) == "number" then
+        local asp_d = (sx_mul < sy_mul) and (1.0 - sx_mul / sy_mul) or -(1.0 - sy_mul / sx_mul)
+        obj.aspect = safe_clamp(obj.aspect + asp_d, -0.95, 0.95, 0.0)
+    end
+    obj.zoom = safe_clamp(obj.zoom, 0.0, 100.0, 1.0) * zm_mul
+    obj.ox = safe_clamp(obj.ox, -1e6, 1e6, 0.0) + off_x
+    obj.oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0) + off_y
+    obj.rz = safe_clamp(obj.rz, -1e6, 1e6, 0.0) + rot_z + rot_flip_180
+else
+    sh_sx = zm_mul * sx_mul
+    sh_sy = zm_mul * sy_mul
+    sh_ox = off_x
+    sh_oy = off_y
+    sh_rot = rot_z * DEG2RAD
+end
+
+-- Shader FX parameters
+local blur_amt = eff_blur * 0.0022 * env_pos
+local rgb_px = eff_rgb * env_pos
+local hue_deg = (beat_idx * eff_hue) % 360.0
+if hue_deg > 180.0 then hue_deg = hue_deg - 360.0 end
+local hue_rad = hue_deg * DEG2RAD
+local invert_on = (eff_invert and odd_beat) and 1.0 or 0.0
+local flash_amt = (eff_flash * 0.01) * env_pos
+
+-- A manual pattern can also be layered over any of the motion presets.
+local override = math_floor(safe_clamp(bm_pattern, 0, 9, 0) + 0.5)
+local pattern = override == 0 and math_max(0, preset_id - 11) or override - 1
+local strength = 0
+if pattern > 0 then
+    local pulse = math_abs(env)
+    -- Hold split layouts so the subject stays visible between kicks.
+    if pattern <= 2 then pulse = 0.82 * flux_strength + 0.18 * pulse end
+    strength = pulse * safe_clamp(bm_mix, 0, 200, 100) * 0.01 * (override == 0 and preset_scale or 1)
+end
+
+local need_shader = (strength > 1e-4) or (sh_flip_x > 0.5) or (sh_flip_y > 0.5)
+    or (blur_amt > 0.0005) or (rgb_px > 0.05)
+    or (math_abs(hue_deg) > 0.05) or (invert_on > 0.5)
+    or (math_abs(flash_amt) > 0.001)
+    or (is_filter and (math_abs(sh_sx - 1.0) > 1e-4 or math_abs(sh_sy - 1.0) > 1e-4
+        or math_abs(sh_ox) > 0.05 or math_abs(sh_oy) > 0.05 or math_abs(sh_rot) > 1e-4))
+
+local w, h = safe_clamp(obj.w, 0, 16384, 0), safe_clamp(obj.h, 0, 16384, 0)
+if need_shader and w > 0 and h > 0 and type(obj.pixelshader) == "function" then
+    local draw = B and B.render and (B.render.final_pixel or B.render.pixel)
+    local constants = {
+        w, h,
+        sh_flip_x, sh_flip_y,
+        sh_sx, sh_sy,
+        sh_ox, sh_oy,
+        math_cos(sh_rot), math_sin(sh_rot),
+        blur_amt, rgb_px,
+        math_cos(hue_rad), math_sin(hue_rad),
+        invert_on, flash_amt,
+        pattern, strength, beat_idx % 18, (beat_idx * 37 + seed_val) % 4096
+    }
+    if draw then draw(obj, "ps_bpm_sync", "object", "object", constants, "copy", "clamp")
+    else obj.pixelshader("ps_bpm_sync", "object", "object", constants, "copy", "clamp") end
+end
+
 @音リアクト
 --hidemenu
 --information:Aul2Box 音リアクト (84帯域CQT/12音高/ビート/3帯域＋二階バネ＋XY伸縮＋方向ブラー・HDR発光・色収差)
@@ -1028,7 +1719,7 @@ published.published_frame = type(obj.frame_s) == "number" and (obj.frame_s + fra
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
 --hide@ease_pick:iw_mode==0
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:iw_mode==0
 --hide@ease_id:ease_mode~=1
 --track@ease_slot:緩急スロット,1,16,1,1
@@ -1596,7 +2287,7 @@ obj.setoption("drawtarget", "framebuffer")
 --hide@ease_pick:filter==1
 --hide@ease_pick:iw_mode==0
 --hide@ease_pick:ease_mode~=4
---track@ease_id:緩急番号,0,50,12,1
+--select@ease_id:緩急番号=12,等速=1,両端遅・強=12,滑らかな始動と停止=42,さらに滑らか=43,ゆっくり始動=49,ゆっくり停止=50,行き過ぎて戻る=35,着地でバウンド=39,終わりに弾性=31,終わりにばね=45,弾まずに収束=48,最後に切替=0,加速・弱=2,減速・弱=3,両端遅・弱=4,中央遅・弱=5,加速・中=6,減速・中=7,両端遅・中=8,中央遅・中=9,加速・強=10,減速・強=11,中央遅・強=13,加速・最強=14,減速・最強=15,両端遅・最強=16,中央遅・最強=17,加速・正弦=18,減速・正弦=19,両端遅・正弦=20,中央遅・正弦=21,加速・指数=22,減速・指数=23,両端遅・指数=24,中央遅・指数=25,加速・円弧=26,減速・円弧=27,両端遅・円弧=28,中央遅・円弧=29,始めに弾性=30,両端弾性=32,中央弾性=33,始めに反動=34,両端反動=36,中央反動=37,始めにバウンド=38,両端バウンド=40,中央バウンド=41,始めにばね=44,両端ばね=46,中央ばね=47
 --hide@ease_id:family_mode~=1
 --hide@ease_id:filter==1
 --hide@ease_id:iw_mode==0

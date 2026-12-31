@@ -51,6 +51,9 @@ public:
     // PerfOpt v2 cooperative memory-pressure eviction callback
     uint64_t evict_for_pressure(int pressure_level);
 
+    // Enforce live Control Center flow_cache_mb budget immediately
+    void trim_to_budget();
+
     void shutdown();
 
     ID3D11ShaderResourceView* get_last_flow_srv() const noexcept;
@@ -159,6 +162,7 @@ private:
         Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> uav;
         Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv;
+        DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
         uint64_t bytes = 0;
         uint32_t width = 0, height = 0, capacity = 0, count = 0;
         int last_frame = -1;
@@ -270,6 +274,9 @@ private:
             width = height = 0;
         }
     };
+
+    uint64_t flow_cache_budget_bytes() const noexcept;
+    DXGI_FORMAT flow_texture_format() const noexcept;
 
     bool ensure_device_locked(ID3D11Device* dev);
     void release_device_resources_locked();

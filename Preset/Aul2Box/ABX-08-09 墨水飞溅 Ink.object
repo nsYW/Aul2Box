@@ -1,0 +1,14 @@
+[Object]
+frame=0,89
+[Object.0]
+effect.name=インク飛沫@Aul2Box_GFX
+広がり=0,98,直線移動,0
+飛沫数=32
+[Object.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0

@@ -31,6 +31,8 @@
 #include "filter2.h"
 #include "plugin2.h"
 #include "../../PublicSDK/aul2box_bus.hpp"
+#include "../../PublicSDK/aul2box_control.hpp"
+#include "../../PublicSDK/aul2_dispatch.hpp"
 #include "../../PublicSDK/tests/d3d11_test_device.hpp"
 
 using Microsoft::WRL::ComPtr;
@@ -1834,6 +1836,141 @@ int wmain(int argc, wchar_t** argv) {
             bool rs_ok = (rs_after.Get() == sentinel_rs.Get());
             CHECK(vp_ok && bs_ok && rs_ok,
                   "D3D11StateGuard restored sentinel Viewport, BlendState, and RasterizerState even across ClearState()+Flush()");
+
+            // Cache eviction can run after prepare and before the host's Dispatch callback.
+            // The filter returns true even on a token miss, so assert the actual receipt.
+            auto ctrl = reinterpret_cast<aul2box_ctrl::PluginControlFn>(GetProcAddress(hmod, "Aul2Box_PluginControl"));
+            auto status = find_mod_fn(L"dispatch_status");
+            CHECK(ctrl && status, "CompKit exposes control and dispatch receipt APIs");
+            if (ctrl && status) {
+                g_call = MockModCall{};
+                fn_prep_zdef(&mp);
+                const int pending_token = g_call.res_int;
+                g_call = MockModCall{};
+                fn_clear_mod(&mp);
+                g_host.clear_cache_fn(nullptr);
+                CHECK(ctrl(aul2box_ctrl::kCtrlEvictCache, 0, nullptr, 0), "CompKit control cache eviction succeeded");
+                CHECK(pending_token > 0 && dispatch_tok(pending_token, 0), "CompKit dispatch after three cache clears");
+                g_call = MockModCall{};
+                g_call.num_args = {static_cast<double>(pending_token)};
+                status(&mp);
+                CHECK(g_call.res_int == aul2_dispatch::submitted, "CompKit preserved a pending command across cache clears");
+                dispatch_tok(pending_token, 0);
+                status(&mp);
+                CHECK(g_call.res_int == aul2_dispatch::unavailable, "CompKit command still consumes exactly once");
+
+                // P0 Full-Queue Overflow Expired Token Receipt Hardening:
+                // Enqueue tok_old, then enqueue 512 more commands to wrap & overwrite slot (tok_old % 512) with tok_new.
+                // Dispatching tok_old MUST mark receipt unavailable and MUST NOT consume tok_new!
+                g_call = MockModCall{};
+                fn_prep_zdef(&mp);
+                const int tok_old = g_call.res_int;
+                int tok_new = 0;
+                for (int q = 0; q < 512; ++q) {
+                    g_call = MockModCall{};
+                    fn_prep_zdef(&mp);
+                    if ((g_call.res_int & 511) == (tok_old & 511)) {
+                        tok_new = g_call.res_int;
+                    }
+                }
+                CHECK(tok_old > 0 && tok_new > 0 && tok_new != tok_old, "Wrapped CompKit 512-slot command queue");
+                CHECK(dispatch_tok(tok_old, 0), "Dispatch with expired overflowed token returned cleanly");
+                g_call = MockModCall{};
+                g_call.num_args = { static_cast<double>(tok_old) };
+                status(&mp);
+                CHECK(g_call.res_int == aul2_dispatch::unavailable,
+                      "P0: Expired overflowed token explicitly marked receipt unavailable (no fake ok)");
+                CHECK(dispatch_tok(tok_new, 0), "Dispatch with newer slot occupant succeeded");
+                g_call = MockModCall{};
+                g_call.num_args = { static_cast<double>(tok_new) };
+                status(&mp);
+                CHECK(g_call.res_int == aul2_dispatch::submitted,
+                      "P0: Expired token did NOT consume the newer command in the same ring slot");
+
+                // Control Center Runtime Settings Wiring (isolated temp INI):
+                auto fn_init_cfg = reinterpret_cast<void (*)(CONFIG_HANDLE*)>(GetProcAddress(hmod, "InitializeConfig"));
+                if (fn_init_cfg) {
+                    wchar_t tmp_root[MAX_PATH] = {};
+                    GetTempPathW(MAX_PATH, tmp_root);
+                    std::wstring cfg_dir = std::wstring(tmp_root) + L"CompKit_CtrlTest_" + std::to_wstring(GetCurrentProcessId());
+                    CreateDirectoryW(cfg_dir.c_str(), nullptr);
+                    CONFIG_HANDLE mock_cfg{};
+                    mock_cfg.app_data_path = cfg_dir.c_str();
+                    fn_init_cfg(&mock_cfg);
+                    aul2box_ctrl::set_app_data_path(cfg_dir.c_str());
+
+                    // 1. Toggle use_half_float=0 -> FP32 flow texture + flow_quality=0 + flow_cache_mb=32
+                    aul2box_ctrl::write_setting(aul2box_ctrl::kPluginCompKit, 1, 0);  // Fast quality
+                    aul2box_ctrl::write_setting(aul2box_ctrl::kPluginCompKit, 2, 32); // 32 MB budget
+                    aul2box_ctrl::write_setting(aul2box_ctrl::kPluginCompKit, 3, 0);  // FP32 flow
+                    CHECK(ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0), "CompKit reloaded FP32/Fast/32MB settings");
+
+                    void* ud_fp32 = f_rsmb->func_create(3001);
+                    fpv.userdata = ud_fp32;
+                    auto fs0 = make_shifted_scene(kW, kH, 0.0f, 0.0f, false);
+                    auto fs1 = make_shifted_scene(kW, kH, 3.0f, -1.0f, false);
+                    obj.frame = 0; upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, fs0);
+                    CHECK(f_rsmb->func_proc_video(&fpv), "RSMB FP32 Frame 0 executed");
+                    obj.frame = 1; upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, fs1);
+                    CHECK(f_rsmb->func_proc_video(&fpv), "RSMB FP32 Frame 1 executed");
+                    ComPtr<ID3D11ShaderResourceView> flow_fp32;
+                    flow_fp32.Attach(fn_flow());
+                    DXGI_FORMAT flow_fmt_fp32 = DXGI_FORMAT_UNKNOWN;
+                    if (flow_fp32) {
+                        ComPtr<ID3D11Resource> res;
+                        flow_fp32->GetResource(res.GetAddressOf());
+                        ComPtr<ID3D11Texture2D> t2d;
+                        if (res && SUCCEEDED(res.As(&t2d))) {
+                            D3D11_TEXTURE2D_DESC d{}; t2d->GetDesc(&d);
+                            flow_fmt_fp32 = d.Format;
+                        }
+                    }
+                    CHECK(flow_fmt_fp32 == DXGI_FORMAT_R32G32_FLOAT,
+                          "use_half_float=0 switched CompKit flow texture to DXGI_FORMAT_R32G32_FLOAT");
+                    flow_fp32.Reset();
+
+                    // Switch back to FP16 & verify clean recreation without leaks
+                    aul2box_ctrl::write_setting(aul2box_ctrl::kPluginCompKit, 3, 1);
+                    aul2box_ctrl::write_setting(aul2box_ctrl::kPluginCompKit, 1, 2); // Cinema High
+                    CHECK(ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0), "CompKit reloaded FP16/Cinema settings");
+                    obj.frame = 2; upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, fs0);
+                    CHECK(f_rsmb->func_proc_video(&fpv), "RSMB FP16 switched frame executed");
+                    ComPtr<ID3D11ShaderResourceView> flow_fp16;
+                    flow_fp16.Attach(fn_flow());
+                    DXGI_FORMAT flow_fmt_fp16 = DXGI_FORMAT_UNKNOWN;
+                    if (flow_fp16) {
+                        ComPtr<ID3D11Resource> res;
+                        flow_fp16->GetResource(res.GetAddressOf());
+                        ComPtr<ID3D11Texture2D> t2d;
+                        if (res && SUCCEEDED(res.As(&t2d))) {
+                            D3D11_TEXTURE2D_DESC d{}; t2d->GetDesc(&d);
+                            flow_fmt_fp16 = d.Format;
+                        }
+                    }
+                    CHECK(flow_fmt_fp16 == DXGI_FORMAT_R16G16_FLOAT,
+                          "use_half_float=1 switched CompKit flow texture back to DXGI_FORMAT_R16G16_FLOAT");
+                    flow_fp16.Reset();
+                    f_rsmb->func_destroy(3001, ud_fp32);
+                    fpv.userdata = nullptr;
+
+                    // 2. enabled=0 -> Dispatch marks unavailable, direct filter passthroughs cleanly
+                    CHECK(ctrl(aul2box_ctrl::kCtrlSetEnabled, 0, nullptr, 0), "CompKit disabled via Control Center");
+                    g_call = MockModCall{};
+                    fn_prep_zdef(&mp);
+                    const int dis_tok = g_call.res_int;
+                    CHECK(dis_tok > 0 && dispatch_tok(dis_tok, 0), "Disabled CompKit dispatch returned passthrough");
+                    g_call = MockModCall{};
+                    g_call.num_args = { static_cast<double>(dis_tok) };
+                    status(&mp);
+                    CHECK(g_call.res_int == aul2_dispatch::unavailable,
+                          "Disabled CompKit explicitly marked dispatch receipt unavailable");
+                    CHECK(ctrl(aul2box_ctrl::kCtrlSetEnabled, 1, nullptr, 0), "CompKit re-enabled cleanly");
+
+                    DeleteFileW((cfg_dir + L"\\Aul2Box\\settings.ini").c_str());
+                    RemoveDirectoryW((cfg_dir + L"\\Aul2Box").c_str());
+                    RemoveDirectoryW(cfg_dir.c_str());
+                }
+            }
 
             // Unbind sentinel states before teardown refcount audit
             raw_ctx->ClearState();

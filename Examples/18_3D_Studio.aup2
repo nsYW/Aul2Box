@@ -1,0 +1,629 @@
+[project]
+version=2012300
+file=
+display.scene=0
+preview.scene=0
+[scene.0]
+scene=0
+name=18_3D_Studio
+video.width=1280
+video.height=720
+video.rate=30
+video.scale=1
+audio.rate=48000
+cursor.frame=18
+cursor.layer=5
+display.zoom=10000
+display.tempo.bpm=120
+display.tempo.beat=4
+[0]
+layer=0
+frame=0,119
+[0.0]
+effect.name=図形
+図形の種類=背景
+サイズ=128
+ライン幅=4000
+色=090e1e
+[0.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[1]
+layer=0
+frame=120,239
+[1.0]
+effect.name=図形
+図形の種類=背景
+サイズ=128
+ライン幅=4000
+色=090e1e
+[1.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[2]
+layer=0
+frame=240,359
+[2.0]
+effect.name=図形
+図形の種類=背景
+サイズ=128
+ライン幅=4000
+色=090e1e
+[2.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[3]
+layer=0
+frame=360,479
+[3.0]
+effect.name=図形
+図形の種類=背景
+サイズ=128
+ライン幅=4000
+色=090e1e
+[3.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[4]
+layer=0
+frame=480,599
+[4.0]
+effect.name=図形
+図形の種類=背景
+サイズ=128
+ライン幅=4000
+色=090e1e
+[4.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[5]
+layer=0
+frame=600,719
+[5.0]
+effect.name=図形
+図形の種類=背景
+サイズ=128
+ライン幅=4000
+色=090e1e
+[5.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[6]
+layer=0
+frame=720,839
+[6.0]
+effect.name=図形
+図形の種類=背景
+サイズ=128
+ライン幅=4000
+色=090e1e
+[6.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[7]
+layer=1
+frame=600,719
+[7.0]
+effect.name=カメラ制御
+X=-610,510,直線移動,0
+Y=-140,130,直線移動,0
+Z=-1240
+目標X=0
+目標Y=0
+目標Z=0
+視野角=45
+対象レイヤー数=2
+[8]
+layer=2
+frame=0,119
+[8.0]
+effect.name=Mesh3D_HardwarePBR
+Model Source=PBR Sphere
+Sync AviUtl2 Camera=0
+Ground Mode=Off
+Auto Spin (deg/s)=24
+Base Albedo=ffbe83
+Rim Color=5bf5da
+Key Intensity=4.5
+IBL Intensity=1.15
+Metallic=0.98
+Roughness=0.82,0.055,直線移動,0
+Iridescence=0
+IBL Rotation=-150,150,直線移動,0
+Camera Dist=4.6
+[8.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[9]
+layer=2
+frame=120,239
+[9.0]
+effect.name=Mesh3D_HardwarePBR
+Model Source=Rounded Cube
+Sync AviUtl2 Camera=0
+Ground Mode=Solid PBR Floor
+Auto Spin (deg/s)=24
+Base Albedo=5586ff
+Rim Color=5bf5da
+Key Intensity=4.5
+IBL Intensity=1.15
+PCSS Soft Shadows=1
+Shadow Softness=0.006,0.046,直線移動,0
+Key Azimuth=-69,75,直線移動,0
+Key Elevation=36
+XeGTAO Strength=0.88
+Metallic=0.24
+Roughness=0.29
+Orbit Pitch=23
+Camera Dist=5.4
+[9.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[10]
+layer=2
+frame=240,359
+[10.0]
+effect.name=Mesh3D_HardwarePBR
+Model Source=PBR Torus (DQ Skinned)
+Sync AviUtl2 Camera=0
+Ground Mode=Off
+Auto Spin (deg/s)=51
+Base Albedo=fff4d5
+Rim Color=5bf5da
+Key Intensity=4.5
+IBL Intensity=1.15
+Iridescence=1
+Film Thickness (nm)=160,930,直線移動,0
+Clearcoat=0.9
+Rot X=23
+Metallic=0.72
+Roughness=0.14
+Camera Dist=5.1
+[10.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[11]
+layer=2
+frame=360,479
+[11.0]
+effect.name=立体文字@Aul2Box_Text3D
+テキスト=ALLOY
+文字寸法=171
+Y回転=-34,34,直線移動,0
+押出厚み=55
+面取幅=7
+金属度=0.89
+粗さ=0.21
+前面色=fff4d5
+側面色=5586ff
+[11.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[12]
+layer=2
+frame=480,599
+[12.0]
+effect.name=立体モデル@Aul2Box_Model3D
+効果の種類=基本3D立体
+形状種別=立方体格子
+基本3D立体・3Dカメラ直描=画像として出力
+X個数=5
+Y個数=3
+Z個数=3
+立方サイズ=0.28
+広がり間隔=0.3,0.61,直線移動,0
+基本3D立体・出力幅=1280
+基本3D立体・出力高=720
+基本3D立体・金属度=0.73
+基本3D立体・粗さ=0.19
+基本3D立体・X回転=18
+基本色=7ab6ff
+自動回転=26
+[12.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[13]
+layer=2
+frame=600,719
+[13.0]
+effect.name=Mesh3D_HardwarePBR
+Model Source=Platonic Icosahedron
+Sync AviUtl2 Camera=1
+Ground Mode=Off
+Auto Spin (deg/s)=24
+Base Albedo=5bf5da
+Rim Color=5bf5da
+Key Intensity=4.5
+IBL Intensity=1.15
+Draw Mesh in AviUtl2=1
+Camera Scale (px/u)=175
+Roughness=0.29
+Metallic=0.48
+[13.1]
+effect.name=標準描画
+X=-210
+Y=0
+Z=145
+Group=1
+拡大率=100
+Z軸回転=0
+[14]
+layer=2
+frame=720,839
+[14.0]
+effect.name=Mesh3D_HardwarePBR
+Model Source=Platonic Icosahedron
+Sync AviUtl2 Camera=0
+Ground Mode=Off
+Auto Spin (deg/s)=24
+Base Albedo=ffcb63
+Rim Color=5bf5da
+Key Intensity=4.5
+IBL Intensity=1.15
+Roughness=0.23
+Metallic=0.72
+Rot X=14
+[14.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[14.2]
+effect.name=粒子化崩解@Aul2Box_Particle
+進行度=0,95,直線移動,0
+粒子幅=6
+飛散距離=280
+[15]
+layer=3
+frame=600,719
+[15.0]
+effect.name=Mesh3D_HardwarePBR
+Model Source=Rounded Cube
+Sync AviUtl2 Camera=1
+Ground Mode=Off
+Auto Spin (deg/s)=24
+Base Albedo=ff6853
+Rim Color=5bf5da
+Key Intensity=4.5
+IBL Intensity=1.15
+Draw Mesh in AviUtl2=1
+Camera Scale (px/u)=175
+Roughness=0.29
+Metallic=0.48
+[15.1]
+effect.name=標準描画
+X=202
+Y=0
+Z=-143
+Group=1
+拡大率=100
+Z軸回転=0
+[16]
+layer=16
+frame=0,119
+[16.0]
+effect.name=テキスト
+サイズ=20
+フォント=Yu Gothic UI
+文字色=fff4d5
+文字揃え=中央揃え[中]
+B=1
+テキスト=18    /    01        MATERIAL   /   POLISH
+文字毎に個別オブジェクト=0
+オブジェクトの長さを自動調節=0
+[16.1]
+effect.name=標準描画
+X=0
+Y=306
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[17]
+layer=16
+frame=120,239
+[17.0]
+effect.name=テキスト
+サイズ=20
+フォント=Yu Gothic UI
+文字色=fff4d5
+文字揃え=中央揃え[中]
+B=1
+テキスト=18    /    02        LIGHT   /   PENUMBRA
+文字毎に個別オブジェクト=0
+オブジェクトの長さを自動調節=0
+[17.1]
+effect.name=標準描画
+X=0
+Y=306
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[18]
+layer=16
+frame=240,359
+[18.0]
+effect.name=テキスト
+サイズ=20
+フォント=Yu Gothic UI
+文字色=fff4d5
+文字揃え=中央揃え[中]
+B=1
+テキスト=18    /    03        COATING   /   THIN FILM
+文字毎に個別オブジェクト=0
+オブジェクトの長さを自動調節=0
+[18.1]
+effect.name=標準描画
+X=0
+Y=306
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[19]
+layer=16
+frame=360,479
+[19.0]
+effect.name=テキスト
+サイズ=20
+フォント=Yu Gothic UI
+文字色=fff4d5
+文字揃え=中央揃え[中]
+B=1
+テキスト=18    /    04        TYPE   /   ALLOY
+文字毎に個別オブジェクト=0
+オブジェクトの長さを自動調節=0
+[19.1]
+effect.name=標準描画
+X=0
+Y=306
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[20]
+layer=16
+frame=480,599
+[20.0]
+effect.name=テキスト
+サイズ=20
+フォント=Yu Gothic UI
+文字色=fff4d5
+文字揃え=中央揃え[中]
+B=1
+テキスト=18    /    05        ARRAY   /   5 x 3 x 3
+文字毎に個別オブジェクト=0
+オブジェクトの長さを自動調節=0
+[20.1]
+effect.name=標準描画
+X=0
+Y=306
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[21]
+layer=16
+frame=600,719
+[21.0]
+effect.name=テキスト
+サイズ=20
+フォント=Yu Gothic UI
+文字色=fff4d5
+文字揃え=中央揃え[中]
+B=1
+テキスト=18    /    06        CAMERA   /   PARALLAX
+文字毎に個別オブジェクト=0
+オブジェクトの長さを自動調節=0
+[21.1]
+effect.name=標準描画
+X=0
+Y=306
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[22]
+layer=16
+frame=720,839
+[22.0]
+effect.name=テキスト
+サイズ=20
+フォント=Yu Gothic UI
+文字色=fff4d5
+文字揃え=中央揃え[中]
+B=1
+テキスト=18    /    07        PARTICLES   /   DISPERSION
+文字毎に個別オブジェクト=0
+オブジェクトの長さを自動調節=0
+[22.1]
+effect.name=標準描画
+X=0
+Y=306
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[23]
+layer=17
+frame=0,119
+[23.0]
+effect.name=図形
+図形の種類=四角形
+サイズ=7
+ライン幅=4000
+色=5bf5da
+[23.1]
+effect.name=標準描画
+X=-306,306,直線移動,0
+Y=330
+Z=0
+Group=1
+拡大率=100
+Z軸回転=45
+[24]
+layer=17
+frame=120,239
+[24.0]
+effect.name=図形
+図形の種類=四角形
+サイズ=7
+ライン幅=4000
+色=5bf5da
+[24.1]
+effect.name=標準描画
+X=-306,306,直線移動,0
+Y=330
+Z=0
+Group=1
+拡大率=100
+Z軸回転=45
+[25]
+layer=17
+frame=240,359
+[25.0]
+effect.name=図形
+図形の種類=四角形
+サイズ=7
+ライン幅=4000
+色=5bf5da
+[25.1]
+effect.name=標準描画
+X=-306,306,直線移動,0
+Y=330
+Z=0
+Group=1
+拡大率=100
+Z軸回転=45
+[26]
+layer=17
+frame=360,479
+[26.0]
+effect.name=図形
+図形の種類=四角形
+サイズ=7
+ライン幅=4000
+色=5bf5da
+[26.1]
+effect.name=標準描画
+X=-306,306,直線移動,0
+Y=330
+Z=0
+Group=1
+拡大率=100
+Z軸回転=45
+[27]
+layer=17
+frame=480,599
+[27.0]
+effect.name=図形
+図形の種類=四角形
+サイズ=7
+ライン幅=4000
+色=5bf5da
+[27.1]
+effect.name=標準描画
+X=-306,306,直線移動,0
+Y=330
+Z=0
+Group=1
+拡大率=100
+Z軸回転=45
+[28]
+layer=17
+frame=600,719
+[28.0]
+effect.name=図形
+図形の種類=四角形
+サイズ=7
+ライン幅=4000
+色=5bf5da
+[28.1]
+effect.name=標準描画
+X=-306,306,直線移動,0
+Y=330
+Z=0
+Group=1
+拡大率=100
+Z軸回転=45
+[29]
+layer=17
+frame=720,839
+[29.0]
+effect.name=図形
+図形の種類=四角形
+サイズ=7
+ライン幅=4000
+色=5bf5da
+[29.1]
+effect.name=標準描画
+X=-306,306,直線移動,0
+Y=330
+Z=0
+Group=1
+拡大率=100
+Z軸回転=45

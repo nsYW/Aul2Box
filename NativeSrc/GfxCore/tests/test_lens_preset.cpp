@@ -7,6 +7,7 @@
 #include <fstream>
 #ifdef LENS_GPU_TEST
 #include "../src/lens_preview.hpp"
+#include "lens_stack_cinema_dxbc.hpp"
 struct BuiltinShader { const char* name; const uint32_t* code; size_t bytes; bool compute; };
 #include "script_shaders.inc"
 #endif
@@ -21,9 +22,7 @@ int wmain(int argc,wchar_t** argv) {
     int count=0,records=0,hidden=0,bad=0;
 #ifdef LENS_GPU_TEST
     Preview preview;
-    for(auto& shader:shaders)
-        if(std::string_view(shader.name)=="aul2_lens_stack" &&
-           !preview.init(bytecode_0,sizeof(bytecode_0),shader.code,shader.bytes)) return 4;
+    if(!preview.init(bytecode_0,sizeof(bytecode_0),g_lens_stack_cinema_ps_dxbc,sizeof(g_lens_stack_cinema_ps_dxbc))) return 4;
     int black=0;
     unsigned named=0,matched=0,exact=0,withGlass=0,glassMatched=0,changed=0;
     for(auto& row:example) {

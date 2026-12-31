@@ -37,6 +37,25 @@ VS Code users can add [Tools/LuaLS/aul2_sdk.meta.lua](../../Tools/LuaLS/aul2_sdk
 
 ---
 
+### Optional shared engines
+
+The six basic namespaces are supplemented by 11 lazy-loaded modules. Check the module you need. Missing companion files can leave individual entries nil even when the runtime is available.
+
+- [`aul2_path_cloner.lua`](../../Script/aul2_path_cloner.lua) · `engine.path`, `engine.field93`, `engine.cloner`
+- [`aul2_mask_vector.lua`](../../Script/aul2_mask_vector.lua) · `engine.mask`, `engine.vector`
+- [`aul2_warp_field.lua`](../../Script/aul2_warp_field.lua) · `engine.warp_core`, `engine.fluid_field`, `engine.track`
+- [`aul2_time_delay.lua`](../../Script/aul2_time_delay.lua) · `engine.time_delay`, `engine.mod`, `engine.scene3d`
+
+```lua
+local ok, sdk = pcall(require, "aul2_sdk")
+local path = ok and sdk.engine and sdk.engine.path
+if path and path.get(1) then
+    local point = path.sample(1, 0.5)
+end
+```
+
+[C++ Bus SDK](../../NativeSrc/PublicSDK/aul2box_bus.hpp) · [C++ sample](../../NativeSrc/Samples/ThirdPartyBusSample/README.md) · [LuaLS](../../Tools/LuaLS/aul2_sdk.meta.lua)
+
 ## 3. Ready-to-Use `.anm2` Sample Scripts (`Examples/SDK_Samples/`)
 
 Copy any `.anm2` file below into your AviUtl2 `Script/` folder (also packaged under `Plugin/GfxCore/SDK_Samples/` in the `Studio` and `Complete` `.au2pkg.zip` distributions). All 4 samples are automatically syntax-checked, executed, and NaN/Inf-fuzzed by `Tools/test_aul2_sdk.py` in **both** SDK-present and SDK-absent fallback modes:

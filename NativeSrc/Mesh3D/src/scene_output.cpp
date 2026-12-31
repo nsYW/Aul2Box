@@ -7,6 +7,7 @@ namespace {
 constexpr wchar_t class_name[]=L"Aul2Box.Mesh3D.SceneOutput.1";
 constexpr UINT refresh=WM_APP+90;
 constexpr UINT_PTR timer=1;
+constexpr bool kAutoInsertTopGroup=false;
 std::atomic<HWND> window{};
 std::atomic<bool> pending{};
 std::atomic<uint64_t> graph_epoch{1};
@@ -38,7 +39,7 @@ struct Request {
 
 // The first object returned by find_object can be *after* the requested
 // frame. A hole at the playhead is not an empty layer.
-int desired_end(EDIT_SECTION& e,const EDIT_INFO& info,Track& track) {
+[[maybe_unused]] int desired_end(EDIT_SECTION& e,const EDIT_INFO& info,Track& track) {
     if (track.relinquished || !e.find_object || !e.get_object_layer_frame ||
         !e.get_object_id || !e.get_layer_lock || !e.get_layer_enable ||
         !e.get_object_flag || !e.find_effect || !e.get_effect_enable) return -1;
@@ -87,46 +88,52 @@ int desired_end(EDIT_SECTION& e,const EDIT_INFO& info,Track& track) {
     return end==track.end ? -1 : end;
 }
 
-void inspect(void* opaque,EDIT_SECTION* e) {
+[[maybe_unused]] void inspect(void* opaque,EDIT_SECTION* e) {
     auto& req=*static_cast<Request*>(opaque);
     if (e && req.project==generation.load())
         req.expected=desired_end(*e,req.snapshot,*req.track);
 }
 
-void apply(void* opaque,EDIT_SECTION* e) {
-    auto& req=*static_cast<Request*>(opaque);
-    if (!e || !e->info || req.project!=generation.load() ||
-        e->info->scene_id!=req.snapshot.scene_id || req.expected<0 ||
-        !e->create_object || !e->create_effect || !e->delete_object ||
-        !e->get_effect_list || !e->get_object_section_num ||
-        state.editor->get_edit_state()!=EDIT_HANDLE::EDIT_STATE_EDIT ||
-        desired_end(*e,*e->info,*req.track)!=req.expected) return;
-    auto& track=*req.track;
-    if (track.id) {
-        auto top=e->find_object(0,0);
-        if (top && e->move_object_section(top,1,req.expected))
-            track.end=e->get_object_layer_frame(top).end;
-        if (track.end!=req.expected) track.relinquished=true;
+[[maybe_unused]] void apply(void* opaque,EDIT_SECTION* e) {
+    if constexpr (!kAutoInsertTopGroup) {
+        (void)opaque;
+        (void)e;
         return;
+    } else {
+        auto& req=*static_cast<Request*>(opaque);
+        if (!e || !e->info || req.project!=generation.load() ||
+            e->info->scene_id!=req.snapshot.scene_id || req.expected<0 ||
+            !e->create_object || !e->create_effect || !e->delete_object ||
+            !e->get_effect_list || !e->get_object_section_num ||
+            state.editor->get_edit_state()!=EDIT_HANDLE::EDIT_STATE_EDIT ||
+            desired_end(*e,*e->info,*req.track)!=req.expected) return;
+        auto& track=*req.track;
+        if (track.id) {
+            auto top=e->find_object(0,0);
+            if (top && e->move_object_section(top,1,req.expected))
+                track.end=e->get_object_layer_frame(top).end;
+            if (track.end!=req.expected) track.relinquished=true;
+            return;
+        }
+        // Both operations share one host undo entry. An incomplete bridge must
+        // never be left in the user's scene, or retried on its own notifications.
+        track.relinquished=true;
+        auto group=e->create_object(control,0,0,req.expected+1);
+        if (!group) {
+            log_warn(L"GfxCore: unable to create the empty-top group");
+            return;
+        }
+        auto effect=e->create_effect(group,output);
+        const auto r=e->get_object_layer_frame(group);
+        const auto id=e->get_object_id(group);
+        if (!id || r.start!=0 || r.end!=req.expected || !is_bridge(*e,group,effect)) {
+            e->delete_object(group);
+            log_warn(L"GfxCore: group output unavailable, rolled back new control");
+            return;
+        }
+        track={id,r.end,false};
+        log_info(L"GfxCore: attached one output group on the empty top layer");
     }
-    // Both operations share one host undo entry. An incomplete bridge must
-    // never be left in the user's scene, or retried on its own notifications.
-    track.relinquished=true;
-    auto group=e->create_object(control,0,0,req.expected+1);
-    if (!group) {
-        log_warn(L"GfxCore: unable to create the empty-top group");
-        return;
-    }
-    auto effect=e->create_effect(group,output);
-    const auto r=e->get_object_layer_frame(group);
-    const auto id=e->get_object_id(group);
-    if (!id || r.start!=0 || r.end!=req.expected || !is_bridge(*e,group,effect)) {
-        e->delete_object(group);
-        log_warn(L"GfxCore: group output unavailable, rolled back new control");
-        return;
-    }
-    track={id,r.end,false};
-    log_info(L"GfxCore: attached one output group on the empty top layer");
 }
 
 void notify(void*) noexcept {
@@ -147,13 +154,19 @@ bool update() {
     req.project=state.project;
     editor->get_edit_info(&req.snapshot,sizeof(req.snapshot));
     remember_clip_extent(req.snapshot);
-    req.track=&state.tracks[req.snapshot.scene_id];
-    if (req.track->relinquished) return true;
-    if (!editor->call_read_section_param(&req,inspect)) return false;
-    if (req.expected<0) return true;
-    auto api=aul2box::render_api();
-    if (!api || !api->draw_standard) return false;
-    return editor->call_edit_section_param(&req,apply);
+    // Automatic Layer-1 Group Control insertion is disabled by default so adding
+    // custom objects or media on Layer 2+ never spawns an unsolicited Group Control.
+    if constexpr (!kAutoInsertTopGroup) {
+        return true;
+    } else {
+        req.track=&state.tracks[req.snapshot.scene_id];
+        if (req.track->relinquished) return true;
+        if (!editor->call_read_section_param(&req,inspect)) return false;
+        if (req.expected<0) return true;
+        auto api=aul2box::render_api();
+        if (!api || !api->draw_standard) return false;
+        return editor->call_edit_section_param(&req,apply);
+    }
 }
 
 // Startup and project dialogs run a nested message loop. A registered

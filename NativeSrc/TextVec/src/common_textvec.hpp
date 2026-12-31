@@ -51,9 +51,11 @@ inline constexpr DWORD kVerFileDrop         = 2011000;
 inline constexpr uint32_t kApiVersion       = 10000;
 inline constexpr uint32_t kMaxCanvasDim     = 8192;
 inline constexpr uint32_t kShaderCount      = 8;
-inline constexpr uint32_t kMtsdfAtlasSize   = 2048;
-inline constexpr uint32_t kMtsdfTileSize    = 64;
-inline constexpr float    kMtsdfPxRange     = 8.0f;
+inline constexpr uint32_t kMtsdfAtlasSize     = 2048;
+inline constexpr uint32_t kMtsdfTileSize      = 64;
+inline constexpr uint32_t kMtsdfMinTileSize   = 32;
+inline constexpr uint32_t kMtsdfMaxAtlasSlots = (kMtsdfAtlasSize / kMtsdfMinTileSize) * (kMtsdfAtlasSize / kMtsdfMinTileSize);
+inline constexpr float    kMtsdfPxRange       = 8.0f;
 inline constexpr float    kPi               = 3.14159265358979323846f;
 inline constexpr float    kTwoPi            = 6.28318530717958647692f;
 inline constexpr float    kDegToRad         = kPi / 180.0f;
@@ -63,6 +65,29 @@ extern LOG_HANDLE*        g_logger;
 extern CONFIG_HANDLE*     g_config;
 extern CACHE_HANDLE*      g_cache;
 extern HMODULE            g_dll_module;
+
+extern std::atomic<bool>  g_cfg_enabled;
+extern std::atomic<int>   g_cfg_glyph_cache_max;
+extern std::atomic<int>   g_cfg_stroke_precision;
+extern std::atomic<int>   g_cfg_mtsdf_size;
+
+inline uint32_t active_mtsdf_tile_size() noexcept {
+    static constexpr uint32_t kSizes[3] = { 32u, 48u, 64u };
+    const int idx = std::clamp(g_cfg_mtsdf_size.load(std::memory_order_relaxed), 0, 2);
+    return kSizes[idx];
+}
+
+inline float active_mtsdf_px_range(uint32_t tile_size) noexcept {
+    return static_cast<float>(tile_size) * 0.125f;
+}
+
+inline size_t active_glyph_cache_max() noexcept {
+    return static_cast<size_t>(std::clamp(g_cfg_glyph_cache_max.load(std::memory_order_relaxed), 256, 8192));
+}
+
+inline int active_stroke_precision() noexcept {
+    return std::clamp(g_cfg_stroke_precision.load(std::memory_order_relaxed), 0, 2);
+}
 
 inline void log_info(const wchar_t* msg) noexcept {
     if (!msg) return;

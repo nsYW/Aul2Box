@@ -8,6 +8,7 @@
 #include "sprite_ps_dxbc.hpp"
 #include "sprite_color_ps_dxbc.hpp"
 #include "builtin_blur_dxbc.hpp"
+#include "lens_stack_cinema_dxbc.hpp"
 #include "builtin_glow.hpp"
 #include <cstring>
 #include <DirectXMath.h>
@@ -82,8 +83,7 @@ public:
 int script_shader_count() noexcept { return int(std::size(shaders)); }
 
 bool lens::init_preview(Preview& p) {
-    const int i=shader_index("aul2_lens_stack",false);
-    return i>=0 && p.init(bytecode_0,sizeof(bytecode_0),shaders[i].code,shaders[i].bytes);
+    return p.init(bytecode_0,sizeof(bytecode_0),g_lens_stack_cinema_ps_dxbc,sizeof(g_lens_stack_cinema_ps_dxbc));
 }
 
 int shader_index(const char* name, bool compute) noexcept {
@@ -609,6 +609,7 @@ bool GpuEngine::draw_sprites(FILTER_PROC_VIDEO* video,const GpuCommand& cmd,cons
 }
 
 bool GpuEngine::execute_script(FILTER_PROC_VIDEO* video, const ScriptShader& pass,const GfxCorePassV1* raw) {
+    if (!g_gfxcore_enabled.load(std::memory_order_relaxed)) return false;
     const size_t sources=raw ? raw->source_count : pass.sources.size();
     const size_t values=raw ? raw->constant_count : pass.constants.size();
     if ((!raw && !video) || pass.index<0 || size_t(pass.index)>=std::size(shaders) ||
@@ -689,118 +690,162 @@ bool GpuEngine::execute_script(FILTER_PROC_VIDEO* video, const ScriptShader& pas
         }
     }
     const auto started=qpc_now_us();
+    bool cache_hit=false;
     {
         std::lock_guard<std::mutex> lock(m_gpu_mtx);
         if (!ensure_device_locked(dev.Get())) return false;
-        Output out, other;
-        Output* final=&out;
-        // When all inputs are distinct from the destination the only
-        // write is issued after all fallible steps have succeeded. Avoid
-        // staging and copying an entire frame. Aliasing or feedback still
-        // uses the pool to preserve atomic fallback on preparation failure.
-        ComPtr<ID3D11UnorderedAccessView> direct_uav;
-        ComPtr<ID3D11RenderTargetView> direct_rtv;
-        if (!in_place && !feedback && d.Format==DXGI_FORMAT_R16G16B16A16_FLOAT) {
-            if (code.compute && (d.BindFlags&D3D11_BIND_UNORDERED_ACCESS))
-                dev->CreateUnorderedAccessView(dst,nullptr,&direct_uav);
-            if (!code.compute && (d.BindFlags&D3D11_BIND_RENDER_TARGET))
-                dev->CreateRenderTargetView(dst,nullptr,&direct_rtv);
-        }
-        const bool direct=direct_uav || direct_rtv;
-        if (feedback && !frame_pool.exchange(dev.Get(),d.Width,d.Height,d.Format,other.surface,&other.rtv))
-            return false;
-        if (!direct && !frame_pool.exchange(dev.Get(),d.Width,d.Height,d.Format,out.surface,
-                                 code.compute ? nullptr : &out.rtv)) return false;
-
-        if (!ensure_sampler_locked(dev.Get(),pass.sampler)) return false;
-        auto* sampler=scripts_.samplers[pass.sampler].Get();
-        if (code.compute) {
-            auto& cs=scripts_.compute[pass.index];
-            if (!cs && FAILED(dev->CreateComputeShader(code.code,code.bytes,nullptr,&cs))) return false;
-        } else {
-            auto& ps=scripts_.pixel[pass.index];
-            if (!ps && FAILED(dev->CreatePixelShader(code.code,code.bytes,nullptr,&ps))) return false;
-            if (!scripts_.vertex && FAILED(dev->CreateVertexShader(bytecode_0,sizeof(bytecode_0),
-                    nullptr,&scripts_.vertex))) return false;
-            if (!scripts_.raster) {
-                D3D11_RASTERIZER_DESC rd{};
-                rd.FillMode=D3D11_FILL_SOLID; rd.CullMode=D3D11_CULL_NONE; rd.DepthClipEnable=TRUE;
-                if (FAILED(dev->CreateRasterizerState(&rd,&scripts_.raster))) return false;
-            }
-        }
-        ensure_script_scope_locked(dev.Get());
-        const bool lensStack=sources==1 && std::string_view(code.name)=="aul2_lens_stack";
-        const UINT bindings=lensStack ? 2u : UINT(sources);
-        ScriptScope guard(ctx.Get(),scripts_.isolated.Get(),code.compute,bindings);
+        const bool lensStack=(sources<=1) && std::string_view(code.name)=="aul2_lens_stack";
         float constants[kDynamicCbBytes/sizeof(float)]{};
         if (values) std::copy_n(raw ? raw->constants : pass.constants.data(),values,constants);
-        if(depthMask) constants[10]=depth ? 1.f : 0.f;
-        if(lensStack) views[1]=scripts_.lensImages.prepare(dev.Get(),ctx.Get(),constants,values);
-        if (feedback) constants[pass.varying]=pass.steps.front();
-        if (!upload_cb_locked(ctx.Get(),constants,sizeof(constants))) return false;
-        auto* cb=m_cb_dynamic.Get();
-        if (code.compute) {
-            // A histogram or sparse compute pass may only overwrite some texels.
-            if (!direct && !pass.writes_all) ctx->CopyResource(out.surface.texture,dst);
-            ctx->CSSetShader(scripts_.compute[pass.index].Get(),nullptr,0);
-            ctx->CSSetConstantBuffers(0,1,&cb);
-            ctx->CSSetSamplers(0,1,&sampler);
-            ctx->CSSetShaderResources(0,UINT(sources),views);
-            ctx->CSSetUnorderedAccessViews(0,1,direct ? direct_uav.GetAddressOf() : &out.surface.uav,nullptr);
-            if (!pass.batch_rows) {
-                ctx->Dispatch(pass.groups[0],pass.groups[1],pass.groups[2]);
-            } else {
-                // Only internal commands with a private scratch destination
-                // opt in. A failed CB upload cannot partially commit an image.
-                issued=0;
-                for (UINT y=0; y<pass.groups[1]; y+=pass.batch_rows) {
-                    if (y) {
-                        constants[pass.varying]=float(y);
-                        if (!upload_cb_locked(ctx.Get(),constants,sizeof(constants))) return false;
-                    }
-                    ctx->Dispatch(pass.groups[0],std::min(pass.batch_rows,pass.groups[1]-y),pass.groups[2]);
-                    ++issued;
-                }
+        if (depthMask) constants[10]=depth ? 1.f : 0.f;
+        if (lensStack) views[1]=scripts_.lensImages.prepare(dev.Get(),ctx.Get(),constants,values);
+
+        // Parameter-Hash GPU VRAM Texture Cache:
+        // Strictly eligible ONLY for pure procedural passes (sources == 0) or single-pass
+        // self-contained Optical Flares (aul2_lens_stack with continuation == 0 && last_batch >= 0.5)
+        // which never read previous input pixels. Non-procedural passes with mutable host sources
+        // NEVER auto-hit here to guarantee 0% stale frames.
+        const bool lensSinglePass=lensStack && values>=14 && constants[12]<=0.f && constants[13]>=0.5f;
+        const bool cacheable=!feedback && !pass.batch_rows &&
+            ((sources==0 && (!code.compute || pass.writes_all)) || lensSinglePass);
+        ParamCacheKey cache_key{};
+        const size_t cb_hash_bytes=values*sizeof(float);
+        if (cacheable) {
+            uint64_t input_hash=0ULL;
+            if (lensSinglePass) {
+                uint64_t lo=0ULL, hi=0ULL;
+                ParamHashTextureCache::hash_bytes_128(
+                    scripts_.lensImages.status.data(),
+                    scripts_.lensImages.status.size()*sizeof(int), lo, hi);
+                input_hash=lo ^ (hi << 1) ^ (views[1] ? 0x9E3779B97F4A7C15ULL : 0ULL);
             }
-        } else {
-            const D3D11_VIEWPORT vp{0,0,float(d.Width),float(d.Height),0,1};
-            ctx->RSSetViewports(1,&vp);
-            ctx->RSSetState(scripts_.raster.Get());
-            ctx->IASetInputLayout(nullptr);
-            ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            ctx->VSSetShader(scripts_.vertex.Get(),nullptr,0);
-            ctx->HSSetShader(nullptr,nullptr,0);
-            ctx->DSSetShader(nullptr,nullptr,0);
-            ctx->GSSetShader(nullptr,nullptr,0);
-            ctx->PSSetShader(scripts_.pixel[pass.index].Get(),nullptr,0);
-            ctx->PSSetConstantBuffers(0,1,&cb);
-            ctx->PSSetSamplers(0,1,&sampler);
-            ctx->PSSetShaderResources(0,bindings,views);
-            ctx->OMSetRenderTargets(1,direct ? direct_rtv.GetAddressOf() : &out.rtv,nullptr);
-            ctx->OMSetDepthStencilState(nullptr,0);
-            ctx->OMSetBlendState(nullptr,nullptr,0xffffffffu);
-            ctx->Draw(3,0);
-            // No host copies or callbacks inside the loop. Switch t0 before
-            // binding the previous read surface as output. Other inputs stay fixed.
-            for (size_t i=1;i<pass.steps.size();++i) {
-                // Fixed-kernel feedback can reuse the bound constant buffer.
-                // Preserve signed zero for shaders that inspect raw bits.
-                if (std::memcmp(&constants[pass.varying], &pass.steps[i], sizeof(float)) != 0) {
-                    constants[pass.varying]=pass.steps[i];
-                    if (!upload_cb_locked(ctx.Get(),constants,sizeof(constants))) return false;
-                }
-                auto* read=final->surface.srv;
-                final=(i&1) ? &other : &out;
-                ctx->OMSetRenderTargets(0,nullptr,nullptr);
-                ctx->PSSetShaderResources(0,1,&read);
-                ctx->OMSetRenderTargets(1,&final->rtv,nullptr);
-                ctx->Draw(3,0);
+            const uint64_t sh_hash=ParamHashTextureCache::hash_shader_id(
+                code.name,code.compute,pass.sampler,pass.groups[0],pass.groups[1],pass.groups[2]);
+            cache_key=ParamHashTextureCache::make_key(
+                sh_hash,d.Width,d.Height,d.Format,input_hash,
+                values ? constants : nullptr,cb_hash_bytes);
+            if (m_param_cache.lookup(dev.Get(),ctx.Get(),cache_key,
+                                     values ? constants : nullptr,cb_hash_bytes,dst)) {
+                cache_hit=true;
             }
         }
-        guard.finish();
-        if (!direct) ctx->CopyResource(dst,final->surface.texture);
+
+        if (!cache_hit) {
+            Output out, other;
+            Output* final=&out;
+            // When all inputs are distinct from the destination the only
+            // write is issued after all fallible steps have succeeded. Avoid
+            // staging and copying an entire frame. Aliasing or feedback still
+            // uses the pool to preserve atomic fallback on preparation failure.
+            ComPtr<ID3D11UnorderedAccessView> direct_uav;
+            ComPtr<ID3D11RenderTargetView> direct_rtv;
+            if (!in_place && !feedback && d.Format==DXGI_FORMAT_R16G16B16A16_FLOAT) {
+                if (code.compute && (d.BindFlags&D3D11_BIND_UNORDERED_ACCESS))
+                    dev->CreateUnorderedAccessView(dst,nullptr,&direct_uav);
+                if (!code.compute && (d.BindFlags&D3D11_BIND_RENDER_TARGET))
+                    dev->CreateRenderTargetView(dst,nullptr,&direct_rtv);
+            }
+            const bool direct=direct_uav || direct_rtv;
+            if (feedback && !frame_pool.exchange(dev.Get(),d.Width,d.Height,d.Format,other.surface,&other.rtv))
+                return false;
+            if (!direct && !frame_pool.exchange(dev.Get(),d.Width,d.Height,d.Format,out.surface,
+                                     code.compute ? nullptr : &out.rtv)) return false;
+
+            if (!ensure_sampler_locked(dev.Get(),pass.sampler)) return false;
+            auto* sampler=scripts_.samplers[pass.sampler].Get();
+            if (code.compute) {
+                auto& cs=scripts_.compute[pass.index];
+                if (!cs && FAILED(dev->CreateComputeShader(code.code,code.bytes,nullptr,&cs))) return false;
+            } else {
+                auto& ps=scripts_.pixel[pass.index];
+                if (!ps) {
+                    const void* ps_code=lensStack ? static_cast<const void*>(g_lens_stack_cinema_ps_dxbc)
+                                                  : static_cast<const void*>(code.code);
+                    const size_t ps_bytes=lensStack ? sizeof(g_lens_stack_cinema_ps_dxbc) : code.bytes;
+                    if (FAILED(dev->CreatePixelShader(ps_code,ps_bytes,nullptr,&ps))) return false;
+                }
+                if (!scripts_.vertex && FAILED(dev->CreateVertexShader(bytecode_0,sizeof(bytecode_0),
+                        nullptr,&scripts_.vertex))) return false;
+                if (!scripts_.raster) {
+                    D3D11_RASTERIZER_DESC rd{};
+                    rd.FillMode=D3D11_FILL_SOLID; rd.CullMode=D3D11_CULL_NONE; rd.DepthClipEnable=TRUE;
+                    if (FAILED(dev->CreateRasterizerState(&rd,&scripts_.raster))) return false;
+                }
+            }
+            ensure_script_scope_locked(dev.Get());
+            const UINT bindings=lensStack ? 2u : UINT(sources);
+            ScriptScope guard(ctx.Get(),scripts_.isolated.Get(),code.compute,bindings);
+            if (feedback) constants[pass.varying]=pass.steps.front();
+            if (!upload_cb_locked(ctx.Get(),constants,sizeof(constants))) return false;
+            auto* cb=m_cb_dynamic.Get();
+            if (code.compute) {
+                // A histogram or sparse compute pass may only overwrite some texels.
+                if (!direct && !pass.writes_all) ctx->CopyResource(out.surface.texture,dst);
+                ctx->CSSetShader(scripts_.compute[pass.index].Get(),nullptr,0);
+                ctx->CSSetConstantBuffers(0,1,&cb);
+                ctx->CSSetSamplers(0,1,&sampler);
+                ctx->CSSetShaderResources(0,UINT(sources),views);
+                ctx->CSSetUnorderedAccessViews(0,1,direct ? direct_uav.GetAddressOf() : &out.surface.uav,nullptr);
+                if (!pass.batch_rows) {
+                    ctx->Dispatch(pass.groups[0],pass.groups[1],pass.groups[2]);
+                } else {
+                    // Only internal commands with a private scratch destination
+                    // opt in. A failed CB upload cannot partially commit an image.
+                    issued=0;
+                    for (UINT y=0; y<pass.groups[1]; y+=pass.batch_rows) {
+                        if (y) {
+                            constants[pass.varying]=float(y);
+                            if (!upload_cb_locked(ctx.Get(),constants,sizeof(constants))) return false;
+                        }
+                        ctx->Dispatch(pass.groups[0],std::min(pass.batch_rows,pass.groups[1]-y),pass.groups[2]);
+                        ++issued;
+                    }
+                }
+            } else {
+                const D3D11_VIEWPORT vp{0,0,float(d.Width),float(d.Height),0,1};
+                ctx->RSSetViewports(1,&vp);
+                ctx->RSSetState(scripts_.raster.Get());
+                ctx->IASetInputLayout(nullptr);
+                ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                ctx->VSSetShader(scripts_.vertex.Get(),nullptr,0);
+                ctx->HSSetShader(nullptr,nullptr,0);
+                ctx->DSSetShader(nullptr,nullptr,0);
+                ctx->GSSetShader(nullptr,nullptr,0);
+                ctx->PSSetShader(scripts_.pixel[pass.index].Get(),nullptr,0);
+                ctx->PSSetConstantBuffers(0,1,&cb);
+                ctx->PSSetSamplers(0,1,&sampler);
+                ctx->PSSetShaderResources(0,bindings,views);
+                ctx->OMSetRenderTargets(1,direct ? direct_rtv.GetAddressOf() : &out.rtv,nullptr);
+                ctx->OMSetDepthStencilState(nullptr,0);
+                ctx->OMSetBlendState(nullptr,nullptr,0xffffffffu);
+                ctx->Draw(3,0);
+                // No host copies or callbacks inside the loop. Switch t0 before
+                // binding the previous read surface as output. Other inputs stay fixed.
+                for (size_t i=1;i<pass.steps.size();++i) {
+                    // Fixed-kernel feedback can reuse the bound constant buffer.
+                    // Preserve signed zero for shaders that inspect raw bits.
+                    if (std::memcmp(&constants[pass.varying], &pass.steps[i], sizeof(float)) != 0) {
+                        constants[pass.varying]=pass.steps[i];
+                        if (!upload_cb_locked(ctx.Get(),constants,sizeof(constants))) return false;
+                    }
+                    auto* read=final->surface.srv;
+                    final=(i&1) ? &other : &out;
+                    ctx->OMSetRenderTargets(0,nullptr,nullptr);
+                    ctx->PSSetShaderResources(0,1,&read);
+                    ctx->OMSetRenderTargets(1,&final->rtv,nullptr);
+                    ctx->Draw(3,0);
+                }
+            }
+            guard.finish();
+            ID3D11Texture2D* produced=direct ? dst : final->surface.texture;
+            if (cacheable) {
+                m_param_cache.store(dev.Get(),ctx.Get(),cache_key,
+                                    values ? constants : nullptr,cb_hash_bytes,produced);
+            }
+            if (!direct) ctx->CopyResource(dst,final->surface.texture);
+        }
     }
-    aul2box_bus::report_gpu_metrics("GfxCore",qpc_now_us()-started,0,0,issued,0);
+    aul2box_bus::report_gpu_metrics("GfxCore",qpc_now_us()-started,0,0,cache_hit ? 0u : issued,0);
     return true;
 }
 } // namespace gfxcore

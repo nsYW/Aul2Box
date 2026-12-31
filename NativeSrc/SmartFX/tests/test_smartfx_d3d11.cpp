@@ -30,6 +30,8 @@
 #include "filter2.h"
 #include "plugin2.h"
 #include "aul2box_bus.hpp"
+#include "../../PublicSDK/aul2box_control.hpp"
+#include "../../PublicSDK/aul2_dispatch.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -1298,6 +1300,57 @@ int wmain(int argc, wchar_t** argv) {
                     static_cast<double>(g_call.res_table_int["gpu_time_us"]) / 1000.0);
         CHECK(g_call.res_table_int["gpu_time_us"] > 0,
               "Aul2GpuTimerRing reported real non-zero hardware GPU execution time");
+    }
+
+    // === TEST 7.5: Control Center Runtime Settings Wiring (enabled, use_directml, fp16_inference, max_infer_res) ===
+    {
+        auto ctrl = reinterpret_cast<aul2box_ctrl::PluginControlFn>(GetProcAddress(hmod, "Aul2Box_PluginControl"));
+        auto fn_init_cfg = reinterpret_cast<void (*)(CONFIG_HANDLE*)>(GetProcAddress(hmod, "InitializeConfig"));
+        auto fn_status = find_mod_fn(L"dispatch_status");
+        CHECK(ctrl && fn_init_cfg && fn_status, "SmartFX exposes Control Center, InitializeConfig, and dispatch_status");
+        if (ctrl && fn_init_cfg && fn_status) {
+            wchar_t tmp_root[MAX_PATH] = {};
+            GetTempPathW(MAX_PATH, tmp_root);
+            std::wstring cfg_dir = std::wstring(tmp_root) + L"SmartFX_CtrlTest_" + std::to_wstring(GetCurrentProcessId());
+            CreateDirectoryW(cfg_dir.c_str(), nullptr);
+            CONFIG_HANDLE mock_cfg{};
+            mock_cfg.app_data_path = cfg_dir.c_str();
+            fn_init_cfg(&mock_cfg);
+            aul2box_ctrl::set_app_data_path(cfg_dir.c_str());
+
+            // FP32 internal neural working surfaces + CPU-only ORT + 512px max_infer_res
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginSmartFX, 1, 0); // use_directml = 0
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginSmartFX, 2, 0); // fp16_inference = 0 (FP32)
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginSmartFX, 3, 0); // max_infer_res = 512
+            CHECK(ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0), "SmartFX reloaded CPU/FP32/512 settings");
+            CHECK(f_a4k->func_proc_video(&fpv) && f_depth->func_proc_video(&fpv),
+                  "SmartFX FP32 internal compute path rendered cleanly with zero warnings");
+
+            // Disabled state: dispatch marks receipt unavailable & passthrough
+            CHECK(ctrl(aul2box_ctrl::kCtrlSetEnabled, 0, nullptr, 0), "SmartFX disabled via Control Center");
+            auto fn_a4k = find_mod_fn(L"prepare_anime4k");
+            g_call = MockModCall{};
+            g_call.num_args = { 1.0, 0.35, 0.75, 0.80, 1.0 };
+            fn_a4k(&mp);
+            const int dis_tok = g_call.res_int;
+            CHECK(dis_tok > 0 && dispatch_token(dis_tok, 99), "Disabled SmartFX dispatch returned cleanly");
+            g_call = MockModCall{};
+            g_call.num_args = { static_cast<double>(dis_tok) };
+            fn_status(&mp);
+            CHECK(g_call.res_int == aul2_dispatch::unavailable,
+                  "Disabled SmartFX explicitly marked dispatch receipt unavailable");
+
+            // Restore defaults
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginSmartFX, 0, 1);
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginSmartFX, 1, 1);
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginSmartFX, 2, 1);
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginSmartFX, 3, 2);
+            CHECK(ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0), "SmartFX restored default settings");
+
+            DeleteFileW((cfg_dir + L"\\Aul2Box\\settings.ini").c_str());
+            RemoveDirectoryW((cfg_dir + L"\\Aul2Box").c_str());
+            RemoveDirectoryW(cfg_dir.c_str());
+        }
     }
 
     // === TEST 8: PublicSDK D3D11StateGuard + clear_cache + D3D11 Debug Layer + ZERO COM LEAKS ===

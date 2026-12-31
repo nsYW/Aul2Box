@@ -96,7 +96,7 @@ void AsyncPrewarmer::stop() {
 }
 
 void AsyncPrewarmer::on_frame_or_scene_changed() {
-    if (m_paused_export.load(std::memory_order_relaxed)) return;
+    if (!is_perfopt_enabled() || m_paused_export.load(std::memory_order_relaxed)) return;
     {
         std::lock_guard<std::mutex> lk(m_mtx);
         if (!m_started || m_stop) return;

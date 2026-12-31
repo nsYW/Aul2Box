@@ -1,4 +1,5 @@
 --label:GfxCore
+--hidemenu
 --require:2003500
 --filter
 --information:GfxCore HDR GI and cinematic finishing

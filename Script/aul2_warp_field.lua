@@ -48,7 +48,7 @@ local function safe_num(x, def)
     if n and (n == n) and (n ~= math_huge) and (n ~= -math_huge) then
         return n
     end
-    return def or 0.0
+    return def
 end
 
 local function clamp(x, lo, hi, def)
@@ -103,7 +103,7 @@ local function make_render_stamp(obj)
         return "0:0:0:0", 0, 0, 0, false
     end
     local scene = clamp_int(obj.scene_id, -100000, 100000, 0)
-    local frame = clamp_int(obj.originframe ~= nil and obj.originframe or obj.frame, -10000000, 10000000, 0)
+    local frame = math_floor(safe_num(obj.originframe, safe_num(obj.frame_s, 0) + safe_num(obj.frame, 0)))
     local batch = 0
     local is_ref = false
     if raw_type(obj.getinfo) == "function" then
@@ -154,36 +154,32 @@ local function dispatch_pixel(obj, shader_name, target, source, constants, blend
     return false
 end
 
-local function resolve_mask_bus_buffer(mask_slot)
-    local ms = clamp_int(mask_slot, 0, 16, 0)
-    if ms <= 0 then return nil end
+local function resolve_mask_bus_buffer(obj, mask_slot)
+    local ms = clamp_int(mask_slot, 0, 17, 0)
+    if ms <= 0 or ms > 16 then return nil end
     local masks = peek_bus_sub("masks")
     if masks then
         local rec = masks[ms]
         if raw_type(rec) == "table" then
+            if rec.matches and not rec:matches(obj) then return nil end
             local b = rec.buf or rec.name or rec.cache
             if raw_type(b) == "string" and b ~= "" then return b end
         elseif raw_type(rec) == "string" and rec ~= "" then
             return rec
         end
     end
-    local luma = peek_bus_sub("luma_masks")
-    if luma then
-        local rec = luma[ms]
-        if raw_type(rec) == "table" and rec.valid ~= false then
-            local b = rec.buf or rec.name or rec.cache
-            if raw_type(b) == "string" and b ~= "" then return b end
-        end
-    end
-    local bufs = peek_bus_sub("buffers")
-    if bufs then
-        local rec = bufs[ms]
-        if raw_type(rec) == "table" then
-            local b = rec.buf or rec.name or rec.cache
-            if raw_type(b) == "string" and b ~= "" then return b end
-        end
-    end
+    -- A buffer or luma map with the same number belongs to a different bus.
     return nil
+end
+
+local function read_slot(kind, slot, limit, obj)
+    local s = clamp_int(slot, 0, limit + 1, 0)
+    if s < 1 or s > limit then return nil end
+    local tbl = peek_bus_sub(kind)
+    local rec = tbl and tbl[s]
+    if raw_type(rec) ~= "table" then return nil end
+    if obj and rec.stamp ~= make_render_stamp(obj) then return nil end
+    return rec
 end
 
 -- ============================================================================
@@ -271,18 +267,16 @@ end
 
 local FieldFluidBus = {}
 
+local function matches_render(rec, obj)
+    return rec.stamp == make_render_stamp(obj)
+end
+
 function FieldFluidBus.buffer_name(slot)
     return "cache:__aul2_ffield_" .. tostring(clamp_int(slot, 1, 8, 1))
 end
 
-function FieldFluidBus.get(slot)
-    local s = clamp_int(slot, 1, 8, 0)
-    if s < 1 then return nil end
-    local tbl = peek_bus_sub("fluid_fields")
-    if not tbl then return nil end
-    local rec = tbl[s]
-    if raw_type(rec) ~= "table" then return nil end
-    return rec
+function FieldFluidBus.get(slot, obj)
+    return read_slot("fluid_fields", slot, 8, obj)
 end
 
 function FieldFluidBus.publish(obj, slot, cfg)
@@ -416,6 +410,8 @@ function FieldFluidBus.publish(obj, slot, cfg)
         w = w,
         h = h,
         has_gpu_tex = has_gpu_tex,
+        sample_vel = FieldFluidBus.sample_vel,
+        matches = matches_render,
         native_fluid = native_fluid,
         stamp = stamp,
         scene = scene,
@@ -428,8 +424,8 @@ function FieldFluidBus.publish(obj, slot, cfg)
     return rec
 end
 
-function FieldFluidBus.sample_vel(slot, x, y, z, t)
-    local rec = FieldFluidBus.get(slot)
+function FieldFluidBus.sample_vel(slot, x, y, z, t, obj)
+    local rec = FieldFluidBus.get(slot, obj)
     if not rec then
         return 0.0, 0.0, 0.0, 0.0
     end
@@ -594,14 +590,8 @@ local function make_rect_corners(cx, cy, w, h, scale, rot_deg)
     return { x0 = x0, y0 = y0, x1 = x1, y1 = y1, x2 = x2, y2 = y2, x3 = x3, y3 = y3 }
 end
 
-function TrackBus.get(slot)
-    local s = clamp_int(slot, 1, 16, 0)
-    if s < 1 then return nil end
-    local tbl = peek_bus_sub("tracks")
-    if not tbl then return nil end
-    local rec = tbl[s]
-    if raw_type(rec) ~= "table" then return nil end
-    return rec
+function TrackBus.get(slot, obj)
+    return read_slot("tracks", slot, 16, obj)
 end
 
 function TrackBus.publish(obj, slot, cfg)
@@ -784,14 +774,8 @@ local function warp_scratch_name(slot)
     return "cache:__aul2_uv_tmp_" .. tostring(clamp_int(slot, 1, 8, 1))
 end
 
-function WarpCore.get(slot)
-    local s = clamp_int(slot, 1, 8, 0)
-    if s < 1 then return nil end
-    local tbl = peek_bus_sub("warp")
-    if not tbl then return nil end
-    local rec = tbl[s]
-    if raw_type(rec) ~= "table" then return nil end
-    return rec
+function WarpCore.get(slot, obj)
+    return read_slot("warp", slot, 8, obj)
 end
 
 function WarpCore.clear(obj, slot, w, h, max_range, opts)
@@ -847,6 +831,7 @@ function WarpCore.accumulate_stage(obj, slot, stage_kind, params)
     local rec = WarpCore.get(s)
     local need_init = (not rec) or (not rec.valid) or (params.reset == true) or (params.reset == 1)
         or (rec.w ~= w) or (rec.h ~= h)
+        or rec.scene ~= scene or rec.reference ~= is_ref
         or (params.preserve_across_frames ~= true and rec.stamp ~= stamp)
 
     if need_init then
@@ -892,7 +877,7 @@ function WarpCore.accumulate_stage(obj, slot, stage_kind, params)
     if kind == 4 then
         -- Stage 4: FieldFluidBus Slot
         local fslot = clamp_int(params.fslot or params.field_slot, 1, 8, 1)
-        local frec = FieldFluidBus.get(fslot)
+        local frec = FieldFluidBus.get(fslot, obj)
         if frec then
             scale_v = clamp(frec.vel_range, 0.1, 32.0, DEFAULT_VEL_RANGE)
             if frec.has_gpu_tex and raw_type(frec.buf) == "string" and frec.buf ~= "" then
@@ -921,7 +906,7 @@ function WarpCore.accumulate_stage(obj, slot, stage_kind, params)
     elseif kind == 5 then
         -- Stage 5: TrackBus Flow / Follow
         local tslot = clamp_int(params.tslot or params.track_slot, 1, 16, 1)
-        local trec = TrackBus.get(tslot)
+        local trec = TrackBus.get(tslot, obj)
         if trec then
             center_u = clamp(0.5 + safe_num(trec.x, 0.0) / math_max(w, 1), -2.0, 3.0, 0.5)
             center_v = clamp(0.5 + safe_num(trec.y, 0.0) / math_max(h, 1), -2.0, 3.0, 0.5)
@@ -961,7 +946,7 @@ function WarpCore.accumulate_stage(obj, slot, stage_kind, params)
     end
 
     -- Optional MaskBus weighting
-    local mask_buf = resolve_mask_bus_buffer(params.mask_slot)
+    local mask_buf = resolve_mask_bus_buffer(obj, params.mask_slot)
     local has_mask = mask_buf and 1.0 or 0.0
     local mask_inv = (params.mask_invert == true or params.mask_invert == 1) and 1.0 or 0.0
     local mask_tex = mask_buf or "object"
@@ -977,7 +962,8 @@ function WarpCore.accumulate_stage(obj, slot, stage_kind, params)
     }
     local ok_d = dispatch_pixel(obj, shader_name, buf, { prev_tex, aux_tex, mask_tex }, consts, "copy", "clamp", false)
 
-    rec.stages = (rec.stages or 0) + 1
+    rec.valid = ok_d
+    if ok_d then rec.stages = (rec.stages or 0) + 1 end
     rec.last_stage = kind
     rec.stamp = stamp
     rec.scene = scene
@@ -991,7 +977,7 @@ end
 function WarpCore.resolve(obj, slot, opts)
     opts = (raw_type(opts) == "table") and opts or {}
     local s = clamp_int(slot, 1, 8, 1)
-    local rec = WarpCore.get(s)
+    local rec = WarpCore.get(s, obj)
     local w, h = get_obj_wh(obj, opts.w or (rec and rec.w), opts.h or (rec and rec.h))
     local mr = rec and clamp(rec.max_range, 0.05, 4.0, DEFAULT_UV_MAX_RANGE) or DEFAULT_UV_MAX_RANGE
     local has_uv = (rec and rec.valid and (rec.stages or 0) > 0) and 1.0 or 0.0

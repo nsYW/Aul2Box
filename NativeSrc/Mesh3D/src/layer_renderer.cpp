@@ -752,6 +752,7 @@ struct CameraDraw {
 bool render_layer(FILTER_PROC_VIDEO* video,bool grouped=false,int64_t script_owner=0,OBJECT_IMAGE_PARAM* poly=nullptr,
                   XMFLOAT4X4* script_group=nullptr,unsigned* script_blend=nullptr,const CameraDraw* draw=nullptr) {
     S3D_FILTER_TRY
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) return true;
     int blend=0;
     if (!g_gpu_renderer || !video || !video->object || !video->scene ||
         !video->get_output_image_param || !video->get_image_texture2d ||

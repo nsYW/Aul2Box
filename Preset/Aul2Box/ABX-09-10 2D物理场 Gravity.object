@@ -1,0 +1,16 @@
+[Object]
+frame=0,89
+[Object.0]
+effect.name=2D物理場@Aul2Box_PhysicsWorld
+物理場ID=2
+床有効=1
+床Y=210
+重力Y=11
+[Object.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0

@@ -11,3 +11,4 @@ EXPORTS
     SmartFX_GetLastMatteSRV
     Aul2Box_GetAovMeta
     Aul2Box_AcquireDepth
+    Aul2Box_PluginControl

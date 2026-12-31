@@ -67,6 +67,17 @@ extern HMODULE            g_dll_module;
 extern std::atomic<int>   g_soundreg_queued;
 extern std::atomic<int>   g_soundreg_applied;
 
+// Master enable switch (updated hot by reload_audiokit_settings() / Control Center)
+inline std::atomic<bool>  g_audiokit_enabled{ true };
+
+inline bool is_audiokit_enabled() noexcept {
+    return g_audiokit_enabled.load(std::memory_order_relaxed);
+}
+
+inline void set_audiokit_enabled(bool enabled) noexcept {
+    g_audiokit_enabled.store(enabled, std::memory_order_relaxed);
+}
+
 // Runtime CPUID check for AVX2 + FMA3 + OSXSAVE (safe on SSE2-only CPUs!)
 inline bool cpu_has_avx2_fma() noexcept {
     static const bool supported = []() noexcept -> bool {

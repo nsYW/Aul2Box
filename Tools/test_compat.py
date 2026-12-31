@@ -116,6 +116,10 @@ def program():
             path = SCRIPT / "[CompKit]" / file
         body = dict(v.split_bundle(path.read_text(encoding="utf-8"), path.stem))[effect]
         init, _ = v._parse_header_bindings(body, 0)
+        if key in {"mix_dither", "mix_slot"}:
+            controls = {line.partition("=")[0].strip() for line in init.splitlines()}
+            unused = controls & {"ease_mode", "ease_id", "timing_scope"}
+            assert not unused, f"{effect} declares unused easing controls {unused}"
         yield f'routines.{key}={{assert(loadstring([====[{init}]====])),assert(loadstring([====[{v._bind_host_controls(body)}]====]))}}'
     yield r"""
 local function run(key,o,options)
@@ -938,23 +942,24 @@ do
     end
     for scope=0,2 do
         for _,entry in ipairs({
-            {"mix_dither",{dith_algo=0}},{"mix_frame",{fr_sub=3}},{"mix_clock",{wg_sub=5}},
+            {"mix_frame",{fr_sub=3}},{"mix_clock",{wg_sub=5}},
             {"mix_shape",{sg_mode=5}},{"mix_ui",{ed_mode=0}},{"mix_drawing",{dg_mode=1}},
             {"mix_drawing",{dg_mode=14}},{"mix_shatter",{family_mode=0,gl_mode=3}},
             {"mix_model",{family_mode=0,render_style=4}},{"mix_mask",{family_mode=1,gm_type=6}},
             {"mix_path",{family_mode=0}},{"mix_path",{family_mode=2}},
             {"mix_card",{cf_type=3}},{"mix_border",{ol_type=2,ol_tr_mode=1}},{"mix_vector",{vec_mode=0}},
-            {"mix_array",{rp_mode=5}},{"mix_ribbon",{rb_strands=2}},{"mix_slot",{sl_mode=0}}
+            {"mix_array",{rp_mode=5}},{"mix_ribbon",{rb_strands=2}}
         }) do check(entry[1],entry[2],scope,scope~=2,scope~=1) end
         check("mix_ink",{ik_auto=1},scope,true,false)
         check("mix_ink",{ik_auto=0},scope,false,true)
         check("morph",{im_mode=0},scope,false,true)
         check("morph",{im_mode=2,jg_man=1},scope,false,true)
         check("morph",{im_mode=2,jg_man=0},scope,true,false)
-        check("mix_dither",{dith_algo=2},scope,false,true)
-        check("mix_dither",{dith_algo=11},scope,false,false)
         check("mix_vector",{vec_mode=1},scope,false,true)
-        check("mix_slot",{sl_mode=1},scope,true,false)
+        -- Neither section owns timing_scope. Values leaked from other effects
+        -- must not warp the host clock, wipe track or slot's own curves.
+        for _,algo in ipairs({0,2,11}) do check("mix_dither",{dith_algo=algo},scope,false,false) end
+        for mode=0,3 do check("mix_slot",{sl_mode=mode},scope,false,false) end
         check("mix_clock",{wg_sub=0},scope,true,false)
         check("mix_clock",{wg_sub=2},scope,false,true)
         check("mix_frame",{fr_sub=0},scope,true,false)
@@ -962,6 +967,26 @@ do
         check("mix_border",{ol_type=0},scope,false,true)
     end
     B.motion_time,B.motion_ease=time,ease
+end
+do
+    local function uniforms(name,p,shader)
+        local o=sample()
+        local params
+        o.pixelshader=function(id,dst,src,args)
+            if id==shader and dst=="object" then params=args end
+        end
+        run(name,o,p)
+        return assert(params,name.." did not submit "..shader)
+    end
+    local d=uniforms("mix_dither",{dith_algo=0,dith_wipe=37,dith_nz_spd=2},"dither_binarize_gpu")
+    assert(d[9]==9 and math.abs(d[11]-.37)<1e-6 and math.abs(d[21]-2*9/60)<1e-6,
+        "dither must use host frame, wipe track and host time")
+    -- One spin with both control points at zero gives progress cubed.
+    local reel=uniforms("mix_slot",{sl_mode=0,sl_prog=50,sl_spins=1,sl_bz1=0,sl_bz2=0},"ps_utl_slot_fx")
+    assert(reel[3]==0 and math.abs(reel[5]-.125)<1e-6,"slot manual Bezier")
+    -- At 0.15 s we are 37.5% through the fade, smoothstep(.375) = .31640625.
+    local fade=uniforms("mix_slot",{sl_mode=1,sl_dur=.2,sl_fade=.08},"ps_utl_slot_fx")
+    assert(fade[3]==1 and math.abs(fade[5]-.31640625)<1e-6,"slot automatic crossfade")
 end
 do
     local filters={

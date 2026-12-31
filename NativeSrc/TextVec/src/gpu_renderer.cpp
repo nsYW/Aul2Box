@@ -106,11 +106,12 @@ VectorGpuRenderer::StaticMeshKey VectorGpuRenderer::build_static_mesh_key(
     float rotate_deg, float hdr_boost, float opacity) noexcept
 {
     StaticMeshKey k{};
-    k.src_hash = src_hash;
-    k.stamp_hi = stamp.mtime;
-    k.stamp_lo = stamp.size;
-    k.width    = width;
-    k.height   = height;
+    k.src_hash  = src_hash;
+    k.stamp_hi  = stamp.mtime;
+    k.stamp_lo  = stamp.size;
+    k.width     = width;
+    k.height    = height;
+    k.precision = static_cast<uint32_t>(active_stroke_precision());
     k.fbits[0]  = float_to_bits(mods.trim_start);
     k.fbits[1]  = float_to_bits(mods.trim_end);
     k.fbits[2]  = float_to_bits(mods.trim_offset);
@@ -559,10 +560,23 @@ void VectorGpuRenderer::atlas_reset_lru_locked() {
     m_lru_next.fill(-1);
     m_lru_head = -1;
     m_lru_tail = -1;
+    const uint32_t slots = (std::min)(m_atlas_slots, kMaxAtlasSlots);
     m_free_slots.clear();
-    m_free_slots.reserve(kAtlasSlots);
-    for (uint32_t i = kAtlasSlots; i-- > 0;) {
+    m_free_slots.reserve(slots);
+    for (uint32_t i = slots; i-- > 0;) {
         m_free_slots.push_back(i);
+    }
+}
+
+void VectorGpuRenderer::atlas_trim_to_cap_locked(uint32_t max_entries) {
+    while (m_atlas_map.size() > max_entries && m_lru_tail >= 0) {
+        const uint32_t s = static_cast<uint32_t>(m_lru_tail);
+        lru_detach_locked(s);
+        const uint64_t k = m_slot_owner[s];
+        if (k != 0) m_atlas_map.erase(k);
+        m_slot_owner[s] = 0;
+        m_free_slots.push_back(s);
+        m_atlas_evict_count.fetch_add(1, std::memory_order_relaxed);
     }
 }
 
@@ -597,13 +611,24 @@ void VectorGpuRenderer::lru_touch_locked(uint32_t slot_idx) noexcept {
 }
 
 bool VectorGpuRenderer::ensure_mtsdf_atlas_locked() {
-    if (m_mtsdf_atlas && m_mtsdf_atlas_uav && m_mtsdf_atlas_srv && m_mtsdf_raw_uav && m_mtsdf_raw_srv) {
+    const uint32_t desired_tile = active_mtsdf_tile_size();
+    const uint32_t desired_grid = kMtsdfAtlasSize / desired_tile;
+    const uint32_t desired_slots = (std::min)(desired_grid * desired_grid, kMaxAtlasSlots);
+
+    const bool tile_changed = (m_atlas_tile_size != desired_tile);
+    if (!tile_changed && m_mtsdf_atlas && m_mtsdf_atlas_uav && m_mtsdf_atlas_srv &&
+        m_mtsdf_raw_tile && m_mtsdf_raw_uav && m_mtsdf_raw_srv) {
         return true;
     }
-    {
+
+    if (tile_changed || !m_mtsdf_raw_tile || !m_mtsdf_raw_uav || !m_mtsdf_raw_srv) {
+        m_mtsdf_raw_srv.Reset();
+        m_mtsdf_raw_uav.Reset();
+        m_mtsdf_raw_tile.Reset();
+
         D3D11_TEXTURE2D_DESC td{};
-        td.Width            = kMtsdfTileSize;
-        td.Height           = kMtsdfTileSize;
+        td.Width            = desired_tile;
+        td.Height           = desired_tile;
         td.MipLevels        = 1;
         td.ArraySize        = 1;
         td.Format           = DXGI_FORMAT_R16G16B16A16_FLOAT;
@@ -614,8 +639,10 @@ bool VectorGpuRenderer::ensure_mtsdf_atlas_locked() {
         if (FAILED(m_device->CreateUnorderedAccessView(m_mtsdf_raw_tile.Get(), nullptr, m_mtsdf_raw_uav.ReleaseAndGetAddressOf()))) return false;
         if (FAILED(m_device->CreateShaderResourceView(m_mtsdf_raw_tile.Get(), nullptr, m_mtsdf_raw_srv.ReleaseAndGetAddressOf()))) return false;
     }
-    // 2048x2048 Persistent LRU MTSDF Atlas (1024 slots of 64x64)
-    {
+
+    const bool need_atlas_alloc = (!m_mtsdf_atlas || !m_mtsdf_atlas_uav || !m_mtsdf_atlas_srv);
+    if (need_atlas_alloc) {
+        // 2048x2048 Persistent LRU MTSDF Atlas (dynamic 32/48/64px tile resolution)
         D3D11_TEXTURE2D_DESC td{};
         td.Width            = kMtsdfAtlasSize;
         td.Height           = kMtsdfAtlasSize;
@@ -629,8 +656,12 @@ bool VectorGpuRenderer::ensure_mtsdf_atlas_locked() {
         if (FAILED(m_device->CreateUnorderedAccessView(m_mtsdf_atlas.Get(), nullptr, m_mtsdf_atlas_uav.ReleaseAndGetAddressOf()))) return false;
         if (FAILED(m_device->CreateShaderResourceView(m_mtsdf_atlas.Get(), nullptr, m_mtsdf_atlas_srv.ReleaseAndGetAddressOf()))) return false;
     }
-    m_atlas_bytes = static_cast<uint64_t>(kMtsdfAtlasSize) * kMtsdfAtlasSize * 8ULL +
-                    static_cast<uint64_t>(kMtsdfTileSize) * kMtsdfTileSize * 8ULL;
+
+    m_atlas_tile_size = desired_tile;
+    m_atlas_grid      = desired_grid;
+    m_atlas_slots     = desired_slots;
+    m_atlas_bytes     = static_cast<uint64_t>(kMtsdfAtlasSize) * kMtsdfAtlasSize * 8ULL +
+                        static_cast<uint64_t>(desired_tile) * desired_tile * 8ULL;
     atlas_reset_lru_locked();
     return true;
 }
@@ -1036,16 +1067,17 @@ bool VectorGpuRenderer::render_vector_mesh_locked(
 }
 
 bool VectorGpuRenderer::bake_mtsdf_glyph_locked(
-    ID3D11DeviceContext*           ctx,
-    D3D11StateGuard&               guard,
-    const MtsdfGlyphGeometry&      geom,
-    std::array<bool, kAtlasSlots>& pinned,
-    AtlasSlot&                     out_slot)
+    ID3D11DeviceContext*              ctx,
+    D3D11StateGuard&                  guard,
+    const MtsdfGlyphGeometry&         geom,
+    std::array<bool, kMaxAtlasSlots>& pinned,
+    uint32_t                          effective_cap,
+    AtlasSlot&                        out_slot)
 {
     auto it = m_atlas_map.find(geom.key);
     if (it != m_atlas_map.end()) {
         const uint32_t sidx = it->second.slot_idx;
-        if (sidx < kAtlasSlots) {
+        if (sidx < m_atlas_slots) {
             lru_touch_locked(sidx);
             pinned[sidx] = true;
         }
@@ -1058,13 +1090,15 @@ bool VectorGpuRenderer::bake_mtsdf_glyph_locked(
 
     uint32_t slot_idx = 0;
     bool got_slot = false;
-    while (!m_free_slots.empty()) {
-        uint32_t cand = m_free_slots.back();
-        m_free_slots.pop_back();
-        if (cand < kAtlasSlots && m_slot_owner[cand] == 0 && !pinned[cand]) {
-            slot_idx = cand;
-            got_slot = true;
-            break;
+    if (m_atlas_map.size() < effective_cap) {
+        while (!m_free_slots.empty()) {
+            uint32_t cand = m_free_slots.back();
+            m_free_slots.pop_back();
+            if (cand < m_atlas_slots && m_slot_owner[cand] == 0 && !pinned[cand]) {
+                slot_idx = cand;
+                got_slot = true;
+                break;
+            }
         }
     }
     if (!got_slot) {
@@ -1103,15 +1137,19 @@ bool VectorGpuRenderer::bake_mtsdf_glyph_locked(
         ctx->Unmap(m_seg_buf.Get(), 0);
     }
 
-    // PASS A: Analytical 4-Channel MTSDF Compute Generator -> 64x64 m_mtsdf_raw_tile
+    const uint32_t tile_sz  = m_atlas_tile_size;
+    const float    px_range = active_mtsdf_px_range(tile_sz);
+    const uint32_t groups   = tile_sz / 8u;
+
+    // PASS A: Analytical 4-Channel MTSDF Compute Generator -> tile_sz x tile_sz m_mtsdf_raw_tile
     {
         CBMtsdfGen cbg{};
         cbg.glyph_bounds[0] = geom.bbox_min_x;
         cbg.glyph_bounds[1] = geom.bbox_min_y;
         cbg.glyph_bounds[2] = geom.scale_x;
         cbg.glyph_bounds[3] = geom.scale_y;
-        cbg.mtsdf_params[0] = kMtsdfPxRange;
-        cbg.mtsdf_params[1] = static_cast<float>(kMtsdfTileSize);
+        cbg.mtsdf_params[0] = px_range;
+        cbg.mtsdf_params[1] = static_cast<float>(tile_sz);
         cbg.mtsdf_params[2] = static_cast<float>(geom.segments.size());
         cbg.mtsdf_params[3] = geom.winding_sign;
         cbg.tile_info[0]    = 0u;
@@ -1125,22 +1163,22 @@ bool VectorGpuRenderer::bake_mtsdf_glyph_locked(
         ctx->CSSetConstantBuffers(0, 1, &cb);
         ctx->CSSetShaderResources(0, 1, &srv);
         ctx->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-        ctx->Dispatch(kMtsdfTileSize / 8u, kMtsdfTileSize / 8u, 1u);
+        ctx->Dispatch(groups, groups, 1u);
         guard.unbind_compute_io();
     }
 
-    const uint32_t gx = slot_idx % kAtlasGrid;
-    const uint32_t gy = slot_idx / kAtlasGrid;
-    const uint32_t dst_x = gx * kMtsdfTileSize;
-    const uint32_t dst_y = gy * kMtsdfTileSize;
+    const uint32_t gx = slot_idx % m_atlas_grid;
+    const uint32_t gy = slot_idx / m_atlas_grid;
+    const uint32_t dst_x = gx * tile_sz;
+    const uint32_t dst_y = gy * tile_sz;
 
     // PASS B: Artifact Error Correction -> 2048x2048 Persistent LRU Atlas Slot
     {
         CBMtsdfCorrect cbc{};
         cbc.atlas_dst[0] = dst_x;
         cbc.atlas_dst[1] = dst_y;
-        cbc.atlas_dst[2] = kMtsdfTileSize;
-        cbc.corr_cfg[0]  = kMtsdfPxRange;
+        cbc.atlas_dst[2] = tile_sz;
+        cbc.corr_cfg[0]  = px_range;
         cbc.corr_cfg[1]  = 1.05f;
         if (!update_cb(ctx, m_cb_mtsdf_correct.Get(), &cbc, sizeof(cbc))) return recycle_on_fail();
 
@@ -1152,7 +1190,7 @@ bool VectorGpuRenderer::bake_mtsdf_glyph_locked(
         ctx->CSSetConstantBuffers(0, 1, &cb);
         ctx->CSSetShaderResources(0, 1, &srv);
         ctx->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-        ctx->Dispatch(kMtsdfTileSize / 8u, kMtsdfTileSize / 8u, 1u);
+        ctx->Dispatch(groups, groups, 1u);
         guard.unbind_compute_io();
     }
 
@@ -1162,8 +1200,8 @@ bool VectorGpuRenderer::bake_mtsdf_glyph_locked(
     slot.slot_idx = slot_idx;
     slot.u0 = (static_cast<float>(dst_x) + 0.5f) * inv_atlas;
     slot.v0 = (static_cast<float>(dst_y) + 0.5f) * inv_atlas;
-    slot.u1 = (static_cast<float>(dst_x + kMtsdfTileSize) - 0.5f) * inv_atlas;
-    slot.v1 = (static_cast<float>(dst_y + kMtsdfTileSize) - 0.5f) * inv_atlas;
+    slot.u1 = (static_cast<float>(dst_x + tile_sz) - 0.5f) * inv_atlas;
+    slot.v1 = (static_cast<float>(dst_y + tile_sz) - 0.5f) * inv_atlas;
 
     m_slot_owner[slot_idx] = geom.key;
     m_atlas_map[geom.key]  = slot;
@@ -1184,6 +1222,9 @@ bool VectorGpuRenderer::render_mtsdf_text_locked(
 {
     if (!ensure_mtsdf_atlas_locked()) return false;
 
+    const uint32_t effective_cap = (std::max)(1u, (std::min)(m_atlas_slots, static_cast<uint32_t>(active_glyph_cache_max())));
+    atlas_trim_to_cap_locked(effective_cap);
+
     const float max_w = (req.box_width  > 8.0f) ? req.box_width  : (static_cast<float>(width)  * 0.92f);
     const float max_h = (req.box_height > 8.0f) ? req.box_height : (static_cast<float>(height) * 0.92f);
 
@@ -1195,18 +1236,18 @@ bool VectorGpuRenderer::render_mtsdf_text_locked(
 
     if (shaped.glyphs.empty()) return true;
 
-    // Partition glyphs into batches of <= kAtlasSlots (1024) unique glyphs so mid-batch baking
+    // Partition glyphs into batches of <= effective_cap unique glyphs so mid-batch baking
     // never evicts an active glyph and multi-pass rendering never re-bakes a batch!
     std::vector<std::pair<size_t, size_t>> batches;
     {
         std::unordered_set<uint64_t> batch_keys;
-        batch_keys.reserve((std::min)(shaped.glyphs.size(), static_cast<size_t>(kAtlasSlots)));
+        batch_keys.reserve((std::min)(shaped.glyphs.size(), static_cast<size_t>(effective_cap)));
         size_t batch_start = 0;
         for (size_t i = 0; i < shaped.glyphs.size(); ++i) {
             const auto& pg = shaped.glyphs[i];
             if (pg.geom && !pg.geom->segments.empty()) {
                 if (batch_keys.find(pg.geom->key) == batch_keys.end()) {
-                    if (batch_keys.size() >= kAtlasSlots) {
+                    if (batch_keys.size() >= effective_cap) {
                         batches.emplace_back(batch_start, i);
                         batch_start = i;
                         batch_keys.clear();
@@ -1231,9 +1272,9 @@ bool VectorGpuRenderer::render_mtsdf_text_locked(
                        Mat2D::scale(zoom, zoom) *
                        Mat2D::translate(-text_cx, -text_cy);
 
-    std::vector<AtlasSlot>        slots(shaped.glyphs.size());
-    std::vector<bool>             slot_ok(shaped.glyphs.size(), false);
-    std::array<bool, kAtlasSlots> pinned{};
+    std::vector<AtlasSlot>           slots(shaped.glyphs.size());
+    std::vector<bool>                slot_ok(shaped.glyphs.size(), false);
+    std::array<bool, kMaxAtlasSlots> pinned{};
 
     auto bake_batch_range = [&](size_t b0, size_t b1) {
         guard.unbind_hazards();
@@ -1242,7 +1283,7 @@ bool VectorGpuRenderer::render_mtsdf_text_locked(
             slot_ok[i] = false;
             const auto& pg = shaped.glyphs[i];
             if (pg.geom && !pg.geom->segments.empty()) {
-                slot_ok[i] = bake_mtsdf_glyph_locked(ctx, guard, *pg.geom, pinned, slots[i]);
+                slot_ok[i] = bake_mtsdf_glyph_locked(ctx, guard, *pg.geom, pinned, effective_cap, slots[i]);
             }
         }
         ctx->CSSetShader(nullptr, nullptr, 0);
@@ -1333,7 +1374,7 @@ bool VectorGpuRenderer::render_mtsdf_text_locked(
     cbd.screen_info[0]    = 1.0f / static_cast<float>(width);
     cbd.screen_info[1]    = 1.0f / static_cast<float>(height);
     cbd.screen_info[2]    = static_cast<float>(kMtsdfAtlasSize);
-    cbd.screen_info[3]    = kMtsdfPxRange;
+    cbd.screen_info[3]    = active_mtsdf_px_range(m_atlas_tile_size);
 
     cbd.fill_color[0]     = srgb_to_linear_scalar(req.fill_rgb[0]);
     cbd.fill_color[1]     = srgb_to_linear_scalar(req.fill_rgb[1]);
@@ -1434,6 +1475,7 @@ bool VectorGpuRenderer::render_mtsdf_text_locked(
 }
 
 bool VectorGpuRenderer::render(ID3D11Texture2D* target_tex, const VectorRequest& req) {
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) return false;
     if (!target_tex) return false;
     const auto t_cpu_start = std::chrono::high_resolution_clock::now();
 
@@ -1667,6 +1709,7 @@ uint64_t VectorGpuRenderer::evict_memory(bool hard) {
         m_lottie_cache.clear();
     }
     m_typo.clear_cache();
+    m_stroke_split.clear_cache();
 
     std::lock_guard<std::mutex> lk(m_gpu_mtx);
     freed += m_static_mesh_bytes;
@@ -1725,12 +1768,32 @@ void VectorGpuRenderer::clear_cache() {
         m_lottie_cache.clear();
     }
     m_typo.clear_cache();
+    m_stroke_split.clear_cache();
     {
         std::lock_guard<std::mutex> lk(m_gpu_mtx);
         release_static_mesh_cache_locked();
         atlas_reset_lru_locked();
         release_rt_resources_locked();
         m_pending_flush.store(true, std::memory_order_release);
+    }
+}
+
+void VectorGpuRenderer::apply_settings() {
+    m_typo.enforce_cache_limit();
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    const uint32_t desired_tile = active_mtsdf_tile_size();
+    if (m_atlas_tile_size != desired_tile) {
+        m_mtsdf_raw_srv.Reset();
+        m_mtsdf_raw_uav.Reset();
+        m_mtsdf_raw_tile.Reset();
+        m_atlas_tile_size = desired_tile;
+        m_atlas_grid      = kMtsdfAtlasSize / desired_tile;
+        m_atlas_slots     = (std::min)(m_atlas_grid * m_atlas_grid, kMaxAtlasSlots);
+        atlas_reset_lru_locked();
+        m_pending_flush.store(true, std::memory_order_release);
+    } else {
+        const uint32_t effective_cap = (std::max)(1u, (std::min)(m_atlas_slots, static_cast<uint32_t>(active_glyph_cache_max())));
+        atlas_trim_to_cap_locked(effective_cap);
     }
 }
 
@@ -1742,6 +1805,7 @@ void VectorGpuRenderer::shutdown() {
         m_lottie_cache.clear();
     }
     m_typo.shutdown();
+    m_stroke_split.shutdown();
     {
         std::lock_guard<std::mutex> lk(m_gpu_mtx);
         release_device_resources_locked();
@@ -1810,6 +1874,45 @@ bool VectorGpuRenderer::colr_available() noexcept {
 bool VectorGpuRenderer::colrv1_available() noexcept {
     m_typo.ensure_initialized();
     return m_typo.colrv1_available();
+}
+
+std::shared_ptr<const StrokeSplitData> VectorGpuRenderer::split_text_strokes_cpu(
+    const std::wstring& text,
+    const std::wstring& font_name,
+    float               font_size,
+    float               weight,
+    bool                italic,
+    int                 split_mode)
+{
+    return m_stroke_split.get_or_split(m_typo, text, font_name, font_size, weight, italic, split_mode);
+}
+
+bool VectorGpuRenderer::render_stroke_units_cpu(
+    uint8_t*                   dst_rgba,
+    int                        w,
+    int                        h,
+    const std::wstring&        text,
+    const std::wstring&        font_name,
+    float                      font_size,
+    float                      weight,
+    bool                       italic,
+    int                        split_mode,
+    uint8_t                    base_r,
+    uint8_t                    base_g,
+    uint8_t                    base_b,
+    const StrokeUnitTransform* xforms,
+    size_t                     xform_count,
+    float                      origin_x,
+    float                      origin_y)
+{
+    auto data = m_stroke_split.get_or_split(m_typo, text, font_name, font_size, weight, italic, split_mode);
+    if (!data) return false;
+    return StrokeSplitEngine::render_units(dst_rgba, w, h, *data, base_r, base_g, base_b,
+                                           xforms, xform_count, origin_x, origin_y);
+}
+
+int VectorGpuRenderer::cached_stroke_split_count() const noexcept {
+    return m_stroke_split.cached_count();
 }
 
 }

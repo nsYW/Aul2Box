@@ -505,6 +505,7 @@ bool render_to_host(FILTER_PROC_VIDEO* video, ID3D11Texture2D* tex, const Render
 
 bool proc_video_pbr_model(FILTER_PROC_VIDEO* video) {
     S3D_FILTER_TRY
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) return false;
     if (!video || !video->get_image_texture2d || !g_gpu_renderer) return false;
 
     int w = clamp_i(static_cast<int>(std::llround(safe_finite(g_m3d_w.value, 1280.0))), 64, static_cast<int>(kMaxCanvasDim));
@@ -656,17 +657,26 @@ int32_t parse_dispatch_token(int64_t& owner) noexcept {
 
 bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     S3D_FILTER_TRY
-    if (!video || !video->get_image_texture2d || !g_cmd_queue || !g_gpu_renderer) {
-        return true;
-    }
-
     int64_t owner = 0;
     int32_t tok = parse_dispatch_token(owner);
     if (tok <= 0) return true;
     aul2_dispatch::Receipt receipt(tok);
 
+    if (!video || !video->get_image_texture2d || !g_cmd_queue || !g_gpu_renderer) {
+        receipt.status = aul2_dispatch::unavailable;
+        return true;
+    }
+
     RenderRequest req{};
-    if (!g_cmd_queue->consume(tok, req)) return true;
+    if (!g_cmd_queue->consume(tok, req)) {
+        receipt.status = aul2_dispatch::unavailable;
+        return true;
+    }
+
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) {
+        receipt.status = aul2_dispatch::unavailable;
+        return true;
+    }
 
     if (req.width > 0 && req.height > 0 && video->set_image_data &&
         (!video->object || !video->object->is_filter_object())) {
@@ -703,6 +713,7 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
 bool collect_layer(FILTER_PROC_VIDEO* video, ID3D11Texture2D* image, const OBJECT_IMAGE_PARAM& transform,int prior,
                    CAMERA_MODE mode,ID3D11Texture2D* target,unsigned blend,OBJECT_HANDLE camera,bool split,
                    bool group_projection,const ScriptBatch* batch,unsigned billboard,bool script,bool tilted_pair) {
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) return false;
     if (!camera || !image) return false;
     aul2box_bus::RenderScope scope(video,g_host_version.load(std::memory_order_relaxed));
     if (!aul2box_bus::current_render.valid) return false;
@@ -758,6 +769,7 @@ bool collect_layer(FILTER_PROC_VIDEO* video, ID3D11Texture2D* image, const OBJEC
 
 extern "C" bool Mesh3D_DrawParticleScene(void* host, ID3D11Texture2D* object, const Aul2ParticlePrepare* particles) {
     S3D_FILTER_TRY
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) return false;
     auto* video=static_cast<FILTER_PROC_VIDEO*>(host);
     const auto ver=g_host_version.load(std::memory_order_relaxed);
     if (!g_gpu_renderer || !object || !particles || particles->struct_size!=sizeof(*particles) ||

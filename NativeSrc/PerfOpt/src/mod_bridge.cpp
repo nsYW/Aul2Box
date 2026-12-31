@@ -380,7 +380,7 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         static_cast<int>(kApiVersion),
         static_cast<int>(ver),
         static_cast<int>(OptGpuEngine::kShaderCount),
-        static_cast<int>(kDefaultVramCap / (1024ULL * 1024ULL)),
+        get_perfopt_vram_budget_mb(),
         pool_kb,
         (ver >= kVerHideMenu)      ? 1 : 0,
         (ver >= kVerReadSection)   ? 1 : 0,

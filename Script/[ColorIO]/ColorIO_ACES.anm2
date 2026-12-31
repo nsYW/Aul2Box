@@ -1,4 +1,5 @@
 --label:GfxCore
+--hidemenu
 --require:2003500
 --filter
 --information:ColorIO Wide-Gamut ACEScg (AP1) + ACES 2.0 JMh DRT + Adobe .cube 3D LUT (Tetrahedral) + 4-Way LGG/Offset + 6-Sector Curves + 10 Cinema ODTs

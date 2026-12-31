@@ -1,12 +1,12 @@
 @2D物理場
---information:Aul2Box 2D剛体物理ワールド管理 (重力・境界壁・斜面地形・デバッグ枠)
---label:Aul2Box\粒子
+--information:Aul2Box 2D剛体物理ワールド管理 (Newton4重力モード・境界壁・斜面地形・衝突枠/ジョイント表示)
+--label:Aul2Box\物理生成
 --require:2003500
 --track@world_id:物理場ID,1,16,1,1
---track@canvas_w:画面幅,256,3840,1280,8
---track@canvas_h:画面高,256,2160,720,8
+--track@canvas_w:画面幅,256,3840,1280,1
+--track@canvas_h:画面高,256,2160,720,1
 --trackgroup@canvas_w,canvas_h:画面WH
---track@px_scale:縮尺,10,500,100,2
+--track@px_scale:縮尺,10,500,100,1
 --group@ap21:一括設定,false
 --check@ap_acc:一括加速度,0
 --track@ap_ax:一括加速X,-1000,1000,0,0.1
@@ -23,53 +23,67 @@
 --track@ap_b:反発係数,0,1,0.8,0.01
 --hide@ap_b:ap_bounce==0
 --group@ap_world:重力設定,true
---track@grav_x:重力X,-50,50,0,0.2
---track@grav_y:重力Y,-50,50,9.8,0.2
+--select@grav_mode:重力モード=0,下向き標準=0,中心引力(惑星)=1,中心斥力(爆発)=2,無重力=3
+--track@grav_x:重力X,-50,50,0,0.1
+--hide@grav_x:grav_mode~=0
+--track@grav_y:重力Y,-50,50,9.8,0.1
+--hide@grav_y:grav_mode~=0
 --trackgroup@grav_x,grav_y:重力XY
+--track@grav_cx:重力中心X,-4000,4000,0,1
+--hide@grav_cx:grav_mode==0
+--hide@grav_cx:grav_mode==3
+--track@grav_cy:重力中心Y,-4000,4000,0,1
+--hide@grav_cy:grav_mode==0
+--hide@grav_cy:grav_mode==3
+--track@grav_rad_str:中心重力強度,0,200,15,0.1
+--hide@grav_rad_str:grav_mode==0
+--hide@grav_rad_str:grav_mode==3
 --track@substeps:分割数,1,16,6,1
 --track@start_f:開始F,0,10000,0,1
---track@wall_fric:壁摩擦,0,2,0.5,0.02
---track@wall_rest:壁反発,0,1,0.6,0.02
+--track@wall_fric:壁摩擦,0,2,0.5,0.01
+--track@wall_rest:壁反発,0,1,0.6,0.01
 --group:境界壁,true
 --check@floor_on:床有効,1
 --track@floor_y:床Y,-2000,2000,300,1
 --hide@floor_y:floor_on==0
---track@floor_fric:床摩擦,0,2,0.5,0.02
+--track@floor_fric:床摩擦,0,2,0.5,0.01
 --hide@floor_fric:floor_on==0
---track@floor_rest:床反発,0,1,0.6,0.02
+--track@floor_rest:床反発,0,1,0.6,0.01
 --hide@floor_rest:floor_on==0
 --check@ceil_on:天井有効,0
 --track@ceil_y:天井Y,-2000,2000,-340,1
 --hide@ceil_y:ceil_on==0
---track@ceil_fric:天井摩擦,0,2,0.5,0.02
+--track@ceil_fric:天井摩擦,0,2,0.5,0.01
 --hide@ceil_fric:ceil_on==0
---track@ceil_rest:天井反発,0,1,0.6,0.02
+--track@ceil_rest:天井反発,0,1,0.6,0.01
 --hide@ceil_rest:ceil_on==0
 --check@left_on:左壁有効,1
 --track@left_x:左壁X,-3000,3000,-600,1
 --hide@left_x:left_on==0
---track@left_fric:左壁摩擦,0,2,0.5,0.02
+--track@left_fric:左壁摩擦,0,2,0.5,0.01
 --hide@left_fric:left_on==0
---track@left_rest:左壁反発,0,1,0.6,0.02
+--track@left_rest:左壁反発,0,1,0.6,0.01
 --hide@left_rest:left_on==0
 --check@right_on:右壁有効,1
 --track@right_x:右壁X,-3000,3000,600,1
 --hide@right_x:right_on==0
---track@right_fric:右壁摩擦,0,2,0.5,0.02
+--track@right_fric:右壁摩擦,0,2,0.5,0.01
 --hide@right_fric:right_on==0
---track@right_rest:右壁反発,0,1,0.6,0.02
+--track@right_rest:右壁反発,0,1,0.6,0.01
 --hide@right_rest:right_on==0
 --group:斜面地形,true
---track@slope_n:斜面数,0,4,1,1
+--track@slope_n:斜面数,0,4,0,1
 --value@slope_pts:斜面座標,{-360,180,360,260,-420,-40,-120,80,120,80,420,-40,-200,290,200,290}
 --check@slope_flip:法線反転,0
 --group:表示設定,true
---select@debug_mode:表示形式=1,非表示=0,枠のみ=1,枠と速度=2
+--check@pw_debug:衝突枠・ジョイント表示(編集時),1
+--select@debug_mode:表示形式=1,非表示=0,枠のみ=1,枠と速度=2,半透明枠=3
+--check@guide_on:ガイド表示,1
 --color@wall_col:壁面色,0x38bdf8
 --hide@wall_col:debug_mode==0
 --color@body_col:剛体色,0xf97316
 --hide@body_col:debug_mode==0
---track@line_w:線幅,1,12,2.5,0.2
+--track@line_w:線幅,1,12,2.0,0.1
 --hide@line_w:debug_mode==0
 
 local _abok, _ablib = pcall(require, "aul2box")
@@ -78,6 +92,7 @@ local raw_type   = _G.type
 local math_abs   = math.abs
 local math_cos   = math.cos
 local math_floor = math.floor
+local math_huge  = math.huge
 local math_max   = math.max
 local math_min   = math.min
 local math_pi    = math.pi
@@ -87,6 +102,7 @@ local tbl_sort   = table.sort
 local tbl_concat = table.concat
 local TWO_PI     = 2.0 * math_pi
 local DEG2RAD    = math_pi / 180.0
+local RAD2DEG    = 180.0 / math_pi
 
 local B = package and package.loaded and package.loaded.aul2box
 if type(B) ~= "table" then
@@ -101,6 +117,10 @@ if type(B) ~= "table" then
         package.path = old
     end
     B = ok and type(mod)=="table" and mod or nil
+end
+
+local function is_finite(v)
+    return raw_type(v) == "number" and v == v and v >= -1e300 and v <= 1e300
 end
 
 local function safe_clamp(v, lo, hi, def)
@@ -123,11 +143,10 @@ local function push_line_quad(verts, vn, ax, ay, bx, by, half_w, r, g, b, a)
     if len < 1e-4 then return vn end
     local nx = -dy * (half_w / len)
     local ny =  dx * (half_w / len)
-    local pr, pg, pb = r * a, g * a, b * a
-    verts[vn + 1] = { ax - nx, ay - ny, 0.0, pr, pg, pb, a }
-    verts[vn + 2] = { bx - nx, by - ny, 0.0, pr, pg, pb, a }
-    verts[vn + 3] = { bx + nx, by + ny, 0.0, pr, pg, pb, a }
-    verts[vn + 4] = { ax + nx, ay + ny, 0.0, pr, pg, pb, a }
+    verts[vn + 1] = { ax - nx, ay - ny, 0.0, r, g, b, a }
+    verts[vn + 2] = { bx - nx, by - ny, 0.0, r, g, b, a }
+    verts[vn + 3] = { bx + nx, by + ny, 0.0, r, g, b, a }
+    verts[vn + 4] = { ax + nx, ay + ny, 0.0, r, g, b, a }
     return vn + 4
 end
 
@@ -172,10 +191,14 @@ local function eccentric_pose(f,t)
 end
 
 local function run_lua_phys2d_fallback(cfg, ids, specs, target_frame, fps)
+    if _G._AUL2_BUS and raw_type(_G._AUL2_BUS.phys2d_n4_sim) == "function" then
+        return _G._AUL2_BUS.phys2d_n4_sim(cfg, ids, specs, target_frame, fps)
+    end
     local bodies = {}
     local nb = #ids
     for i = 1, nb do
         local sp = specs[ids[i]]
+        local dyn = (sp.body_type == 1)
         bodies[i] = {
             id = sp.id, btype = sp.body_type, shape = sp.shape,
             x = sp.px, y = sp.py, angle = sp.angle,
@@ -184,13 +207,19 @@ local function run_lua_phys2d_fallback(cfg, ids, specs, target_frame, fps)
             vx = sp.vx, vy = sp.vy, angvel = sp.angvel,
             hw = sp.sx * 0.5, hh = sp.sy * 0.5,
             mass = sp.mass, fric = sp.friction, rest = sp.restitution,
-            gx = sp.gx * cfg.scale, gy = sp.gy * cfg.scale
+            gx = sp.gx * cfg.scale, gy = sp.gy * cfg.scale,
+            gscale = sp.gscale or 1.0, pax = (sp.pax or 0.0) * cfg.scale, pay = (sp.pay or 0.0) * cfg.scale,
+            dormant = (dyn and sp.dormant == true),
+            magnet = sp.magnet or 0.0, mag_rad = sp.mag_rad or 300.0
         }
     end
     local f_fr, f_rs = cfg.floor_fric or cfg.wall_fric, cfg.floor_rest or cfg.wall_rest
     local c_fr, c_rs = cfg.ceil_fric  or cfg.wall_fric, cfg.ceil_rest  or cfg.wall_rest
     local l_fr, l_rs = cfg.left_fric  or cfg.wall_fric, cfg.left_rest  or cfg.wall_rest
     local r_fr, r_rs = cfg.right_fric or cfg.wall_fric, cfg.right_rest or cfg.wall_rest
+    local gmode = cfg.grav_mode or 0
+    local gcx, gcy = cfg.grav_cx or 0.0, cfg.grav_cy or 0.0
+    local gstr = (cfg.grav_rad_str or 15.0) * (cfg.scale or 100.0)
     local steps = math_min(target_frame, 1800)
     local sub = math_max(1, math_min(8, cfg.substeps))
     local dt = (1.0 / math_max(1.0, fps)) / sub
@@ -200,13 +229,35 @@ local function run_lua_phys2d_fallback(cfg, ids, specs, target_frame, fps)
         for _ = 1, sub do
             sim_t = sim_t + dt
             for i = 1, nb do
+                local a = bodies[i]
+                if a.magnet ~= 0.0 then
+                    local mr = a.mag_rad
+                    local mr2 = mr * mr
+                    for j = 1, nb do
+                        if i ~= j then
+                            local b = bodies[j]
+                            if b.btype == 1 and not b.dormant then
+                                local dx, dy = a.x - b.x, a.y - b.y
+                                local d2 = dx * dx + dy * dy
+                                if d2 > 4.0 and d2 < mr2 then
+                                    local d = math_sqrt(d2)
+                                    local acc = a.magnet * 28000.0 * (1.0 - d / mr) / (d2 + 900.0)
+                                    b.vx = b.vx + (dx / d) * acc * dt
+                                    b.vy = b.vy + (dy / d) * acc * dt
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            for i = 1, nb do
                 local b = bodies[i]
                 if b.kin_mode == 5 and b.eccentric then
-                    local dx,dy,angle=eccentric_pose(b.eccentric,sim_t)
-                    local x,y=b.base_x+dx,b.base_y+dy
-                    b.vx,b.vy=(x-b.x)/dt,(y-b.y)/dt
-                    b.angvel=b.eccentric.poses and (b.base_angle+angle-b.angle)/dt or b.eccentric[9]+b.eccentric[10]
-                    b.x,b.y,b.angle=x,y,b.base_angle+angle
+                    local dx, dy, angle = eccentric_pose(b.eccentric, sim_t)
+                    local x, y = b.base_x + dx, b.base_y + dy
+                    b.vx, b.vy = (x - b.x) / dt, (y - b.y) / dt
+                    b.angvel = b.eccentric.poses and (b.base_angle + angle - b.angle) / dt or b.eccentric[9] + b.eccentric[10]
+                    b.x, b.y, b.angle = x, y, b.base_angle + angle
                 elseif b.kin_mode == 3 then
                     local ox, oy = b.x, b.y
                     local a_rad = b.orb_w * sim_t * DEG2RAD
@@ -220,9 +271,20 @@ local function run_lua_phys2d_fallback(cfg, ids, specs, target_frame, fps)
                     b.angle = b.base_angle + b.spin_w * sim_t
                     b.angvel = b.spin_w
                     b.vx, b.vy = 0.0, 0.0
-                elseif b.btype == 1 then
-                    b.vx = (b.vx + b.gx * dt) * 0.9995
-                    b.vy = (b.vy + b.gy * dt) * 0.9995
+                elseif b.btype == 1 and not b.dormant then
+                    local ax_g, ay_g = b.gx, b.gy
+                    if gmode == 1 or gmode == 2 then
+                        local dx, dy = gcx - b.x, gcy - b.y
+                        local d = math_sqrt(dx * dx + dy * dy + 25.0)
+                        local sgn = (gmode == 1) and 1.0 or -1.0
+                        local mag = sgn * gstr * b.gscale / (1.0 + d * 0.002)
+                        ax_g = (dx / d) * mag + b.pax
+                        ay_g = (dy / d) * mag + b.pay
+                    elseif gmode == 3 then
+                        ax_g, ay_g = b.pax, b.pay
+                    end
+                    b.vx = (b.vx + ax_g * dt) * 0.9995
+                    b.vy = (b.vy + ay_g * dt) * 0.9995
                     b.x = b.x + b.vx * dt
                     b.y = b.y + b.vy * dt
                     b.angle = b.angle + b.angvel * dt
@@ -277,78 +339,28 @@ local function run_lua_phys2d_fallback(cfg, ids, specs, target_frame, fps)
                 for j = i + 1, nb do
                     local a, b = bodies[i], bodies[j]
                     if a.btype == 1 or b.btype == 1 then
-                        local dyn, kin = nil, nil
-                        if a.btype == 1 and b.btype ~= 1 then dyn, kin = a, b
-                        elseif b.btype == 1 and a.btype ~= 1 then dyn, kin = b, a end
-                        if dyn and kin and kin.shape ~= 2 then
-                            local rad = kin.angle * DEG2RAD
-                            local ca, sa = math_cos(rad), math_sin(rad)
-                            local dr = math_min(dyn.hw, dyn.hh)
-                            local dx, dy = dyn.x - kin.x, dyn.y - kin.y
-                            local lx = dx * ca + dy * sa
-                            local ly = -dx * sa + dy * ca
-                            local cx = math_max(-kin.hw, math_min(kin.hw, lx))
-                            local cy = math_max(-kin.hh, math_min(kin.hh, ly))
-                            local dlx, dly = lx - cx, ly - cy
-                            local d2 = dlx * dlx + dly * dly
-                            if d2 < dr * dr then
-                                local nlx, nly, pen
-                                if d2 > 1e-8 then
-                                    local d = math_sqrt(d2)
-                                    nlx, nly, pen = dlx / d, dly / d, dr - d
-                                else
-                                    local px_o, py_o = kin.hw - math_abs(lx), kin.hh - math_abs(ly)
-                                    if px_o < py_o then nlx, nly, pen = (lx >= 0 and 1.0 or -1.0), 0.0, px_o + dr
-                                    else nlx, nly, pen = 0.0, (ly >= 0 and 1.0 or -1.0), py_o + dr end
-                                end
-                                local nx = nlx * ca - nly * sa
-                                local ny = nlx * sa + nly * ca
-                                dyn.x = dyn.x + nx * pen
-                                dyn.y = dyn.y + ny * pen
-                                local om = kin.angvel * DEG2RAD
-                                local rkx, rky = dyn.x - kin.x, dyn.y - kin.y
-                                local kvx, kvy = kin.vx - om * rky, kin.vy + om * rkx
-                                local rvx, rvy = dyn.vx - kvx, dyn.vy - kvy
-                                local vn = rvx * nx + rvy * ny
+                        local dx, dy = b.x - a.x, b.y - a.y
+                        local ra = math_min(a.hw, a.hh)
+                        local rb = math_min(b.hw, b.hh)
+                        local rsum = ra + rb
+                        local d2 = dx * dx + dy * dy
+                        if d2 < rsum * rsum and d2 > 1e-8 then
+                            if a.dormant and not b.dormant then a.dormant = false end
+                            if b.dormant and not a.dormant then b.dormant = false end
+                            local d = math_sqrt(d2)
+                            local nx, ny = dx / d, dy / d
+                            local pen = rsum - d
+                            local ima = (a.btype == 1 and not a.dormant) and (1.0 / math_max(a.mass, 0.01)) or 0.0
+                            local imb = (b.btype == 1 and not b.dormant) and (1.0 / math_max(b.mass, 0.01)) or 0.0
+                            local isum = ima + imb
+                            if isum > 1e-9 then
+                                a.x = a.x - nx * pen * (ima / isum); a.y = a.y - ny * pen * (ima / isum)
+                                b.x = b.x + nx * pen * (imb / isum); b.y = b.y + ny * pen * (imb / isum)
+                                local vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny
                                 if vn < 0.0 then
-                                    local imp = -(1.0 + dyn.rest * kin.rest) * vn
-                                    dyn.vx = dyn.vx + nx * imp
-                                    dyn.vy = dyn.vy + ny * imp
-                                    local tx, ty = -ny, nx
-                                    local vt = rvx * tx + rvy * ty
-                                    local tf = math_min(dyn.fric, kin.fric) * 0.25
-                                    dyn.vx = dyn.vx - tx * vt * tf
-                                    dyn.vy = dyn.vy - ty * vt * tf
-                                    dyn.angvel = dyn.angvel + (vt / math_max(dr, 4.0)) * 12.0 * tf
-                                end
-                            end
-                        else
-                            local dx, dy = b.x - a.x, b.y - a.y
-                            local ra = math_min(a.hw, a.hh)
-                            local rb = math_min(b.hw, b.hh)
-                            local rsum = ra + rb
-                            local d2 = dx * dx + dy * dy
-                            if d2 < rsum * rsum and d2 > 1e-8 then
-                                local d = math_sqrt(d2)
-                                local nx, ny = dx / d, dy / d
-                                local pen = rsum - d
-                                local ima = (a.btype == 1) and (1.0 / math_max(a.mass, 0.01)) or 0.0
-                                local imb = (b.btype == 1) and (1.0 / math_max(b.mass, 0.01)) or 0.0
-                                local isum = ima + imb
-                                if isum > 1e-9 then
-                                    a.x = a.x - nx * pen * (ima / isum)
-                                    a.y = a.y - ny * pen * (ima / isum)
-                                    b.x = b.x + nx * pen * (imb / isum)
-                                    b.y = b.y + ny * pen * (imb / isum)
-                                    local rvx, rvy = b.vx - a.vx, b.vy - a.vy
-                                    local vn = rvx * nx + rvy * ny
-                                    if vn < 0.0 then
-                                        local imp = -(1.0 + a.rest * b.rest) * vn / isum
-                                        a.vx = a.vx - nx * imp * ima
-                                        a.vy = a.vy - ny * imp * ima
-                                        b.vx = b.vx + nx * imp * imb
-                                        b.vy = b.vy + ny * imp * imb
-                                    end
+                                    local imp = -(1.0 + a.rest * b.rest) * vn / isum
+                                    a.vx = a.vx - nx * imp * ima; a.vy = a.vy - ny * imp * ima
+                                    b.vx = b.vx + nx * imp * imb; b.vy = b.vy + ny * imp * imb
                                 end
                             end
                         end
@@ -361,7 +373,7 @@ local function run_lua_phys2d_fallback(cfg, ids, specs, target_frame, fps)
     local map = {}
     for i = 1, nb do
         local b = bodies[i]
-        map[b.id] = { x = b.x, y = b.y, angle = b.angle, vx = b.vx, vy = b.vy, angvel = b.angvel }
+        map[b.id] = { x = b.x, y = b.y, angle = b.angle, vx = b.vx, vy = b.vy, angvel = b.angvel, dormant = b.dormant }
     end
     return map
 end
@@ -374,6 +386,7 @@ local function step_world_bus(world, target_frame, fps)
     local ids = {}
     local n_ids = 0
     local has_kin = false
+    local has_n4 = ((cfg.grav_mode or 0) ~= 0)
     local cur_ep = world.frame_epoch
     for id, sp in pairs(specs) do
         if raw_type(sp) ~= "table" or sp.scene_id ~= cfg.scene_id
@@ -382,6 +395,7 @@ local function step_world_bus(world, target_frame, fps)
         else
             n_ids = n_ids + 1; ids[n_ids] = id
             if (sp.kin_mode or 0) >= 3 then has_kin = true end
+            if sp.shape == 6 or sp.dormant or (sp.magnet or 0.0) ~= 0.0 or (sp.joint ~= nil) then has_n4 = true end
         end
     end
     if n_ids == 0 then world.last_states = {}; return world.last_states end
@@ -396,7 +410,7 @@ local function step_world_bus(world, target_frame, fps)
     end
 
     local nat = B and B.core() or nil
-    if (not has_kin) and nat and raw_type(nat.phys2d_create) == "function"
+    if (not has_kin) and (not has_n4) and nat and raw_type(nat.phys2d_create) == "function"
        and raw_type(nat.phys2d_add_body) == "function"
        and raw_type(nat.phys2d_add_plane) == "function"
        and raw_type(nat.phys2d_step) == "function"
@@ -419,12 +433,14 @@ local function step_world_bus(world, target_frame, fps)
                     end
                     for i = 1, n_ids do
                         local sp = specs[ids[i]]
+                        local egx = sp.common_acc and sp.gx or ((cfg.gx or 0.0) * (sp.gscale or 1.0) + (sp.pax or 0.0))
+                        local egy = sp.common_acc and sp.gy or ((cfg.gy or 9.8) * (sp.gscale or 1.0) + (sp.pay or 0.0))
                         nat.phys2d_add_body(wh,
                             sp.id, sp.body_type, sp.shape,
                             sp.px, sp.py, sp.sx, sp.sy, sp.angle,
                             sp.vx, sp.vy, sp.angvel,
                             sp.mass, sp.friction, sp.restitution,
-                            sp.gx, sp.gy)
+                            egx, egy)
                     end
                 end)
                 sim = { h = wh, gc = wrap_guard(nat, wh), sig = full_sig }
@@ -433,25 +449,34 @@ local function step_world_bus(world, target_frame, fps)
         end
 
         if world.sim and world.sim.h then
-            pcall(nat.phys2d_step, world.sim.h, target_frame, fps, cfg.substeps)
-            local ok_g, arr, cnt = pcall(nat.phys2d_get_bodies, world.sim.h)
+            local ok_s = pcall(nat.phys2d_step, world.sim.h, target_frame, fps, cfg.substeps)
+            local ok_g, arr, cnt = ok_s and pcall(nat.phys2d_get_bodies, world.sim.h) or false, nil, 0
             if ok_g and raw_type(arr) == "table" then
                 local n_got = math_min(tonumber(cnt) or math_floor(#arr / 7), math_floor(#arr / 7))
-                local states = {}
-                for i = 1, n_got do
-                    local b = (i - 1) * 7
-                    local bid = math_floor((arr[b + 1] or 0) + 0.5)
-                    states[bid] = {
-                        x = arr[b + 2] or 0.0, y = arr[b + 3] or 0.0,
-                        angle = arr[b + 4] or 0.0,
-                        vx = arr[b + 5] or 0.0, vy = arr[b + 6] or 0.0,
-                        angvel = arr[b + 7] or 0.0
-                    }
+                if n_got == n_ids then
+                    local states = {}
+                    local all_ok = true
+                    for i = 1, n_got do
+                        local b = (i - 1) * 7
+                        local bid = math_floor((arr[b + 1] or 0) + 0.5)
+                        local sx_p, sy_p, sa_p = arr[b + 2], arr[b + 3], arr[b + 4]
+                        local svx, svy, saw = arr[b + 5], arr[b + 6], arr[b + 7]
+                        if not (is_finite(sx_p) and is_finite(sy_p) and is_finite(sa_p)
+                                and is_finite(svx) and is_finite(svy) and is_finite(saw)) then
+                            all_ok = false; break
+                        end
+                        states[bid] = {
+                            x = sx_p, y = sy_p, angle = sa_p,
+                            vx = svx, vy = svy, angvel = saw
+                        }
+                    end
+                    if all_ok then
+                        world.last_states = states
+                        world.last_frame = target_frame
+                        world.last_sig = full_sig
+                        return states
+                    end
                 end
-                world.last_states = states
-                world.last_frame = target_frame
-                world.last_sig = full_sig
-                return states
             end
         end
     end
@@ -463,47 +488,55 @@ local function step_world_bus(world, target_frame, fps)
     return states
 end
 
-local wid      = math_floor(safe_clamp(world_id, 1, 16, 1))
-local cw       = math_floor(safe_clamp(canvas_w, 256, 8192, 1280))
-local ch       = math_floor(safe_clamp(canvas_h, 256, 8192, 720))
-local scale    = safe_clamp(px_scale, 10.0, 500.0, 100.0)
-local gx       = safe_clamp(grav_x, -50.0, 50.0, 0.0)
-local gy       = safe_clamp(grav_y, -50.0, 50.0, 9.8)
-local sub_n    = math_floor(safe_clamp(substeps, 1, 16, 6))
-local st_f     = math_floor(safe_clamp(start_f, 0, 100000, 0))
-local w_fric   = safe_clamp(wall_fric, 0.0, 2.0, 0.5)
-local w_rest   = safe_clamp(wall_rest, 0.0, 1.0, 0.6)
-local f_on     = (safe_clamp(floor_on, 0, 1, 1) >= 0.5)
-local f_y      = safe_clamp(floor_y, -4000.0, 4000.0, 300.0)
-local f_fric   = safe_clamp(floor_fric, 0.0, 2.0, w_fric)
-local f_rest   = safe_clamp(floor_rest, 0.0, 1.0, w_rest)
-local c_on     = (safe_clamp(ceil_on, 0, 1, 0) >= 0.5)
-local c_y      = safe_clamp(ceil_y, -4000.0, 4000.0, -340.0)
-local c_fric   = safe_clamp(ceil_fric, 0.0, 2.0, w_fric)
-local c_rest   = safe_clamp(ceil_rest, 0.0, 1.0, w_rest)
-local l_on     = (safe_clamp(left_on, 0, 1, 1) >= 0.5)
-local l_x      = safe_clamp(left_x, -4000.0, 4000.0, -600.0)
-local l_fric   = safe_clamp(left_fric, 0.0, 2.0, w_fric)
-local l_rest   = safe_clamp(left_rest, 0.0, 1.0, w_rest)
-local r_on     = (safe_clamp(right_on, 0, 1, 1) >= 0.5)
-local r_x      = safe_clamp(right_x, -4000.0, 4000.0, 600.0)
-local r_fric   = safe_clamp(right_fric, 0.0, 2.0, w_fric)
-local r_rest   = safe_clamp(right_rest, 0.0, 1.0, w_rest)
-local sl_n     = math_floor(safe_clamp(slope_n, 0, 4, 1))
-local sl_flip  = (safe_clamp(slope_flip, 0, 1, 0) >= 0.5)
-local dbg_m    = math_floor(safe_clamp(debug_mode, 0, 2, 1))
-local lw       = safe_clamp(line_w, 0.5, 16.0, 2.5) * 0.5
-local frame    = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
-local fps      = safe_clamp(obj.framerate, 1.0, 240.0, 60.0)
+local W = {
+    wid      = math_floor(safe_clamp(world_id, 1, 16, 1)),
+    cw       = math_floor(safe_clamp(canvas_w, 256, 8192, 1280)),
+    ch       = math_floor(safe_clamp(canvas_h, 256, 8192, 720)),
+    scale    = safe_clamp(px_scale, 10.0, 500.0, 100.0),
+    gmode    = math_floor(safe_clamp(grav_mode, 0, 3, 0)),
+    gx       = safe_clamp(grav_x, -50.0, 50.0, 0.0),
+    gy       = safe_clamp(grav_y, -50.0, 50.0, 9.8),
+    gcx      = safe_clamp(grav_cx, -4000.0, 4000.0, 0.0),
+    gcy      = safe_clamp(grav_cy, -4000.0, 4000.0, 0.0),
+    grad_str = safe_clamp(grav_rad_str, 0.0, 200.0, 15.0),
+    sub_n    = math_floor(safe_clamp(substeps, 1, 16, 6)),
+    st_f     = math_floor(safe_clamp(start_f, 0, 100000, 0)),
+    w_fric   = safe_clamp(wall_fric, 0.0, 2.0, 0.5),
+    w_rest   = safe_clamp(wall_rest, 0.0, 1.0, 0.6),
+    f_on     = (safe_clamp(floor_on, 0, 1, 1) >= 0.5),
+    f_y      = safe_clamp(floor_y, -4000.0, 4000.0, 300.0),
+    c_on     = (safe_clamp(ceil_on, 0, 1, 0) >= 0.5),
+    c_y      = safe_clamp(ceil_y, -4000.0, 4000.0, -340.0),
+    l_on     = (safe_clamp(left_on, 0, 1, 1) >= 0.5),
+    l_x      = safe_clamp(left_x, -4000.0, 4000.0, -600.0),
+    r_on     = (safe_clamp(right_on, 0, 1, 1) >= 0.5),
+    r_x      = safe_clamp(right_x, -4000.0, 4000.0, 600.0),
+    sl_n     = math_floor(safe_clamp(slope_n, 0, 4, 0)),
+    sl_flip  = (safe_clamp(slope_flip, 0, 1, 0) >= 0.5),
+    pw_dbg   = (safe_clamp(pw_debug, 0, 1, 1) >= 0.5),
+    dbg_m    = math_floor(safe_clamp(debug_mode, 0, 3, 1)),
+    guide    = (safe_clamp(guide_on, 0, 1, 1) >= 0.5),
+    lw       = safe_clamp(line_w, 0.5, 16.0, 2.0) * 0.5,
+}
+W.f_fric = safe_clamp(floor_fric, 0.0, 2.0, W.w_fric)
+W.f_rest = safe_clamp(floor_rest, 0.0, 1.0, W.w_rest)
+W.c_fric = safe_clamp(ceil_fric,  0.0, 2.0, W.w_fric)
+W.c_rest = safe_clamp(ceil_rest,  0.0, 1.0, W.w_rest)
+W.l_fric = safe_clamp(left_fric,  0.0, 2.0, W.w_fric)
+W.l_rest = safe_clamp(left_rest,  0.0, 1.0, W.w_rest)
+W.r_fric = safe_clamp(right_fric, 0.0, 2.0, W.w_fric)
+W.r_rest = safe_clamp(right_rest, 0.0, 1.0, W.w_rest)
 
+local frame = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
+local fps   = safe_clamp(obj.framerate, 1.0, 240.0, 60.0)
 local is_saving = (raw_type(obj.getinfo) == "function") and (obj.getinfo("saving") == true) or false
-if sl_n > 0 and not is_saving and raw_type(obj.setanchor) == "function" then
-    pcall(obj.setanchor, "slope_pts", sl_n * 2, "color", 0x38bdf8)
+if W.sl_n > 0 and not is_saving and raw_type(obj.setanchor) == "function" then
+    pcall(obj.setanchor, "slope_pts", W.sl_n * 2, "color", 0x38bdf8)
 end
 
 local planes = {}
 local pl_sig_parts = {}
-for i = 1, sl_n do
+for i = 1, W.sl_n do
     local b = (i - 1) * 4
     local ax = (raw_type(slope_pts) == "table" and safe_clamp(tonumber(slope_pts[b + 1]), -4000, 4000, -300.0)) or -300.0
     local ay = (raw_type(slope_pts) == "table" and safe_clamp(tonumber(slope_pts[b + 2]), -4000, 4000, 180.0)) or 180.0
@@ -514,134 +547,376 @@ for i = 1, sl_n do
     if len > 1.0 then
         local nx, ny = dy / len, -dx / len
         if ny > 0.0 then nx, ny = -nx, -ny end
-        if sl_flip then nx, ny = -nx, -ny end
+        if W.sl_flip then nx, ny = -nx, -ny end
         local dist_px = ax * nx + ay * ny
         planes[#planes + 1] = { ax = ax, ay = ay, bx = bx, by = by, nx = nx, ny = ny, dist_px = dist_px }
-        pl_sig_parts[#pl_sig_parts + 1] = string.format("%.1f,%.1f,%.1f,%.1f,%d", ax, ay, bx, by, sl_flip and 1 or 0)
+        pl_sig_parts[#pl_sig_parts + 1] = string.format("%.1f,%.1f,%.1f,%.1f,%d", ax, ay, bx, by, W.sl_flip and 1 or 0)
     end
 end
 
-local cfg_sig = string.format("s=%.2f;g=%.2f,%.2f;sub=%d;wf=%.2f,%.2f;w=%d:%.1f:%.2f:%.2f,%d:%.1f:%.2f:%.2f,%d:%.1f:%.2f:%.2f,%d:%.1f:%.2f:%.2f;p=%s",
-    scale, gx, gy, sub_n, w_fric, w_rest,
-    f_on and 1 or 0, f_y, f_fric, f_rest, c_on and 1 or 0, c_y, c_fric, c_rest,
-    l_on and 1 or 0, l_x, l_fric, l_rest, r_on and 1 or 0, r_x, r_fric, r_rest,
+local cfg_sig = string.format("s=%.2f;gm=%d:%.1f,%.1f:%.1f;g=%.2f,%.2f;sub=%d;wf=%.2f,%.2f;w=%d:%.1f:%.2f:%.2f,%d:%.1f:%.2f:%.2f,%d:%.1f:%.2f:%.2f,%d:%.1f:%.2f:%.2f;p=%s",
+    W.scale, W.gmode, W.gcx, W.gcy, W.grad_str, W.gx, W.gy, W.sub_n, W.w_fric, W.w_rest,
+    W.f_on and 1 or 0, W.f_y, W.f_fric, W.f_rest, W.c_on and 1 or 0, W.c_y, W.c_fric, W.c_rest,
+    W.l_on and 1 or 0, W.l_x, W.l_fric, W.l_rest, W.r_on and 1 or 0, W.r_x, W.r_fric, W.r_rest,
     tbl_concat(pl_sig_parts, ";"))
 
 _G._AUL2_BUS = _G._AUL2_BUS or {}
 _G._AUL2_BUS.phys2d = _G._AUL2_BUS.phys2d or {}
-local world = _G._AUL2_BUS.phys2d[wid]
+local world = _G._AUL2_BUS.phys2d[W.wid]
 if raw_type(world) ~= "table" then
     world = { specs = {}, sim = nil, last_states = {} }
-    _G._AUL2_BUS.phys2d[wid] = world
+    _G._AUL2_BUS.phys2d[W.wid] = world
 end
 
-local function selected(on,x,lo,hi,def)
-    if on and on ~= 0 then return safe_clamp(x,lo,hi,def) end
+local function selected(on, x, lo, hi, def)
+    if on and on ~= 0 then return safe_clamp(x, lo, hi, def) end
 end
 local common = {
-    ax=selected(ap_acc,ap_ax,-1000,1000,0), ay=selected(ap_acc,ap_ay,-1000,1000,9.8),
-    density=selected(ap_den,ap_density,0.001,1000,1),
-    friction=selected(ap_friction,ap_f,0,2,0.5), bounce=selected(ap_bounce,ap_b,0,1,0.8)
+    ax = selected(ap_acc, ap_ax, -1000, 1000, 0), ay = selected(ap_acc, ap_ay, -1000, 1000, 9.8),
+    density = selected(ap_den, ap_density, 0.001, 1000, 1),
+    friction = selected(ap_friction, ap_f, 0, 2, 0.5), bounce = selected(ap_bounce, ap_b, 0, 1, 0.8)
 }
-cfg_sig = cfg_sig .. string.format("|%.8g:%.8g:%.8g:%.8g:%.8g",common.ax or -1001,common.ay or -1001,
-    common.density or -1,common.friction or -1,common.bounce or -1)
+cfg_sig = cfg_sig .. string.format("|%.8g:%.8g:%.8g:%.8g:%.8g", common.ax or -1001, common.ay or -1001,
+    common.density or -1, common.friction or -1, common.bounce or -1)
+local cur_scene   = obj.scene_id or 0
+local scene_frame = obj.originframe or (obj.frame_s or 0) + frame
 world.cfg = {
-    common = common, scene_id = obj.scene_id or 0,
-    world_id = wid, scale = scale, gx = gx, gy = gy,
-    substeps = sub_n, start_frame = st_f,
-    wall_fric = w_fric, wall_rest = w_rest,
-    floor_on = f_on, floor_y = f_y, floor_fric = f_fric, floor_rest = f_rest,
-    ceil_on = c_on, ceil_y = c_y, ceil_fric = c_fric, ceil_rest = c_rest,
-    left_on = l_on, left_x = l_x, left_fric = l_fric, left_rest = l_rest,
-    right_on = r_on, right_x = r_x, right_fric = r_fric, right_rest = r_rest,
+    common = common, scene_id = cur_scene,
+    world_id = W.wid, scale = W.scale,
+    grav_mode = W.gmode, grav_cx = W.gcx, grav_cy = W.gcy, grav_rad_str = W.grad_str,
+    gx = W.gx, gy = W.gy,
+    substeps = W.sub_n, start_frame = W.st_f,
+    wall_fric = W.w_fric, wall_rest = W.w_rest,
+    floor_on = W.f_on, floor_y = W.f_y, floor_fric = W.f_fric, floor_rest = W.f_rest,
+    ceil_on = W.c_on, ceil_y = W.c_y, ceil_fric = W.c_fric, ceil_rest = W.c_rest,
+    left_on = W.l_on, left_x = W.l_x, left_fric = W.l_fric, left_rest = W.l_rest,
+    right_on = W.r_on, right_x = W.r_x, right_fric = W.r_fric, right_rest = W.r_rest,
     planes = planes, sig = cfg_sig
 }
-world.step_fn = step_world_bus
+world.managed       = true
+world.managed_scene = cur_scene
+world.managed_frame = scene_frame
+world.step_fn       = step_world_bus
 
-local target_f = math_max(0, frame - st_f)
+local target_f = math_max(0, frame - W.st_f)
 local states = step_world_bus(world, target_f, fps)
 
-if dbg_m == 0 or is_saving then
+local draw_debug   = W.pw_dbg and (W.dbg_m ~= 0)
+local show_overlay = (not is_saving) and (draw_debug or W.guide)
+if not show_overlay then
     obj.clearbuffer("object", 1, 1)
+    obj.alpha = 0.0
     return
 end
 
 local wr, wg, wb = hex_rgb01(wall_col)
 local br, bg, bb = hex_rgb01(body_col)
-local hw, hh = cw * 0.5, ch * 0.5
+local hw, hh = W.cw * 0.5, W.ch * 0.5
+local lw = W.lw
 
-obj.setoption("drawtarget", "tempbuffer", cw, ch)
-obj.clearbuffer("tempbuffer", cw, ch)
+local n_bodies, n_dyn, n_stat, n_joints = 0, 0, 0, 0
+local layer_map = {}
+for id, sp in pairs(world.specs) do
+    if raw_type(sp) == "table" then
+        n_bodies = n_bodies + 1
+        if sp.body_type == 1 then n_dyn = n_dyn + 1 else n_stat = n_stat + 1 end
+        if sp.joint then n_joints = n_joints + 1 end
+        if sp.layer and sp.layer > 0 and layer_map[sp.layer] == nil then layer_map[sp.layer] = id end
+    end
+end
+
+if (tonumber(obj.w) or 0) < 1 or (tonumber(obj.h) or 0) < 1 then
+    obj.clearbuffer("object", 1, 1)
+end
+obj.setoption("drawtarget", "tempbuffer", W.cw, W.ch)
+obj.clearbuffer("tempbuffer", W.cw, W.ch)
+obj.setoption("blend", "none")
 
 local verts = {}
 local vn = 0
-
-if f_on then vn = push_line_quad(verts, vn, -hw, f_y, hw, f_y, lw, wr, wg, wb, 0.9) end
-if c_on then vn = push_line_quad(verts, vn, -hw, c_y, hw, c_y, lw, wr, wg, wb, 0.9) end
-if l_on then vn = push_line_quad(verts, vn, l_x, -hh, l_x, hh, lw, wr, wg, wb, 0.9) end
-if r_on then vn = push_line_quad(verts, vn, r_x, -hh, r_x, hh, lw, wr, wg, wb, 0.9) end
-
-for p = 1, #planes do
-    local pl = planes[p]
-    vn = push_line_quad(verts, vn, pl.ax, pl.ay, pl.bx, pl.by, lw * 1.25, wr, wg, wb, 0.95)
-    local mx, my = (pl.ax + pl.bx) * 0.5, (pl.ay + pl.by) * 0.5
-    vn = push_line_quad(verts, vn, mx, my, mx + pl.nx * 24.0, my + pl.ny * 24.0, lw * 0.85, 0.98, 0.95, 0.3, 0.9)
+local function flush_verts()
+    if vn >= 4 then
+        obj.drawpoly(verts, 4, 1.0)
+        verts = {}
+        vn = 0
+    end
 end
 
-for id, sp in pairs(world.specs) do
-    local st = states[id]
-    local px = (st and st.x) or sp.px
-    local py = (st and st.y) or sp.py
-    local ang = ((st and st.angle) or sp.angle) * DEG2RAD
-    local ca, sa = math_cos(ang), math_sin(ang)
-    local bhw, bhh = sp.sx * 0.5, sp.sy * 0.5
-    local cr, cg, cb = (sp.body_type == 1) and br or wr, (sp.body_type == 1) and bg or wg, (sp.body_type == 1) and bb or wb
+local function push_rect_quad(x0, y0, x1, y1, r, g, b, a)
+    if vn >= 16000 then flush_verts() end
+    verts[vn + 1] = { x0, y0, 0.0, r, g, b, a }
+    verts[vn + 2] = { x1, y0, 0.0, r, g, b, a }
+    verts[vn + 3] = { x1, y1, 0.0, r, g, b, a }
+    verts[vn + 4] = { x0, y1, 0.0, r, g, b, a }
+    vn = vn + 4
+end
 
-    if sp.shape == 2 then
-        local segs = 16
-        local rad = bhw
-        for s = 0, segs - 1 do
-            local a0 = (s / segs) * TWO_PI
-            local a1 = ((s + 1) / segs) * TWO_PI
-            vn = push_line_quad(verts, vn,
-                px + math_cos(a0) * rad, py + math_sin(a0) * rad,
-                px + math_cos(a1) * rad, py + math_sin(a1) * rad,
-                lw, cr, cg, cb, 0.92)
+local function push_quad_fill(x0, y0, x1, y1, x2, y2, x3, y3, r, g, b, a)
+    if vn >= 16000 then flush_verts() end
+    verts[vn + 1] = { x0, y0, 0.0, r, g, b, a }
+    verts[vn + 2] = { x1, y1, 0.0, r, g, b, a }
+    verts[vn + 3] = { x2, y2, 0.0, r, g, b, a }
+    verts[vn + 4] = { x3, y3, 0.0, r, g, b, a }
+    vn = vn + 4
+end
+
+local function push_line(ax, ay, bx, by, w_hlf, r, g, b, a)
+    if vn >= 16000 then flush_verts() end
+    vn = push_line_quad(verts, vn, ax, ay, bx, by, w_hlf, r, g, b, a)
+end
+
+local function push_circle(cx, cy, rad, segs, w_hlf, r, g, b, a)
+    for s = 0, segs - 1 do
+        local a0 = (s / segs) * TWO_PI
+        local a1 = ((s + 1) / segs) * TWO_PI
+        push_line(
+            cx + math_cos(a0) * rad, cy + math_sin(a0) * rad,
+            cx + math_cos(a1) * rad, cy + math_sin(a1) * rad,
+            w_hlf, r, g, b, a)
+    end
+end
+
+if draw_debug then
+    if W.f_on then push_line(-hw, W.f_y, hw, W.f_y, lw, wr, wg, wb, 0.85) end
+    if W.c_on then push_line(-hw, W.c_y, hw, W.c_y, lw, wr, wg, wb, 0.85) end
+    if W.l_on then push_line(W.l_x, -hh, W.l_x, hh, lw, wr, wg, wb, 0.85) end
+    if W.r_on then push_line(W.r_x, -hh, W.r_x, hh, lw, wr, wg, wb, 0.85) end
+
+    for p = 1, #planes do
+        local pl = planes[p]
+        push_line(pl.ax, pl.ay, pl.bx, pl.by, lw * 1.2, wr, wg, wb, 0.92)
+        local mx, my = (pl.ax + pl.bx) * 0.5, (pl.ay + pl.by) * 0.5
+        push_line(mx, my, mx + pl.nx * 22.0, my + pl.ny * 22.0, lw * 0.85, 0.98, 0.95, 0.3, 0.88)
+    end
+
+    -- Radial Gravity Center Overlay
+    if W.gmode == 1 or W.gmode == 2 then
+        local gr, gg, gb = (W.gmode == 1) and 0.35 or 0.98, (W.gmode == 1) and 0.85 or 0.32, (W.gmode == 1) and 1.0 or 0.38
+        push_circle(W.gcx, W.gcy, 18.0, 20, lw * 0.9, gr, gg, gb, 0.9)
+        push_circle(W.gcx, W.gcy, 44.0, 24, lw * 0.6, gr, gg, gb, 0.45)
+        push_line(W.gcx - 28.0, W.gcy, W.gcx + 28.0, W.gcy, lw * 0.8, gr, gg, gb, 0.9)
+        push_line(W.gcx, W.gcy - 28.0, W.gcx, W.gcy + 28.0, lw * 0.8, gr, gg, gb, 0.9)
+    end
+
+    local use_translucent_fill = (W.dbg_m == 3)
+    local fill_alpha = 0.12
+
+    for id, sp in pairs(world.specs) do
+        local st = states[id]
+        local px = (st and st.x) or sp.px
+        local py = (st and st.y) or sp.py
+        local ang = ((st and st.angle) or sp.angle) * DEG2RAD
+        local ca, sa = math_cos(ang), math_sin(ang)
+        local bhw, bhh = sp.sx * 0.5, sp.sy * 0.5
+        local is_dorm = (st and st.dormant) or (st == nil and sp.dormant)
+        local cr = is_dorm and 0.35 or ((sp.body_type == 1) and br or wr)
+        local cg = is_dorm and 0.88 or ((sp.body_type == 1) and bg or wg)
+        local cb = is_dorm and 0.98 or ((sp.body_type == 1) and bb or wb)
+
+        if sp.shape == 2 then
+            if use_translucent_fill then
+                local segs = 18
+                for s = 0, segs - 1 do
+                    local a0 = (s / segs) * TWO_PI
+                    local a1 = ((s + 1) / segs) * TWO_PI
+                    local x1, y1 = px + math_cos(a0) * bhw, py + math_sin(a0) * bhw
+                    local x2, y2 = px + math_cos(a1) * bhw, py + math_sin(a1) * bhw
+                    push_quad_fill(px, py, x1, y1, x2, y2, px, py, cr, cg, cb, fill_alpha)
+                end
+            end
+            push_circle(px, py, bhw, 18, lw, cr, cg, cb, 0.92)
+            push_line(px, py, px + ca * bhw, py + sa * bhw, lw * 0.8, 1.0, 1.0, 1.0, 0.85)
+        elseif sp.shape == 5 then
+            local lv = { { 0.0, -2.0 * sp.sy / 3.0 }, { bhw, sp.sy / 3.0 }, { -bhw, sp.sy / 3.0 } }
+            local wv = {}
+            for k = 1, 3 do
+                wv[k] = { px + lv[k][1] * ca - lv[k][2] * sa, py + lv[k][1] * sa + lv[k][2] * ca }
+            end
+            if use_translucent_fill then
+                push_quad_fill(wv[1][1], wv[1][2], wv[2][1], wv[2][2], wv[3][1], wv[3][2], wv[3][1], wv[3][2], cr, cg, cb, fill_alpha)
+            end
+            for k = 1, 3 do
+                local p0, p1 = wv[k], wv[(k % 3) + 1]
+                push_line(p0[1], p0[2], p1[1], p1[2], lw, cr, cg, cb, 0.92)
+            end
+        elseif sp.shape == 6 and raw_type(sp.hull) == "table" and #sp.hull >= 3 then
+            local hv = sp.hull
+            local nh = #hv
+            local wv = {}
+            for k = 1, nh do
+                wv[k] = { px + hv[k][1] * ca - hv[k][2] * sa, py + hv[k][1] * sa + hv[k][2] * ca }
+            end
+            if use_translucent_fill then
+                for k = 2, nh - 1 do
+                    push_quad_fill(wv[1][1], wv[1][2], wv[k][1], wv[k][2], wv[k + 1][1], wv[k + 1][2], wv[k + 1][1], wv[k + 1][2], cr, cg, cb, fill_alpha)
+                end
+            end
+            for k = 1, nh do
+                local p0, p1 = wv[k], wv[(k % nh) + 1]
+                push_line(p0[1], p0[2], p1[1], p1[2], lw, cr, cg, cb, 0.95)
+            end
+        else
+            local lv = { { -bhw, -bhh }, { bhw, -bhh }, { bhw, bhh }, { -bhw, bhh } }
+            local wv = {}
+            for k = 1, 4 do
+                wv[k] = { px + lv[k][1] * ca - lv[k][2] * sa, py + lv[k][1] * sa + lv[k][2] * ca }
+            end
+            if use_translucent_fill then
+                push_quad_fill(wv[1][1], wv[1][2], wv[2][1], wv[2][2], wv[3][1], wv[3][2], wv[4][1], wv[4][2], cr, cg, cb, fill_alpha)
+            end
+            for k = 1, 4 do
+                local p0, p1 = wv[k], wv[(k % 4) + 1]
+                push_line(p0[1], p0[2], p1[1], p1[2], lw, cr, cg, cb, 0.92)
+            end
         end
-        vn = push_line_quad(verts, vn, px, py, px + ca * rad, py + sa * rad, lw * 0.8, 1.0, 1.0, 1.0, 0.85)
-    elseif sp.shape == 5 then
-        local lv = { { 0.0, -2.0 * sp.sy / 3.0 }, { bhw, sp.sy / 3.0 }, { -bhw, sp.sy / 3.0 } }
-        for k = 1, 3 do
-            local p0 = lv[k]
-            local p1 = lv[(k % 3) + 1]
-            local x0 = px + p0[1] * ca - p0[2] * sa
-            local y0 = py + p0[1] * sa + p0[2] * ca
-            local x1 = px + p1[1] * ca - p1[2] * sa
-            local y1 = py + p1[1] * sa + p1[2] * ca
-            vn = push_line_quad(verts, vn, x0, y0, x1, y1, lw, cr, cg, cb, 0.92)
+
+        -- Dormant sleep diamond indicator
+        if is_dorm then
+            local dr = math_min(14.0, math_min(bhw, bhh) * 0.45)
+            push_line(px - dr, py, px, py - dr, lw * 0.85, 0.35, 0.92, 1.0, 0.95)
+            push_line(px, py - dr, px + dr, py, lw * 0.85, 0.35, 0.92, 1.0, 0.95)
+            push_line(px + dr, py, px, py + dr, lw * 0.85, 0.35, 0.92, 1.0, 0.95)
+            push_line(px, py + dr, px - dr, py, lw * 0.85, 0.35, 0.92, 1.0, 0.95)
         end
+
+        -- Magnetism field ring
+        if (sp.magnet or 0.0) ~= 0.0 then
+            local mr = sp.mag_rad or 300.0
+            local mcol_r = (sp.magnet > 0) and 0.95 or 0.30
+            local mcol_g = (sp.magnet > 0) and 0.35 or 0.72
+            local mcol_b = (sp.magnet > 0) and 0.78 or 0.98
+            push_circle(px, py, mr, 28, lw * 0.5, mcol_r, mcol_g, mcol_b, 0.32)
+        end
+
+        -- Joint visualization (Distance Rod / Spring / Hinge Motor / Piston / Weld)
+        if W.pw_dbg and raw_type(sp.joint) == "table" and (sp.joint.jtype or 0) > 0 then
+            local jt = sp.joint
+            local bx, by = jt.ax or 0.0, jt.ay or 0.0
+            if (jt.target or 0) > 0 and layer_map[jt.target] then
+                local tid = layer_map[jt.target]
+                local tsp, tst = world.specs[tid], states[tid]
+                if tsp then
+                    local tpx = (tst and tst.x) or tsp.px
+                    local tpy = (tst and tst.y) or tsp.py
+                    local tang = ((tst and tst.angle) or tsp.angle) * DEG2RAD
+                    local tca, tsa = math_cos(tang), math_sin(tang)
+                    bx = tpx + (jt.ax or 0.0) * tca - (jt.ay or 0.0) * tsa
+                    by = tpy + (jt.ax or 0.0) * tsa + (jt.ay or 0.0) * tca
+                end
+            end
+            if jt.jtype == 1 then
+                push_line(px, py, bx, by, lw * 1.1, 0.98, 0.82, 0.22, 0.95)
+                push_circle(px, py, 5.0, 10, lw * 0.8, 0.98, 0.82, 0.22, 0.95)
+                push_circle(bx, by, 5.0, 10, lw * 0.8, 0.98, 0.82, 0.22, 0.95)
+            elseif jt.jtype == 2 then
+                local dx, dy = bx - px, by - py
+                local len = math_sqrt(dx * dx + dy * dy)
+                if len > 4.0 then
+                    local ux, uy = dx / len, dy / len
+                    local nx, ny = -uy, ux
+                    local coils = 8
+                    local lx0, ly0 = px, py
+                    for c = 1, coils do
+                        local t = c / (coils + 1)
+                        local amp = ((c % 2 == 1) and 1.0 or -1.0) * 9.0
+                        local lx1 = px + dx * t + nx * amp
+                        local ly1 = py + dy * t + ny * amp
+                        push_line(lx0, ly0, lx1, ly1, lw * 0.85, 0.28, 0.95, 0.58, 0.95)
+                        lx0, ly0 = lx1, ly1
+                    end
+                    push_line(lx0, ly0, bx, by, lw * 0.85, 0.28, 0.95, 0.58, 0.95)
+                end
+            elseif jt.jtype == 3 then
+                push_line(px, py, bx, by, lw * 0.85, 0.98, 0.52, 0.22, 0.85)
+                push_circle(bx, by, 9.0, 14, lw * 1.0, 0.98, 0.42, 0.85, 0.98)
+                push_line(bx - 6.0, by, bx + 6.0, by, lw * 0.8, 1.0, 1.0, 1.0, 0.95)
+                push_line(bx, by - 6.0, bx, by + 6.0, lw * 0.8, 1.0, 1.0, 1.0, 0.95)
+            elseif jt.jtype == 4 then
+                push_line(px, py, bx, by, lw * 1.2, 0.35, 0.82, 0.98, 0.92)
+                push_rect_quad(px - 5.0, py - 5.0, px + 5.0, py + 5.0, 0.35, 0.82, 0.98, 0.85)
+            elseif jt.jtype == 5 then
+                push_line(px, py, bx, by, lw * 1.4, 0.92, 0.32, 0.96, 0.95)
+                push_line(bx - 7.0, by - 7.0, bx + 7.0, by + 7.0, lw * 0.9, 0.98, 0.45, 0.98, 0.95)
+                push_line(bx - 7.0, by + 7.0, bx + 7.0, by - 7.0, lw * 0.9, 0.98, 0.45, 0.98, 0.95)
+            end
+        end
+
+        if W.dbg_m == 2 and st then
+            local vx, vy = (st.vx or 0.0) * 0.15, (st.vy or 0.0) * 0.15
+            if vx * vx + vy * vy > 4.0 then
+                push_line(px, py, px + vx, py + vy, lw * 0.9, 0.25, 0.95, 0.55, 0.95)
+            end
+        end
+    end
+end
+
+if W.guide then
+    local bx0 = W.l_on and math_max(-hw + 4.0, W.l_x) or (-hw + 6.0)
+    local bx1 = W.r_on and math_min(hw - 4.0, W.r_x) or (hw - 6.0)
+    local by0 = W.c_on and math_max(-hh + 4.0, W.c_y) or (-hh + 6.0)
+    local by1 = W.f_on and math_min(hh - 4.0, W.f_y) or (hh - 6.0)
+    if bx1 > bx0 + 20.0 and by1 > by0 + 20.0 then
+        local glw = math_max(0.75, lw * 0.6)
+        push_line(bx0, by0, bx1, by0, glw, wr, wg, wb, 0.28)
+        push_line(bx1, by0, bx1, by1, glw, wr, wg, wb, 0.28)
+        push_line(bx1, by1, bx0, by1, glw, wr, wg, wb, 0.28)
+        push_line(bx0, by1, bx0, by0, glw, wr, wg, wb, 0.28)
+        local ck = math_min(20.0, (bx1 - bx0) * 0.12, (by1 - by0) * 0.12)
+        local clw = math_max(1.1, lw * 0.9)
+        push_line(bx0, by0, bx0 + ck, by0, clw, wr, wg, wb, 0.8)
+        push_line(bx0, by0, bx0, by0 + ck, clw, wr, wg, wb, 0.8)
+        push_line(bx1, by0, bx1 - ck, by0, clw, wr, wg, wb, 0.8)
+        push_line(bx1, by0, bx1, by0 + ck, clw, wr, wg, wb, 0.8)
+        push_line(bx0, by1, bx0 + ck, by1, clw, wr, wg, wb, 0.8)
+        push_line(bx0, by1, bx0, by1 - ck, clw, wr, wg, wb, 0.8)
+        push_line(bx1, by1, bx1 - ck, by1, clw, wr, wg, wb, 0.8)
+        push_line(bx1, by1, bx1, by1 - ck, clw, wr, wg, wb, 0.8)
+    end
+
+    local gcx_i, gcy_i, gr_i = hw - 44.0, -hh + 44.0, 20.0
+    push_rect_quad(gcx_i - gr_i - 6.0, gcy_i - gr_i - 6.0, gcx_i + gr_i + 6.0, gcy_i + gr_i + 6.0, 0.05, 0.08, 0.14, 0.35)
+    push_circle(gcx_i, gcy_i, gr_i, 18, 0.85, wr, wg, wb, 0.55)
+    if W.gmode == 0 then
+        local gmag = math_sqrt(W.gx * W.gx + W.gy * W.gy)
+        if gmag > 1e-4 then
+            local gux, guy = W.gx / gmag, W.gy / gmag
+            local alen = math_min(gr_i * 0.8, math_max(8.0, gmag * 1.4))
+            local ax0, ay0 = gcx_i - gux * alen * 0.45, gcy_i - guy * alen * 0.45
+            local ax1, ay1 = gcx_i + gux * alen * 0.85, gcy_i + guy * alen * 0.85
+            push_line(ax0, ay0, ax1, ay1, 1.3, 0.98, 0.80, 0.25, 0.95)
+            local pnx, pny, ah = -guy, gux, 6.0
+            push_line(ax1, ay1, ax1 - gux * ah + pnx * (ah * 0.55), ay1 - guy * ah + pny * (ah * 0.55), 1.1, 0.98, 0.80, 0.25, 0.95)
+            push_line(ax1, ay1, ax1 - gux * ah - pnx * (ah * 0.55), ay1 - guy * ah - pny * (ah * 0.55), 1.1, 0.98, 0.80, 0.25, 0.95)
+        end
+    elseif W.gmode == 1 or W.gmode == 2 then
+        push_circle(gcx_i, gcy_i, gr_i * 0.45, 14, 1.1, 0.98, 0.80, 0.25, 0.95)
     else
-        local lv = { { -bhw, -bhh }, { bhw, -bhh }, { bhw, bhh }, { -bhw, bhh } }
-        for k = 1, 4 do
-            local p0 = lv[k]
-            local p1 = lv[(k % 4) + 1]
-            local x0 = px + p0[1] * ca - p0[2] * sa
-            local y0 = py + p0[1] * sa + p0[2] * ca
-            local x1 = px + p1[1] * ca - p1[2] * sa
-            local y1 = py + p1[1] * sa + p1[2] * ca
-            vn = push_line_quad(verts, vn, x0, y0, x1, y1, lw, cr, cg, cb, 0.92)
-        end
+        push_line(gcx_i - 5.0, gcy_i, gcx_i + 5.0, gcy_i, 1.0, 0.65, 0.78, 0.92, 0.8)
+        push_line(gcx_i, gcy_i - 5.0, gcx_i, gcy_i + 5.0, 1.0, 0.65, 0.78, 0.92, 0.8)
     end
 
-    if dbg_m == 2 and st then
-        local vx, vy = (st.vx or 0.0) * 0.15, (st.vy or 0.0) * 0.15
-        if vx * vx + vy * vy > 4.0 then
-            vn = push_line_quad(verts, vn, px, py, px + vx, py + vy, lw * 0.9, 0.25, 0.95, 0.55, 0.95)
-        end
-    end
+    local badge_w = math_min(380.0, W.cw - 120.0)
+    push_rect_quad(-hw + 12.0, -hh + 10.0, -hw + 12.0 + badge_w, -hh + 36.0, 0.05, 0.08, 0.14, 0.45)
+    push_line(-hw + 12.0, -hh + 10.0, -hw + 12.0 + badge_w, -hh + 10.0, 0.8, wr, wg, wb, 0.60)
+    push_line(-hw + 12.0, -hh + 36.0, -hw + 12.0 + badge_w, -hh + 36.0, 0.8, wr, wg, wb, 0.60)
 end
 
-if vn >= 4 then obj.drawpoly(verts, 4) end
+flush_verts()
+
+if W.guide and raw_type(obj.setfont) == "function" and raw_type(obj.load) == "function" and raw_type(obj.draw) == "function" then
+    local badge_w = math_min(380.0, W.cw - 120.0)
+    local gm_names = { [0] = "Std", [1] = "Planet", [2] = "Explode", [3] = "ZeroG" }
+    local status_txt = (n_bodies == 0)
+        and string.format("2D World #%d [%s] | Bodies:0 (Add 2D剛体)", W.wid, gm_names[W.gmode] or "Std")
+        or  string.format("2D World #%d [%s] | Bodies:%d (Dyn:%d Stat:%d) | Joints:%d",
+            W.wid, gm_names[W.gmode] or "Std", n_bodies, n_dyn, n_stat, n_joints)
+    pcall(function()
+        obj.setfont("Meiryo", 13, 0, 0xe2e8f0)
+        obj.load("text", status_txt)
+        obj.draw(-hw + 12.0 + badge_w * 0.5, -hh + 23.0, 0, 1.0, 0.92)
+    end)
+end
+
 obj.setoption("blend", "none")
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")

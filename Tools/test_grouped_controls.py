@@ -71,6 +71,9 @@ def check_panels():
         elif pack == "Spectrum":
             assert "--hidemenu" in entries[name]
             assert "--hidemenu" not in entries["音声ビジュアライザー"]
+        elif pack == "Text":
+            assert "--hidemenu" in entries[name]
+            assert "--hidemenu" not in entries["文字標準アニメ"]
         else:
             assert "--hidemenu" not in entries[name]
         if pack == "Text":
@@ -100,10 +103,8 @@ def check_panels():
         assert ("kn_sz" in fields) == (8 <= mode < 12)
         assert ("sq_order" in fields) == (mode >= 12)
         assert {"dg_w", "dg_h", "dg_c1"} <= fields
-    for mode in range(3):
-        fields = show["LayerBus"](delay_mode=mode)
-        assert ("dd_eng" in fields) == (mode != 1)
-        assert ("dm_order" in fields) == (mode != 0)
+    fields = show["LayerBus"]()
+    assert "dd_eng" in fields and "dm_order" not in fields
     for mask in range(4):
         fields = show["Text"](ta_cat=3, beat_on=mask & 1, glitch_on=mask >> 1)
         assert ("m5_band" in fields) == bool(mask & 1)

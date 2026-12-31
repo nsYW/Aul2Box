@@ -34,6 +34,7 @@ target_link_libraries(PerfOpt PRIVATE
     kernel32
     user32
     gdi32
+    shell32
 )
 
 aul2_add_native_test(test_perfopt_d3d11 PerfOpt tests/test_perfopt_d3d11.cpp

@@ -12,9 +12,8 @@ import re
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1] / "Script"
-PARTS = ("bootstrap scalar native vector pga color curves motion noise geometry "
-         "solvers dispatch performance bus plugins harmony utf8 time polygon "
-         "math2d bezier sdf pigment layout tiling native2d interfaces").split()
+PARTS = ("bootstrap scalar native vector color motion noise geometry "
+         "solvers performance bus plugins harmony utf8 time interfaces lazy").split()
 SECTION = re.compile(r"(?m)(?=^-- ={20,}\n-- \d+\. )")
 CLAMP = re.compile(r"(?ms)^local function safe_clamp\([^\n]+\n.*?^end\b")
 INCLUDE = re.compile(r"(?m)^-- @include (safe_clamp_\d+\.lua)$")

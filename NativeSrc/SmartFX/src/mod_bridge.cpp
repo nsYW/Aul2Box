@@ -332,7 +332,6 @@ void mod_inspect_model(SCRIPT_MODULE_PARAM* p) {
 
 void mod_clear_cache(SCRIPT_MODULE_PARAM* p) {
     SAI_MOD_TRY
-    if (g_cmd_queue) g_cmd_queue->clear();
     if (g_gpu_engine) g_gpu_engine->clear_vram_cache();
     if (p && p->push_result_boolean) p->push_result_boolean(true);
     SAI_MOD_CATCH(p)

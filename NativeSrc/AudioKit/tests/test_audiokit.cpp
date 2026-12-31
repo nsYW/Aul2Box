@@ -656,7 +656,21 @@ int wmain(int argc, wchar_t** argv) {
     pRegister(&host);
 
     check_cond(g_reg_filters.size() == 5u, "Registered 5 Audio DSP filters (+ Spectral De-Noise)");
-    check_cond(g_reg_edit_menus.size() == 4u, "Registered 4 1-Click AMV Edit Menus");
+    check_cond(g_reg_edit_menus.size() == 4u, "Registered 4 AMV Edit Menus");
+    check_cond(g_reg_obj_menus.size() == 10u, "Registered 10 Object Menus");
+    {
+        const std::wstring want_prefix = L"Aul2Box\\AudioKit\\";
+        const std::wstring want_root   = L"Aul2Box\\";
+        bool edit_prefixed = !g_reg_edit_menus.empty();
+        for (const auto& m : g_reg_edit_menus) {
+            if (m.name.rfind(want_root, 0) != 0) edit_prefixed = false;
+        }
+        bool obj_prefixed = !g_reg_obj_menus.empty();
+        for (const auto& m : g_reg_obj_menus) {
+            if (m.name.rfind(want_prefix, 0) != 0) obj_prefixed = false;
+        }
+        check_cond(edit_prefixed && obj_prefixed, "All AudioKit edit/object menus unified under Aul2Box\\");
+    }
     check_cond(g_reg_mod != nullptr && g_reg_mod_name == L"AudioKit_Bridge" && g_reg_mod_names.size() == 2u,
                "Registered both 'AudioKit' and 'AudioKit_Bridge' script modules");
     check_cond(g_reg_dock_hwnd != nullptr && IsWindow(g_reg_dock_hwnd) && g_reg_dock_name == L"AudioKit LUFS & MIR Meter",

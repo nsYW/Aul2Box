@@ -135,7 +135,7 @@ void ParametricEqState::reset(int ) noexcept {
 }
 
 void ParametricEqState::process_block(float* l, float* r, int n, int sample_rate, const ParametricEqParams& p) noexcept {
-    if (n <= 0) return;
+    if (!is_audiokit_enabled() || n <= 0) return;
     const int sr = clamp_sr(sample_rate);
     ch_[0].configure(sr, p);
     ch_[1].configure(sr, p);

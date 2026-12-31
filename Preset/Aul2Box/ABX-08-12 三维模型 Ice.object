@@ -1,0 +1,15 @@
+[Object]
+frame=0,89
+[Object.0]
+effect.name=立体モデル@Aul2Box_Model3D
+効果の種類=基本3D立体
+基本色=7fbcff
+自動回転=42
+[Object.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0

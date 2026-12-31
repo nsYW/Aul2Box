@@ -120,6 +120,21 @@ for _,family in ipairs({5,6}) do
             ls_kick=amp,whp_kick=amp,ls_tail=tail,whp_tail=tail},family)
     end
     for style=0,(family==5 and 3 or 22) do
+        local prev=0
+        for i=1,19 do
+            local u=i/20
+            local cur=snap(style,u,3,10,35)
+            assert(cur[3] > prev and cur[3] < 1)
+            if i==10 then assert(math.abs(cur[3]-.5)<1e-7) end
+            prev=cur[3]
+        end
+        -- Retain a little carry at the join and put the speed peak at the cut.
+        local lead=snap(style,.02,3,10,35)[3]
+        local tail=snap(style,.98,3,10,35)[3]
+        local middle=(snap(style,.51,3,10,35)[3]-snap(style,.49,3,10,35)[3])/.02
+        assert(lead>0 and math.abs(lead+tail-1)<1e-7)
+        assert(middle>1 and middle>3*lead/.02)
+        assert(snap(style,.35,3,0,35)[3]==snap(style,.35,0)[3])
         for response=1,2 do
             snap(style,0,response)
             snap(style,1,response)
@@ -163,7 +178,7 @@ def main():
     body, panel = entries["レンズスライド"], entries["複合トランジション"]
     visible = check_visibility(panel[panel.index("--group@grp_page5:"):])
     for family, prefix in ((5, "whp_"), (6, "ls_")):
-        for mode in (0, 1, 2):
+        for mode in (0, 1, 2, 3):
             keys = visible(family_mode=family, p5_sub_mode=1, **{prefix+"response": mode})
             assert prefix+"response" in keys
             for suffix in ("kick", "tail"):

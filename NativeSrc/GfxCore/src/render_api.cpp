@@ -50,6 +50,7 @@ int32_t composite(const GfxCoreLayerV1* layer) noexcept {
 
 int32_t execute(const GfxCorePassV1* p) noexcept {
     try {
+        if (!g_gfxcore_enabled.load(std::memory_order_relaxed)) return 0;
         if (!g_gpu_engine || !p || p->size!=sizeof(*p) || !p->destination ||
             !p->name || p->sampler>5 || p->source_count>ScriptShader::MaxSources ||
             p->constant_count>GpuEngine::kDynamicCbBytes/sizeof(float) ||

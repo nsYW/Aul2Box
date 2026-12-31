@@ -65,6 +65,36 @@ extern CONFIG_HANDLE*     g_config;
 extern CACHE_HANDLE*      g_cache;
 extern HMODULE            g_dll_module;
 
+extern std::atomic<bool>  g_cfg_enabled;
+extern std::atomic<int>   g_cfg_msaa_mode;
+extern std::atomic<int>   g_cfg_shadow_res;
+extern std::atomic<bool>  g_cfg_enable_oit;
+extern std::atomic<int>   g_cfg_max_vram_mb;
+
+inline uint32_t active_shadow_map_size() noexcept {
+    switch (g_cfg_shadow_res.load(std::memory_order_relaxed)) {
+        case 0:  return 512u;
+        case 1:  return 1024u;
+        case 2:  return 2048u;
+        default: return 1024u;
+    }
+}
+
+inline uint32_t requested_msaa_samples() noexcept {
+    switch (g_cfg_msaa_mode.load(std::memory_order_relaxed)) {
+        case 0:  return 1u;
+        case 1:  return 2u;
+        case 2:  return 4u;
+        case 3:  return 8u;
+        default: return 4u;
+    }
+}
+
+inline uint64_t active_vram_budget_bytes() noexcept {
+    const int mb = std::clamp(g_cfg_max_vram_mb.load(std::memory_order_relaxed), 128, 2048);
+    return static_cast<uint64_t>(mb) * 1024ULL * 1024ULL;
+}
+
 inline void log_info(const wchar_t* msg) noexcept {
     if (!msg) return;
     if (g_logger && g_logger->info) {

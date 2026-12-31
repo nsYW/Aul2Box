@@ -445,7 +445,8 @@ bool OptGpuEngine::create_tex2d_srv_uav(
 
 uint64_t OptGpuEngine::evict_to_budget_locked(uint64_t incoming_bytes) {
     uint64_t freed = 0;
-    while (m_vram_used_bytes + incoming_bytes > kDefaultVramCap) {
+    const uint64_t vram_cap = static_cast<uint64_t>(get_perfopt_vram_budget_mb()) * 1024ULL * 1024ULL;
+    while (m_vram_used_bytes + incoming_bytes > vram_cap) {
         bool     from_ring   = false;
         size_t   victim_b    = static_cast<size_t>(-1);
         size_t   victim_s    = static_cast<size_t>(-1);

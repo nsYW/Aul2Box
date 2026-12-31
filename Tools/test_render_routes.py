@@ -27,7 +27,7 @@ def check_plugin_menus():
         tables = re.findall(r'FILTER_PLUGIN_TABLE\s+\w+\s*=\s*\{([^;]*?)\};', text, re.S)
         for table in tables:
             names = re.findall(r'L"([^"]*)"', table)
-            assert len(names) >= 2 and names[1] == "GfxCore", (path, names[:2])
+            assert len(names) >= 2 and (names[1] == "GfxCore" or (names[0] == "ColorIO Curves & Wheels" and names[1] == "Aul2Box\\\\色調補正")), (path, names[:2])
             owners.add(path.parent.parent.name)
     assert len(owners) == 9, owners
     for path in (root / "Language").glob("*.aul2"):

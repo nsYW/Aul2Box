@@ -90,6 +90,7 @@ void* g_svg_lottie_items[] = {
 
 bool proc_video_svg_lottie(FILTER_PROC_VIDEO* video) {
     SVEC_FILTER_TRY
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_renderer) return false;
 
     int w = clamp_i(static_cast<int>(std::llround(safe_finite(g_sv_w.value, 1280.0))), 64, static_cast<int>(kMaxCanvasDim));
@@ -204,6 +205,7 @@ void* g_mtsdf_text_items[] = {
 
 bool proc_video_mtsdf_text(FILTER_PROC_VIDEO* video) {
     SVEC_FILTER_TRY
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_renderer) return false;
 
     int w = clamp_i(static_cast<int>(std::llround(safe_finite(g_tx_w.value, 1280.0))), 64, static_cast<int>(kMaxCanvasDim));
@@ -356,6 +358,7 @@ void* g_shape_layer_items[] = {
 
 bool proc_video_shape_layer(FILTER_PROC_VIDEO* video) {
     SVEC_FILTER_TRY
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_renderer) return false;
 
     int w = clamp_i(static_cast<int>(std::llround(safe_finite(g_sh_w.value, 1280.0))), 64, static_cast<int>(kMaxCanvasDim));
@@ -424,9 +427,10 @@ int32_t parse_dispatch_token() noexcept {
     if (g_disp_token_str.value && g_disp_token_str.value[0] != L'\0') {
         wchar_t* endp = nullptr;
         long long parsed = std::wcstoll(g_disp_token_str.value, &endp, 0);
-        if (endp != g_disp_token_str.value && parsed > 0 && parsed <= 0x7FFFFFFFLL) {
+        if (endp != g_disp_token_str.value && !*endp && parsed > 0 && parsed <= 0x7FFFFFFFLL) {
             return static_cast<int32_t>(parsed);
         }
+        return 0;
     }
     double v = safe_finite(g_disp_token.value, 0.0);
     if (v >= 1.0 && v <= 2147483647.0) {
@@ -437,16 +441,30 @@ int32_t parse_dispatch_token() noexcept {
 
 bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     SVEC_FILTER_TRY
-    if (!video || !video->get_image_texture2d || !g_cmd_queue || !g_gpu_renderer) {
-        return true;
-    }
+    if (!video) return true;
 
     int32_t tok = parse_dispatch_token();
     if (tok <= 0) return true;
     aul2_dispatch::Receipt receipt(tok);
 
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) {
+        if (g_cmd_queue) {
+            VectorRequest discarded{};
+            g_cmd_queue->consume(tok, discarded);
+        }
+        receipt.status = aul2_dispatch::unavailable;
+        return true;
+    }
+    if (!video->get_image_texture2d || !g_cmd_queue || !g_gpu_renderer) {
+        receipt.status = aul2_dispatch::unavailable;
+        return true;
+    }
+
     VectorRequest req{};
-    if (!g_cmd_queue->consume(tok, req)) return true;
+    if (!g_cmd_queue->consume(tok, req)) {
+        receipt.status = aul2_dispatch::unavailable;
+        return true;
+    }
 
     if (req.width > 0 && req.height > 0 && video->set_image_data &&
         (!video->object || !video->object->is_filter_object())) {
@@ -458,7 +476,10 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     }
 
     ID3D11Texture2D* tex = video->get_image_texture2d();
-    if (!tex) return true;
+    if (!tex) {
+        receipt.status = aul2_dispatch::unavailable;
+        return true;
+    }
 
     if (video->object) {
         if (req.object_time <= 0.0 && video->object->time > 0.0) {

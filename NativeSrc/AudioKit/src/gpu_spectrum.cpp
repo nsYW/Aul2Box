@@ -113,6 +113,7 @@ extern "C" bool AudioKit_SpectrumPassV1(ID3D11Device* dev, ID3D11DeviceContext* 
     ID3D11ShaderResourceView* input, ID3D11UnorderedAccessView* output, UINT w, UINT h,
     float boost, float pulse, UINT mode) noexcept {
     try {
+        if (!saudio::is_audiokit_enabled()) return false;
         if (!dev || !ctx || !input || !output || !w || !h ||
             ctx->GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE || !belongs_to(ctx, dev)) return false;
         D3D11_SHADER_RESOURCE_VIEW_DESC src{};

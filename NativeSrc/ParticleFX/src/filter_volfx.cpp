@@ -1,6 +1,7 @@
 #include "common_volfx.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 #include "../../PublicSDK/aul2_dispatch.hpp"
+#include "../../PublicSDK/automatic_output.hpp"
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
 #include "../../PublicSDK/host_texture_views.hpp"
@@ -143,6 +144,7 @@ void* g_pt_items[] = {
 
 bool proc_video_particles(FILTER_PROC_VIDEO* video) {
     VOLFX_FILTER_TRY
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) return false;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return false;
 
     int w = clamp_i(static_cast<int>(std::llround(safe_finite(g_pt_w.value, 1280.0))), 64, 4096);
@@ -166,7 +168,7 @@ bool proc_video_particles(FILTER_PROC_VIDEO* video) {
     }
 
     p.sim_id              = (eff_id != 0) ? eff_id : 1;
-    p.particle_count      = static_cast<uint32_t>(clamp_i(static_cast<int>(std::llround(safe_finite(g_pt_count.value, 65536.0))), 64, static_cast<int>(kMaxParticles)));
+    p.particle_count      = static_cast<uint32_t>(clamp_i(static_cast<int>(std::llround(safe_finite(g_pt_count.value, 65536.0))), 64, static_cast<int>(active_max_particles())));
     p.emitter_shape       = clamp_i(g_pt_emitter.value, 0, 4);
     p.emit_radius         = safe_finite_f(g_pt_radius.value, 1.6f);
     p.init_speed          = safe_finite_f(g_pt_speed.value, 0.65f);
@@ -239,6 +241,7 @@ void* g_ld_items[] = {
 
 bool proc_video_layer_dissolve(FILTER_PROC_VIDEO* video) {
     VOLFX_FILTER_TRY
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;
@@ -255,7 +258,7 @@ bool proc_video_layer_dissolve(FILTER_PROC_VIDEO* video) {
     }
 
     p.sim_id              = (eff_id != 0) ? (eff_id ^ 0x4C440000LL) : 1001;
-    p.particle_count      = static_cast<uint32_t>(clamp_i(static_cast<int>(std::llround(safe_finite(g_ld_count.value, 131072.0))), 64, static_cast<int>(kMaxParticles)));
+    p.particle_count      = static_cast<uint32_t>(clamp_i(static_cast<int>(std::llround(safe_finite(g_ld_count.value, 131072.0))), 64, static_cast<int>(active_max_particles())));
     p.emitter_shape       = 4; // Live Layer RGB+Alpha Emission!
     p.attractor_type      = 0;
     p.curl_strength       = safe_finite_f(g_ld_curl.value, 1.6f);
@@ -336,6 +339,7 @@ void* g_cl_items[] = {
 
 bool proc_video_clouds(FILTER_PROC_VIDEO* video) {
     VOLFX_FILTER_TRY
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) return false;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return false;
 
     int w = clamp_i(static_cast<int>(std::llround(safe_finite(g_cl_w.value, 1280.0))), 64, 4096);
@@ -418,6 +422,7 @@ void* g_fs_items[] = {
 
 bool proc_video_fire_smoke(FILTER_PROC_VIDEO* video) {
     VOLFX_FILTER_TRY
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;
@@ -518,6 +523,7 @@ void* g_mpm_items[] = {
 
 bool proc_video_mpm_2d(FILTER_PROC_VIDEO* video) {
     VOLFX_FILTER_TRY
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) return true;
     if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) return true;
@@ -570,11 +576,17 @@ void* g_disp_items[] = { &g_disp_token, &g_disp_token_str, nullptr };
 
 int32_t parse_dispatch_token() noexcept {
     if (g_disp_token_str.value && g_disp_token_str.value[0] != L'\0') {
+        uint32_t token = 0;
+        int64_t owner = 0;
+        if (aul2box::read_final_owner(g_disp_token_str.value, token, owner)) {
+            return static_cast<int32_t>(token);
+        }
         wchar_t* endp = nullptr;
         long long parsed = std::wcstoll(g_disp_token_str.value, &endp, 0);
-        if (endp != g_disp_token_str.value && parsed > 0 && parsed <= 0x7FFFFFFFLL) {
+        if (endp != g_disp_token_str.value && !*endp && parsed > 0 && parsed <= 0x7FFFFFFFLL) {
             return static_cast<int32_t>(parsed);
         }
+        return 0;
     }
     double v = safe_finite(g_disp_token.value, 0.0);
     if (v >= 1.0 && v <= 2147483647.0) {
@@ -652,19 +664,30 @@ static void read_video_history(FILTER_PROC_VIDEO* video, ID3D11Texture2D* curren
 
 bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     VOLFX_FILTER_TRY
-    if (!video || !video->get_image_texture2d || !g_cmd_queue || !g_gpu_engine) {
-        return true;
-    }
-
     int32_t tok = parse_dispatch_token();
     if (tok <= 0) return true;
     aul2_dispatch::Receipt receipt(tok);
 
+    if (!video || !video->get_image_texture2d || !g_cmd_queue || !g_gpu_engine) {
+        receipt.status = aul2_dispatch::unavailable;
+        return true;
+    }
+
     VolCommand cmd{};
-    if (!g_cmd_queue->consume(tok, cmd)) return true;
+    if (!g_cmd_queue->consume(tok, cmd)) {
+        // Expired (queue overflow >512) or invalid token: never pretend GPU
+        // succeeded and never consume another slot's command.
+        receipt.status = aul2_dispatch::unavailable;
+        return true;
+    }
+
+    if (!g_cfg_enabled.load(std::memory_order_relaxed)) {
+        receipt.status = aul2_dispatch::unavailable;
+        return true;
+    }
 
     int req_w = 0, req_h = 0;
-    if (cmd.op == VolOp::Particles)        { req_w = cmd.particles.width;  req_h = cmd.particles.height; }
+    if (cmd.op == VolOp::Particles && cmd.particles.field.count == 0) { req_w = cmd.particles.width; req_h = cmd.particles.height; }
     else if (cmd.op == VolOp::VolClouds)   { req_w = cmd.clouds.width;     req_h = cmd.clouds.height; }
     else if (cmd.op == VolOp::VolFireSmoke){ req_w = cmd.fire_smoke.width; req_h = cmd.fire_smoke.height; }
     else if (cmd.op == VolOp::VolFogRays)  { req_w = cmd.fog_rays.width;   req_h = cmd.fog_rays.height; }

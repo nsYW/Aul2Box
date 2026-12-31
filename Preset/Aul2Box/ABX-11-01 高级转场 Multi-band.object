@@ -1,0 +1,8 @@
+[Object]
+frame=0,26
+[Object.0]
+effect.name=複合トランジション@Aul2Box_Transition
+効果の種類=多帯域切替
+融合形=方向掃引
+方向角=32
+遷移幅=18

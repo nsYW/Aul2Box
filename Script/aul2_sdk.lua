@@ -484,7 +484,8 @@ function audio.bpm(o, source, layer)
     o = host_obj(o)
     local B = get_runtime()
     if B and raw_type(B.media_tempo) == "function" then
-        local ok, bpm = pcall(B.media_tempo, o, source or 0, layer)
+        -- media_tempo returns the playhead in beats, then the effective BPM.
+        local ok, _, bpm = pcall(B.media_tempo, o, source or 0, layer)
         if ok and is_finite(bpm) and bpm > 0 then return bpm end
     end
     return nil

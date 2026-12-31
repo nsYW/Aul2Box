@@ -635,7 +635,7 @@ void HadamardReverbState::hadamard8_ortho(float v[8]) noexcept {
 }
 
 void HadamardReverbState::process_block(float* l, float* r, int n, int sample_rate, const ReverbParams& p) {
-    if (!l || n <= 0) return;
+    if (!is_audiokit_enabled() || !l || n <= 0) return;
     const int sr = clamp_sr(sample_rate);
     const double fs = static_cast<double>(sr);
     const bool stereo = (r != nullptr);

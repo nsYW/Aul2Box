@@ -66,7 +66,7 @@ configure_file(
 
 aul2_configure_native_binary(ParticleFX ".aux2" "${CMAKE_SOURCE_DIR}/Plugin/ParticleFX/ParticleFX.aux2")
 
-target_link_libraries(ParticleFX PRIVATE kernel32)
+target_link_libraries(ParticleFX PRIVATE kernel32 shell32)
 
 aul2_add_native_test(test_particlefx_d3d11 ParticleFX tests/test_particlefx_d3d11.cpp
     LIBS d3d11 dxgi

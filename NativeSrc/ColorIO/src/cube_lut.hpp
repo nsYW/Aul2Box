@@ -18,7 +18,7 @@ struct CubeLutData {
 //  - Supports LUT_3D_SIZE (2..65), LUT_1D_SIZE (2..65536, baked into 33^3 or pre-applied shaper)
 //  - Supports DOMAIN_MIN / DOMAIN_MAX, LUT_1D_INPUT_RANGE / LUT_3D_INPUT_RANGE, TITLE, '#' comments
 //  - Zero external dependencies; NaN/Inf sanitized to finite FP16 values
-bool parse_cube_lut_memory(const uint8_t* data, size_t size, CubeLutData& out);
-bool load_cube_lut_file(LPCWSTR path, CubeLutData& out);
+bool parse_cube_lut_memory(const uint8_t* data, size_t size, CubeLutData& out, uint32_t target_grid_size = 0u);
+bool load_cube_lut_file(LPCWSTR path, CubeLutData& out, uint32_t target_grid_size = 0u);
 
 } // namespace scio

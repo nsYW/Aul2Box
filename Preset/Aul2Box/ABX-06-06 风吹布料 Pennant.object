@@ -1,0 +1,25 @@
+[Object]
+frame=0,89
+[Object.0]
+effect.name=テキスト
+サイズ=165
+フォント=Yu Gothic UI
+文字色=58ddcd
+文字揃え=中央揃え[中]
+B=1
+テキスト=WAVE
+文字毎に個別オブジェクト=0
+オブジェクトの長さを自動調節=0
+[Object.1]
+effect.name=標準描画
+X=0
+Y=0
+Z=0
+Group=1
+拡大率=100
+Z軸回転=0
+[Object.2]
+effect.name=風揺れ布@Aul2Box_Lens
+揺れ種=布の風圧
+風向角=26
+突風の強さ%=68

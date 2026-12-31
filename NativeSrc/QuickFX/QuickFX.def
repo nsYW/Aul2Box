@@ -1,0 +1,10 @@
+EXPORTS
+    RequiredVersion
+    InitializeLogger
+    InitializeConfig
+    InitializePlugin
+    UninitializePlugin
+    RegisterPlugin
+    GetCommonPluginTable
+    Aul2Box_OpenControlCenter
+    Aul2Box_PluginControl

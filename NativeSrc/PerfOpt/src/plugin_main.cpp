@@ -6,6 +6,7 @@
 #include "timeline_auditor.hpp"
 #include "prewarmer.hpp"
 #include "dock_panel.hpp"
+#include "../../PublicSDK/aul2box_control.hpp"
 
 #include "../../PublicSDK/automatic_output.hpp"
 
@@ -51,11 +52,27 @@ static COMMON_PLUGIN_TABLE g_common_table = {
     L"PerfOpt Zero-Hook Official-SDK Performance Accelerator, Hardware GPU Profiler & Cooperative VRAM Governor v1.0.0"
 };
 
+static void reload_perfopt_settings() noexcept {
+    const bool en     = aul2box_ctrl::read_setting(aul2box_ctrl::kPluginPerfOpt, 0) != 0;
+    const int  budget = std::clamp(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginPerfOpt, 1), 256, 8192);
+    const bool aev    = aul2box_ctrl::read_setting(aul2box_ctrl::kPluginPerfOpt, 2) != 0;
+    const int  hz     = std::clamp(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginPerfOpt, 3), 2, 30);
+
+    g_perfopt_enabled.store(en, std::memory_order_relaxed);
+    g_perfopt_vram_budget_mb.store(budget, std::memory_order_relaxed);
+    g_perfopt_auto_evict.store(aev, std::memory_order_relaxed);
+    g_perfopt_telemetry_hz.store(hz, std::memory_order_relaxed);
+
+    if (g_dock_panel) {
+        g_dock_panel->update_refresh_rate(hz);
+        g_dock_panel->request_repaint();
+    }
+}
+
 static uint64_t on_self_vram_evict(int pressure_level, void*) noexcept {
     uint64_t freed = 0;
     try {
         if (pressure_level >= 2) {
-            if (g_cmd_queue) g_cmd_queue->clear();
             if (g_gpu_engine) freed += g_gpu_engine->request_purge();
         } else {
             if (g_gpu_engine) freed += g_gpu_engine->trim_cold_lru(10000ULL);
@@ -98,9 +115,9 @@ static void on_clear_cache(EDIT_SECTION* ) {
     }
 }
 
-static void on_config_menu(HWND , HINSTANCE ) {
+static void on_edit_menu(EDIT_SECTION* edit) {
     try {
-        run_timeline_bottleneck_audit();
+        run_timeline_bottleneck_audit_in_section(edit);
         if (g_dock_panel) g_dock_panel->request_repaint();
     } catch (...) {
     }
@@ -165,6 +182,58 @@ extern "C" void InitializeLogger(LOG_HANDLE* logger) {
 
 extern "C" void InitializeConfig(CONFIG_HANDLE* config) {
     sopt::g_config = config;
+    if (config && config->app_data_path) {
+        aul2box_ctrl::set_app_data_path(config->app_data_path);
+    }
+    sopt::reload_perfopt_settings();
+}
+
+extern "C" bool Aul2Box_PluginControl(int cmd, int arg, wchar_t* out_buf, int out_cap) {
+    try {
+        switch (cmd) {
+        case aul2box_ctrl::kCtrlGetStatus: {
+            const bool en     = sopt::is_perfopt_enabled();
+            const int  budget = sopt::get_perfopt_vram_budget_mb();
+            const int  hz     = sopt::get_perfopt_telemetry_hz();
+            const uint32_t nodes = sopt::g_telemetry ? sopt::g_telemetry->registered_consumer_count() : 0u;
+            wchar_t buf[160] = {};
+            swprintf_s(buf, L"%s | Budget %d MB | %u Bus Nodes | %d Hz",
+                       en ? L"Active" : L"Disabled", budget, nodes, hz);
+            aul2box_ctrl::write_status_str(out_buf, out_cap, buf);
+            return true;
+        }
+        case aul2box_ctrl::kCtrlReloadSettings:
+            sopt::reload_perfopt_settings();
+            aul2box_ctrl::write_status_str(out_buf, out_cap, L"PerfOpt settings reloaded");
+            return true;
+        case aul2box_ctrl::kCtrlEvictCache: {
+            const uint64_t freed = sopt::perform_coordinated_purge(2);
+            if (sopt::g_dock_panel) sopt::g_dock_panel->request_repaint();
+            wchar_t buf[160] = {};
+            swprintf_s(buf, L"PerfOpt evicted all caches (%.1f MB)",
+                       static_cast<double>(freed) / (1024.0 * 1024.0));
+            aul2box_ctrl::write_status_str(out_buf, out_cap, buf);
+            return true;
+        }
+        case aul2box_ctrl::kCtrlOpenUI: {
+            const sopt::AuditReport rep = sopt::run_timeline_bottleneck_audit();
+            if (sopt::g_dock_panel) sopt::g_dock_panel->request_repaint();
+            wchar_t buf[160] = {};
+            swprintf_s(buf, L"Timeline audit done (%d objs, %zu findings)",
+                       rep.objects_scanned, rep.findings.size());
+            aul2box_ctrl::write_status_str(out_buf, out_cap, buf);
+            return true;
+        }
+        case aul2box_ctrl::kCtrlSetEnabled:
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginPerfOpt, 0, arg ? 1 : 0);
+            sopt::reload_perfopt_settings();
+            return true;
+        default:
+            return false;
+        }
+    } catch (...) {
+        return false;
+    }
 }
 
 extern "C" void InitializeCache(CACHE_HANDLE* cache) {
@@ -203,6 +272,7 @@ extern "C" void UninitializePlugin() {
             sopt::g_mem_gov = nullptr;
         }
         if (sopt::g_cmd_queue) {
+            // In-flight dispatch tokens survive cache eviction. Cancel them only at shutdown.
             sopt::g_cmd_queue->clear();
             delete sopt::g_cmd_queue;
             sopt::g_cmd_queue = nullptr;
@@ -252,11 +322,16 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             host->register_script_module(&sopt::g_sopt_mod_table);
         }
 
-        // Register Hidden PerfOpt::Dispatch (FLAG_HIDEMENU gated >= 2011000) + 6 Fast-Path GPU Filters
-        sopt::g_filter_dispatch.flag = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER;
-        if (ver >= sopt::kVerHideMenu) {
-            sopt::g_filter_dispatch.flag |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;
-        }
+        // Register Hidden PerfOpt::Dispatch + 6 Fast-Path GPU Filters (FLAG_HIDEMENU gated >= 2011000)
+        const int hidden_flag = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER
+                              | ((ver >= sopt::kVerHideMenu) ? FILTER_PLUGIN_TABLE::FLAG_HIDEMENU : 0);
+        sopt::g_filter_dispatch.flag       = hidden_flag;
+        sopt::g_filter_fast_blur.flag      = hidden_flag;
+        sopt::g_filter_fast_glow.flag      = hidden_flag;
+        sopt::g_filter_fast_outline.flag   = hidden_flag;
+        sopt::g_filter_resize_anime4k.flag = hidden_flag;
+        sopt::g_filter_oklab_key.flag      = hidden_flag;
+        sopt::g_filter_noise_grain.flag    = hidden_flag;
 
         if (host->register_filter_plugin) {
             host->register_filter_plugin(aul2box::automatic_dispatch<sopt::g_filter_dispatch>(ver));
@@ -272,11 +347,8 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             host->register_clear_cache_handler(&sopt::on_clear_cache);
         }
 
-        if (host->register_config_menu) {
-            host->register_config_menu(L"PerfOpt Audit Timeline", &sopt::on_config_menu);
-        }
-        if (sopt::g_dock_panel) {
-            sopt::g_dock_panel->create_and_register(host);
+        if (host->register_edit_menu) {
+            host->register_edit_menu(L"Aul2Box\\PerfOpt Audit Timeline", &sopt::on_edit_menu);
         }
 
         // Register Event Listeners for Async Pre-Warmer (runtime version-gated >= 2011000)

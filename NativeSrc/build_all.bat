@@ -3,10 +3,10 @@ chcp 65001 >nul
 setlocal
 
 echo ============================================================================
-echo  Aul2Box Consolidated Native Build Suite (10 x64 Binaries)
+echo  Aul2Box Consolidated Native Build Suite (11 x64 Binaries)
 echo  [1] aul2box_core.mod2
-echo  [2..10] GfxCore, PerfOpt, AudioKit, Mesh3D, SmartFX,
-echo          ParticleFX, CompKit, ColorIO, TextVec (.aux2)
+echo  [2..11] GfxCore, PerfOpt, AudioKit, Mesh3D, SmartFX,
+echo          ParticleFX, CompKit, ColorIO, TextVec, QuickFX (.aux2)
 echo ============================================================================
 echo.
 
@@ -55,13 +55,18 @@ call "%~dp0ColorIO\build.bat"
 if errorlevel 1 goto :fail
 
 echo.
-echo [10/10] Building TextVec.aux2...
+echo [10/11] Building TextVec.aux2...
 call "%~dp0TextVec\build.bat"
 if errorlevel 1 goto :fail
 
 echo.
+echo [11/11] Building QuickFX.aux2...
+call "%~dp0QuickFX\build.bat"
+if errorlevel 1 goto :fail
+
+echo.
 echo ============================================================================
-echo  ALL 10 AUL2BOX X64 BINARIES BUILT AND VERIFIED SUCCESSFULLY
+echo  ALL 11 AUL2BOX X64 BINARIES BUILT AND VERIFIED SUCCESSFULLY
 echo ============================================================================
 endlocal
 exit /b 0

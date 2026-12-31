@@ -2,6 +2,8 @@
 
 #include "vector_types.hpp"
 
+#include <list>
+
 namespace textvec {
 
 // Analytical glyph contour package ready for GPU MTSDF Compute baking
@@ -44,6 +46,11 @@ struct PlacedMtsdfGlyph {
     std::shared_ptr<MtsdfGlyphGeometry> geom;
 };
 
+struct ExtractedGlyphContours {
+    uint32_t                    char_index = 1; // 1-based logical Unicode codepoint index
+    std::vector<PathSubContour> contours;
+};
+
 struct ShapedTextLayout {
     float                         layout_w     = 0.0f;
     float                         layout_h     = 0.0f;
@@ -73,13 +80,31 @@ public:
     // Deterministic teardown (called in UninitializePlugin(), NEVER in DllMain!)
     void shutdown() noexcept;
 
+    struct GeomCacheEntry {
+        std::shared_ptr<MtsdfGlyphGeometry> geom;
+        std::list<uint64_t>::iterator       lru_it;
+    };
+
     void clear_cache();
+    void enforce_cache_limit();
+    size_t cached_geom_count() const noexcept;
 
     bool shape_text(
         const MtsdfTextRequest& req,
         float                   max_width_px,
         ShapedTextLayout&       out_layout,
         float                   max_height_px = 4096.0f);
+
+    // Extract exact positioned TrueType/OpenType Bezier contours per glyph with 1-based char_index
+    bool extract_text_glyph_contours(
+        const std::wstring&                  text,
+        const std::wstring&                  font_family,
+        float                                font_size,
+        float                                weight,
+        bool                                 italic,
+        std::vector<ExtractedGlyphContours>& out_glyphs,
+        float&                               out_layout_w,
+        float&                               out_layout_h);
 
     bool dwrite_available() const noexcept { return m_dwrite_ok; }
     bool varfont_available() const noexcept { return m_varfont_ok; }
@@ -88,7 +113,7 @@ public:
 
 private:
     struct Impl;
-    std::mutex            m_mtx;
+    mutable std::mutex    m_mtx;
     std::unique_ptr<Impl> m_impl;
     bool                  m_tried_init = false;
     bool                  m_dwrite_ok  = false;
@@ -96,8 +121,11 @@ private:
     bool                  m_colr_ok    = false;
     bool                  m_colrv1_ok  = false;
 
-    std::unordered_map<uint64_t, std::shared_ptr<MtsdfGlyphGeometry>> m_geom_cache;
+    uint32_t                                           m_cached_tile_size = 0;
+    std::list<uint64_t>                                m_geom_lru;
+    std::unordered_map<uint64_t, GeomCacheEntry>       m_geom_cache;
 
+    void enforce_cache_limit_locked(uint32_t tile_size);
     void shape_fallback_vector_text(const MtsdfTextRequest& req, float max_width_px, ShapedTextLayout& out_layout);
 };
 

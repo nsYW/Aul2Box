@@ -295,10 +295,13 @@ private:
 
     struct CachedSession {
         std::wstring key_path;
+        std::wstring resolved_path;
         uint64_t     file_mtime   = 0;
         uint64_t     file_size    = 0;
         int          device_id    = 0;
+        bool         using_dml    = false;
         bool         using_dml1   = false;
+        bool         prefer_fp16  = true;
         uint64_t     last_tick    = 0;
 
         OrtSession*    session       = nullptr;

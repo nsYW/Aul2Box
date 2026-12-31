@@ -2,6 +2,7 @@
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
+#include "../../PublicSDK/aul2box_control.hpp"
 
 #include "../../PublicSDK/automatic_output.hpp"
 
@@ -12,6 +13,20 @@ LOG_HANDLE*        g_logger     = nullptr;
 CONFIG_HANDLE*     g_config     = nullptr;
 CACHE_HANDLE*      g_cache      = nullptr;
 HMODULE            g_dll_module = nullptr;
+static EDIT_HANDLE* g_edit_handle = nullptr;
+
+// Live settings (reloaded hot via Aul2Box_PluginControl)
+std::atomic<bool> g_cfg_enabled{ true };
+std::atomic<int>  g_cfg_max_particles_k{ 1024 };
+std::atomic<int>  g_cfg_substeps{ 1 };
+std::atomic<bool> g_cfg_gpu_sort{ true };
+
+static void reload_settings() noexcept {
+    g_cfg_enabled.store(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginParticleFX, 0) != 0, std::memory_order_relaxed);
+    g_cfg_max_particles_k.store(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginParticleFX, 1), std::memory_order_relaxed);
+    g_cfg_substeps.store(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginParticleFX, 2), std::memory_order_relaxed);
+    g_cfg_gpu_sort.store(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginParticleFX, 3) != 0, std::memory_order_relaxed);
+}
 
 // Explicit heap singletons: NEVER destroyed in DllMain or static destructors!
 // Deterministically constructed in InitializePlugin() and torn down in UninitializePlugin().
@@ -47,7 +62,6 @@ void ensure_bus_registered() noexcept {
 
 static void on_clear_cache(EDIT_SECTION* ) {
     try {
-        if (g_cmd_queue)  g_cmd_queue->clear();
         if (g_gpu_engine) g_gpu_engine->clear_cache();
         log_info(L"ParticleFX: GPU particle simulations & volumetric VRAM pool cleared");
     } catch (...) {
@@ -75,6 +89,10 @@ extern "C" void InitializeLogger(LOG_HANDLE* logger) {
 
 extern "C" void InitializeConfig(CONFIG_HANDLE* config) {
     volfx::g_config = config;
+    if (config && config->app_data_path) {
+        aul2box_ctrl::set_app_data_path(config->app_data_path);
+    }
+    volfx::reload_settings();
 }
 
 extern "C" void InitializeCache(CACHE_HANDLE* cache) {
@@ -109,6 +127,7 @@ extern "C" void UninitializePlugin() {
             volfx::g_bus_consumer = nullptr;
         }
         if (volfx::g_cmd_queue) {
+            // In-flight dispatch tokens survive cache eviction. Cancel them only at shutdown.
             volfx::g_cmd_queue->clear();
             delete volfx::g_cmd_queue;
             volfx::g_cmd_queue = nullptr;
@@ -118,6 +137,7 @@ extern "C" void UninitializePlugin() {
             delete volfx::g_gpu_engine;
             volfx::g_gpu_engine = nullptr;
         }
+        volfx::g_edit_handle = nullptr;
     } catch (...) {
     }
 }
@@ -137,6 +157,10 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             host->set_plugin_information(L"ParticleFX GPU 1M-Particle, Depth Collision, Half-Res Clouds & 256^2 RGB MLS-MPM Engine v1.0.0");
         }
 
+        if (host->create_edit_handle) {
+            volfx::g_edit_handle = host->create_edit_handle();
+        }
+
         // Register Script Module "ParticleFX" (gated >= 2004500 for register_script_module_name)
         if (ver >= volfx::kVerScriptModuleName && host->register_script_module_name) {
             host->register_script_module_name(&volfx::g_volfx_mod_table, L"ParticleFX");
@@ -154,7 +178,10 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
 
         volfx::g_filter_dispatch.flag = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER;
         if (ver >= volfx::kVerHideMenu) {
-            volfx::g_filter_dispatch.flag |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;
+            volfx::g_filter_particles.flag      |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;
+            volfx::g_filter_layer_dissolve.flag |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;
+            volfx::g_filter_mpm_2d.flag         |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;
+            volfx::g_filter_dispatch.flag       |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;
         }
 
         if (host->register_filter_plugin) {
@@ -188,6 +215,49 @@ extern "C" bool ParticleFX_AcquireForeground(ID3D11Device* dev, const Aul2Render
                                               int32_t layer, Aul2ParticleForeground* out) {
     try {
         return volfx::g_gpu_engine && volfx::g_gpu_engine->acquire_foreground(dev, wanted, layer, out);
+    } catch (...) {
+        return false;
+    }
+}
+
+extern "C" bool Aul2Box_PluginControl(int cmd, int arg, wchar_t* out_buf, int out_cap) {
+    try {
+        switch (cmd) {
+        case aul2box_ctrl::kCtrlGetStatus: {
+            const bool en = volfx::g_cfg_enabled.load(std::memory_order_relaxed);
+            const int max_k = volfx::clamp_i(volfx::g_cfg_max_particles_k.load(std::memory_order_relaxed), 10, 1024);
+            const int sub = volfx::active_particle_substeps();
+            const bool sort = volfx::active_gpu_sort();
+            wchar_t buf[160] = {};
+            swprintf_s(buf, L"%s | Max %dk | Substeps %d | Sort %s",
+                       en ? L"Active" : L"Disabled", max_k, sub, sort ? L"On" : L"Off");
+            aul2box_ctrl::write_status_str(out_buf, out_cap, buf);
+            return true;
+        }
+        case aul2box_ctrl::kCtrlReloadSettings:
+            volfx::reload_settings();
+            aul2box_ctrl::write_status_str(out_buf, out_cap, L"ParticleFX settings reloaded");
+            return true;
+        case aul2box_ctrl::kCtrlEvictCache: {
+            const uint64_t freed = volfx::on_cooperative_evict(aul2box_bus::kPressureCrit, nullptr);
+            wchar_t buf[160] = {};
+            if (freed > 0) {
+                swprintf_s(buf, L"ParticleFX VRAM cleared (%.1f MB)", static_cast<double>(freed) / (1024.0 * 1024.0));
+            } else {
+                swprintf_s(buf, L"ParticleFX VRAM cleared");
+            }
+            aul2box_ctrl::write_status_str(out_buf, out_cap, buf);
+            return true;
+        }
+        case aul2box_ctrl::kCtrlOpenUI:
+            return false;
+        case aul2box_ctrl::kCtrlSetEnabled:
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginParticleFX, 0, arg ? 1 : 0);
+            volfx::reload_settings();
+            return true;
+        default:
+            return false;
+        }
     } catch (...) {
         return false;
     }

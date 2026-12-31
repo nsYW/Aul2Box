@@ -20,3 +20,4 @@ EXPORTS
     Mesh3D_ScriptPoseV1
     Mesh3D_ScriptPoseV2
     Mesh3D_DrawScriptCameraV1
+    Aul2Box_PluginControl

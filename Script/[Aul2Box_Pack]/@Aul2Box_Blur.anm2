@@ -1,639 +1,3 @@
-@抗閃光発光
---information:Aul2Box Blur: Jimenez 13-Tap 抗点滅ブルーム & Dual-Kawase Karis HDR発光 v3.0
---label:Aul2Box\ぼかし
---require:2003500
---filter
---select@bl_mode:方式=0,13点発光=0,Kawase=1
---track@strength:強度,0,200,100,0.5
---group:発光設定,true
---track@jb_thresh:閾値,0,4,0.8,0.02
---track@jb_knee:ソフト膝,0.05,1.5,0.5,0.02
---track@jb_radius:拡散半径,0.25,8,1.25,0.05
---track@jb_levels:段数,1,6,5,1
---track@jb_scatter:散乱,0.1,1.4,0.72,0.02
---color@jb_tint:着色,0xffffff
---group:出力設定,false
---check@jb_add_only:発光のみ,0
---check@linear_light:リニア光,1
---hide@linear_light:bl_mode==0
---track@mix_orig:元合成,0,100,0,0.5
---group@grp_emask:効果マスク (MaskBus),false
---select@em_slot:マスクバス槽=0,なし=0,Mask 1=1,Mask 2=2,Mask 3=3,Mask 4=4,Mask 5=5,Mask 6=6,Mask 7=7,Mask 8=8,Mask 9=9,Mask 10=10,Mask 11=11,Mask 12=12,Mask 13=13,Mask 14=14,Mask 15=15,Mask 16=16
---track@em_opacity:マスク強度,0,100,100,1
---hide@em_opacity:em_slot==0
---check@em_inv:マスク反転,0
---hide@em_inv:em_slot==0
---[[pixelshader@kawase_down_hdr:
-Texture2D src : register(t0);
-SamplerState smp : register(s0);
-
-cbuffer constant0 : register(b0) {
-    float invW;
-    float invH;
-    float offset;
-    float isPrefilter;
-    float threshold;
-    float softKnee;
-    float useKaris;
-    float linearLight;
-};
-
-float safe_f(float x, float lo, float hi) {
-    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
-}
-
-float3 srgb_to_lin(float3 c) {
-    c = max(c, 0.0f);
-    float3 lo = c / 12.92f;
-    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
-    return (c <= 0.04045f) ? lo : hi;
-}
-
-float3 prefilter_c(float4 s, float th, float knee, float lin) {
-    float a = saturate(s.a);
-    float3 rgb = (a > 1e-5f) ? max(s.rgb / max(a, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
-    if (lin > 0.5f) rgb = srgb_to_lin(rgb);
-    rgb = clamp(rgb * a, 0.0f, 32.0f);
-    float br = max(rgb.r, max(rgb.g, rgb.b));
-    float k = max(th * knee, 1e-4f);
-    float soft = clamp(br - th + k, 0.0f, 2.0f * k);
-    soft = (soft * soft) / (4.0f * k + 1e-5f);
-    float contrib = max(soft, br - th) / max(br, 1e-5f);
-    return rgb * saturate(contrib);
-}
-
-float karis_w(float3 c) {
-    return 1.0f / (1.0f + dot(max(c, 0.0f), float3(0.2126f, 0.7152f, 0.0722f)));
-}
-
-float4 kawase_down_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    float2 hp = float2(invW, invH) * max(offset, 0.5f);
-    float4 cC  = src.SampleLevel(smp, uv, 0.0f);
-    float4 cTL = src.SampleLevel(smp, uv + float2(-hp.x, -hp.y), 0.0f);
-    float4 cTR = src.SampleLevel(smp, uv + float2( hp.x, -hp.y), 0.0f);
-    float4 cBL = src.SampleLevel(smp, uv + float2(-hp.x,  hp.y), 0.0f);
-    float4 cBR = src.SampleLevel(smp, uv + float2( hp.x,  hp.y), 0.0f);
-
-    if (isPrefilter > 0.5f) {
-        float3 pC  = prefilter_c(cC,  threshold, softKnee, linearLight);
-        float3 pTL = prefilter_c(cTL, threshold, softKnee, linearLight);
-        float3 pTR = prefilter_c(cTR, threshold, softKnee, linearLight);
-        float3 pBL = prefilter_c(cBL, threshold, softKnee, linearLight);
-        float3 pBR = prefilter_c(cBR, threshold, softKnee, linearLight);
-        float3 avg = float3(0.0f, 0.0f, 0.0f);
-        if (useKaris > 0.5f) {
-            float wC  = 4.0f * karis_w(pC);
-            float wTL = karis_w(pTL);
-            float wTR = karis_w(pTR);
-            float wBL = karis_w(pBL);
-            float wBR = karis_w(pBR);
-            avg = (pC * wC + pTL * wTL + pTR * wTR + pBL * wBL + pBR * wBR)
-                / max(wC + wTL + wTR + wBL + wBR, 1e-5f);
-        } else {
-            avg = (pC * 4.0f + pTL + pTR + pBL + pBR) * 0.125f;
-        }
-        return float4(safe_f(avg.r, 0.0f, 65000.0f), safe_f(avg.g, 0.0f, 65000.0f), safe_f(avg.b, 0.0f, 65000.0f), 1.0f);
-    }
-
-    float4 sum = (cC * 4.0f + cTL + cTR + cBL + cBR) * 0.125f;
-    return float4(safe_f(sum.r, 0.0f, 65000.0f), safe_f(sum.g, 0.0f, 65000.0f), safe_f(sum.b, 0.0f, 65000.0f), safe_f(sum.a, 0.0f, 1.0f));
-}
-]]
---[[pixelshader@kawase_up_hdr:
-Texture2D lowMip  : register(t0);
-Texture2D highTex : register(t1);
-SamplerState smp  : register(s0);
-
-cbuffer constant0 : register(b0) {
-    float invW;
-    float invH;
-    float offset;
-    float weight;
-    float isFinal;
-    float addOnly;
-    float tintR;
-    float tintG;
-    float tintB;
-    float linearLight;
-    float pad0;
-    float pad1;
-};
-
-float safe_f(float x, float lo, float hi) {
-    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
-}
-
-float3 srgb_to_lin(float3 c) {
-    c = max(c, 0.0f);
-    float3 lo = c / 12.92f;
-    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
-    return (c <= 0.04045f) ? lo : hi;
-}
-
-float3 lin_to_srgb(float3 c) {
-    c = max(c, 0.0f);
-    float3 lo = c * 12.92f;
-    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
-    return (c <= 0.0031308f) ? lo : hi;
-}
-
-float4 kawase_up_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    float2 hp = float2(invW, invH) * max(offset, 0.5f);
-    float3 s = float3(0.0f, 0.0f, 0.0f);
-    s += lowMip.SampleLevel(smp, uv + float2(-hp.x * 2.0f, 0.0f), 0.0f).rgb;
-    s += lowMip.SampleLevel(smp, uv + float2( hp.x * 2.0f, 0.0f), 0.0f).rgb;
-    s += lowMip.SampleLevel(smp, uv + float2(0.0f, -hp.y * 2.0f), 0.0f).rgb;
-    s += lowMip.SampleLevel(smp, uv + float2(0.0f,  hp.y * 2.0f), 0.0f).rgb;
-    s += lowMip.SampleLevel(smp, uv + float2(-hp.x, -hp.y), 0.0f).rgb * 2.0f;
-    s += lowMip.SampleLevel(smp, uv + float2( hp.x, -hp.y), 0.0f).rgb * 2.0f;
-    s += lowMip.SampleLevel(smp, uv + float2(-hp.x,  hp.y), 0.0f).rgb * 2.0f;
-    s += lowMip.SampleLevel(smp, uv + float2( hp.x,  hp.y), 0.0f).rgb * 2.0f;
-    s *= (1.0f / 12.0f);
-
-    float4 hi = highTex.SampleLevel(smp, uv, 0.0f);
-    float3 bloom = max(s, 0.0f) * max(weight, 0.0f) * float3(tintR, tintG, tintB);
-
-    if (isFinal > 0.5f) {
-        float oa = saturate(hi.a);
-        float3 baseRgb = (oa > 1e-5f) ? max(hi.rgb / max(oa, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
-        if (linearLight > 0.5f) baseRgb = srgb_to_lin(baseRgb);
-        float3 comp = (addOnly > 0.5f) ? bloom : (baseRgb * oa + bloom);
-        float ba = saturate(max(bloom.r, max(bloom.g, bloom.b)));
-        float outA = (addOnly > 0.5f) ? ba : saturate(max(oa, ba));
-        float3 straight = (outA > 1e-5f) ? (comp / max(outA, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
-        if (linearLight > 0.5f) straight = lin_to_srgb(straight);
-        float3 outPre = straight * outA;
-        return float4(safe_f(outPre.r, 0.0f, 65000.0f), safe_f(outPre.g, 0.0f, 65000.0f), safe_f(outPre.b, 0.0f, 65000.0f), safe_f(outA, 0.0f, 1.0f));
-    }
-
-    float3 outRgb = max(hi.rgb, 0.0f) + bloom;
-    return float4(safe_f(outRgb.r, 0.0f, 65000.0f), safe_f(outRgb.g, 0.0f, 65000.0f), safe_f(outRgb.b, 0.0f, 65000.0f), 1.0f);
-}
-]]
---[[pixelshader@mix_orig_b0:
-Texture2D procTex : register(t0);
-Texture2D origTex : register(t1);
-SamplerState smp  : register(s0);
-
-cbuffer constant0 : register(b0) {
-    float mixOrig;
-    float pad0;
-    float pad1;
-    float pad2;
-};
-
-float safe_f(float x, float lo, float hi) {
-    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
-}
-
-float4 mix_orig_b0(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    float4 c = lerp(procTex.SampleLevel(smp, uv, 0.0f), origTex.SampleLevel(smp, uv, 0.0f), saturate(mixOrig));
-    return float4(safe_f(c.r, -65000.0f, 65000.0f), safe_f(c.g, -65000.0f, 65000.0f), safe_f(c.b, -65000.0f, 65000.0f), safe_f(c.a, 0.0f, 1.0f));
-}
-]]
-
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
-local math_floor = math.floor
-local math_huge  = math.huge
-local math_max   = math.max
-local math_min   = math.min
-
-local function safe_num(x, lo, hi, def)
-    local v = tonumber(x)
-    if not v or not (v >= lo and v <= hi) then
-        if not v or v ~= v then return def end
-        if v < lo then return lo end
-        if v > hi then return hi end
-        return def
-    end
-    return v
-end
-
-local function safe_int(x, lo, hi, def)
-    return math_floor(safe_num(x, lo, hi, def) + 0.5)
-end
-
-local function hex_to_rgb(col)
-    local c = tonumber(col)
-    if not c or c ~= c or c == math_huge or c == -math_huge then c = 0xffffff end
-    c = math_floor(c) % 16777216
-    if c < 0 then c = c + 16777216 end
-    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
-end
-
-local function safe_require(name)
-    local ok, mod = pcall(require, name)
-    if ok and mod then return mod end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, mod = pcall(require, name)
-    package.path = old_path
-    return (ok and mod) or nil
-end
-
-local w, h = obj.w, obj.h
-if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
-
-local str_scale = safe_num(strength, 0.0, 200.0, 100.0) * 0.01
-local lin_flag  = (linear_light and linear_light ~= 0) and 1.0 or 0.0
-local mix_v     = safe_num(mix_orig, 0.0, 100.0, 0.0)
-local levels    = safe_int(jb_levels, 1, 6, 5)
-local rad       = safe_num(jb_radius, 0.25, 8.0, 1.25)
-local th        = safe_num(jb_thresh, 0.0, 4.0, 0.8)
-local kn        = safe_num(jb_knee, 0.05, 1.5, 0.5)
-local scat      = safe_num(jb_scatter, 0.1, 1.4, 0.72)
-local add_only  = (jb_add_only and jb_add_only ~= 0)
-
-local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
-if not is_filter and str_scale > 1e-4 then
-    local pad = math_floor(math_min(320.0, math_max(16.0, rad * (2 ^ (levels - 1)) * 2.5)) + 0.5)
-    if pad > 0 then
-        obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
-        w, h = obj.w, obj.h
-        if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
-    end
-end
-
-if mix_v > 0.001 then obj.copybuffer("cache:aul2_b0_orig", "object") end
-
-local _em_s = safe_int(em_slot, 0, 16, 0)
-local _em_mod = (_em_s > 0) and safe_require("aul2_mask_vector") or nil
-local _em_on = (_em_mod and _em_mod.MaskBus and _em_mod.MaskBus.get(_em_s, obj) ~= nil) and true or false
-if _em_on then
-    obj.copybuffer("cache:__aul2_emask_pre", "object")
-    _ablast = _abpx
-end
-
-local done = false
-if safe_int(bl_mode, 0, 1, 0) == 0 then
-    local B = safe_require("aul2box")
-    if B and type(B.jimenez_bloom) == "function" then
-        local ok = pcall(B.jimenez_bloom, "object", "object", {
-            w = w, h = h, levels = levels, radius = rad, threshold = th,
-            soft_knee = kn, scatter = scat, intensity = str_scale,
-            orig_gain = add_only and 0.0 or 1.0, tint = jb_tint or 0xffffff,
-            final_write = (mix_v <= 0.001 and not _em_on)
-        })
-        if ok then done = true end
-    end
-end
-
-if not done then
-    local tR, tG, tB = hex_to_rgb(jb_tint)
-    local orig_c = "cache:aul2_bl_orig"
-    obj.copybuffer(orig_c, "object")
-    local mips = {}
-    local prev = orig_c
-    for i = 1, levels do
-        local cname = "cache:aul2_bl_m" .. tostring(i)
-        mips[i] = cname
-        obj.copybuffer(cname, prev)
-        _abpx(obj,"kawase_down_hdr", cname, prev, {
-            1.0 / w, 1.0 / h, rad * (2 ^ (i - 1)), (i == 1) and 1.0 or 0.0, th, kn, 1.0, lin_flag
-        }, "copy", "clamp")
-        prev = cname
-    end
-    for i = levels, 2, -1 do
-        local hi = mips[i - 1]
-        local tmp = "cache:aul2_bl_tmp"
-        obj.copybuffer(tmp, hi)
-        _abpx(obj,"kawase_up_hdr", hi, { mips[i], tmp }, {
-            1.0 / w, 1.0 / h, rad * (2 ^ (i - 1)), scat, 0.0, 0.0, 1.0, 1.0, 1.0, lin_flag, 0.0, 0.0
-        }, "copy", "clamp")
-    end
-    local write = mix_v <= 0.001 and _ablast or _abpx
-    write(obj,"kawase_up_hdr", "object", { mips[1], orig_c }, {
-        1.0 / w, 1.0 / h, rad, str_scale, 1.0, add_only and 1.0 or 0.0, tR, tG, tB, lin_flag, 0.0, 0.0
-    }, "copy", "clamp")
-end
-
-if mix_v > 0.001 then
-    _ablast(obj,"mix_orig_b0", "object", { "object", "cache:aul2_b0_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
-end
-if _em_on then
-    _em_mod.MaskBus.apply_effect_mask(obj, "cache:__aul2_emask_pre", _em_s, {
-        opacity = safe_num(em_opacity, 0.0, 100.0, 100.0) * 0.01,
-        invert = (em_inv and em_inv ~= 0),
-        final_write = true
-    })
-end
-@CAS鮮鋭化
---information:Aul2Box Blur: AMD FidelityFX CAS 適応コントラスト鮮鋭化 v3.0
---label:Aul2Box\ぼかし
---require:2003500
---filter
---track@cas_sharp:強度,0,100,75,0.5
---check@cas_hdr:HDR保護,1
---track@mix_orig:元合成,0,100,0,0.5
---[[pixelshader@cas_sharpen_local:
-Texture2D src : register(t0);
-
-cbuffer constant0 : register(b0) {
-    float width;
-    float height;
-    float sharpness;
-    float hdrMode;
-};
-
-float safe_f(float x, float lo, float hi) {
-    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
-}
-
-float3 load_c(int2 p, int W, int H, float hdr) {
-    int2 cp = clamp(p, int2(0, 0), int2(W - 1, H - 1));
-    float4 c = src.Load(int3(cp, 0));
-    float a = safe_f(c.a, 0.0f, 1.0f);
-    float3 st = (a > 1e-5f) ? max(c.rgb / max(a, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
-    return (hdr > 0.5f) ? (st / (1.0f + st)) : saturate(st);
-}
-
-float4 cas_sharpen_local(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    int W = max(1, (int)width);
-    int H = max(1, (int)height);
-    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
-    float4 orig = src.Load(int3(ip, 0));
-    float oa = safe_f(orig.a, 0.0f, 1.0f);
-    if (oa <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
-
-    float3 a = load_c(ip + int2(-1, -1), W, H, hdrMode);
-    float3 b = load_c(ip + int2( 0, -1), W, H, hdrMode);
-    float3 c = load_c(ip + int2( 1, -1), W, H, hdrMode);
-    float3 d = load_c(ip + int2(-1,  0), W, H, hdrMode);
-    float3 e = load_c(ip,                W, H, hdrMode);
-    float3 f = load_c(ip + int2( 1,  0), W, H, hdrMode);
-    float3 g = load_c(ip + int2(-1,  1), W, H, hdrMode);
-    float3 h = load_c(ip + int2( 0,  1), W, H, hdrMode);
-    float3 i = load_c(ip + int2( 1,  1), W, H, hdrMode);
-
-    float3 mn = min(min(min(d, e), min(f, b)), h);
-    float3 mn2 = min(mn, min(min(a, c), min(g, i)));
-    mn += mn2;
-    float3 mx = max(max(max(d, e), max(f, b)), h);
-    float3 mx2 = max(mx, max(max(a, c), max(g, i)));
-    mx += mx2;
-
-    float3 rcpM = 1.0f / max(mx, float3(1e-4f, 1e-4f, 1e-4f));
-    float3 amp = saturate(min(mn, 2.0f - mx) * rcpM);
-    amp = sqrt(max(amp, 0.0f));
-    float peak = -1.0f / lerp(8.0f, 5.0f, saturate(sharpness));
-    float3 w = amp * peak;
-    float3 rcpW = 1.0f / max(1.0f + 4.0f * w, float3(1e-4f, 1e-4f, 1e-4f));
-    float3 outC = saturate(((b + d + f + h) * w + e) * rcpW);
-    if (hdrMode > 0.5f) {
-        outC = outC / max(1.0f - outC, float3(1e-4f, 1e-4f, 1e-4f));
-    }
-    float3 pre = outC * oa;
-    return float4(safe_f(pre.r, 0.0f, 65000.0f), safe_f(pre.g, 0.0f, 65000.0f), safe_f(pre.b, 0.0f, 65000.0f), oa);
-}
-]]
---[[pixelshader@mix_orig_b1:
-Texture2D procTex : register(t0);
-Texture2D origTex : register(t1);
-SamplerState smp  : register(s0);
-
-cbuffer constant0 : register(b0) {
-    float mixOrig;
-    float pad0;
-    float pad1;
-    float pad2;
-};
-
-float safe_f(float x, float lo, float hi) {
-    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
-}
-
-float4 mix_orig_b1(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    float4 c = lerp(procTex.SampleLevel(smp, uv, 0.0f), origTex.SampleLevel(smp, uv, 0.0f), saturate(mixOrig));
-    return float4(safe_f(c.r, -65000.0f, 65000.0f), safe_f(c.g, -65000.0f, 65000.0f), safe_f(c.b, -65000.0f, 65000.0f), safe_f(c.a, 0.0f, 1.0f));
-}
-]]
-
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
-local function safe_num(x, lo, hi, def)
-    local v = tonumber(x)
-    if not v or not (v >= lo and v <= hi) then
-        if not v or v ~= v then return def end
-        if v < lo then return lo end
-        if v > hi then return hi end
-        return def
-    end
-    return v
-end
-
-local function safe_require(name)
-    local ok, mod = pcall(require, name)
-    if ok and mod then return mod end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, mod = pcall(require, name)
-    package.path = old_path
-    return (ok and mod) or nil
-end
-
-local w, h = obj.w, obj.h
-if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
-
-local sh = safe_num(cas_sharp, 0.0, 100.0, 75.0) * 0.01
-local hdr = (cas_hdr and cas_hdr ~= 0)
-local mix_v = safe_num(mix_orig, 0.0, 100.0, 0.0)
-if mix_v >= 100 then return end
-if mix_v > 0.001 then obj.copybuffer("cache:aul2_b1_orig", "object") end
-
-local B = safe_require("aul2box")
-local done = B and B.opt and B.opt.gpu_fast and
-    B.opt.gpu_fast("cas", { sharpness = sh, hdr_mode = hdr, scale = 1 })
-if not done and B and type(B.cas_sharpen) == "function" then
-    done = pcall(B.cas_sharpen, "object", "object", { w = w, h = h, sharpness = sh, hdr_mode = hdr, final_write = mix_v <= 0.001 })
-end
-if not done then
-    local write = mix_v <= 0.001 and _ablast or _abpx
-    write(obj,"cas_sharpen_local", "object", "object", { w, h, sh, hdr and 1.0 or 0.0 }, "copy", "dot")
-end
-
-if mix_v > 0.001 then
-    _ablast(obj,"mix_orig_b1", "object", { "object", "cache:aul2_b1_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
-end
-@光条星芒
---information:Aul2Box Blur: 多光条回折スターグリント (分光色収差フリンジ) v3.0
---label:Aul2Box\ぼかし
---require:2003500
---filter
---track@gl_thresh:閾値,0,4,0.78,0.02
---track@gl_int:強度,0,8,1.5,0.05
---track@gl_len:長さ,4,300,72,1
---track@gl_rays:本数,2,12,6,1
---track@gl_angle:角度,-180,180,15,0.5
---track@gl_chroma:色収差,0,2,0.45,0.02
---color@gl_tint:着色,0xffffff
---track@mix_orig:元合成,0,100,0,0.5
---[[pixelshader@glint_local_ps:
-Texture2D src : register(t0);
-SamplerState smp : register(s0);
-
-cbuffer constant0 : register(b0) {
-    float width;
-    float height;
-    float thresh;
-    float intensity;
-    float rayLen;
-    float numRays;
-    float angleRad;
-    float chroma;
-    float tintR;
-    float tintG;
-    float tintB;
-    float pad0;
-};
-
-float safe_f(float x, float lo, float hi) {
-    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
-}
-
-float3 extract_hi_gl(float2 u, float th) {
-    float4 c = src.SampleLevel(smp, saturate(u), 0.0f);
-    float a = safe_f(c.a, 0.0f, 1.0f);
-    float3 st = (a > 1e-5f) ? max(c.rgb / max(a, 1e-5f), 0.0f) * a : float3(0.0f, 0.0f, 0.0f);
-    float br = max(st.r, max(st.g, st.b));
-    return st * saturate((br - th) / max(br, 1e-4f));
-}
-
-float4 glint_local_ps(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    float2 invS = 1.0f / float2(max(width, 1.0f), max(height, 1.0f));
-    float4 orig = src.SampleLevel(smp, uv, 0.0f);
-    float oa = safe_f(orig.a, 0.0f, 1.0f);
-    uint rays = clamp((uint)round(max(numRays, 2.0f)), 2u, 12u);
-    float3 acc = float3(0.0f, 0.0f, 0.0f);
-
-    [loop]
-    for (uint r = 0u; r < rays; ++r) {
-        float ang = angleRad + ((float)r * 6.2831853f) / (float)rays;
-        float2 dir = float2(cos(ang), sin(ang)) * invS;
-        [unroll]
-        for (int s = 1; s <= 10; ++s) {
-            float t = (float)s * 0.1f;
-            float dist = t * rayLen;
-            float w = pow(max(1.0f - t, 1e-4f), 2.2f);
-            float3 dispCol = lerp(float3(1.0f, 1.0f, 1.0f), float3(1.0f + 0.5f * cos(t * 6.283f), 1.0f + 0.5f * cos(t * 6.283f - 2.094f), 1.0f + 0.5f * cos(t * 6.283f + 2.094f)), saturate(chroma * 0.5f));
-            acc += extract_hi_gl(uv + dir * dist, thresh) * w * dispCol;
-        }
-    }
-    float3 glow = (acc / max((float)rays * 2.5f, 1.0f)) * max(intensity, 0.0f) * float3(tintR, tintG, tintB);
-    float ga = saturate(max(glow.r, max(glow.g, glow.b)));
-    float outA = saturate(max(oa, ga));
-    float3 outPre = orig.rgb + glow;
-    return float4(safe_f(outPre.r, 0.0f, 65000.0f), safe_f(outPre.g, 0.0f, 65000.0f), safe_f(outPre.b, 0.0f, 65000.0f), outA);
-}
-]]
---[[pixelshader@mix_orig_b2:
-Texture2D procTex : register(t0);
-Texture2D origTex : register(t1);
-SamplerState smp  : register(s0);
-
-cbuffer constant0 : register(b0) {
-    float mixOrig;
-    float pad0;
-    float pad1;
-    float pad2;
-};
-
-float safe_f(float x, float lo, float hi) {
-    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
-}
-
-float4 mix_orig_b2(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    float4 c = lerp(procTex.SampleLevel(smp, uv, 0.0f), origTex.SampleLevel(smp, uv, 0.0f), saturate(mixOrig));
-    return float4(safe_f(c.r, -65000.0f, 65000.0f), safe_f(c.g, -65000.0f, 65000.0f), safe_f(c.b, -65000.0f, 65000.0f), safe_f(c.a, 0.0f, 1.0f));
-}
-]]
-
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
-local math_floor = math.floor
-local math_huge  = math.huge
-local math_min   = math.min
-local DEG2RAD    = math.pi / 180.0
-
-local function safe_num(x, lo, hi, def)
-    local v = tonumber(x)
-    if not v or not (v >= lo and v <= hi) then
-        if not v or v ~= v then return def end
-        if v < lo then return lo end
-        if v > hi then return hi end
-        return def
-    end
-    return v
-end
-
-local function safe_int(x, lo, hi, def)
-    return math_floor(safe_num(x, lo, hi, def) + 0.5)
-end
-
-local function hex_to_rgb(col)
-    local c = tonumber(col)
-    if not c or c ~= c or c == math_huge or c == -math_huge then c = 0xffffff end
-    c = math_floor(c) % 16777216
-    if c < 0 then c = c + 16777216 end
-    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
-end
-
-local function safe_require(name)
-    local ok, mod = pcall(require, name)
-    if ok and mod then return mod end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, mod = pcall(require, name)
-    package.path = old_path
-    return (ok and mod) or nil
-end
-
-local w, h = obj.w, obj.h
-if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
-
-local th = safe_num(gl_thresh, 0.0, 4.0, 0.78)
-local gi = safe_num(gl_int, 0.0, 8.0, 1.5)
-local gl = safe_num(gl_len, 4.0, 300.0, 72.0)
-local gr = safe_int(gl_rays, 2, 12, 6)
-local ga = safe_num(gl_angle, -360.0, 360.0, 15.0)
-local gc = safe_num(gl_chroma, 0.0, 2.0, 0.45)
-local mix_v = safe_num(mix_orig, 0.0, 100.0, 0.0)
-
-local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
-if not is_filter and gi > 1e-4 and gl > 0.5 then
-    local pad = math_floor(math_min(320.0, gl) + 0.5)
-    if pad > 0 then
-        obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
-        w, h = obj.w, obj.h
-        if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
-    end
-end
-
-if mix_v > 0.001 then obj.copybuffer("cache:aul2_b2_orig", "object") end
-
-local tr, tg, tb = hex_to_rgb(gl_tint)
-local write = mix_v <= 0.001 and _ablast or _abpx
-write(obj,"glint_local_ps", "object", "object", {
-    w, h, th, gi, gl, gr, ga * DEG2RAD, gc, tr, tg, tb, 0.0
-}, "copy", "clamp")
-
-if mix_v > 0.001 then
-    _ablast(obj,"mix_orig_b2", "object", { "object", "cache:aul2_b2_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
-end
 @レンズボケ
 --information:Aul2Box Blur: ガウス＆統合レンズボケ (多角形絞り・口径食・色収差・ガウスぼかし・チルトシフト・3DカメラDOF・深度マップ・カスタム画像核・マップぼかし) v4.4
 --label:Aul2Box\ぼかし
@@ -1278,7 +642,7 @@ float read_depth01(float2 u) {
     float4 d = depthTex.SampleLevel(smp, saturate(u), 0.0f);
     float a = safe_dm(d.a, 0.0f, 1.0f);
     float3 st = (a > 1e-5f) ? saturate(d.rgb / max(a, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
-    float v = dot(st, float3(0.2126f, 0.7152f, 0.0722f));
+    float v = safe_dm(dot(st, float3(0.2126f, 0.7152f, 0.0722f)), 0.0f, 1.0f);
     return (invDepth > 0.5f) ? (1.0f - v) : v;
 }
 
@@ -1333,7 +697,7 @@ float4 ps_depthmap_bokeh_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : S
         float3 st = (sa > 1e-5f) ? max(s.rgb / max(sa, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
         if (linearLight > 0.5f) st = srgb_to_lin_dm(st);
         float luma = dot(st, float3(0.2126f, 0.7152f, 0.0722f));
-        float bw = (1.0f + max(hiBoost, 0.0f) * pow(max(luma, 0.0f), 3.0f) * 6.0f) * cocW;
+        float bw = (1.0f + max(hiBoost, 0.0f) * pow(min(max(luma, 0.0f), 8.0f), 3.0f) * 6.0f) * cocW;
         rgbAcc += st * sa * bw;
         wSum += bw;
         aAcc += sa * cocW;
@@ -1900,6 +1264,10 @@ local function run_depthmap_dof(w, h, str_scale, lin_flag, is_filter, mix_v)
         bus.dof_missing = nil
     end
     local src_w, src_h = w, h
+    if depth_buf == "object" then
+        obj.copybuffer("cache:aul2_dm_self", "object")
+        depth_buf = "cache:aul2_dm_self"
+    end
     local max_coc = safe_num(dm_max_coc, 1.0, 100.0, 24.0) * str_scale
     if not is_filter and max_coc > 0.2 then
         local pad = math_floor(math_min(200.0, max_coc * 1.25) + 0.5)
@@ -1909,12 +1277,13 @@ local function run_depthmap_dof(w, h, str_scale, lin_flag, is_filter, mix_v)
             if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return false end
         end
     end
+    obj.copybuffer("cache:aul2_dm_src", "object")
     if mix_v > 0.001 then obj.copybuffer("cache:aul2_b3_orig", "object") end
     local far_r, far_g, far_b = hex_to_rgb(dm_fcol)
     local near_r, near_g, near_b = hex_to_rgb(dm_ncol)
     local f_scale = 2.8 / math_max(safe_num(dm_fstop, 1.0, 22.0, 2.8), 1.0)
     local write = mix_v <= 0.001 and _ablast or _abpx
-    write(obj,"ps_depthmap_bokeh_hdr", "object", { "object", depth_buf }, {
+    write(obj,"ps_depthmap_bokeh_hdr", "object", { "cache:aul2_dm_src", depth_buf }, {
         w, h,
         safe_num(dm_focus, 0.0, 100.0, 50.0) * 0.01,
         safe_num(dm_band, 0.0, 100.0, 15.0) * 0.005,
@@ -1927,7 +1296,7 @@ local function run_depthmap_dof(w, h, str_scale, lin_flag, is_filter, mix_v)
         (dm_inv and dm_inv ~= 0) and 1.0 or 0.0,
         lin_flag,
         safe_num(dm_fog, 0.0, 100.0, 0.0) * 0.01,
-        (mode >= 2) and w / src_w or 0.0, (mode >= 2) and h / src_h or 0.0, 0.0,
+        w / src_w, h / src_h, 0.0,
         far_r, far_g, far_b, 0.0,
         near_r, near_g, near_b, 0.0
     }, "copy", "clamp")
@@ -2009,6 +1378,10 @@ local function run_compound_blur(w, h, str_scale, lin_flag, is_filter, mix_v)
     end
 
     local src_w, src_h = w, h
+    if map_buf == "object" then
+        obj.copybuffer("cache:aul2_cb_self", "object")
+        map_buf = "cache:aul2_cb_self"
+    end
     if not is_filter and max_rad > 0.2 then
         local pad = math_floor(math_min(200.0, max_rad * 1.15) + 0.5)
         if pad > 0 then
@@ -2017,12 +1390,13 @@ local function run_compound_blur(w, h, str_scale, lin_flag, is_filter, mix_v)
             if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return false end
         end
     end
+    obj.copybuffer("cache:aul2_cb_src", "object")
     if mix_v > 0.001 then obj.copybuffer("cache:aul2_b3_orig", "object") end
 
-    local sx = (src_m >= 1 and src_m <= 3) and (w / src_w) or 0.0
-    local sy = (src_m >= 1 and src_m <= 3) and (h / src_h) or 0.0
+    local sx = (src_m <= 3) and (w / src_w) or 0.0
+    local sy = (src_m <= 3) and (h / src_h) or 0.0
     local write = mix_v <= 0.001 and _ablast or _abpx
-    write(obj, "ps_blur_compound", "object", { "object", map_buf }, {
+    write(obj, "ps_blur_compound", "object", { "cache:aul2_cb_src", map_buf }, {
         w, h, max_rad, foc,
         src_m, ch, inv_v, lin_flag,
         bleed_v, gang, sx, sy
@@ -2105,6 +1479,331 @@ if did_proc and mix_v > 0.001 then
     _ablast(obj,"mix_orig_b3", "object", { "object", "cache:aul2_b3_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
 end
 if did_proc and _em_on then
+    _em_mod.MaskBus.apply_effect_mask(obj, "cache:__aul2_emask_pre", _em_s, {
+        opacity = safe_num(em_opacity, 0.0, 100.0, 100.0) * 0.01,
+        invert = (em_inv and em_inv ~= 0),
+        final_write = true
+    })
+end
+@抗閃光発光
+--information:Aul2Box Blur: Jimenez 13-Tap 抗点滅ブルーム & Dual-Kawase Karis HDR発光 v3.0
+--label:Aul2Box\ぼかし
+--require:2003500
+--filter
+--select@bl_mode:方式=0,13点発光=0,Kawase=1
+--track@strength:強度,0,200,100,0.5
+--group:発光設定,true
+--track@jb_thresh:閾値,0,4,0.8,0.02
+--track@jb_knee:ソフト膝,0.05,1.5,0.5,0.02
+--track@jb_radius:拡散半径,0.25,8,1.25,0.05
+--track@jb_levels:段数,1,6,5,1
+--track@jb_scatter:散乱,0.1,1.4,0.72,0.02
+--color@jb_tint:着色,0xffffff
+--group:出力設定,false
+--check@jb_add_only:発光のみ,0
+--check@linear_light:リニア光,1
+--hide@linear_light:bl_mode==0
+--track@mix_orig:元合成,0,100,0,0.5
+--group@grp_emask:効果マスク (MaskBus),false
+--select@em_slot:マスクバス槽=0,なし=0,Mask 1=1,Mask 2=2,Mask 3=3,Mask 4=4,Mask 5=5,Mask 6=6,Mask 7=7,Mask 8=8,Mask 9=9,Mask 10=10,Mask 11=11,Mask 12=12,Mask 13=13,Mask 14=14,Mask 15=15,Mask 16=16
+--track@em_opacity:マスク強度,0,100,100,1
+--hide@em_opacity:em_slot==0
+--check@em_inv:マスク反転,0
+--hide@em_inv:em_slot==0
+--[[pixelshader@kawase_down_hdr:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float invW;
+    float invH;
+    float offset;
+    float isPrefilter;
+    float threshold;
+    float softKnee;
+    float useKaris;
+    float linearLight;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 srgb_to_lin(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 prefilter_c(float4 s, float th, float knee, float lin) {
+    float a = saturate(s.a);
+    float3 rgb = (a > 1e-5f) ? max(s.rgb / max(a, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+    if (lin > 0.5f) rgb = srgb_to_lin(rgb);
+    rgb = clamp(rgb * a, 0.0f, 32.0f);
+    float br = max(rgb.r, max(rgb.g, rgb.b));
+    float k = max(th * knee, 1e-4f);
+    float soft = clamp(br - th + k, 0.0f, 2.0f * k);
+    soft = (soft * soft) / (4.0f * k + 1e-5f);
+    float contrib = max(soft, br - th) / max(br, 1e-5f);
+    return rgb * saturate(contrib);
+}
+
+float karis_w(float3 c) {
+    return 1.0f / (1.0f + dot(max(c, 0.0f), float3(0.2126f, 0.7152f, 0.0722f)));
+}
+
+float4 kawase_down_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 hp = float2(invW, invH) * max(offset, 0.5f);
+    float4 cC  = src.SampleLevel(smp, uv, 0.0f);
+    float4 cTL = src.SampleLevel(smp, uv + float2(-hp.x, -hp.y), 0.0f);
+    float4 cTR = src.SampleLevel(smp, uv + float2( hp.x, -hp.y), 0.0f);
+    float4 cBL = src.SampleLevel(smp, uv + float2(-hp.x,  hp.y), 0.0f);
+    float4 cBR = src.SampleLevel(smp, uv + float2( hp.x,  hp.y), 0.0f);
+
+    if (isPrefilter > 0.5f) {
+        float3 pC  = prefilter_c(cC,  threshold, softKnee, linearLight);
+        float3 pTL = prefilter_c(cTL, threshold, softKnee, linearLight);
+        float3 pTR = prefilter_c(cTR, threshold, softKnee, linearLight);
+        float3 pBL = prefilter_c(cBL, threshold, softKnee, linearLight);
+        float3 pBR = prefilter_c(cBR, threshold, softKnee, linearLight);
+        float3 avg = float3(0.0f, 0.0f, 0.0f);
+        if (useKaris > 0.5f) {
+            float wC  = 4.0f * karis_w(pC);
+            float wTL = karis_w(pTL);
+            float wTR = karis_w(pTR);
+            float wBL = karis_w(pBL);
+            float wBR = karis_w(pBR);
+            avg = (pC * wC + pTL * wTL + pTR * wTR + pBL * wBL + pBR * wBR)
+                / max(wC + wTL + wTR + wBL + wBR, 1e-5f);
+        } else {
+            avg = (pC * 4.0f + pTL + pTR + pBL + pBR) * 0.125f;
+        }
+        return float4(safe_f(avg.r, 0.0f, 65000.0f), safe_f(avg.g, 0.0f, 65000.0f), safe_f(avg.b, 0.0f, 65000.0f), 1.0f);
+    }
+
+    float4 sum = (cC * 4.0f + cTL + cTR + cBL + cBR) * 0.125f;
+    return float4(safe_f(sum.r, 0.0f, 65000.0f), safe_f(sum.g, 0.0f, 65000.0f), safe_f(sum.b, 0.0f, 65000.0f), safe_f(sum.a, 0.0f, 1.0f));
+}
+]]
+--[[pixelshader@kawase_up_hdr:
+Texture2D lowMip  : register(t0);
+Texture2D highTex : register(t1);
+SamplerState smp  : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float invW;
+    float invH;
+    float offset;
+    float weight;
+    float isFinal;
+    float addOnly;
+    float tintR;
+    float tintG;
+    float tintB;
+    float linearLight;
+    float pad0;
+    float pad1;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 srgb_to_lin(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 lin_to_srgb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float4 kawase_up_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 hp = float2(invW, invH) * max(offset, 0.5f);
+    float3 s = float3(0.0f, 0.0f, 0.0f);
+    s += lowMip.SampleLevel(smp, uv + float2(-hp.x * 2.0f, 0.0f), 0.0f).rgb;
+    s += lowMip.SampleLevel(smp, uv + float2( hp.x * 2.0f, 0.0f), 0.0f).rgb;
+    s += lowMip.SampleLevel(smp, uv + float2(0.0f, -hp.y * 2.0f), 0.0f).rgb;
+    s += lowMip.SampleLevel(smp, uv + float2(0.0f,  hp.y * 2.0f), 0.0f).rgb;
+    s += lowMip.SampleLevel(smp, uv + float2(-hp.x, -hp.y), 0.0f).rgb * 2.0f;
+    s += lowMip.SampleLevel(smp, uv + float2( hp.x, -hp.y), 0.0f).rgb * 2.0f;
+    s += lowMip.SampleLevel(smp, uv + float2(-hp.x,  hp.y), 0.0f).rgb * 2.0f;
+    s += lowMip.SampleLevel(smp, uv + float2( hp.x,  hp.y), 0.0f).rgb * 2.0f;
+    s *= (1.0f / 12.0f);
+
+    float4 hi = highTex.SampleLevel(smp, uv, 0.0f);
+    float3 bloom = max(s, 0.0f) * max(weight, 0.0f) * float3(tintR, tintG, tintB);
+
+    if (isFinal > 0.5f) {
+        float oa = saturate(hi.a);
+        float3 baseRgb = (oa > 1e-5f) ? max(hi.rgb / max(oa, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+        if (linearLight > 0.5f) baseRgb = srgb_to_lin(baseRgb);
+        float3 comp = (addOnly > 0.5f) ? bloom : (baseRgb * oa + bloom);
+        float ba = saturate(max(bloom.r, max(bloom.g, bloom.b)));
+        float outA = (addOnly > 0.5f) ? ba : saturate(max(oa, ba));
+        float3 straight = (outA > 1e-5f) ? (comp / max(outA, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+        if (linearLight > 0.5f) straight = lin_to_srgb(straight);
+        float3 outPre = straight * outA;
+        return float4(safe_f(outPre.r, 0.0f, 65000.0f), safe_f(outPre.g, 0.0f, 65000.0f), safe_f(outPre.b, 0.0f, 65000.0f), safe_f(outA, 0.0f, 1.0f));
+    }
+
+    float3 outRgb = max(hi.rgb, 0.0f) + bloom;
+    return float4(safe_f(outRgb.r, 0.0f, 65000.0f), safe_f(outRgb.g, 0.0f, 65000.0f), safe_f(outRgb.b, 0.0f, 65000.0f), 1.0f);
+}
+]]
+--[[pixelshader@mix_orig_b0:
+Texture2D procTex : register(t0);
+Texture2D origTex : register(t1);
+SamplerState smp  : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float mixOrig;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 mix_orig_b0(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = lerp(procTex.SampleLevel(smp, uv, 0.0f), origTex.SampleLevel(smp, uv, 0.0f), saturate(mixOrig));
+    return float4(safe_f(c.r, -65000.0f, 65000.0f), safe_f(c.g, -65000.0f, 65000.0f), safe_f(c.b, -65000.0f, 65000.0f), safe_f(c.a, 0.0f, 1.0f));
+}
+]]
+
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+local math_floor = math.floor
+local math_huge  = math.huge
+local math_max   = math.max
+local math_min   = math.min
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function hex_to_rgb(col)
+    local c = tonumber(col)
+    if not c or c ~= c or c == math_huge or c == -math_huge then c = 0xffffff end
+    c = math_floor(c) % 16777216
+    if c < 0 then c = c + 16777216 end
+    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
+end
+
+local function safe_require(name)
+    local ok, mod = pcall(require, name)
+    if ok and mod then return mod end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
+    package.path = old_path .. extra
+    ok, mod = pcall(require, name)
+    package.path = old_path
+    return (ok and mod) or nil
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local str_scale = safe_num(strength, 0.0, 200.0, 100.0) * 0.01
+local lin_flag  = (linear_light and linear_light ~= 0) and 1.0 or 0.0
+local mix_v     = safe_num(mix_orig, 0.0, 100.0, 0.0)
+local levels    = safe_int(jb_levels, 1, 6, 5)
+local rad       = safe_num(jb_radius, 0.25, 8.0, 1.25)
+local th        = safe_num(jb_thresh, 0.0, 4.0, 0.8)
+local kn        = safe_num(jb_knee, 0.05, 1.5, 0.5)
+local scat      = safe_num(jb_scatter, 0.1, 1.4, 0.72)
+local add_only  = (jb_add_only and jb_add_only ~= 0)
+
+local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
+if not is_filter and str_scale > 1e-4 then
+    local pad = math_floor(math_min(320.0, math_max(16.0, rad * (2 ^ (levels - 1)) * 2.5)) + 0.5)
+    if pad > 0 then
+        obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+        w, h = obj.w, obj.h
+        if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+    end
+end
+
+if mix_v > 0.001 then obj.copybuffer("cache:aul2_b0_orig", "object") end
+
+local _em_s = safe_int(em_slot, 0, 16, 0)
+local _em_mod = (_em_s > 0) and safe_require("aul2_mask_vector") or nil
+local _em_on = (_em_mod and _em_mod.MaskBus and _em_mod.MaskBus.get(_em_s, obj) ~= nil) and true or false
+if _em_on then
+    obj.copybuffer("cache:__aul2_emask_pre", "object")
+    _ablast = _abpx
+end
+
+local done = false
+if safe_int(bl_mode, 0, 1, 0) == 0 then
+    local B = safe_require("aul2box")
+    if B and type(B.jimenez_bloom) == "function" then
+        local ok = pcall(B.jimenez_bloom, "object", "object", {
+            w = w, h = h, levels = levels, radius = rad, threshold = th,
+            soft_knee = kn, scatter = scat, intensity = str_scale,
+            orig_gain = add_only and 0.0 or 1.0, tint = jb_tint or 0xffffff,
+            final_write = (mix_v <= 0.001 and not _em_on)
+        })
+        if ok then done = true end
+    end
+end
+
+if not done then
+    local tR, tG, tB = hex_to_rgb(jb_tint)
+    local orig_c = "cache:aul2_bl_orig"
+    obj.copybuffer(orig_c, "object")
+    local mips = {}
+    local prev = orig_c
+    for i = 1, levels do
+        local cname = "cache:aul2_bl_m" .. tostring(i)
+        mips[i] = cname
+        obj.copybuffer(cname, prev)
+        _abpx(obj,"kawase_down_hdr", cname, prev, {
+            1.0 / w, 1.0 / h, rad * (2 ^ (i - 1)), (i == 1) and 1.0 or 0.0, th, kn, 1.0, lin_flag
+        }, "copy", "clamp")
+        prev = cname
+    end
+    for i = levels, 2, -1 do
+        local hi = mips[i - 1]
+        local tmp = "cache:aul2_bl_tmp"
+        obj.copybuffer(tmp, hi)
+        _abpx(obj,"kawase_up_hdr", hi, { mips[i], tmp }, {
+            1.0 / w, 1.0 / h, rad * (2 ^ (i - 1)), scat, 0.0, 0.0, 1.0, 1.0, 1.0, lin_flag, 0.0, 0.0
+        }, "copy", "clamp")
+    end
+    local write = mix_v <= 0.001 and _ablast or _abpx
+    write(obj,"kawase_up_hdr", "object", { mips[1], orig_c }, {
+        1.0 / w, 1.0 / h, rad, str_scale, 1.0, add_only and 1.0 or 0.0, tR, tG, tB, lin_flag, 0.0, 0.0
+    }, "copy", "clamp")
+end
+
+if mix_v > 0.001 then
+    _ablast(obj,"mix_orig_b0", "object", { "object", "cache:aul2_b0_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
+end
+if _em_on then
     _em_mod.MaskBus.apply_effect_mask(obj, "cache:__aul2_emask_pre", _em_s, {
         opacity = safe_num(em_opacity, 0.0, 100.0, 100.0) * 0.01,
         invert = (em_inv and em_inv ~= 0),
@@ -2243,6 +1942,12 @@ end
 --hide@os_falloff:mb_preset~=4
 --check@os_keep_head:先頭保持,1
 --hide@os_keep_head:mb_preset~=4
+--group@grp_emask:効果マスク (MaskBus),false
+--select@em_slot:マスクバス槽=0,なし=0,Mask 1=1,Mask 2=2,Mask 3=3,Mask 4=4,Mask 5=5,Mask 6=6,Mask 7=7,Mask 8=8,Mask 9=9,Mask 10=10,Mask 11=11,Mask 12=12,Mask 13=13,Mask 14=14,Mask 15=15,Mask 16=16
+--track@em_opacity:マスク強度,0,100,100,1
+--hide@em_opacity:em_slot==0
+--check@em_inv:マスク反転,0
+--hide@em_inv:em_slot==0
 --[[pixelshader@motion_blur_hdr:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -2763,7 +2468,8 @@ local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
 local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+local _ablast_real = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+local _ablast = _ablast_real
 local math_abs   = math.abs
 local math_cos   = math.cos
 local math_floor = math.floor
@@ -2908,6 +2614,29 @@ end
 local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
+local _em_s = safe_int(em_slot, 0, 16, 0)
+local _em_mod = nil
+if _em_s > 0 then
+    local ok_m, mod_m = pcall(require, "aul2_mask_vector")
+    if ok_m and mod_m then
+        _em_mod = mod_m
+    else
+        local old_p = package.path
+        local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+        if sp ~= "" then
+            package.path = old_p .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok_m, mod_m = pcall(require, "aul2_mask_vector")
+            package.path = old_p
+            if ok_m and mod_m then _em_mod = mod_m end
+        end
+    end
+end
+local _em_on = (_em_mod and _em_mod.MaskBus and _em_mod.MaskBus.get(_em_s, obj) ~= nil) and true or false
+if _em_on then
+    obj.copybuffer("cache:__aul2_emask_pre", "object")
+    _ablast = _abpx
+end
+
 -- Positive seconds start at the head, negative seconds run backwards from the tail.
 local function adc_offset()
     local seconds = safe_num(adc_time,-5,5,0)
@@ -2962,7 +2691,7 @@ if preset == 5 then
             for i=1,50 do levels[i+4]=safe_num(spec[i],0,1000000,0)*scale end
             levels[55]=math_floor(safe_num(level,0,1000000,0))
             levels[56]=math_floor(math_min(4,w/50,h/7))
-            _ablast(obj,"ps_band_meter","object","object",levels,"copy","dot")
+            _ablast_real(obj,"ps_band_meter","object","object",levels,"copy","dot")
         end
     elseif mb_preview==1 and not is_saving then
         guide=function()
@@ -3029,15 +2758,48 @@ elseif preset == 4 then
 elseif sty == 0 then
     -- Soft motion blur: preset 0=dir(subMode=2), 1=radial(subMode=1), 2=rot(subMode=0 or swirl=3)
     local sub_m = (preset == 0) and 2 or ((preset == 1) and 1 or ((mb_swirl and mb_swirl ~= 0) and 3 or 0))
+    local bias_v = safe_num(blur_bias, -100.0, 100.0, 0.0) * 0.01
     if not is_filter and str_scale > 1e-4 then
-        local pad = 0
-        if sub_m == 2 then
-            pad = math_floor(math_min(256.0, 48.0 * str_scale) + 0.5)
-        elseif math_abs(ang_v) > 0.1 then
-            pad = math_floor(math_min(200.0, math_max(w, h) * 0.12 * math_min(2.0, str_scale)) + 0.5)
+        local max_w, max_h = 4096, 4096
+        if type(obj.getinfo) == "function" then
+            local ok_m, iw, ih = pcall(obj.getinfo, "image_max")
+            if ok_m and type(iw) == "number" and type(ih) == "number" and iw >= 256 and ih >= 256 then
+                max_w = math_min(4096, math_floor(iw))
+                max_h = math_min(4096, math_floor(ih))
+            end
         end
-        if pad > 0 then
-            obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+        local pad_x, pad_y = 0, 0
+        if sub_m == 2 then
+            local rad = ang_v * DEG2RAD
+            local reach = 48.0 * str_scale * (0.5 + 0.5 * math_abs(bias_v))
+            pad_x = math.ceil(math_abs(math_cos(rad)) * reach) + 4
+            pad_y = math.ceil(math_abs(math_sin(rad)) * reach) + 4
+        elseif math_abs(ang_v) > 0.1 then
+            local hw, hh = w * 0.5, h * 0.5
+            local max_t = 0.5 + 0.5 * math_abs(bias_v)
+            if sub_m == 0 or sub_m == 3 then
+                local amt_rad = math_abs(ang_v * str_scale) * DEG2RAD
+                local max_ang = amt_rad * (sub_m == 3 and (1.0 + 0.5 * math_abs(bias_v)) or max_t)
+                local diag_r = math_sqrt(hw * hw + hh * hh)
+                local bw = (max_ang >= math.atan2(hh, hw)) and diag_r or (hw * math_cos(max_ang) + hh * math_sin(max_ang))
+                local bh = (max_ang >= math.atan2(hw, hh)) and diag_r or (hw * math_sin(max_ang) + hh * math_cos(max_ang))
+                local cx_off = math_min(256.0, math_abs(safe_num(blur_cx, -4000.0, 4000.0, 0.0)))
+                local cy_off = math_min(256.0, math_abs(safe_num(blur_cy, -4000.0, 4000.0, 0.0)))
+                local s_ang = math_sin(math_min(max_ang, math.pi * 0.5))
+                pad_x = math.ceil(math_max(0.0, bw - hw) + cy_off * s_ang) + 4
+                pad_y = math.ceil(math_max(0.0, bh - hh) + cx_off * s_ang) + 4
+            else
+                local z_amt = math_abs(ang_v * str_scale) * 0.01
+                local min_sc = math_max(0.35, 1.0 - max_t * z_amt)
+                local exp_r = math_min(0.65, (1.0 / min_sc) - 1.0)
+                pad_x = math.ceil(hw * exp_r) + 4
+                pad_y = math.ceil(hh * exp_r) + 4
+            end
+        end
+        pad_x = math_min(pad_x, math_max(0, math_floor((max_w - w) * 0.5)))
+        pad_y = math_min(pad_y, math_max(0, math_floor((max_h - h) * 0.5)))
+        if pad_x > 0 or pad_y > 0 then
+            obj.effect("領域拡張", "上", pad_y, "下", pad_y, "左", pad_x, "右", pad_x)
             w, h = obj.w, obj.h
             if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
         end
@@ -3059,21 +2821,54 @@ elseif sty == 0 then
     local write = mix_v <= 0.001 and _ablast or _abpx
     write(obj,"motion_blur_hdr", "object", "object", {
         w, h, sub_m, amt, cu, cv, safe_num(blur_hard, 0.0, 100.0, 20.0) * 0.01, smps,
-        lin_flag, fr, safe_num(blur_bias, -100.0, 100.0, 0.0) * 0.01, 0.0
+        lin_flag, fr, bias_v, 0.0
     }, "copy", "clamp")
     did_proc = true
 else
     -- Hard / anime-teeth smear blur: preset 0=dir(hbt=2), 1=radial(hbt=1), 2=rot(hbt=0)
     local hbt = (preset == 0) and 2 or ((preset == 1) and 1 or 0)
+    local piv_v = safe_num(hb_pivot, -100.0, 100.0, 0.0) * 0.01
     if not is_filter and str_scale > 1e-4 then
-        local pad = 0
-        if hbt == 2 then
-            pad = math_floor(math_min(256.0, 48.0 * str_scale * 1.5) + 0.5)
-        elseif math_abs(ang_v) > 0.1 then
-            pad = math_floor(math_min(200.0, math_max(w, h) * 0.12 * math_min(2.0, str_scale)) + 0.5)
+        local max_w, max_h = 4096, 4096
+        if type(obj.getinfo) == "function" then
+            local ok_m, iw, ih = pcall(obj.getinfo, "image_max")
+            if ok_m and type(iw) == "number" and type(ih) == "number" and iw >= 256 and ih >= 256 then
+                max_w = math_min(4096, math_floor(iw))
+                max_h = math_min(4096, math_floor(ih))
+            end
         end
-        if pad > 0 then
-            obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+        local pad_x, pad_y = 0, 0
+        local max_t = 0.5 + 0.5 * math_abs(piv_v)
+        local teeth_mul = (hb_teeth_on and hb_teeth_on ~= 0) and (1.0 + 0.5 * safe_num(hb_rand, 0.0, 100.0, 55.0) * 0.01) or 1.0
+        if hbt == 2 then
+            local rad = ang_v * DEG2RAD
+            local reach = 48.0 * str_scale * 1.5 * max_t * teeth_mul
+            pad_x = math.ceil(math_abs(math_cos(rad)) * reach) + 4
+            pad_y = math.ceil(math_abs(math_sin(rad)) * reach) + 4
+        elseif math_abs(ang_v) > 0.1 then
+            local hw, hh = w * 0.5, h * 0.5
+            if hbt == 0 then
+                local max_ang = math_abs(ang_v * str_scale) * DEG2RAD * max_t * teeth_mul
+                local diag_r = math_sqrt(hw * hw + hh * hh)
+                local bw = (max_ang >= math.atan2(hh, hw)) and diag_r or (hw * math_cos(max_ang) + hh * math_sin(max_ang))
+                local bh = (max_ang >= math.atan2(hw, hh)) and diag_r or (hw * math_sin(max_ang) + hh * math_cos(max_ang))
+                local cx_off = math_min(256.0, math_abs(safe_num(blur_cx, -4000.0, 4000.0, 0.0)))
+                local cy_off = math_min(256.0, math_abs(safe_num(blur_cy, -4000.0, 4000.0, 0.0)))
+                local s_ang = math_sin(math_min(max_ang, math.pi * 0.5))
+                pad_x = math.ceil(math_max(0.0, bw - hw) + cy_off * s_ang) + 4
+                pad_y = math.ceil(math_max(0.0, bh - hh) + cx_off * s_ang) + 4
+            else
+                local z_amt = math_abs(ang_v * str_scale) * 0.01 * teeth_mul
+                local min_sc = math_max(0.35, 1.0 - max_t * z_amt)
+                local exp_r = math_min(0.65, (1.0 / min_sc) - 1.0)
+                pad_x = math.ceil(hw * exp_r) + 4
+                pad_y = math.ceil(hh * exp_r) + 4
+            end
+        end
+        pad_x = math_min(pad_x, math_max(0, math_floor((max_w - w) * 0.5)))
+        pad_y = math_min(pad_y, math_max(0, math_floor((max_h - h) * 0.5)))
+        if pad_x > 0 or pad_y > 0 then
+            obj.effect("領域拡張", "上", pad_y, "下", pad_y, "左", pad_x, "右", pad_x)
             w, h = obj.w, obj.h
             if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
         end
@@ -3100,17 +2895,352 @@ else
         safe_num(hb_teeth, 2.0, 120.0, 24.0),
         safe_num(hb_rand, 0.0, 100.0, 55.0) * 0.01,
         safe_num(hb_round, -100.0, 100.0, 0.0) * 0.01,
-        safe_num(hb_pivot, -100.0, 100.0, 0.0) * 0.01,
+        piv_v,
         safe_int(hb_seed, 0, 9999, 1), 0.0, 0.0, 0.0
     }, "copy", "clamp")
     did_proc = true
 end
 
 if did_proc and mix_v > 0.001 then
-    local draw=guide and _abpx or _ablast
+    local draw=(guide or _em_on) and _abpx or _ablast
     draw(obj,"mix_orig_b4", "object", { "object", "cache:aul2_b4_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
 end
+if did_proc and _em_on then
+    _em_mod.MaskBus.apply_effect_mask(obj, "cache:__aul2_emask_pre", _em_s, {
+        opacity = safe_num(em_opacity, 0.0, 100.0, 100.0) * 0.01,
+        invert = (em_inv and em_inv ~= 0),
+        final_write = (guide == nil)
+    })
+end
 if guide then guide() end
+@CAS鮮鋭化
+--information:Aul2Box Blur: AMD FidelityFX CAS 適応コントラスト鮮鋭化 v3.0
+--label:Aul2Box\ぼかし
+--require:2003500
+--filter
+--track@cas_sharp:強度,0,100,75,0.5
+--check@cas_hdr:HDR保護,1
+--track@mix_orig:元合成,0,100,0,0.5
+--[[pixelshader@cas_sharpen_local:
+Texture2D src : register(t0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float sharpness;
+    float hdrMode;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 load_c(int2 p, int W, int H, float hdr) {
+    int2 cp = clamp(p, int2(0, 0), int2(W - 1, H - 1));
+    float4 c = src.Load(int3(cp, 0));
+    float a = safe_f(c.a, 0.0f, 1.0f);
+    float3 st = (a > 1e-5f) ? max(c.rgb / max(a, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+    return (hdr > 0.5f) ? (st / (1.0f + st)) : saturate(st);
+}
+
+float4 cas_sharpen_local(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+    float4 orig = src.Load(int3(ip, 0));
+    float oa = safe_f(orig.a, 0.0f, 1.0f);
+    if (oa <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    float3 a = load_c(ip + int2(-1, -1), W, H, hdrMode);
+    float3 b = load_c(ip + int2( 0, -1), W, H, hdrMode);
+    float3 c = load_c(ip + int2( 1, -1), W, H, hdrMode);
+    float3 d = load_c(ip + int2(-1,  0), W, H, hdrMode);
+    float3 e = load_c(ip,                W, H, hdrMode);
+    float3 f = load_c(ip + int2( 1,  0), W, H, hdrMode);
+    float3 g = load_c(ip + int2(-1,  1), W, H, hdrMode);
+    float3 h = load_c(ip + int2( 0,  1), W, H, hdrMode);
+    float3 i = load_c(ip + int2( 1,  1), W, H, hdrMode);
+
+    float3 mn = min(min(min(d, e), min(f, b)), h);
+    float3 mn2 = min(mn, min(min(a, c), min(g, i)));
+    mn += mn2;
+    float3 mx = max(max(max(d, e), max(f, b)), h);
+    float3 mx2 = max(mx, max(max(a, c), max(g, i)));
+    mx += mx2;
+
+    float3 rcpM = 1.0f / max(mx, float3(1e-4f, 1e-4f, 1e-4f));
+    float3 amp = saturate(min(mn, 2.0f - mx) * rcpM);
+    amp = sqrt(max(amp, 0.0f));
+    float peak = -1.0f / lerp(8.0f, 5.0f, saturate(sharpness));
+    float3 w = amp * peak;
+    float3 rcpW = 1.0f / max(1.0f + 4.0f * w, float3(1e-4f, 1e-4f, 1e-4f));
+    float3 outC = saturate(((b + d + f + h) * w + e) * rcpW);
+    if (hdrMode > 0.5f) {
+        outC = outC / max(1.0f - outC, float3(1e-4f, 1e-4f, 1e-4f));
+    }
+    float3 pre = outC * oa;
+    return float4(safe_f(pre.r, 0.0f, 65000.0f), safe_f(pre.g, 0.0f, 65000.0f), safe_f(pre.b, 0.0f, 65000.0f), oa);
+}
+]]
+--[[pixelshader@mix_orig_b1:
+Texture2D procTex : register(t0);
+Texture2D origTex : register(t1);
+SamplerState smp  : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float mixOrig;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 mix_orig_b1(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = lerp(procTex.SampleLevel(smp, uv, 0.0f), origTex.SampleLevel(smp, uv, 0.0f), saturate(mixOrig));
+    return float4(safe_f(c.r, -65000.0f, 65000.0f), safe_f(c.g, -65000.0f, 65000.0f), safe_f(c.b, -65000.0f, 65000.0f), safe_f(c.a, 0.0f, 1.0f));
+}
+]]
+
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_require(name)
+    local ok, mod = pcall(require, name)
+    if ok and mod then return mod end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
+    package.path = old_path .. extra
+    ok, mod = pcall(require, name)
+    package.path = old_path
+    return (ok and mod) or nil
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local sh = safe_num(cas_sharp, 0.0, 100.0, 75.0) * 0.01
+local hdr = (cas_hdr and cas_hdr ~= 0)
+local mix_v = safe_num(mix_orig, 0.0, 100.0, 0.0)
+if mix_v >= 100 then return end
+if mix_v > 0.001 then obj.copybuffer("cache:aul2_b1_orig", "object") end
+
+local B = safe_require("aul2box")
+local done = B and B.opt and B.opt.gpu_fast and
+    B.opt.gpu_fast("cas", { sharpness = sh, hdr_mode = hdr, scale = 1 })
+if not done and B and type(B.cas_sharpen) == "function" then
+    done = pcall(B.cas_sharpen, "object", "object", { w = w, h = h, sharpness = sh, hdr_mode = hdr, final_write = mix_v <= 0.001 })
+end
+if not done then
+    local write = mix_v <= 0.001 and _ablast or _abpx
+    write(obj,"cas_sharpen_local", "object", "object", { w, h, sh, hdr and 1.0 or 0.0 }, "copy", "dot")
+end
+
+if mix_v > 0.001 then
+    _ablast(obj,"mix_orig_b1", "object", { "object", "cache:aul2_b1_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
+end
+@光条星芒
+--information:Aul2Box Blur: 多光条回折スターグリント (分光色収差フリンジ) v3.0
+--label:Aul2Box\ぼかし
+--require:2003500
+--filter
+--track@gl_thresh:閾値,0,4,0.78,0.02
+--track@gl_int:強度,0,8,1.5,0.05
+--track@gl_len:長さ,4,300,72,1
+--track@gl_rays:本数,2,12,6,1
+--track@gl_angle:角度,-180,180,15,0.5
+--track@gl_chroma:色収差,0,2,0.45,0.02
+--color@gl_tint:着色,0xffffff
+--track@mix_orig:元合成,0,100,0,0.5
+--[[pixelshader@glint_local_ps:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float thresh;
+    float intensity;
+    float rayLen;
+    float numRays;
+    float angleRad;
+    float chroma;
+    float tintR;
+    float tintG;
+    float tintB;
+    float pad0;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 extract_hi_gl(float2 u, float th) {
+    if (u.x < 0.0f || u.x > 1.0f || u.y < 0.0f || u.y > 1.0f) return float3(0.0f, 0.0f, 0.0f);
+    float4 c = src.SampleLevel(smp, u, 0.0f);
+    float a = safe_f(c.a, 0.0f, 1.0f);
+    float3 st = (a > 1e-5f) ? max(c.rgb / max(a, 1e-5f), 0.0f) * a : float3(0.0f, 0.0f, 0.0f);
+    float br = max(st.r, max(st.g, st.b));
+    return st * saturate((br - th) / max(br, 1e-4f));
+}
+
+float4 glint_local_ps(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float W = max(width, 1.0f);
+    float H = max(height, 1.0f);
+    float2 invS = 1.0f / float2(W, H);
+    float4 orig = src.SampleLevel(smp, uv, 0.0f);
+    float oa = safe_f(orig.a, 0.0f, 1.0f);
+    uint rays = clamp((uint)round(max(numRays, 2.0f)), 2u, 12u);
+    float3 acc = float3(0.0f, 0.0f, 0.0f);
+
+    [loop]
+    for (uint r = 0u; r < rays; ++r) {
+        float ang = angleRad + ((float)r * 6.2831853f) / (float)rays;
+        float2 dir = float2(cos(ang), sin(ang)) * invS;
+        [unroll]
+        for (int s = 1; s <= 16; ++s) {
+            float t = (float)s * 0.0625f;
+            float dist = t * rayLen;
+            float w = pow(max(1.0f - t, 1e-4f), 2.2f);
+            float3 dispCol = lerp(float3(1.0f, 1.0f, 1.0f), float3(1.0f + 0.5f * cos(t * 6.283f), 1.0f + 0.5f * cos(t * 6.283f - 2.094f), 1.0f + 0.5f * cos(t * 6.283f + 2.094f)), saturate(chroma * 0.5f));
+            acc += extract_hi_gl(uv + dir * dist, thresh) * w * dispCol;
+        }
+    }
+    float3 glow = (acc / max((float)rays * 4.4f, 1.0f)) * max(intensity, 0.0f) * float3(tintR, tintG, tintB);
+    float edgeDist = min(min(pos.x, W - pos.x), min(pos.y, H - pos.y));
+    float edgeSoft = max(16.0f, min(rayLen * 0.25f, 64.0f));
+    float edgeFade = smoothstep(0.0f, edgeSoft, edgeDist);
+    glow *= lerp(edgeFade, 1.0f, oa);
+    float ga = saturate(max(glow.r, max(glow.g, glow.b)));
+    float outA = saturate(max(oa, ga));
+    float3 outPre = orig.rgb + glow;
+    return float4(safe_f(outPre.r, 0.0f, 65000.0f), safe_f(outPre.g, 0.0f, 65000.0f), safe_f(outPre.b, 0.0f, 65000.0f), outA);
+}
+]]
+--[[pixelshader@mix_orig_b2:
+Texture2D procTex : register(t0);
+Texture2D origTex : register(t1);
+SamplerState smp  : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float mixOrig;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 mix_orig_b2(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = lerp(procTex.SampleLevel(smp, uv, 0.0f), origTex.SampleLevel(smp, uv, 0.0f), saturate(mixOrig));
+    return float4(safe_f(c.r, -65000.0f, 65000.0f), safe_f(c.g, -65000.0f, 65000.0f), safe_f(c.b, -65000.0f, 65000.0f), safe_f(c.a, 0.0f, 1.0f));
+}
+]]
+
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+local math_floor = math.floor
+local math_huge  = math.huge
+local math_min   = math.min
+local DEG2RAD    = math.pi / 180.0
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function hex_to_rgb(col)
+    local c = tonumber(col)
+    if not c or c ~= c or c == math_huge or c == -math_huge then c = 0xffffff end
+    c = math_floor(c) % 16777216
+    if c < 0 then c = c + 16777216 end
+    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
+end
+
+local function safe_require(name)
+    local ok, mod = pcall(require, name)
+    if ok and mod then return mod end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
+    package.path = old_path .. extra
+    ok, mod = pcall(require, name)
+    package.path = old_path
+    return (ok and mod) or nil
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local th = safe_num(gl_thresh, 0.0, 4.0, 0.78)
+local gi = safe_num(gl_int, 0.0, 8.0, 1.5)
+local gl = safe_num(gl_len, 4.0, 300.0, 72.0)
+local gr = safe_int(gl_rays, 2, 12, 6)
+local ga = safe_num(gl_angle, -360.0, 360.0, 15.0)
+local gc = safe_num(gl_chroma, 0.0, 2.0, 0.45)
+local mix_v = safe_num(mix_orig, 0.0, 100.0, 0.0)
+
+local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
+if not is_filter and gi > 1e-4 and gl > 0.5 then
+    local max_w, max_h = 4096, 4096
+    if type(obj.getinfo) == "function" then
+        local ok_m, iw, ih = pcall(obj.getinfo, "image_max")
+        if ok_m and type(iw) == "number" and type(ih) == "number" and iw >= 256 and ih >= 256 then
+            max_w = math_min(4096, math_floor(iw))
+            max_h = math_min(4096, math_floor(ih))
+        end
+    end
+    local pad = math_min(600, math.ceil(gl * 1.35))
+    local px = math_min(pad, math.max(0, math_floor((max_w - w) * 0.5)))
+    local py = math_min(pad, math.max(0, math_floor((max_h - h) * 0.5)))
+    if px > 0 or py > 0 then
+        obj.effect("領域拡張", "上", py, "下", py, "左", px, "右", px)
+        w, h = obj.w, obj.h
+        if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+    end
+end
+
+if mix_v > 0.001 then obj.copybuffer("cache:aul2_b2_orig", "object") end
+
+local tr, tg, tb = hex_to_rgb(gl_tint)
+local write = mix_v <= 0.001 and _ablast or _abpx
+write(obj,"glint_local_ps", "object", "object", {
+    w, h, th, gi, gl, gr, ga * DEG2RAD, gc, tr, tg, tb, 0.0
+}, "copy", "clamp")
+
+if mix_v > 0.001 then
+    _ablast(obj,"mix_orig_b2", "object", { "object", "cache:aul2_b2_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
+end
 @エッジ保持
 --information:Aul2Box Blur: 双辺・導引・中値・乱数散乱(中心XY/独立拡散XY)・Kuwahara油絵・保辺鮮鋭化・平均値シフト v4.2
 --label:Aul2Box\ぼかし
@@ -3169,6 +3299,12 @@ if guide then guide() end
 --hide@rand_keep_sz:ep_mode~=3
 --track@rand_seed:シード,0,9999,1,1
 --hide@rand_seed:ep_mode~=3
+--group@grp_emask:効果マスク (MaskBus),false
+--select@em_slot:マスクバス槽=0,なし=0,Mask 1=1,Mask 2=2,Mask 3=3,Mask 4=4,Mask 5=5,Mask 6=6,Mask 7=7,Mask 8=8,Mask 9=9,Mask 10=10,Mask 11=11,Mask 12=12,Mask 13=13,Mask 14=14,Mask 15=15,Mask 16=16
+--track@em_opacity:マスク強度,0,100,100,1
+--hide@em_opacity:em_slot==0
+--check@em_inv:マスク反転,0
+--hide@em_inv:em_slot==0
 --[[pixelshader@ep_bilateral_gpu:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -3642,6 +3778,29 @@ end
 local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
+local _em_s = safe_int(em_slot, 0, 16, 0)
+local _em_mod = nil
+if _em_s > 0 then
+    local ok_m, mod_m = pcall(require, "aul2_mask_vector")
+    if ok_m and mod_m then
+        _em_mod = mod_m
+    else
+        local old_p = package.path
+        local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+        if sp ~= "" then
+            package.path = old_p .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok_m, mod_m = pcall(require, "aul2_mask_vector")
+            package.path = old_p
+            if ok_m and mod_m then _em_mod = mod_m end
+        end
+    end
+end
+local _em_on = (_em_mod and _em_mod.MaskBus and _em_mod.MaskBus.get(_em_s, obj) ~= nil) and true or false
+if _em_on then
+    obj.copybuffer("cache:__aul2_emask_pre", "object")
+    _ablast = _abpx
+end
+
 local str_scale = safe_num(strength, 0.0, 200.0, 100.0) * 0.01
 local lin_flag  = (linear_light and linear_light ~= 0) and 1.0 or 0.0
 local mix_v     = safe_num(mix_orig, 0.0, 100.0, 0.0)
@@ -3695,7 +3854,7 @@ else
         local mode = em == 0 and 1 or (em == 2 and 0 or em - 2)
         local values = { w, h, rad, sig_c, mode, sh_p, str_scale, 0.0 }
         local batch = _abgpu and _abgpu.render and _abgpu.render.feedback
-        if iters == 1 or not batch or not batch(obj,"ep_bilateral_gpu",values,"clamp",1,iters,1,mix_v <= 0.001) then
+        if iters == 1 or not batch or not batch(obj,"ep_bilateral_gpu",values,"clamp",1,iters,1,mix_v <= 0.001 and not _em_on) then
             for it = 1, iters do
                 local write = it == iters and mix_v <= 0.001 and _ablast or _abpx
                 write(obj,"ep_bilateral_gpu", "object", "object", values, "copy", "clamp")
@@ -3723,6 +3882,13 @@ end
 
 if mix_v > 0.001 then
     _ablast(obj,"mix_orig_b5", "object", { "object", "cache:aul2_b5_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
+end
+if _em_on then
+    _em_mod.MaskBus.apply_effect_mask(obj, "cache:__aul2_emask_pre", _em_s, {
+        opacity = safe_num(em_opacity, 0.0, 100.0, 100.0) * 0.01,
+        invert = (em_inv and em_inv ~= 0),
+        final_write = true
+    })
 end
 @畳み込み核
 --information:Aul2Box Blur: ボックスぼかし (独立XY矩形/非正規化加算) & カスタム3x3・5x5畳み込みカーネル v3.3

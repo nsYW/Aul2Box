@@ -1,0 +1,6 @@
+[Object]
+frame=0,26
+[Object.0]
+effect.name=複合トランジション@Aul2Box_Transition
+効果の種類=3D回転切替
+回転種=N角柱
