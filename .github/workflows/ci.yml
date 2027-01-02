@@ -16,13 +16,18 @@ jobs:
     runs-on: windows-latest
     env:
       CMAKE_CXX_COMPILER_LAUNCHER: sccache
-      SCCACHE_DIR: ${{ runner.temp }}\sccache
       SCCACHE_CACHE_SIZE: 2G
-      VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}\vcpkg-bincache
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Configure cache environment paths
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          "SCCACHE_DIR=$env:RUNNER_TEMP\sccache" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "VCPKG_DEFAULT_BINARY_CACHE=$env:RUNNER_TEMP\vcpkg-bincache" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -48,7 +53,7 @@ jobs:
       - name: Cache sccache compiler artifacts
         uses: actions/cache@v4
         with:
-          path: ${{ env.SCCACHE_DIR }}
+          path: ${{ runner.temp }}\sccache
           key: ${{ runner.os }}-sccache-msvc-${{ hashFiles('CMakeLists.txt', 'NativeSrc/**/CMakeLists.txt', 'NativeSrc/**/*.hpp', 'NativeSrc/**/*.h', 'NativeSrc/**/*.cpp', 'ThirdParty/aviutl2_sdk/*.h') }}
           restore-keys: |
             ${{ runner.os }}-sccache-msvc-
@@ -64,7 +69,7 @@ jobs:
       - name: Cache vcpkg LuaJIT binary archive
         uses: actions/cache@v4
         with:
-          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          path: ${{ runner.temp }}\vcpkg-bincache
           key: ${{ runner.os }}-vcpkg-luajit-x64-v1
 
       - name: Install Python audit dependencies
@@ -185,7 +190,7 @@ jobs:
           cmake --build build_sample --parallel
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Dry-Run 4-Tier .au2pkg.zip Build & 8-Root Validation
+      - name: Dry-Run 2-Package .au2pkg.zip Build & Validation
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'

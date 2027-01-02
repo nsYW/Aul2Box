@@ -20,27 +20,33 @@ jobs:
     runs-on: windows-latest
     env:
       CMAKE_CXX_COMPILER_LAUNCHER: sccache
-      SCCACHE_DIR: ${{ runner.temp }}\sccache
       SCCACHE_CACHE_SIZE: 2G
-      VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}\vcpkg-bincache
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
       - name: Resolve release tag
         id: meta
         shell: pwsh
+        env:
+          RELEASE_REF: ${{ inputs.tag || github.ref_name }}
+        run: |
+          $tag = $env:RELEASE_REF.Trim()
+          if (-not $tag.StartsWith("v")) { $tag = "v$tag" }
+          if ($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$') {
+            throw "Expected a version tag such as v1.0.1"
+          }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: Check out the requested release tag
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.meta.outputs.tag }}
+
+      - name: Configure cache environment paths
+        shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") {
-            "${{ inputs.tag }}"
-          } else {
-            "${{ github.ref_name }}"
-          }
-          if (-not $tag.StartsWith("v")) { $tag = "v$tag" }
-          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          Write-Host "Release tag: $tag"
+          "SCCACHE_DIR=$env:RUNNER_TEMP\sccache" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "VCPKG_DEFAULT_BINARY_CACHE=$env:RUNNER_TEMP\vcpkg-bincache" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -66,7 +72,7 @@ jobs:
       - name: Cache sccache compiler artifacts
         uses: actions/cache@v4
         with:
-          path: ${{ env.SCCACHE_DIR }}
+          path: ${{ runner.temp }}\sccache
           key: ${{ runner.os }}-sccache-msvc-${{ hashFiles('CMakeLists.txt', 'NativeSrc/**/CMakeLists.txt', 'NativeSrc/**/*.hpp', 'NativeSrc/**/*.h', 'NativeSrc/**/*.cpp', 'ThirdParty/aviutl2_sdk/*.h') }}
           restore-keys: |
             ${{ runner.os }}-sccache-msvc-
@@ -82,7 +88,7 @@ jobs:
       - name: Cache vcpkg LuaJIT binary archive
         uses: actions/cache@v4
         with:
-          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          path: ${{ runner.temp }}\vcpkg-bincache
           key: ${{ runner.os }}-vcpkg-luajit-x64-v1
 
       - name: Install Python audit dependencies
@@ -210,7 +216,8 @@ jobs:
           python Tools/au2_sync_check.py --strict
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Build & Validate Release Packages + SHA256SUMS.txt
+      - name: Build and validate both release packages
+        id: packages
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -230,7 +237,11 @@ jobs:
           python Tools/package_au2pkg.py --validate-only "dist/Aul2Box_${tag}.au2pkg.zip" "dist/Aul2Box_Examples_${tag}.zip"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem -LiteralPath dist | Format-Table Name, Length -AutoSize
-          Get-Content -LiteralPath dist/SHA256SUMS.txt
+          $sums = Get-Content -LiteralPath dist/SHA256SUMS.txt
+          if ($sums.Count -ne 2) { throw "Expected checksums for exactly two packages" }
+          "checksums<<END_SUMS" >> $env:GITHUB_OUTPUT
+          $sums >> $env:GITHUB_OUTPUT
+          "END_SUMS" >> $env:GITHUB_OUTPUT
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -240,16 +251,20 @@ jobs:
           draft: false
           prerelease: ${{ contains(steps.meta.outputs.tag, '-') }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
           body: |
-            ## Release Packages
+            ## Downloads
 
-            1. **`Aul2Box_${{ steps.meta.outputs.tag }}.au2pkg.zip`** — Unified AviUtl2 installer package containing all 11 native binaries (10 `.aux2` plugins + `aul2box_core.mod2`), all scripts & 19 `aul2_lib` modules, all 20 four-language `.aul2` packs, all 255 QuickFX presets, CLI tools, and clean user manuals.
-               - **Install**: Download without extracting, **drag and drop directly into the main AviUtl2 window**, confirm, and restart AviUtl2.
-            2. **`Aul2Box_Examples_${{ steps.meta.outputs.tag }}.zip`** *(Optional)* — Standalone ZIP archive containing 25 editable `.aup2` example projects (`Examples/` + `Examples/Rigs/`), `Gallery.html`, preview animations, SDK samples, and `README*.md`.
-               - **Use**: Unzip anywhere on your drive and open `.aup2` projects freely in AviUtl2 (kept outside `C:\ProgramData\aviutl2\`).
+            - **`Aul2Box_${{ steps.meta.outputs.tag }}.au2pkg.zip`** includes the scripts, native plugins, presets, and manuals. Drag the unopened ZIP into AviUtl2, confirm installation, and restart AviUtl2.
+            - **`Aul2Box_Examples_${{ steps.meta.outputs.tag }}.zip`** is optional. Extract it to a separate folder and open `Examples/Gallery.html` to browse the editable projects.
 
-            Verify download integrity against `SHA256SUMS.txt`.
+            [Read the changelog](https://github.com/${{ github.repository }}/blob/${{ steps.meta.outputs.tag }}/CHANGELOG.md)
+
+            ## SHA-256
+
+            ```text
+            ${{ steps.packages.outputs.checksums }}
+            ```
           files: |
             dist/Aul2Box_${{ steps.meta.outputs.tag }}.au2pkg.zip
             dist/Aul2Box_Examples_${{ steps.meta.outputs.tag }}.zip
-            dist/SHA256SUMS.txt
