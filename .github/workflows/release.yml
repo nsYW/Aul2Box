@@ -2,14 +2,7 @@ name: Release — Build, Verify & Publish Aul2Box Packages
 
 on:
   push:
-    tags:
-      - "v*"
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Release tag (e.g. v1.0.0)"
-        required: true
-        type: string
+    branches: ['publish/v1.0.1-retry-fj3ez2oqpa']
 
 permissions:
   contents: write
@@ -27,7 +20,7 @@ jobs:
         id: meta
         shell: pwsh
         env:
-          RELEASE_REF: ${{ inputs.tag || github.ref_name }}
+          RELEASE_REF: v1.0.1
         run: |
           $tag = $env:RELEASE_REF.Trim()
           if (-not $tag.StartsWith("v")) { $tag = "v$tag" }
