@@ -30,7 +30,10 @@
 #include "filter2.h"
 #include "plugin2.h"
 #include "../../PublicSDK/automatic_output.hpp"
+#include "../../PublicSDK/host_camera.hpp"
+#include "../src/camera_view.hpp"
 #include "../../PublicSDK/aul2box_control.hpp"
+#include "../src/scene_types.hpp"
 #include "../../PublicSDK/tests/d3d11_test_device.hpp"
 
 #include "pbr_main_vs_dxbc.hpp"
@@ -2011,6 +2014,37 @@ int wmain(int argc, wchar_t** argv) {
         }
         CHECK(g_anchor_track_updates == 5,
               "ANCHOR_HANDLE drag callbacks updated Model X/Y/Z (3) + Key Azimuth/Elevation (2) tracks");
+
+        constexpr float straight[]{0,0,1024,0,0,0};
+        CHECK(mesh3d::camera::host_roll(straight,17,0,-1,0)==17 &&
+              std::abs(mesh3d::camera::host_roll(straight,17,1,0,0)+73.f)<.001f &&
+              std::abs(std::abs(mesh3d::camera::host_roll(straight,0,0,1,0))-180.f)<.001f &&
+              mesh3d::camera::host_roll(straight,17,0,0,1)==17,
+              "Camera up axis preserves authored bank and safely handles parallel vectors");
+        static int snapshots=0;
+        fpv256.get_camera_param=[](CAMERA_PARAM* dest,int bytes) {
+            if (bytes!=sizeof(CAMERA_PARAM)) return false;
+            ++snapshots;
+            dest->pos={128,-180,-1024}; dest->up={0,-1,0};
+            dest->angle=5; dest->distance=128.f/std::tan(21.f*0.01745329252f);
+            dest->focus={1,2,3}; dest->bokeh=.25f;
+            return true;
+        };
+        CAMERA_PARAM snapshot{};
+        CHECK(!aul2box::host_camera::read(&fpv256,2012100,snapshot) && snapshots==0,
+              "Older hosts never access the new camera slot");
+        CHECK(aul2box::host_camera::read(&fpv256,2012200,snapshot) && snapshot.focus.z==3 &&
+              snapshot.bokeh==.25f && snapshot.up.y==-1, "Native camera preserves focus and up vector");
+        const int tracks_before=g_cam_reads;
+        CHECK(f_pbr->func_proc_video(&fpv256) && snapshots==2 && g_cam_reads==tracks_before,
+              "A valid native camera replaces the eight legacy track queries");
+        fpv256.get_camera_param=[](CAMERA_PARAM* dest,int) {
+            dest->pos.z=-1024; dest->distance=std::numeric_limits<float>::quiet_NaN();
+            return true;
+        };
+        CHECK(f_pbr->func_proc_video(&fpv256) && g_cam_reads>=tracks_before+8,
+              "Invalid native projection falls back to legacy tracks");
+        fpv256.get_camera_param=nullptr;
 
         ComPtr<ID3D11Texture2D> tex_rgba8;
         {
@@ -4418,6 +4452,410 @@ int wmain(int argc, wchar_t** argv) {
         RemoveDirectoryW(cfg_dir.c_str());
     }
 
+    // X01: Unified TTL queue liveness unit test (Mesh3D RenderCommandQueue TTL=128)
+    {
+        mesh3d::RenderCommandQueue q;
+        mesh3d::RenderRequest req_a{};
+        req_a.width = 321;
+        req_a.height = 123;
+        mesh3d::RenderRequest req_dummy{};
+        req_dummy.width = 64;
+        req_dummy.height = 64;
+
+        // TTL = 128 subsequent enqueues -> still alive, double consume rejected
+        const int32_t tok_128 = q.enqueue(std::move(req_a));
+        for (uint64_t i = 0; i < mesh3d::RenderCommandQueue::kSlotTtlEnqueues; ++i) {
+            mesh3d::RenderRequest d = req_dummy;
+            q.enqueue(std::move(d));
+        }
+        CHECK(q.pending_count() == static_cast<int>(mesh3d::RenderCommandQueue::kSlotTtlEnqueues + 1u),
+              "X01 Mesh3D: pending_count includes token at exact TTL=128");
+        mesh3d::RenderRequest out{};
+        CHECK(q.consume(tok_128, out) && out.width == 321 && out.height == 123,
+              "X01 Mesh3D: consume succeeds at exact TTL=128");
+        CHECK(!q.consume(tok_128, out),
+              "X01 Mesh3D: double consume is rejected");
+
+        // TTL + 1 = 129 subsequent enqueues -> expired even before slot overwrite
+        q.clear();
+        mesh3d::RenderRequest req_b{};
+        req_b.width = 777;
+        const int32_t tok_129 = q.enqueue(std::move(req_b));
+        for (uint64_t i = 0; i < mesh3d::RenderCommandQueue::kSlotTtlEnqueues + 1u; ++i) {
+            mesh3d::RenderRequest d = req_dummy;
+            q.enqueue(std::move(d));
+        }
+        CHECK(q.pending_count() == static_cast<int>(mesh3d::RenderCommandQueue::kSlotTtlEnqueues + 1u),
+              "X01 Mesh3D: pending_count excludes expired token at TTL+1=129");
+        CHECK(!q.consume(tok_129, out),
+              "X01 Mesh3D: consume rejects expired token at TTL+1=129");
+
+        // Capacity = 256 subsequent enqueues -> rejected; clear resets pending_count
+        q.clear();
+        mesh3d::RenderRequest req_c{};
+        req_c.width = 888;
+        const int32_t tok_cap = q.enqueue(std::move(req_c));
+        for (uint32_t i = 0; i < mesh3d::RenderCommandQueue::kCapacity; ++i) {
+            mesh3d::RenderRequest d = req_dummy;
+            q.enqueue(std::move(d));
+        }
+        CHECK(!q.consume(tok_cap, out),
+              "X01 Mesh3D: consume rejects overwritten token at capacity=256");
+        q.clear();
+        CHECK(q.pending_count() == 0,
+              "X01 Mesh3D: clear resets pending_count to 0");
+    }
+
+    // X02: Audit Regression Suite (AOV meta bounds, pure-primary/black RGB, NaN guards, reference isolation, malformed loaders)
+    {
+        // 1) Aul2Box_GetAovMeta rejects invalid channels and tiny struct_size without OOB write
+        {
+            Aul2AovMeta bad_ch{};
+            bad_ch.struct_size = sizeof(bad_ch);
+            CHECK(!fn_meta(99u, &bad_ch), "X02 AOV meta rejects invalid channel ID");
+
+            uint8_t tiny_buf[8] = { 2, 0, 0, 0, 0xA5, 0x5A, 0xC3, 0x3C };
+            auto* tiny_meta = reinterpret_cast<Aul2AovMeta*>(tiny_buf);
+            CHECK(!fn_meta(aul2box_bus::kAovChannelDepth, tiny_meta) &&
+                  tiny_buf[4] == 0xA5 && tiny_buf[5] == 0x5A && tiny_buf[6] == 0xC3 && tiny_buf[7] == 0x3C,
+                  "X02 AOV meta rejects struct_size < sizeof(uint32_t) without OOB write");
+        }
+
+        // 2) render_light_3d table mode preserves pure-primary {r=1,g=0,b=0} and survives camera-at-origin ro==L
+        auto fn_light3d_reg = find_mod_fn(L"render_light_3d");
+        if (fn_light3d_reg) {
+            constexpr int kRW = 64, kRH = 64;
+            std::vector<PIXEL_RGBA> buf_red(static_cast<size_t>(kRW) * kRH);
+            g_call = MockModCall{};
+            g_call.has_data_arg0 = true;
+            g_call.data_arg0     = buf_red.data();
+            g_call.arg0_is_table = true;
+            g_call.table_arg_idx = 3;
+            g_call.pos_nums      = { static_cast<double>(kRW), static_cast<double>(kRH) };
+            g_call.tbl_num["kind"]            = 0.0;
+            g_call.tbl_num["lx"]              = 0.0; g_call.tbl_num["ly"] = 0.0; g_call.tbl_num["lz"] = 0.0;
+            g_call.tbl_num["cam_x"]           = 0.0; g_call.tbl_num["cam_y"] = 0.0; g_call.tbl_num["cam_z"] = -1024.0;
+            g_call.tbl_num["r"]               = 1.0; g_call.tbl_num["g"]  = 0.0; g_call.tbl_num["b"]  = 0.0;
+            g_call.tbl_num["intensity"]       = 2.0;
+            g_call.tbl_num["range"]           = 1200.0;
+            g_call.tbl_bool["show_gizmo"]     = false;
+            g_call.tbl_bool["show_volumetric"] = true;
+            fn_light3d_reg(&mp);
+            const bool ok_red = g_call.res_bool;
+            double sum_r = 0.0, sum_g = 0.0, sum_b = 0.0;
+            for (const auto& px : buf_red) {
+                if (px.a > 8) {
+                    const double a = static_cast<double>(px.a) / 255.0;
+                    sum_r += static_cast<double>(px.r) * a;
+                    sum_g += static_cast<double>(px.g) * a;
+                    sum_b += static_cast<double>(px.b) * a;
+                }
+            }
+            CHECK(ok_red && sum_r > 100.0 && sum_r > sum_g * 1.4 && sum_r > sum_b * 1.4,
+                  "X02 render_light_3d table mode preserves pure red {r=1,g=0,b=0} without overwriting zero channels");
+
+            // Camera directly at Point Light origin (ro == L -> p0 - L == 0 edge case)
+            std::vector<PIXEL_RGBA> buf_coinc(static_cast<size_t>(kRW) * kRH);
+            g_call = MockModCall{};
+            g_call.has_data_arg0 = true;
+            g_call.data_arg0     = buf_coinc.data();
+            g_call.arg0_is_table = true;
+            g_call.table_arg_idx = 3;
+            g_call.pos_nums      = { static_cast<double>(kRW), static_cast<double>(kRH) };
+            g_call.tbl_num["kind"]            = 0.0;
+            g_call.tbl_num["lx"]              = 0.0; g_call.tbl_num["ly"] = 0.0; g_call.tbl_num["lz"] = 0.0;
+            g_call.tbl_num["cam_x"]           = 0.0; g_call.tbl_num["cam_y"] = 0.0; g_call.tbl_num["cam_z"] = 0.0;
+            g_call.tbl_num["has_cam_z"]       = 1.0;
+            g_call.tbl_num["cam_tx"]          = 0.0; g_call.tbl_num["cam_ty"] = 0.0; g_call.tbl_num["cam_tz"] = 100.0;
+            g_call.tbl_num["intensity"]       = 1.5;
+            g_call.tbl_bool["show_gizmo"]     = true;
+            g_call.tbl_bool["show_volumetric"] = true;
+            fn_light3d_reg(&mp);
+            CHECK(g_call.res_bool, "X02 render_light_3d survives camera coincident with Point Light origin (ro == L)");
+        }
+
+        // 3) prepare_render preserves explicit pure-black albedo {0,0,0} with has_albedo=1
+        {
+            g_active_tex = tex_256.Get();
+            g_call = MockModCall{};
+            g_call.arg0_is_table = true;
+            g_call.tbl_num["model_type"]    = 0.0;
+            g_call.tbl_bool["ground_plane"] = false;
+            g_call.tbl_num["cam_dist"]      = 3.4;
+            g_call.tbl_num["albedo_r"]      = 0.0;
+            g_call.tbl_num["albedo_g"]      = 0.0;
+            g_call.tbl_num["albedo_b"]      = 0.0;
+            g_call.tbl_num["has_albedo"]    = 1.0;
+            g_call.tbl_num["metallic"]      = 0.0;
+            g_call.tbl_num["roughness"]     = 1.0;
+            g_call.tbl_num["ibl_intensity"] = 0.0;
+            g_call.tbl_num["key_intensity"] = 3.5;
+            g_call.tbl_num["rim_intensity"] = 0.0;
+            fn_prep(&mp);
+            disp_tok_track->value = static_cast<double>(g_call.res_int);
+            const bool ok_blk = f_disp->func_proc_video(&fpv256);
+            auto img_blk = readback_fp16(raw_ctx, tex_256.Get(), stg_256.Get(), kSW, kSH);
+            auto st_blk  = analyze_frame(img_blk);
+            const Pixel4f ctr = img_blk[(kSH / 2) * kSW + (kSW / 2)];
+            CHECK(ok_blk && st_blk.non_finite == 0 && st_blk.opaque_px > 500 &&
+                  ctr.a > 0.99f && (ctr.r + ctr.g + ctr.b) < 0.08f,
+                  "X02 prepare_render preserves explicit pure-black albedo {0,0,0} when has_albedo=1");
+        }
+
+        // 4) publish_scene_light / get_scene_light reference-frame isolation & huge-double safety
+        auto fn_pub_reg  = find_mod_fn(L"publish_scene_light");
+        auto fn_get_reg  = find_mod_fn(L"get_scene_light");
+        auto fn_dcam_reg = find_mod_fn(L"get_depth_camera");
+        if (fn_pub_reg && fn_get_reg && fn_dcam_reg) {
+            struct RefPub {
+                int slot = 0;
+                std::unordered_map<std::string, double> num;
+                std::unordered_map<std::string, bool>   boo;
+                bool ok = false;
+            };
+            static RefPub s_rp;
+            SCRIPT_MODULE_PARAM rmp{};
+            rmp.get_param_num = []() -> int { return 2; };
+            rmp.get_param_int = [](int idx) -> int { return idx == 0 ? s_rp.slot : 0; };
+            rmp.get_param_double = [](int idx) -> double { return idx == 0 ? static_cast<double>(s_rp.slot) : 0.0; };
+            rmp.get_param_type = [](int idx) -> PARAM_TYPE {
+                return idx == 0 ? PARAM_TYPE::NUMBER : (idx == 1 ? PARAM_TYPE::TABLE : PARAM_TYPE::NONE);
+            };
+            rmp.get_param_table_int = [](int idx, LPCSTR key) -> int {
+                if (idx != 1 || !key) return 0;
+                auto it = s_rp.num.find(key);
+                return (it != s_rp.num.end()) ? static_cast<int>(std::llround(it->second)) : 0;
+            };
+            rmp.get_param_table_double = [](int idx, LPCSTR key) -> double {
+                if (idx != 1 || !key) return 0.0;
+                auto it = s_rp.num.find(key);
+                return (it != s_rp.num.end()) ? it->second : 0.0;
+            };
+            rmp.get_param_table_boolean = [](int idx, LPCSTR key) -> bool {
+                if (idx != 1 || !key) return false;
+                auto it = s_rp.boo.find(key);
+                return (it != s_rp.boo.end()) ? it->second : false;
+            };
+            rmp.push_result_boolean = [](bool v) { s_rp.ok = v; };
+
+            auto pub_ref = [&](int slot, double r, double b, int ref_flag) {
+                s_rp = RefPub{};
+                s_rp.slot = slot;
+                s_rp.num["kind"] = 0.0;
+                s_rp.num["r"] = r; s_rp.num["g"] = 0.0; s_rp.num["b"] = b;
+                s_rp.num["has_color"] = 1.0;
+                s_rp.num["intensity"] = 2.0; s_rp.num["has_intensity"] = 1.0;
+                s_rp.num["scene_id"]  = 77.0;
+                s_rp.num["timeline"]  = 12.0;
+                s_rp.num["layer"]     = static_cast<double>(slot + 1);
+                s_rp.num["reference"] = static_cast<double>(ref_flag);
+                fn_pub_reg(&rmp);
+                return s_rp.ok;
+            };
+            auto clr_ref = [&](int slot) {
+                s_rp = RefPub{};
+                s_rp.slot = slot;
+                s_rp.boo["clear"] = true;
+                fn_pub_reg(&rmp);
+            };
+
+            struct RefQuery {
+                double args[5] = { 0.0, 0.0, 0.0, 0.0, 0.0 };
+                int argc = 5;
+                bool has_tbl = false;
+                std::unordered_map<std::string, double> out;
+            };
+            static RefQuery s_rq;
+            SCRIPT_MODULE_PARAM qmp{};
+            qmp.get_param_num = []() -> int { return s_rq.argc; };
+            qmp.get_param_type = [](int idx) -> PARAM_TYPE {
+                return (idx >= 0 && idx < s_rq.argc) ? PARAM_TYPE::NUMBER : PARAM_TYPE::NONE;
+            };
+            qmp.get_param_double = [](int idx) -> double {
+                return (idx >= 0 && idx < s_rq.argc) ? s_rq.args[idx] : 0.0;
+            };
+            qmp.get_param_int = [](int idx) -> int {
+                if (idx < 0 || idx >= s_rq.argc) return 0;
+                double v = s_rq.args[idx];
+                return (std::isfinite(v) && v >= -2147483648.0 && v <= 2147483647.0) ? static_cast<int>(std::llround(v)) : 0;
+            };
+            qmp.push_result_boolean = [](bool) { s_rq.has_tbl = false; };
+            qmp.push_result_table_double = [](LPCSTR* keys, double* vals, int num) {
+                s_rq.has_tbl = true;
+                s_rq.out.clear();
+                for (int i = 0; i < num; ++i) s_rq.out[keys[i]] = vals[i];
+            };
+
+            CHECK(pub_ref(1, 0.0, 1.0, 0) && pub_ref(2, 1.0, 0.0, 1),
+                  "X02 publish_scene_light accepts separate main (reference=0) and reference (reference=1) slots");
+
+            // get_scene_light(layer, scene_id, origin_frame, rendering_id, reference)
+            s_rq = RefQuery{}; s_rq.argc = 5;
+            s_rq.args[0] = 0.0; s_rq.args[1] = 77.0; s_rq.args[2] = 12.0; s_rq.args[3] = 0.0; s_rq.args[4] = 0.0;
+            fn_get_reg(&qmp);
+            const bool main_ok = s_rq.has_tbl && s_rq.out["b"] > 0.9 && s_rq.out["r"] < 0.1;
+
+            s_rq = RefQuery{}; s_rq.argc = 5;
+            s_rq.args[0] = 0.0; s_rq.args[1] = 77.0; s_rq.args[2] = 12.0; s_rq.args[3] = 0.0; s_rq.args[4] = 1.0;
+            fn_get_reg(&qmp);
+            const bool ref_ok = s_rq.has_tbl && s_rq.out["r"] > 0.9 && s_rq.out["b"] < 0.1;
+            CHECK(main_ok && ref_ok,
+                  "X02 get_scene_light isolates reference=0 and reference=1 script lights on identical (scene_id, timeline)");
+
+            // Huge out-of-range finite doubles rejected without UB
+            s_rq = RefQuery{}; s_rq.argc = 5;
+            s_rq.args[0] = 0.0; s_rq.args[1] = 1e25; s_rq.args[2] = 1e25; s_rq.args[3] = 0.0; s_rq.args[4] = 0.0;
+            fn_get_reg(&qmp);
+            const bool light_oob_ok = !s_rq.has_tbl;
+            s_rq = RefQuery{}; s_rq.argc = 4;
+            s_rq.args[0] = 1e25; s_rq.args[1] = 1e25; s_rq.args[2] = 0.0; s_rq.args[3] = 0.0;
+            fn_dcam_reg(&qmp);
+            const bool dcam_oob_ok = !s_rq.has_tbl;
+            CHECK(light_oob_ok && dcam_oob_ok,
+                  "X02 get_scene_light & get_depth_camera reject out-of-range huge doubles safely");
+
+            clr_ref(1);
+            clr_ref(2);
+        }
+
+        // 5) Malformed OBJ / GLB / PMX / EXR loader hardening (zero crashes, zero OOM, zero NaNs)
+        {
+            wchar_t t_root[MAX_PATH] = {};
+            GetTempPathW(MAX_PATH, t_root);
+            std::wstring mdir = std::wstring(t_root) + L"aul2box_malformed_" + std::to_wstring(GetCurrentProcessId());
+            CreateDirectoryW(mdir.c_str(), nullptr);
+            auto to_utf8 = [](const std::wstring& ws) -> std::string {
+                int n = WideCharToMultiByte(CP_UTF8, 0, ws.c_str(), -1, nullptr, 0, nullptr, nullptr);
+                if (n <= 1) return {};
+                std::string s(static_cast<size_t>(n - 1), '\0');
+                WideCharToMultiByte(CP_UTF8, 0, ws.c_str(), -1, s.data(), n, nullptr, nullptr);
+                return s;
+            };
+
+            // 5a. OBJ with zero-length vn, mixed face without vn, and OOB negative index
+            std::wstring bad_obj = mdir + L"\\degenerate.obj";
+            const char* obj_src =
+                "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\n"
+                "vn 0 0 0\n"
+                "f 1//1 2//1 3//1\n"
+                "f 2 4 3\n"
+                "f -999 -998 -997\n";
+            write_binary_w(bad_obj, obj_src, std::strlen(obj_src));
+            g_call = MockModCall{};
+            g_call.str_arg0 = to_utf8(bad_obj);
+            fn_preload(&mp);
+            const bool obj_loaded = g_call.res_bool;
+            g_active_tex = tex_256.Get();
+            g_call = MockModCall{};
+            g_call.arg0_is_table = true;
+            g_call.tbl_num["model_type"] = 4.0;
+            g_call.tbl_str["model_path"] = to_utf8(bad_obj);
+            g_call.tbl_num["cam_dist"]   = 3.5;
+            fn_prep(&mp);
+            disp_tok_track->value = static_cast<double>(g_call.res_int);
+            const bool obj_drawn = f_disp->func_proc_video(&fpv256);
+            auto st_obj = analyze_frame(readback_fp16(raw_ctx, tex_256.Get(), stg_256.Get(), kSW, kSH));
+            CHECK(obj_loaded && obj_drawn && st_obj.non_finite == 0,
+                  "X02 OBJ with zero-length vn, mixed normals, and OOB negative face loads & renders with 0 NaNs");
+
+            // 5b. GLB with overflowing accessor byteOffset
+            std::wstring bad_glb = mdir + L"\\overflow.glb";
+            std::string bad_json =
+                "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":16}],"
+                "\"bufferViews\":[{\"buffer\":0,\"byteOffset\":2147483640,\"byteLength\":16}],"
+                "\"accessors\":[{\"bufferView\":0,\"byteOffset\":2147483640,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}],"
+                "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}],\"nodes\":[{\"mesh\":0}]}";
+            while ((bad_json.size() & 3u) != 0u) bad_json.push_back(' ');
+            std::vector<uint8_t> glb_bytes;
+            auto put32 = [&](uint32_t v) {
+                const auto* b = reinterpret_cast<const uint8_t*>(&v);
+                glb_bytes.insert(glb_bytes.end(), b, b + 4);
+            };
+            put32(0x46546C67u); put32(2u); put32(static_cast<uint32_t>(12u + 8u + bad_json.size() + 8u + 16u));
+            put32(static_cast<uint32_t>(bad_json.size())); put32(0x4E4F534Au);
+            glb_bytes.insert(glb_bytes.end(), bad_json.begin(), bad_json.end());
+            put32(16u); put32(0x004E4942u);
+            glb_bytes.resize(glb_bytes.size() + 16u, 0);
+            write_binary_w(bad_glb, glb_bytes.data(), glb_bytes.size());
+            g_call = MockModCall{};
+            g_call.str_arg0 = to_utf8(bad_glb);
+            fn_preload(&mp);
+            CHECK(!g_call.res_bool, "X02 GLB with overflowing accessor byteOffset is safely rejected");
+
+            // 5c. PMX v2.0 with 3 valid vertices + 1 morph declaring 3M deltas on a tiny file (must skip morph without OOM)
+            std::wstring bad_pmx = mdir + L"\\oom_morph.pmx";
+            std::vector<uint8_t> pmx;
+            auto pmx_put = [&](const void* src, size_t n) {
+                const auto* p = static_cast<const uint8_t*>(src);
+                pmx.insert(pmx.end(), p, p + n);
+            };
+            auto pmx_i32 = [&](int32_t v) { pmx_put(&v, 4); };
+            auto pmx_f32 = [&](float v) { pmx_put(&v, 4); };
+            pmx_put("PMX ", 4); pmx_f32(2.0f);
+            const uint8_t hdr[9] = { 8, 1, 0, 1, 1, 1, 1, 1, 1 }; // UTF-8, 0 addUV, 1-byte indices
+            pmx_put(hdr, 9);
+            for (int i = 0; i < 4; ++i) pmx_i32(0); // model name/comment strings
+            pmx_i32(3); // 3 vertices
+            const float vpos[3][3] = { {0,0,0}, {1,0,0}, {0,1,0} };
+            for (int vi = 0; vi < 3; ++vi) {
+                pmx_f32(vpos[vi][0]); pmx_f32(vpos[vi][1]); pmx_f32(vpos[vi][2]);
+                pmx_f32(0.0f); pmx_f32(0.0f); pmx_f32(1.0f); // normal
+                pmx_f32(0.0f); pmx_f32(0.0f); // uv
+                pmx.push_back(0); // BDEF1
+                pmx.push_back(0); // bone 0 (1-byte)
+                pmx_f32(1.0f); // edge scale
+            }
+            pmx_i32(3); // 3 indices
+            pmx.push_back(0); pmx.push_back(1); pmx.push_back(2);
+            pmx_i32(0); // 0 textures
+            pmx_i32(0); // 0 materials
+            pmx_i32(0); // 0 bones
+            pmx_i32(1); // 1 morph
+            pmx_i32(0); pmx_i32(0); // morph jp/en names
+            pmx.push_back(0); // panel
+            pmx.push_back(1); // vertex morph type
+            pmx_i32(3000000); // malicious elem_cnt = 3M (> remaining bytes)
+            write_binary_w(bad_pmx, pmx.data(), pmx.size());
+            g_call = MockModCall{};
+            g_call.str_arg0 = to_utf8(bad_pmx);
+            fn_preload(&mp);
+            const bool pmx_ok = g_call.res_bool;
+            g_call = MockModCall{};
+            g_call.str_arg0 = to_utf8(bad_pmx);
+            fn_info(&mp);
+            CHECK(pmx_ok && g_call.res_table_int["morph_count"] == 0,
+                  "X02 PMX with truncated 3M-delta morph skips malformed morph cleanly without OOM");
+
+            // 5d. Malformed OpenEXR with truncated chlist / extreme y0 (must fallback without crash/NaN)
+            std::wstring bad_exr = mdir + L"\\corrupt.exr";
+            const uint8_t exr_hdr[] = {
+                0x76, 0x2F, 0x31, 0x01, 0x02, 0x00, 0x00, 0x00, // magic + v2 scanline
+                'c','h','a','n','n','e','l','s', 0, 'c','h','l','i','s','t', 0,
+                0x40, 0x00, 0x00, 0x00, // attr size 64 (truncated!)
+                'R', 0, 1, 0, 0, 0, 0, 0, 0, 0
+            };
+            write_binary_w(bad_exr, exr_hdr, sizeof(exr_hdr));
+            g_active_tex = tex_256.Get();
+            g_call = MockModCall{};
+            g_call.arg0_is_table = true;
+            g_call.tbl_num["model_type"] = 0.0;
+            g_call.tbl_str["hdri_path"]  = to_utf8(bad_exr);
+            g_call.tbl_num["cam_dist"]   = 3.4;
+            fn_prep(&mp);
+            disp_tok_track->value = static_cast<double>(g_call.res_int);
+            const bool exr_ok = f_disp->func_proc_video(&fpv256);
+            auto st_exr = analyze_frame(readback_fp16(raw_ctx, tex_256.Get(), stg_256.Get(), kSW, kSH));
+            CHECK(exr_ok && st_exr.non_finite == 0,
+                  "X02 Malformed truncated OpenEXR HDRI safely falls back without crash or NaN");
+
+            DeleteFileW(bad_obj.c_str());
+            DeleteFileW(bad_glb.c_str());
+            DeleteFileW(bad_pmx.c_str());
+            DeleteFileW(bad_exr.c_str());
+            RemoveDirectoryW(mdir.c_str());
+        }
+    }
+
     // 10. ClearCache + Teardown + D3D11 Debug Layer & Zero COM Leak Verification
     {
         g_call = MockModCall{};
@@ -4436,6 +4874,13 @@ int wmain(int argc, wchar_t** argv) {
         std::printf("  [INFO] After ClearCache : vram_used_kb=%d KB, cached_models=%d\n", vram_after, models_after);
         CHECK(vram_after == 0 && models_after == 0 && fn_depth() == nullptr && fn_normal() == nullptr,
               "clear_cache deterministically freed 100% of VRAM, models, IBL, depth & normal SRVs");
+
+        Aul2AovMeta cleared_d{}, cleared_n{};
+        cleared_d.struct_size = sizeof(cleared_d);
+        cleared_n.struct_size = sizeof(cleared_n);
+        CHECK(!fn_meta(aul2box_bus::kAovChannelDepth, &cleared_d) &&
+              !fn_meta(aul2box_bus::kAovChannelNormal, &cleared_n),
+              "X02 Aul2Box_GetAovMeta returns false after clear_cache eviction");
 
         fn_uninit();
         FreeLibrary(hmod);

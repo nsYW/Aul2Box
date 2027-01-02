@@ -74,8 +74,8 @@ static void on_file_drop(EDIT_SECTION* edit, LPCWSTR file) {
             if (!info.valid) return;
             if (info.format == 2 && info.duration_ms > 0 && edit->info && edit->info->rate > 0 && edit->info->scale > 0) {
                 double scene_fps = static_cast<double>(edit->info->rate) / static_cast<double>(edit->info->scale);
-                int frames = static_cast<int>(std::ceil((static_cast<double>(info.duration_ms) * 0.001) * scene_fps));
-                length = clamp_i(frames, 1, 36000);
+                double raw_frames = std::ceil((static_cast<double>(info.duration_ms) * 0.001) * scene_fps);
+                length = clamp_i(static_cast<int>(std::clamp(safe_finite(raw_frames, 1.0), 1.0, 36000.0)), 1, 36000);
             }
         }
 
@@ -244,10 +244,8 @@ extern "C" bool Aul2Box_PluginControl(int cmd, int arg, wchar_t* out_buf, int ou
         switch (cmd) {
         case aul2box_ctrl::kCtrlGetStatus: {
             const bool en = textvec::g_cfg_enabled.load(std::memory_order_relaxed);
-            const int cache_max = textvec::g_cfg_glyph_cache_max.load(std::memory_order_relaxed);
-            const int mtsdf_idx = textvec::g_cfg_mtsdf_size.load(std::memory_order_relaxed);
-            static constexpr int kMtsdfPx[3] = { 32, 48, 64 };
-            const int mtsdf_px = kMtsdfPx[(mtsdf_idx >= 0 && mtsdf_idx < 3) ? mtsdf_idx : 1];
+            const int cache_max = static_cast<int>(textvec::active_glyph_cache_max());
+            const int mtsdf_px = static_cast<int>(textvec::active_mtsdf_tile_size());
             wchar_t buf[160] = {};
             swprintf_s(buf, L"%s | Cache %d | MTSDF %dpx",
                        en ? L"Active" : L"Disabled", cache_max, mtsdf_px);

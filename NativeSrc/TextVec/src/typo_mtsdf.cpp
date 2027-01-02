@@ -19,7 +19,7 @@ uint64_t fnv1a_bytes(uint64_t h, const void* data, size_t len) noexcept {
         h ^= static_cast<uint64_t>(p[i]);
         h *= 1099511628211ULL;
     }
-    return h;
+    return (h == 0ULL) ? 1ULL : h;
 }
 
 template <typename T>
@@ -52,6 +52,10 @@ public:
 
     void STDMETHODCALLTYPE BeginFigure(D2D1_POINT_2F startPoint, D2D1_FIGURE_BEGIN ) override {
         try {
+            if (!std::isfinite(startPoint.x) || !std::isfinite(startPoint.y)) {
+                m_in_figure = false;
+                return;
+            }
             m_cur_contour = PathSubContour{};
             m_start = { startPoint.x, startPoint.y };
             m_cur   = m_start;
@@ -66,6 +70,7 @@ public:
         if (oom || !m_in_figure || !points) return;
         try {
             for (UINT32 i = 0; i < pointsCount; ++i) {
+                if (!std::isfinite(points[i].x) || !std::isfinite(points[i].y)) continue;
                 Vec2 nxt{ points[i].x, points[i].y };
                 if (len2_sq(nxt - m_cur) > 1e-6f) {
                     m_cur_contour.segs.push_back({ SegKind::Line, m_cur, nxt, {}, {} });
@@ -81,6 +86,11 @@ public:
         if (oom || !m_in_figure || !beziers) return;
         try {
             for (UINT32 i = 0; i < beziersCount; ++i) {
+                if (!std::isfinite(beziers[i].point1.x) || !std::isfinite(beziers[i].point1.y) ||
+                    !std::isfinite(beziers[i].point2.x) || !std::isfinite(beziers[i].point2.y) ||
+                    !std::isfinite(beziers[i].point3.x) || !std::isfinite(beziers[i].point3.y)) {
+                    continue;
+                }
                 Vec2 c1{ beziers[i].point1.x, beziers[i].point1.y };
                 Vec2 c2{ beziers[i].point2.x, beziers[i].point2.y };
                 Vec2 p3{ beziers[i].point3.x, beziers[i].point3.y };
@@ -240,7 +250,10 @@ std::shared_ptr<MtsdfGlyphGeometry> build_mtsdf_geometry(
             expand_seg_bbox(s, min_x, min_y, max_x, max_y);
         }
     }
-    if (max_x <= min_x || max_y <= min_y) return g;
+    if (!std::isfinite(min_x) || !std::isfinite(min_y) || !std::isfinite(max_x) || !std::isfinite(max_y) ||
+        max_x <= min_x || max_y <= min_y) {
+        return g;
+    }
 
     g->winding_sign = (total_area >= 0.0) ? 1.0f : -1.0f;
 
@@ -328,9 +341,9 @@ std::shared_ptr<MtsdfGlyphGeometry> build_mtsdf_geometry(
         ++cid;
     }
 
-    const float tile_f   = static_cast<float>(tile_size);
+    const float tile_f   = static_cast<float>((std::max)(tile_size, 8u));
     const float px_range = active_mtsdf_px_range(tile_size);
-    const float inner    = tile_f - 2.0f * px_range;
+    const float inner    = (std::max)(tile_f - 2.0f * px_range, 4.0f);
     const float gw       = max_x - min_x;
     const float gh       = max_y - min_y;
     const float span     = (std::max)((std::max)(gw, gh), kRefEmSize * 0.72f);
@@ -383,7 +396,7 @@ uint64_t compute_glyph_key(
             }
         }
     }
-    return h;
+    return (h == 0ULL) ? 1ULL : h;
 }
 
 void eval_d2d_stops_linear(const std::vector<D2D1_GRADIENT_STOP>& stops, float t, uint32_t extend_mode, float out_rgba[4]) noexcept {
@@ -839,7 +852,7 @@ private:
         }
         if (elem.paintType == DWRITE_PAINT_TYPE_LINEAR_GRADIENT) {
             const auto& lg = elem.paint.linearGradient;
-            if (lg.gradientStopCount == 0) return false;
+            if (lg.gradientStopCount == 0 || lg.gradientStopCount > 1024) return false;
             std::vector<D2D1_GRADIENT_STOP> stops(lg.gradientStopCount);
             if (FAILED(reader->GetGradientStops(0, lg.gradientStopCount, stops.data()))) return false;
 
@@ -865,7 +878,7 @@ private:
         }
         if (elem.paintType == DWRITE_PAINT_TYPE_RADIAL_GRADIENT) {
             const auto& rg = elem.paint.radialGradient;
-            if (rg.gradientStopCount == 0) return false;
+            if (rg.gradientStopCount == 0 || rg.gradientStopCount > 1024) return false;
             std::vector<D2D1_GRADIENT_STOP> stops(rg.gradientStopCount);
             if (FAILED(reader->GetGradientStops(0, rg.gradientStopCount, stops.data()))) return false;
 
@@ -888,7 +901,7 @@ private:
         }
         if (elem.paintType == DWRITE_PAINT_TYPE_SWEEP_GRADIENT) {
             const auto& sg = elem.paint.sweepGradient;
-            if (sg.gradientStopCount == 0) return false;
+            if (sg.gradientStopCount == 0 || sg.gradientStopCount > 1024) return false;
             std::vector<D2D1_GRADIENT_STOP> stops(sg.gradientStopCount);
             if (FAILED(reader->GetGradientStops(0, sg.gradientStopCount, stops.data()))) return false;
             Vec2 ctr{ sg.centerX, sg.centerY };
@@ -1417,13 +1430,22 @@ bool TypographyEngine::ensure_initialized() noexcept {
             m_varfont_ok = true;
         }
         m_impl->factory.As(&m_impl->factory6);
-        if (SUCCEEDED(m_impl->factory.As(&m_impl->factory8)) && m_impl->factory8) {
-            m_colrv1_ok = true;
-        } else if (m_impl->factory4) {
-            m_colrv1_ok = true;
-        }
+        m_impl->factory.As(&m_impl->factory8);
+        m_colrv1_ok = (m_impl->factory8 != nullptr || m_impl->factory4 != nullptr);
         return true;
     } catch (...) {
+        if (m_impl) {
+            m_impl->factory8.Reset();
+            m_impl->factory6.Reset();
+            m_impl->factory5.Reset();
+            m_impl->factory4.Reset();
+            m_impl->factory2.Reset();
+            m_impl->factory.Reset();
+            if (m_impl->dwrite_dll) {
+                FreeLibrary(m_impl->dwrite_dll);
+                m_impl->dwrite_dll = nullptr;
+            }
+        }
         m_dwrite_ok = false;
         return false;
     }
@@ -1651,15 +1673,19 @@ void TypographyEngine::shape_fallback_vector_text(const MtsdfTextRequest& req, f
 
     const float sz = clamp_f(req.font_size, 12.0f, 512.0f);
     const float em_scale = sz / kRefEmSize;
-    const float step_adv = sz * 0.72f + req.tracking;
+    const float step_adv = (std::max)(sz * 0.15f, sz * 0.72f + clamp_f(req.tracking, -100.0f, 300.0f));
     const float line_adv = sz * clamp_f(req.line_spacing, 0.5f, 3.0f);
-    const float wrap_lim = req.word_wrap ? ((req.box_width > 16.0f) ? req.box_width : max_width_px) : 1e9f;
+    const float wrap_lim = req.word_wrap ? ((req.box_width > 16.0f) ? req.box_width : safe_finite_f(max_width_px, 1280.0f)) : 1e9f;
 
     float pen_x = 0.0f;
     float pen_y = 0.0f;
     uint32_t ci = 0;
 
-    for (wchar_t ch : req.text) {
+    for (size_t idx = 0; idx < req.text.size(); ++idx) {
+        const wchar_t ch = req.text[idx];
+        if (ch >= 0xDC00 && ch <= 0xDFFF && idx > 0 && req.text[idx - 1] >= 0xD800 && req.text[idx - 1] <= 0xDBFF) {
+            continue;
+        }
         if (ch == L'\n') {
             if (req.vertical) { pen_y = 0.0f; pen_x -= line_adv; }
             else              { pen_x = 0.0f; pen_y += line_adv; }
@@ -1714,6 +1740,10 @@ void TypographyEngine::shape_fallback_vector_text(const MtsdfTextRequest& req, f
         out_layout.glyphs.push_back(std::move(pg));
         if (req.vertical) pen_y += step_adv;
         else              pen_x += step_adv;
+    }
+    if (out_layout.glyphs.empty()) {
+        out_layout.bounds_min_x = out_layout.bounds_min_y = 0.0f;
+        out_layout.bounds_max_x = out_layout.bounds_max_y = 0.0f;
     }
 }
 
@@ -1807,6 +1837,7 @@ bool TypographyEngine::extract_text_glyph_contours(
     const float line_h = sz * 1.2f;
     for (size_t i = 0; i < text.size(); ++i) {
         const wchar_t ch = text[i];
+        if (ch >= 0xDC00 && ch <= 0xDFFF && i > 0 && text[i - 1] >= 0xD800 && text[i - 1] <= 0xDBFF) continue;
         if (ch == L'\n') { pen_x = 0.0f; pen_y += line_h; continue; }
         if (ch == L' ' || ch == L'\t') { pen_x += sz * 0.45f; continue; }
         PathSubContour c;
@@ -1844,70 +1875,77 @@ bool extract_svg_text_contours(
 
     const float sz = clamp_f(font_size, 4.0f, 2048.0f);
 
-    // Dynamic DirectWrite extraction with zero dwrite.dll IAT and deterministic handle cleanup
-    HMODULE dw_dll = LoadLibraryExW(L"dwrite.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (dw_dll) {
-        bool ok = false;
-        {
-            auto fn_create = reinterpret_cast<FnDWriteCreateFactory>(GetProcAddress(dw_dll, "DWriteCreateFactory"));
-            ComPtr<IUnknown> unk;
-            ComPtr<IDWriteFactory> factory;
-            if (fn_create && SUCCEEDED(fn_create(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), unk.GetAddressOf())) &&
-                unk && SUCCEEDED(unk.As(&factory)) && factory) {
-                auto dw_w = static_cast<DWRITE_FONT_WEIGHT>(clamp_i(static_cast<int>(std::llround(clamp_f(weight, 100.0f, 950.0f))), 100, 950));
-                auto dw_s = italic ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL;
-                const wchar_t* fam = font_family.empty() ? L"Segoe UI" : font_family.c_str();
-                ComPtr<IDWriteTextFormat> fmt;
-                if (FAILED(factory->CreateTextFormat(fam, nullptr, dw_w, dw_s, DWRITE_FONT_STRETCH_NORMAL, sz, L"ja-jp", fmt.GetAddressOf())) || !fmt) {
-                    factory->CreateTextFormat(L"Segoe UI", nullptr, dw_w, dw_s, DWRITE_FONT_STRETCH_NORMAL, sz, L"en-us", fmt.GetAddressOf());
-                }
-                if (fmt) {
-                    fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-                    ComPtr<IDWriteTextLayout> layout;
-                    if (SUCCEEDED(factory->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()),
-                                                            fmt.Get(), 16384.0f, 4096.0f, layout.GetAddressOf())) && layout) {
-                        DWRITE_LINE_METRICS lm{};
-                        UINT32 actual_lines = 0;
-                        float baseline_y = sz * 0.8f;
-                        if (SUCCEEDED(layout->GetLineMetrics(&lm, 1, &actual_lines)) && actual_lines >= 1) {
-                            baseline_y = lm.baseline;
-                        }
-                        DWRITE_TEXT_METRICS tm{};
-                        float text_w = 0.0f;
-                        if (SUCCEEDED(layout->GetMetrics(&tm))) {
-                            text_w = tm.widthIncludingTrailingWhitespace;
-                        }
+    // Dynamic DirectWrite extraction with zero dwrite.dll IAT and deterministic RAII handle cleanup
+    struct ScopedModule {
+        HMODULE mod = nullptr;
+        ~ScopedModule() { if (mod) FreeLibrary(mod); }
+    };
+    {
+        ScopedModule dw_dll{ LoadLibraryExW(L"dwrite.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32) };
+        if (dw_dll.mod) {
+            bool ok = false;
+            {
+                auto fn_create = reinterpret_cast<FnDWriteCreateFactory>(GetProcAddress(dw_dll.mod, "DWriteCreateFactory"));
+                ComPtr<IUnknown> unk;
+                ComPtr<IDWriteFactory> factory;
+                if (fn_create && SUCCEEDED(fn_create(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), unk.GetAddressOf())) &&
+                    unk && SUCCEEDED(unk.As(&factory)) && factory) {
+                    auto dw_w = static_cast<DWRITE_FONT_WEIGHT>(clamp_i(static_cast<int>(std::llround(clamp_f(weight, 100.0f, 950.0f))), 100, 950));
+                    auto dw_s = italic ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL;
+                    const wchar_t* fam = font_family.empty() ? L"Segoe UI" : font_family.c_str();
+                    ComPtr<IDWriteTextFormat> fmt;
+                    if (FAILED(factory->CreateTextFormat(fam, nullptr, dw_w, dw_s, DWRITE_FONT_STRETCH_NORMAL, sz, L"ja-jp", fmt.GetAddressOf())) || !fmt) {
+                        factory->CreateTextFormat(L"Segoe UI", nullptr, dw_w, dw_s, DWRITE_FONT_STRETCH_NORMAL, sz, L"en-us", fmt.GetAddressOf());
+                    }
+                    if (fmt) {
+                        fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+                        ComPtr<IDWriteTextLayout> layout;
+                        if (SUCCEEDED(factory->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()),
+                                                                fmt.Get(), 16384.0f, 4096.0f, layout.GetAddressOf())) && layout) {
+                            DWRITE_LINE_METRICS lm{};
+                            UINT32 actual_lines = 0;
+                            float baseline_y = sz * 0.8f;
+                            if (SUCCEEDED(layout->GetLineMetrics(&lm, 1, &actual_lines)) && actual_lines >= 1) {
+                                baseline_y = lm.baseline;
+                            }
+                            DWRITE_TEXT_METRICS tm{};
+                            float text_w = 0.0f;
+                            if (SUCCEEDED(layout->GetMetrics(&tm))) {
+                                text_w = tm.widthIncludingTrailingWhitespace;
+                            }
 
-                        SvgOutlineTextRenderer rend;
-                        rend.out_contours = &out_contours;
-                        layout->Draw(nullptr, &rend, 0.0f, -baseline_y);
+                            SvgOutlineTextRenderer rend;
+                            rend.out_contours = &out_contours;
+                            layout->Draw(nullptr, &rend, 0.0f, -baseline_y);
 
-                        float adv = (text_w > 1e-3f) ? text_w : rend.max_advance;
-                        if (out_advance_x) *out_advance_x = adv;
+                            float adv = (text_w > 1e-3f) ? text_w : rend.max_advance;
+                            if (out_advance_x) *out_advance_x = adv;
 
-                        // SVG text-anchor: 0=start, 1=middle, 2=end
-                        float shift_x = (anchor == 1) ? (-0.5f * adv) : ((anchor == 2) ? -adv : 0.0f);
-                        if (std::abs(shift_x) > 1e-4f) {
-                            for (auto& c : out_contours) {
-                                for (auto& s : c.segs) {
-                                    s.p0.x += shift_x; s.p1.x += shift_x;
-                                    if (s.kind == SegKind::Quad || s.kind == SegKind::Cubic) s.p2.x += shift_x;
-                                    if (s.kind == SegKind::Cubic) s.p3.x += shift_x;
+                            // SVG text-anchor: 0=start, 1=middle, 2=end
+                            float shift_x = (anchor == 1) ? (-0.5f * adv) : ((anchor == 2) ? -adv : 0.0f);
+                            if (std::abs(shift_x) > 1e-4f) {
+                                for (auto& c : out_contours) {
+                                    for (auto& s : c.segs) {
+                                        s.p0.x += shift_x; s.p1.x += shift_x;
+                                        if (s.kind == SegKind::Quad || s.kind == SegKind::Cubic) s.p2.x += shift_x;
+                                        if (s.kind == SegKind::Cubic) s.p3.x += shift_x;
+                                    }
                                 }
                             }
+                            ok = !out_contours.empty();
                         }
-                        ok = !out_contours.empty();
                     }
                 }
             }
+            if (ok) return true;
         }
-        FreeLibrary(dw_dll);
-        if (ok) return true;
     }
 
     // Fallback geometric block glyph contours if DirectWrite is unavailable
     float pen_x = 0.0f;
-    for (wchar_t ch : text) {
+    for (size_t i = 0; i < text.size(); ++i) {
+        const wchar_t ch = text[i];
+        if (ch >= 0xDC00 && ch <= 0xDFFF && i > 0 && text[i - 1] >= 0xD800 && text[i - 1] <= 0xDBFF) continue;
         if (ch == L' ' || ch == L'\t') {
             pen_x += sz * 0.45f;
             continue;

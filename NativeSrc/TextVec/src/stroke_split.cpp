@@ -623,8 +623,9 @@ struct XHit {
 };
 
 inline uint8_t float_to_u8(float v) noexcept {
-    int iv = static_cast<int>(v + 0.5f);
-    return static_cast<uint8_t>(std::clamp(iv, 0, 255));
+    if (!std::isfinite(v) || v <= 0.0f) return 0u;
+    if (v >= 255.0f) return 255u;
+    return static_cast<uint8_t>(std::lround(v));
 }
 
 } // anonymous namespace
@@ -899,8 +900,10 @@ bool StrokeSplitEngine::render_units(
     }
 
     // Center laid-out text in (w, h) + optional (origin_x, origin_y)
-    const float base_ox = 0.5f * static_cast<float>(w) - 0.5f * data.text_w + origin_x;
-    const float base_oy = 0.5f * static_cast<float>(h) - 0.5f * data.text_h + origin_y;
+    const float safe_ox = safe_finite_f(origin_x, 0.0f);
+    const float safe_oy = safe_finite_f(origin_y, 0.0f);
+    const float base_ox = 0.5f * static_cast<float>(w) - 0.5f * data.text_w + safe_ox;
+    const float base_oy = 0.5f * static_cast<float>(h) - 0.5f * data.text_h + safe_oy;
 
     constexpr int   kSubY    = 8;
     constexpr float kInvSubY = 1.0f / static_cast<float>(kSubY);
@@ -920,22 +923,24 @@ bool StrokeSplitEngine::render_units(
 
         const float unit_alpha = clamp_f(xf.alpha, 0.0f, 1.0f);
         if (unit_alpha <= 1e-4f) continue;
-        if (std::abs(xf.sx) <= 1e-4f || std::abs(xf.sy) <= 1e-4f) continue;
+        const float sx_s = clamp_f(safe_finite_f(xf.sx, 1.0f), -1000.0f, 1000.0f);
+        const float sy_s = clamp_f(safe_finite_f(xf.sy, 1.0f), -1000.0f, 1000.0f);
+        if (std::abs(sx_s) <= 1e-4f || std::abs(sy_s) <= 1e-4f) continue;
 
-        const float rad = xf.rot_deg * kDegToRad;
+        const float rad = safe_finite_f(xf.rot_deg, 0.0f) * kDegToRad;
         const float cs  = std::cos(rad);
         const float sn  = std::sin(rad);
-        const float tx  = unit.cx + xf.dx + base_ox;
-        const float ty  = unit.cy + xf.dy + base_oy;
+        const float tx  = unit.cx + safe_finite_f(xf.dx, 0.0f) + base_ox;
+        const float ty  = unit.cy + safe_finite_f(xf.dy, 0.0f) + base_oy;
 
         // Affine matrix mapping (px, py) -> screen (sx, sy) around unit local center (cx, cy):
-        // lx = (px - cx) * xf.sx,  ly = (py - cy) * xf.sy
+        // lx = (px - cx) * sx_s,  ly = (py - cy) * sy_s
         // rx = lx * cs - ly * sn + tx
         // ry = lx * sn + ly * cs + ty
-        const float m00 = xf.sx * cs;
-        const float m01 = -xf.sy * sn;
-        const float m10 = xf.sx * sn;
-        const float m11 = xf.sy * cs;
+        const float m00 = sx_s * cs;
+        const float m01 = -sy_s * sn;
+        const float m10 = sx_s * sn;
+        const float m11 = sy_s * cs;
 
         auto xform_pt = [&](Vec2 p) noexcept -> Vec2 {
             const float dx0 = p.x - unit.cx;
@@ -982,12 +987,17 @@ bool StrokeSplitEngine::render_units(
             }
         }
 
-        if (edges.empty()) continue;
+        if (edges.empty() || !std::isfinite(u_min_x) || !std::isfinite(u_min_y) ||
+            !std::isfinite(u_max_x) || !std::isfinite(u_max_y)) continue;
 
-        const int x0 = (std::max)(0, static_cast<int>(std::floor(u_min_x)));
-        const int x1 = (std::min)(w, static_cast<int>(std::ceil(u_max_x)));
-        const int y0 = (std::max)(0, static_cast<int>(std::floor(u_min_y)));
-        const int y1 = (std::min)(h, static_cast<int>(std::ceil(u_max_y)));
+        const float wf = static_cast<float>(w);
+        const float hf = static_cast<float>(h);
+        if (u_max_x <= 0.0f || u_min_x >= wf || u_max_y <= 0.0f || u_min_y >= hf) continue;
+
+        const int x0 = static_cast<int>(std::floor(std::clamp(u_min_x, 0.0f, wf)));
+        const int x1 = static_cast<int>(std::ceil(std::clamp(u_max_x, 0.0f, wf)));
+        const int y0 = static_cast<int>(std::floor(std::clamp(u_min_y, 0.0f, hf)));
+        const int y1 = static_cast<int>(std::ceil(std::clamp(u_max_y, 0.0f, hf)));
         if (x0 >= x1 || y0 >= y1) continue;
 
         const int span_w = x1 - x0;

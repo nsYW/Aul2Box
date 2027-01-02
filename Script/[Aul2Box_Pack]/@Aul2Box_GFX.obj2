@@ -29,6 +29,9 @@
 --hide@lf_mask:lf_occ==0
 --hide@lf_mask:lf_occ==3
 --hide@lf_mask:lf_occ==4
+--check@lf_clip:輪郭で遮蔽,1
+--hide@lf_clip:lf_occ<1
+--hide@lf_clip:lf_occ>2
 --track@lf_bias:深度の許容差 (px),0,512,2,0.1
 --hide@lf_bias:lf_occ~=4
 --track@lf_depth:手動光源の奥行き (px),1,100000,1000,1
@@ -47,8 +50,8 @@
 --track@lf_probe:輝度の測定半径 (px),1,512,30,1
 --hide@lf_probe:lf_react~=4
 --group@lf_axis:光軸と位置,true
---track@lf_cx:レンズ中心X,-16384,16384,0,0.1
---track@lf_cy:レンズ中心Y,-16384,16384,0,0.1
+--track@lf_cx:レンズ中心X,-16384,16384,160,0.1
+--track@lf_cy:レンズ中心Y,-16384,16384,90,0.1
 --trackgroup@lf_cx,lf_cy:レンズ中心
 --track@lf_pos:光軸上の位置 (%),-200,300,0,0.1
 --check@lf_handles:操作点を表示,1
@@ -281,6 +284,8 @@ if lf_react and lf_react>0 and lf_react<4 and ok and B.frame_audio_level then
     end
     power=power*(1+level*lf_boost*.01)
 end
+local clipParams
+local maskCache="cache:aul2_lens_occluder"
 local function occlusion()
     if not lf_occ or lf_occ==0 or lf_dim==0 then return end
     local ox,oy=sx,sy
@@ -304,7 +309,20 @@ local function occlusion()
         local a=math.rad(prop("rz",0))
         local x,y=sx-prop("x",0),sy-prop("y",0)
         ox,oy=x*math.cos(a)+y*math.sin(a),y*math.cos(a)-x*math.sin(a)
-        alpha=prop("alpha",1)
+        alpha=math.max(0,math.min(1,prop("alpha",1)))
+        -- Keep the layer pixels before the object buffer is reused for the flare.
+        -- The source probe and the silhouette use the same inverse layer transform.
+        if enabled(lf_clip) and type(obj.copybuffer)=="function" then
+            local saved,copied=pcall(obj.copybuffer,maskCache,"object")
+            if saved and copied~=false then
+                local ca,sa=math.cos(a),math.sin(a)
+                clipParams={
+                    w*.5+sx,h*.5+sy,.5+ox/mx,.5+oy/my,
+                    ca/mx,sa/mx,-sa/my,ca/my,
+                    lf_occ,alpha,enabled(lf_inverse) and 1 or 0,lf_dim*.01
+                }
+            end
+        end
     end
     obj.clearbuffer("tempbuffer",1,1)
     pixel(obj,"aul2_lens_visibility","tempbuffer",source,{
@@ -319,8 +337,8 @@ obj.clearbuffer("object",w,h)
 local bg_mode=math.floor(snum(lf_bg,0,1,0)+0.5)
 local gain_val=snum(lf_gain,0,8,0.95)
 local size_val=snum(lf_size,5,400,85)
-local cx_val=snum(lf_cx,-16384,16384,0)
-local cy_val=snum(lf_cy,-16384,16384,0)
+local cx_val=snum(lf_cx,-16384,16384,160)
+local cy_val=snum(lf_cy,-16384,16384,90)
 local spd_val=snum(lf_speed,-10,10,1)
 local ang_val=snum(lf_angle,-360,360,0)
 local t_val=snum(obj.time,-1e6,1e6,0)*spd_val
@@ -369,7 +387,11 @@ if not stack() then
     }
     pixel(obj,"aul2_optical_flare_pro","object",nil,args,"copy","clamp")
 end
-if dim then pixel(obj,"aul2_lens_dim","object",{"object","tempbuffer"},{},"copy","clamp") end
+if clipParams then
+    pixel(obj,"aul2_lens_clip","object",{"object","tempbuffer",maskCache},clipParams,"copy","clamp")
+elseif dim then
+    pixel(obj,"aul2_lens_dim","object",{"object","tempbuffer"},{},"copy","clamp")
+end
 if lf_react==4 and lf_boost~=0 then
     obj.clearbuffer("tempbuffer",1,1)
     pixel(obj,"aul2_lens_visibility","tempbuffer","framebuffer",{
@@ -1341,6 +1363,29 @@ float4 aul2_lens_visibility(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target
     float occluded=saturate(coverage/64);
     float factor=1-options.w*(options.z==1?1-occluded:occluded);
     return float4(factor,factor,factor,1);
+}
+]]
+--[[pixelshader@aul2_lens_clip:
+cbuffer constant0:register(b0) {
+    float4 sourceUV;
+    float4 inverseRows;
+    float4 options;
+};
+Texture2D<float4> flare:register(t0);
+Texture2D<float4> visibility:register(t1);
+Texture2D<float4> maskTex:register(t2);
+SamplerState maskSampler:register(s0);
+float4 aul2_lens_clip(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target {
+    float2 d=pos.xy-sourceUV.xy;
+    float2 q=sourceUV.zw+float2(dot(d,inverseRows.xy),dot(d,inverseRows.zw));
+    float4 mask=maskTex.SampleLevel(maskSampler,saturate(q),0);
+    float coverage=options.x==1 ? mask.a : dot(mask.rgb,float3(.2126,.7152,.0722));
+    coverage=all(q>=0)&&all(q<=1) ? saturate(coverage)*options.y : 0;
+    if(options.z>.5) coverage=1-coverage;
+    // Avoid attenuating a translucent occluder twice when it covers the disk.
+    float transmission=min(visibility.Load(int3(0,0,0)).r,1-options.w*coverage);
+    float4 c=flare.Load(int3(int2(pos.xy),0))*saturate(transmission);
+    return float4(c.rgb,saturate(c.a));
 }
 ]]
 --[[pixelshader@aul2_lens_dim:
@@ -2393,6 +2438,19 @@ float sdSegmentLT(float2 p, float2 a, float2 b, out float hOut) {
     return length(pa - ba * h);
 }
 
+// Displace the entire discharge in a common, continuous coordinate field.
+float2 lt_hash2(float2 cell) {
+    float3 v=frac(cell.xyx * float3(.1031,.1030,.0973));
+    v+=dot(v,v.yzx+33.33f);
+    return frac((v.xx+v.yz)*v.zy)*2-1;
+}
+float2 lt_noise(float2 q) {
+    float2 cell=floor(q), t=frac(q);
+    t=t*t*(3-2*t);
+    return lerp(lerp(lt_hash2(cell),lt_hash2(cell+float2(1,0)),t.x),
+                lerp(lt_hash2(cell+float2(0,1)),lt_hash2(cell+1),t.x),t.y);
+}
+
 float4 ps_gfx_lightning_pro(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float W = max(safe_lt(meta0.x, 1.0f, 8192.0f), 1.0f);
     float H = max(safe_lt(meta0.y, 1.0f, 8192.0f), 1.0f);
@@ -2406,35 +2464,28 @@ float4 ps_gfx_lightning_pro(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV
     float strikeE = safe_lt(meta2.w, 0.0f, 3.0f);
     if (nSeg == 0u || strikeE <= 1e-4f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
 
-    float coreAcc = 0.0f;
-    float sheathAcc = 0.0f;
-    float haloAcc = 0.0f;
-
+    // Keep both pins fixed and forks welded through the return strokes.
+    float ramp=smoothstep(0,18,min(length(p-meta3.xy),length(p-meta3.zw)));
+    float2 q=p+segAB[0].zw*.15f;
+    float2 n=lt_noise(q/15.0f);
+    float2 detail=lt_noise(q/6.1f+21.0f);
+    p+=ramp*min(1.3f,.65f+th*.1f)*(n*4.1f+detail*1.6f+lt_noise(q/2.6f)*.55f);
+    float cTot=0, sTot=0, hTot=0;
     [loop]
-    for (uint i = 0u; i < nSeg; ++i) {
-        float4 ab = segAB[i];
-        float4 we = segWE[i];
-        float hSeg = 0.0f;
-        float d = sdSegmentLT(p, ab.xy, ab.zw, hSeg);
-        float wLoc = max(0.32f, lerp(we.x, we.y, hSeg));
-        float eLoc = max(0.0f, lerp(we.z, we.w, hSeg)) * strikeE;
-
-        coreAcc   += exp(-d / (wLoc * 0.45f)) * eLoc;
-        sheathAcc += exp(-d / (wLoc * 2.40f)) * eLoc;
-        float rHalo = wLoc * 9.0f + 18.0f;
-        haloAcc   += (1.0f / (1.0f + pow(max(d / rHalo, 0.0f), 1.75f))) * 0.35f * eLoc;
+    for (uint i=0u; i<nSeg; ++i) {
+        float4 ab=segAB[i], we=segWE[i];
+        float hSeg;
+        float d=sdSegmentLT(p,ab.xy,ab.zw,hSeg);
+        float wLoc=max(.30f,lerp(we.x,we.y,hSeg)*(1+.18f*n.y+.1f*detail.x));
+        float eLoc=max(0,lerp(we.z,we.w,hSeg))*strikeE;
+        // A joint belongs to one channel. Summing overlapping segment caps
+        // made every vertex into a pearl and changed exposure with depth.
+        float radius=wLoc*.31f;
+        float lineCoverage=1-smoothstep(max(0,radius-.62f),radius+.68f,d);
+        cTot=max(cTot,lineCoverage*min(1,wLoc*1.3f)*eLoc);
+        sTot=max(sTot,exp2(-d/(wLoc*1.12f+.48f))*eLoc);
+        hTot=max(hTot,exp2(-d/(wLoc*4.1f+3.0f))*.52f*eLoc);
     }
-
-    // Smooth radial terminal plasma bloom at pinned Start/End anchors (zero grid/streaks)
-    float2 A = meta3.xy;
-    float2 B = meta3.zw;
-    float dEnd = min(length(p - A), length(p - B));
-    float endCore = exp(-dEnd / max(th * 1.4f, 4.0f)) * 0.55f * strikeE;
-    float endHalo = (1.0f / (1.0f + pow(max(dEnd / (th * 10.0f + 22.0f), 0.0f), 1.75f))) * 0.32f * strikeE;
-
-    float cTot = coreAcc + endCore;
-    float sTot = sheathAcc + endCore * 0.7f;
-    float hTot = haloAcc + endHalo;
 
     float3 colCore   = float3(1.0f, 0.995f, 1.0f) * (cTot * (1.65f + glow * 0.55f));
     float3 colSheath = lerp(c1, float3(0.94f, 0.98f, 1.0f), saturate(cTot * 0.35f)) * (sTot * (0.90f + glow * 0.45f));
@@ -2489,7 +2540,7 @@ local w = math_floor(safe_clamp(lt_w, 64, 4096, 1280) + 0.5)
 local h = math_floor(safe_clamp(lt_h, 64, 4096, 720) + 0.5)
 local is_saving = (raw_type(obj.getinfo) == "function") and (obj.getinfo("saving") == true) or false
 local sx, sy, ex, ey
-if lt_use_pts ~= 0 then
+if lt_use_pts and lt_use_pts ~= 0 then
     local def_lp = { -280.0, 0.0, 280.0, 0.0 }
     if not is_saving and raw_type(obj.setanchor) == "function" then
         pcall(obj.setanchor, "l_pts", 2, "line", "color", 0x38bdf8, def_lp)
@@ -2537,8 +2588,9 @@ if l_fps >= 0.5 then
     local main_pulse = 1.28 * math_exp(-u * 8.5) * math_min(1.0, u / 0.018 + 0.35)
     local sub1 = (u >= r1) and (0.82 * math_exp(-(u - r1) * 14.0)) or 0.0
     local sub2 = (has_r2 and u >= r2) and (0.56 * math_exp(-(u - r2) * 16.0)) or 0.0
-    local hum = 0.26 + 0.09 * math_sin(t_raw * 47.0 + strike_id * 3.1)
-    strike_energy = math_min(1.55, math_max(hum, main_pulse + sub1 + sub2))
+    -- Current fades along the ionized channel before the next return stroke.
+    local tail = .07 + .18 * math_exp(-u*3) + .04 * math_sin(t_raw * 47.0 + strike_id * 3.1)
+    strike_energy = math_min(1.55, tail + main_pulse + sub1 + sub2)
     jitter_phase = u * 2.2
 end
 
@@ -2562,15 +2614,16 @@ local function build_displaced_chain(ax, ay, bx, by, sub_lvls, amp, salt, pin_en
         local nxt = { pts[1] }
         for i = 1, #pts - 1 do
             local p0, p1 = pts[i], pts[i + 1]
-            local mx, my = (p0[1] + p1[1]) * 0.5, (p0[2] + p1[2]) * 0.5
             local dx, dy = p1[1] - p0[1], p1[2] - p0[2]
+            local t = .31 + .38*lhash(strike_id + salt, lvl*173+i)
+            local mx, my = p0[1]+t*dx, p0[2]+t*dy
             local dl = math_max(math_sqrt(dx * dx + dy * dy), 1e-4)
             local nx, ny = -dy / dl, dx / dl
             local h0 = lhash(strike_id * 97.3 + salt * 13.7 + lvl * 29.1, i * 17.3 + 3.1)
             local h1 = lhash(strike_id * 53.1 + salt * 23.9 + lvl * 11.7, i * 41.9 + 5.7)
             -- Subtle live ionized channel tremor during sub-restrikes without teleporting
             local tremor = math_sin(jitter_phase * 9.0 + h1 * 6.2831853) * cur_amp * 0.08
-            local disp = (h0 * 2.0 - 1.0) * cur_amp + tremor
+            local disp = ((h0 * 2.0 - 1.0) * cur_amp + tremor) * math_min(1, .62*dl / cur_amp)
             -- Taper displacement gently near pinned endpoints
             if pin_end and lvl == 1 then disp = disp * 0.92 end
             nxt[#nxt + 1] = { mx + nx * disp, my + ny * disp }
@@ -2582,26 +2635,26 @@ local function build_displaced_chain(ax, ay, bx, by, sub_lvls, amp, salt, pin_en
     return pts
 end
 
--- Main bolt: 16 segments (depth 4..6) or 8/4 at lower depths, leaving ample budget for 2-level branches
-local main_lvls = (depth <= 2) and 2 or ((depth == 3) and 3 or 4)
+-- Reserve at least two segments per requested fork. At higher depths,
+-- subdivide long spans first, leaving room for secondary forks.
+local main_lvls = math_min(depth,4)
 local main_pts = build_displaced_chain(sx, sy, ex, ey, main_lvls, jag, 1.0, true)
--- Optional extra crisp bend split on longest main segments when depth >= 5 (up to 20 main segs)
-if depth >= 5 and #main_pts == 17 then
-    local extra_pts = { main_pts[1] }
-    local splits_done = 0
-    for i = 1, #main_pts - 1 do
-        local p0, p1 = main_pts[i], main_pts[i + 1]
-        if splits_done < 4 and (i == 4 or i == 8 or i == 11 or i == 14) then
-            local mx, my = (p0[1] + p1[1]) * 0.5, (p0[2] + p1[2]) * 0.5
-            local dx, dy = p1[1] - p0[1], p1[2] - p0[2]
-            local dl = math_max(math_sqrt(dx * dx + dy * dy), 1e-4)
-            local off = (lhash(strike_id * 17.0 + i, 88.3) * 2.0 - 1.0) * jag * 0.14
-            extra_pts[#extra_pts + 1] = { mx - (dy / dl) * off, my + (dx / dl) * off }
-            splits_done = splits_done + 1
+if depth >= 5 then
+    local target = math_min(depth == 5 and 22 or 32, MAX_SEGS - n_br*2)
+    while #main_pts-1 < target do
+        local idx, longest = 1, 0
+        for i=1,#main_pts-1 do
+            local a,b=main_pts[i],main_pts[i+1]
+            local d2=(b[1]-a[1])^2+(b[2]-a[2])^2
+            if d2>longest then idx,longest=i,d2 end
         end
-        extra_pts[#extra_pts + 1] = p1
+        if longest < 4 then break end
+        local a,b=main_pts[idx],main_pts[idx+1]
+        local dx,dy=b[1]-a[1],b[2]-a[2]
+        local u=.32+.36*lhash(strike_id*13+#main_pts,idx)
+        local v=(lhash(strike_id*79+idx,#main_pts)-.5)*math_min(.84,jag*.29/math_sqrt(longest))
+        table.insert(main_pts,idx+1,{a[1]+dx*u-dy*v,a[2]+dy*u+dx*v})
     end
-    main_pts = extra_pts
 end
 
 local n_main = #main_pts - 1
@@ -2618,11 +2671,11 @@ end
 -- Level-1 & Level-2 organic tapered branches splitting directly off main-bolt bend vertices
 local bolt_dx, bolt_dy = ex - sx, ey - sy
 local bolt_len = math_max(math_sqrt(bolt_dx * bolt_dx + bolt_dy * bolt_dy), 20.0)
-local eff_br = math_min(n_br, 10)
+local eff_br = math_min(n_br, math_floor((MAX_SEGS-n_segs)/2))
 if eff_br > 0 and n_main >= 3 then
     local l1_roots = {}
     for bi = 1, eff_br do
-        if n_segs >= MAX_SEGS - 2 then break end
+        if MAX_SEGS - n_segs < 2 then break end
         local h0 = lhash(strike_id * 31.3 + bi * 11.7, 101.1)
         local h1 = lhash(strike_id * 47.9 + bi * 19.3, 211.7)
         local h2 = lhash(strike_id * 61.7 + bi * 29.9, 307.3)
@@ -2634,15 +2687,15 @@ if eff_br > 0 and n_main >= 3 then
         local tdx, tdy = nxt_v[1] - root[1], nxt_v[2] - root[2]
         local tdl = math_max(math_sqrt(tdx * tdx + tdy * tdy), 1e-4)
         tdx, tdy = tdx / tdl, tdy / tdl
-        local side = ((bi % 2) == 0) and 1.0 or -1.0
+        local side = lhash(strike_id*37.7,bi*43.1) > .5 and 1.0 or -1.0
         local ang = side * (0.36 + 0.58 * h1)
         local ca, sa = math_cos(ang), math_sin(ang)
         local bdx, bdy = tdx * ca - tdy * sa, tdx * sa + tdy * ca
         local remain = 1.0 - (v_idx / math_max(#main_pts, 2))
-        local b_len = bolt_len * (0.18 + 0.24 * h2) * (0.65 + 0.55 * remain)
+        local b_len = bolt_len * (0.055 + 0.28 * h2*h2) * (0.65 + 0.55 * remain)
         local tip_x, tip_y = root[1] + bdx * b_len, root[2] + bdy * b_len
-        local br_lvls = (depth >= 4 and (MAX_SEGS - n_segs) >= 6) and 2 or 1
-        local br_pts = build_displaced_chain(root[1], root[2], tip_x, tip_y, br_lvls, jag * 0.34, 20.0 + bi * 7.3, false)
+        local br_lvls = (depth >= 4 and (MAX_SEGS - n_segs) >= 4 + 2*(eff_br-bi) and h2 > .22) and 2 or 1
+        local br_pts = build_displaced_chain(root[1], root[2], tip_x, tip_y, br_lvls, math_min(jag * 0.46,b_len*.32), 20.0 + bi * 7.3, false)
         local nb = #br_pts - 1
         for k = 1, nb do
             local f0, f1 = (k - 1) / nb, k / nb
@@ -3116,6 +3169,9 @@ local light_rec = {
     timeline = timeline,
 }
 bus_l.slots[slot] = light_rec
+if _abgpu and _abgpu.bus and _abgpu.bus.publish_material_light then
+    _abgpu.bus.publish_material_light(obj,global,slot,light_rec)
+end
 if raw_type(bus_l[slot]) ~= "table" then
     bus_l[slot] = light_rec
 else
@@ -3199,8 +3255,10 @@ local function alloc_object_buf(bw, bh)
     return false
 end
 
--- Try native Mesh3D 3D volumetric light renderer if available
-if raw_type(obj.module) == "function" and raw_type(obj.getpixeldata) == "function" and raw_type(obj.putpixeldata) == "function" then
+-- The native volume uses illumination range for the visible sphere. A 2D
+-- soft point light needs to honour its independent on-screen orb size.
+local draw_local_orb = kind == 0 and vis == 1 and cam_mode == 0 and raw_type(obj.pixelshader) == "function"
+if not draw_local_orb and raw_type(obj.module) == "function" and raw_type(obj.getpixeldata) == "function" and raw_type(obj.putpixeldata) == "function" then
     local ok_m, M3 = pcall(obj.module, "Mesh3D")
     if ok_m and raw_type(M3) == "table" and raw_type(M3.render_light_3d) == "function" then
         local sw = math_max(64, math_min(2048, safe_int(obj.screen_w, 64, 4096, 1280)))
@@ -3267,6 +3325,11 @@ if raw_type(obj.module) == "function" and raw_type(obj.getpixeldata) == "functio
                                 local xx = math_max(0, math_min(bw - 1, mid_x + dx_c))
                                 if p8[(yy * bw + xx) * 4 + 3] > 2 then return true end
                             end
+                        end
+                        -- Full exact alpha scan fallback so small/corner pixels are never rejected
+                        local total_bytes = bw * bh * 4
+                        for off = 3, total_bytes - 1, 4 do
+                            if p8[off] > 2 then return true end
                         end
                         return false
                     end)
@@ -3343,6 +3406,7 @@ if vdl > 1e-5 then vdx, vdy, vdz = vdx / vdl, vdy / vdl, vdz / vdl else vdx, vdy
 
 local show_guide = (vis == 2 and not (is_saving and hide_exp)) and 1.0 or 0.0
 local beam_len = (tgt_dist > 1e-3) and math_max(orb_sz * 1.6, math_min(640.0, tgt_dist)) or math_max(orb_sz * 2.1, 220.0)
+if draw_local_orb then beam_len = math_max(orb_sz * 2.1, 90.0) end
 local buf_sz = math_min(2048, math_max(160, math_floor(math_max(orb_sz * 3.4, beam_len * 1.75) + 0.5)))
 
 if raw_type(obj.pixelshader) == "function" and alloc_object_buf(buf_sz, buf_sz) then
@@ -3361,32 +3425,79 @@ elseif raw_type(obj.load) == "function" then
 end
 
 @魔法陣HUD
---information:Aul2Box 魔法陣 (王道魔法陣・星象幾何陣・召喚二重陣・ルーン環 4種GPU生成)
+--information:Aul2Box 魔法陣 (王道魔法陣・星象幾何陣・召喚二重陣・ルーン環 4種GPU生成＋幾何展開4種)
 --label:Aul2Box\図形生成
 --require:2003500
 --track@mh_w:画面幅,64,4096,1280,1
 --track@mh_h:画面高,64,4096,720,1
 --trackgroup@mh_w,mh_h:画面WH
---select@mh_sub:陣スタイル=0,王道魔法陣=0,星象幾何陣=1,召喚二重陣=2,ルーン環=3
+--select@mh_sub:陣スタイル=0,王道魔法陣=0,星象幾何陣=1,四方の小円=2,双方向の四角形=3,六芒星の描画=4,五芒星の描画=5,召喚二重陣=6,ルーン環=7
 --group@grp_mh_shape:基本形状,true
 --track@mh_rad:外周半径,40,1000,260,1
 --track@mh_spd:回転速度,-5,5,1.0,0.01
+--hide@mh_spd:mh_sub==2
+--hide@mh_spd:mh_sub==3
+--hide@mh_spd:mh_sub==4
+--hide@mh_spd:mh_sub==5
 --track@mh_pts:星角数,3,12,6,1
+--hide@mh_pts:mh_sub==2
+--hide@mh_pts:mh_sub==3
+--hide@mh_pts:mh_sub==4
+--hide@mh_pts:mh_sub==5
 --track@mh_rings:多重層数,1,5,3,1
+--hide@mh_rings:mh_sub==2
+--hide@mh_rings:mh_sub==3
+--hide@mh_rings:mh_sub==4
+--hide@mh_rings:mh_sub==5
 --track@mh_sw:線幅,1,24,3.5,0.1
+--hide@mh_sw:mh_sub==2
+--hide@mh_sw:mh_sub==3
+--hide@mh_sw:mh_sub==4
+--hide@mh_sw:mh_sub==5
+--track@mh_dps:回転角度毎秒,-200,200,80,0.1
+--hide@mh_dps:mh_sub<2
+--hide@mh_dps:mh_sub>5
+--track@mh_dur:図形の登場秒数,-10,10,0,0.01
+--hide@mh_dur:mh_sub<2
+--hide@mh_dur:mh_sub==3
+--hide@mh_dur:mh_sub>5
+--track@mh_adj:内図形の倍率%,0,200,99,0.1
+--hide@mh_adj:mh_sub<3
+--hide@mh_adj:mh_sub>5
+--track@mh_blur:小円の放射ブラー,0,75,40,1
+--hide@mh_blur:mh_sub~=2
 --group@grp_mh_col:配色と発光,true
 --color@mh_c1:主カラー,0x38bdf8
 --color@mh_c2:副カラー,0xa855f7
+--hide@mh_c2:mh_sub==2
+--hide@mh_c2:mh_sub==3
+--hide@mh_c2:mh_sub==4
+--hide@mh_c2:mh_sub==5
 --track@mh_glow:発光強度,0,5,1.8,0.01
+--hide@mh_glow:mh_sub==2
+--hide@mh_glow:mh_sub==3
+--hide@mh_glow:mh_sub==4
+--hide@mh_glow:mh_sub==5
 --group@grp_mht:輪文字設定,false
 --check@mh_ton:輪文字表示,0
+--select@mh_style:文字環の配置=0,均等配置=0,四方文字=1,大環の空白=2,内環の強調=3
+--hide@mh_style:mh_ton==0
+--hide@mh_style:mh_sub==3
+--hide@mh_style:mh_sub==4
+--hide@mh_style:mh_sub==5
+--track@mh_entry:文字環の登場秒数,-10,10,0,0.01
+--hide@mh_entry:mh_ton==0
+--hide@mh_entry:mh_sub==2
+--hide@mh_entry:mh_sub==3
+--hide@mh_entry:mh_sub==4
+--hide@mh_entry:mh_sub==5
 --string@mh_txt:輪文字,AUL2BOX ARCANE CIRCLE
 --hide@mh_txt:mh_ton==0
 --font@mh_font:フォント,Meiryo
 --hide@mh_font:mh_ton==0
 --track@mh_tsz:文字サイズ,8,120,24,1
 --hide@mh_tsz:mh_ton==0
---track@mh_trad:文字半径%,30,150,94,1
+--track@mh_trad:文字半径%,0,150,94,1
 --hide@mh_trad:mh_ton==0
 --group@grp_easing:動きの緩急,false
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
@@ -3630,18 +3741,97 @@ local function split_utf8(s)
 end
 
 local w, h = math_floor(safe_clamp(mh_w, 64, 4096, 1280) + 0.5), math_floor(safe_clamp(mh_h, 64, 4096, 720) + 0.5)
-local sub_m = math_floor(safe_clamp(mh_sub, 0, 3, 0) + 0.5)
+local sub_m = math_floor(safe_clamp(mh_sub, 0, 7, 0) + 0.5)
+local is_geo = (sub_m >= 2 and sub_m <= 5)
+local gpu_style = (sub_m == 6 and 2) or (sub_m == 7 and 3) or sub_m
 local rad_v = safe_clamp(mh_rad, 40, 1000, 260)
 local t_val = safe_clamp(motion_time, 0.0, 1e6, 0.0) * safe_clamp(mh_spd, -5, 5, 1.0)
 local want_txt = (mh_ton == 1 and raw_type(mh_txt) == "string" and mh_txt ~= "")
 
-if raw_type(obj.pixelshader) == "function" then
+local function reveal(start, span)
+    local dur = mh_dur or 0
+    if dur == 0 then return 0, 1 end
+    local elapsed = dur > 0 and motion_time or (obj.totaltime or 0) - motion_time
+    local phase = 1 - (elapsed / math.abs(dur) - start) / span
+    return safe_clamp(phase, 0, 1, 0)^2, phase > 1 and 0 or 1
+end
+local function radial_blur(f)
+    if f > 0 and (mh_blur or 0) > 0 and _abgpu and _abgpu.render and _abgpu.render.effect then
+        _abgpu.render.effect(obj, "放射ブラー", "範囲", mh_blur * f)
+    end
+end
+
+if is_geo then
+    local angle = (mh_dps or 80) * motion_time
+    local c = mh_c1
+    local scale = (mh_adj or 99) * 0.01
+    obj.setoption("drawtarget", "tempbuffer", w, h)
+    obj.clearbuffer("tempbuffer", w, h)
+    if sub_m == 2 then
+        local f, alpha = reveal(0, 1)
+        for _, v in ipairs({{2.01, 3, 0.75, -180, -180}, {1.5225, 2, 0.65, -180, 0},
+                            {1.06, 2, 0.75, -360, -360}, {0.8, 2, 0.5, -180, -360}}) do
+            obj.load("figure", "円", c, v[1] * rad_v, v[2])
+            obj.draw(0, 0, 0, 1 - v[3] * f, alpha, v[4] * f, v[5] * f, 0)
+        end
+        f, alpha = reveal(0.9, 0.25)
+        obj.load("figure", "四角形", c, rad_v * 1.06, 2)
+        obj.draw(0, 0, 0, 1 - 0.5 * f, alpha, 20 * f, -180 * f, -angle)
+        obj.draw(0, 0, 0, 1 - 0.6 * f, alpha, -200 * f, 20 * f, angle)
+        f, alpha = reveal(1, 0.5)
+        obj.load("figure", "円", c, rad_v * 0.25, 2)
+        radial_blur(f)
+        for i = 0, 3 do
+            local a = math.rad(-90 * i - angle)
+            obj.draw(rad_v * 0.875 * math_sin(a), -rad_v * 0.875 * math_cos(a), 0, 1 + f, alpha * (1 - f))
+        end
+    else
+        obj.load("figure", "円", c, rad_v * 2, 3)
+        obj.draw()
+        obj.load("figure", "円", c, rad_v * 1.8, 2)
+        obj.draw()
+        if sub_m == 3 then
+            obj.load("figure", "四角形", c, rad_v * 0.9 * math.sqrt(2) * 0.99, 2)
+            for sign = 1, -1, -2 do
+                obj.draw(0, 0, 0, scale, 1, 0, 0, sign * angle)
+                obj.draw(0, 0, 0, scale, 1, 0, 0, sign * angle + 45)
+            end
+        else
+            local cut = reveal(0, 1)
+            if cut < 1 and scale > 0 then
+                local triangle = (sub_m == 4)
+                local n = triangle and 6 or 5
+                local R = rad_v * 0.9 * scale
+                local half = R * (triangle and math.sqrt(3) * 0.5 or math_cos(math_pi * 0.1))
+                local y = R * (triangle and 0.5 or -math_sin(math_pi * 0.1))
+                local cr, cg, cb = hex_rgb01(c)
+                local quads = {}
+                for sign = 1, -1, -2 do
+                    for i = 0, n - 1 do
+                        local a = math.rad(sign * angle + 360 * i / n)
+                        local cs, sn = math_cos(a), math_sin(a)
+                        local function put(x, v)
+                            quads[#quads + 1] = {x * cs - v * sn, x * sn + v * cs, 0, cr, cg, cb, 1}
+                        end
+                        local edge = half * (1 - 2 * cut)
+                        local bottom = y + scale * (triangle and 1 or 2)
+                        put(-half, y - scale); put(edge, y - scale)
+                        put(edge, bottom); put(-half, bottom)
+                    end
+                end
+                obj.drawpoly(quads, 4)
+            end
+        end
+    end
+    obj.copybuffer("object", "tempbuffer")
+    obj.setoption("drawtarget", "framebuffer")
+elseif raw_type(obj.pixelshader) == "function" then
     obj.clearbuffer("object", w, h)
     local c1r, c1g, c1b = hex_rgb01(mh_c1)
     local c2r, c2g, c2b = hex_rgb01(mh_c2)
     local _abfn = want_txt and _abpx or (_abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx)
     _abfn(obj, "ps_gfx_magichud", "object", nil, {
-        w, h, sub_m, rad_v,
+        w, h, gpu_style, rad_v,
         math_floor(safe_clamp(mh_pts, 3, 12, 6) + 0.5),
         math_floor(safe_clamp(mh_rings, 1, 5, 3) + 0.5),
         safe_clamp(mh_sw, 1, 24, 3.5),
@@ -3660,17 +3850,40 @@ if want_txt and raw_type(obj.setfont) == "function" and raw_type(obj.load) == "f
         local fname = (raw_type(mh_font) == "string" and mh_font ~= "") and mh_font or "Meiryo"
         local tsz = math_floor(safe_clamp(mh_tsz, 8, 120, 24) + 0.5)
         local c1_hex = math_floor(safe_clamp(tonumber(mh_c1), 0, 16777215, 0x38bdf8))
-        local open_r = rad_v * (safe_clamp(mh_trad, 30, 150, 94) * 0.01)
-        local nc = #chars
+        local ratio = safe_clamp(mh_trad, 0, 150, 94) * 0.01
+        local open_r = rad_v * ((is_geo and sub_m >= 3) and 0.95 or 1.0) * ratio
+        local style = (is_geo and sub_m >= 3) and 0 or (mh_style or 0)
+        local nc = style == 1 and 4 or #chars
+        local quarter = math.max(1, math_floor(nc / 4))
+        local dur = mh_entry or 0
+        if style == 3 then open_r = open_r * 0.465 elseif style > 0 then open_r = open_r * 0.875 end
         for ci = 1, nc do
-            local ch = chars[ci]
-            if ch ~= " " then
-                local ang = ((ci - 1) / nc) * (2.0 * math_pi) - t_val * 0.42 - math_pi * 0.5
+            local ch = chars[(ci - 1) % #chars + 1]
+            local pos = (ci - 1) % quarter
+            local gap = style == 2 and quarter >= 4 and (pos <= 1 or pos == quarter - 1)
+            local fade = 0
+            if sub_m == 2 then
+                if style == 1 then fade = reveal(1, 0.5)
+                else
+                    local p_i = style == 3 and (nc - ci + 1) / nc or (ci - 1) / nc
+                    fade = reveal(0.5 + 0.6 * p_i, 0.1)
+                end
+            elseif not is_geo and dur ~= 0 then
+                local elapsed = dur > 0 and motion_time or (obj.totaltime or 0) - motion_time
+                local delay = style == 1 and 0 or ((ci - 1) / nc) * 0.6
+                fade = safe_clamp(1 + delay - elapsed / math.abs(dur), 0, 1, 0)^2
+            end
+            local scale = style == 1 and 1 + fade or (style == 3 and ((ci - 1) * 4) % nc == 0 and 1.2 or 1)
+            if not gap and ch ~= " " and fade < 1 then
+                local rate = is_geo and math.rad((mh_dps or 80) * motion_time) or t_val * 0.42
+                local turn = (is_geo and sub_m >= 3) and rate * ratio or (style == 3 and rate or -rate)
+                local ang = ((ci - 1) / nc) * (2.0 * math_pi) + turn - math_pi * 0.5
                 local gx, gy = math_cos(ang) * open_r, math_sin(ang) * open_r
                 local deg = ang * (180.0 / math_pi) + 90.0
                 pcall(obj.setfont, fname, tsz, 0, c1_hex)
                 if pcall(obj.load, "text", ch) then
-                    obj.draw(gx, gy, 0, 1.0, 1.0, 0, 0, deg)
+                    if sub_m == 2 and style == 1 then radial_blur(fade) end
+                    obj.draw(gx, gy, 0, scale, 1 - fade, 0, 0, deg)
                 end
             end
         end
@@ -5897,6 +6110,8 @@ end
 --track@pa_h:画面高,64,4096,720,1
 --trackgroup@pa_w,pa_h:画面WH
 --select@pa_sub:種別=0,紙飛行機=0,紙吹雪=1,3D単機(自動向)=2
+--select@pa_flight:飛行方向=0,平面方向=0,奥から手前へ=1,手前から奥へ=2,3D自由方向=3
+--hide@pa_flight:pa_sub~=0
 --track@pa_cnt:個数,1,240,24,1
 --hide@pa_cnt:pa_sub==2
 --track@pa_sz:サイズ,8,240,46,1
@@ -5921,6 +6136,9 @@ end
 --hide@pa_autodir:pa_sub~=2
 --group:共通設定,true
 --track@pa_dir:飛行角度,-180,180,0,0.1
+--track@pa_pitch:上下仰角,-85,85,0,0.5
+--hide@pa_pitch:pa_sub~=0
+--hide@pa_pitch:pa_flight~=3
 --track@pa_spin:機体回転,-360,360,0,0.1
 --color@pa_c1:主カラー,0x38bdf8
 --color@pa_c2:副カラー,0xf43f5e
@@ -5967,6 +6185,7 @@ local raw_type   = _G.type
 local math_abs   = math.abs
 local math_cos   = math.cos
 local math_floor = math.floor
+local math_max   = math.max
 local math_min   = math.min
 local math_pi    = math.pi
 local math_sin   = math.sin
@@ -6021,9 +6240,12 @@ local curl_a = safe_clamp(pa_curl, 0.0, 200.0, 75.0)
 local grav   = safe_clamp(pa_grav, -400.0, 400.0, 90.0)
 local t      = safe_clamp(motion_time, 0.0, 1e6, 0.0) * safe_clamp(pa_spd, -5.0, 5.0, 1.0)
 local t_raw  = safe_clamp(motion_time, 0.0, 1e6, 0.0)
-local dir_rad  = safe_clamp(pa_dir, -180.0, 180.0, 0.0) * (math_pi / 180.0)
-local spin_rad = safe_clamp(pa_spin, -360.0, 360.0, 0.0) * (math_pi / 180.0)
+local dir_rad   = safe_clamp(pa_dir, -180.0, 180.0, 0.0) * (math_pi / 180.0)
+local flight_m  = math_floor(safe_clamp(pa_flight, 0, 3, 0) + 0.5)
+local pitch_rad = safe_clamp(pa_pitch, -85.0, 85.0, 0.0) * (math_pi / 180.0)
+local spin_rad  = safe_clamp(pa_spin, -360.0, 360.0, 0.0) * (math_pi / 180.0)
 local c_dir, s_dir = math_cos(dir_rad), math_sin(dir_rad)
+local c_pit, s_pit = math_cos(pitch_rad), math_sin(pitch_rad)
 local sd     = math_floor(safe_clamp(pa_seed, 1, 9999, 2026) + 0.5)
 local c1r, c1g, c1b = hex_rgb01(pa_c1)
 local c2r, c2g, c2b = hex_rgb01(pa_c2)
@@ -6110,47 +6332,153 @@ obj.clearbuffer("tempbuffer", w, h)
 
 local tris, tn = {}, 0
 if sub == 0 then
-    local travel_span = math_sqrt(w * w + h * h) + sz * 4.0
-    for i = 1, math_min(cnt, 64) do
-        local u0, u1, u2, u3 = rand4(i, sd, 11, 29)
-        local phase = (t * (0.28 + 0.22 * u0) + u1) % 1.0
-        local lx = (phase - 0.5) * travel_span
-        local ly = (u2 - 0.5) * spread + math_sin(phase * TWO_PI * 1.5 + u3 * TWO_PI) * curl_a
-        local pz = (u3 - 0.5) * spread * 0.45 + math_cos(phase * TWO_PI + u0 * TWO_PI) * curl_a * 0.5
-        local p2 = phase + 0.005
-        local lx2 = (p2 - 0.5) * travel_span
-        local ly2 = (u2 - 0.5) * spread + math_sin(p2 * TWO_PI * 1.5 + u3 * TWO_PI) * curl_a
-        local pz2 = (u3 - 0.5) * spread * 0.45 + math_cos(p2 * TWO_PI + u0 * TWO_PI) * curl_a * 0.5
-        -- Rotate flight path & heading by pa_dir across full 360 degrees
-        local px = lx * c_dir - ly * s_dir
-        local py = lx * s_dir + ly * c_dir
-        local px2 = lx2 * c_dir - ly2 * s_dir
-        local py2 = lx2 * s_dir + ly2 * c_dir
-        local fx, fy, fz = vec3_norm(px2 - px, py2 - py, pz2 - pz)
-        local up_x, up_y, up_z = -s_dir, c_dir, 0.25
-        if math_abs(fx * up_x + fy * up_y + fz * up_z) > 0.92 then up_x, up_y, up_z = 0.0, 0.0, 1.0 end
-        local rx, ry, rz = vec3_norm(vec3_cross(fx, fy, fz, up_x, up_y, up_z))
-        local bx, by, bz = vec3_norm(vec3_cross(rx, ry, rz, fx, fy, fz))
-        local bank = math_sin(phase * TWO_PI * 1.5 + u3 * TWO_PI) * 0.55
-        local roll_a = bank + t_raw * spin_rad * (0.75 + 0.5 * u2) + ((math_abs(spin_rad) > 1e-4) and (u1 * TWO_PI) or 0.0)
-        rx, ry, rz, bx, by, bz = roll_basis(rx, ry, rz, bx, by, bz, roll_a)
-        local s = sz * (0.65 + 0.65 * u0)
-        local nx, ny, nz = px + fx * s, py + fy * s, pz + fz * s
-        local tx, ty, tz = px - fx * (s * 0.85), py - fy * (s * 0.85), pz - fz * (s * 0.85)
-        local kx, ky, kz = tx + bx * (s * 0.28), ty + by * (s * 0.28), tz + bz * (s * 0.28)
-        local lwx, lwy, lwz = tx - rx * (s * 0.68), ty - ry * (s * 0.68), tz - rz * (s * 0.68)
-        local rwx, rwy, rwz = tx + rx * (s * 0.68), ty + ry * (s * 0.68), tz + rz * (s * 0.68)
-        local lix, liy, liz = tx - rx * (s * 0.14), ty - ry * (s * 0.14), tz - rz * (s * 0.14)
-        local rix, riy, riz = tx + rx * (s * 0.14), ty + ry * (s * 0.14), tz + rz * (s * 0.14)
-        local cr, cg, cb = oklab_lerp(c1r, c1g, c1b, c2r, c2g, c2b, u3)
-        local facets = {
-            { nx, ny, nz, lwx, lwy, lwz, lix, liy, liz, 1.00 }, { nx, ny, nz, rix, riy, riz, rwx, rwy, rwz, 0.88 },
-            { nx, ny, nz, lix, liy, liz, kx, ky, kz, 0.62 }, { nx, ny, nz, kx, ky, kz, rix, riy, riz, 0.72 }
-        }
-        for fi = 1, 4 do
-            local f = facets[fi]; local sh = f[10]
-            tn = tn + 1
-            tris[tn] = { z = (f[3] + f[6] + f[9]) / 3.0, v0 = { f[1], f[2], f[3], cr * sh, cg * sh, cb * sh, 1 }, v1 = { f[4], f[5], f[6], cr * sh, cg * sh, cb * sh, 1 }, v2 = { f[7], f[8], f[9], cr * sh, cg * sh, cb * sh, 1 } }
+    if flight_m == 0 then
+        local travel_span = math_sqrt(w * w + h * h) + sz * 4.0
+        for i = 1, math_min(cnt, 64) do
+            local u0, u1, u2, u3 = rand4(i, sd, 11, 29)
+            local phase = (t * (0.28 + 0.22 * u0) + u1) % 1.0
+            local lx = (phase - 0.5) * travel_span
+            local ly = (u2 - 0.5) * spread + math_sin(phase * TWO_PI * 1.5 + u3 * TWO_PI) * curl_a
+            local pz = (u3 - 0.5) * spread * 0.45 + math_cos(phase * TWO_PI + u0 * TWO_PI) * curl_a * 0.5
+            local p2 = phase + 0.005
+            local lx2 = (p2 - 0.5) * travel_span
+            local ly2 = (u2 - 0.5) * spread + math_sin(p2 * TWO_PI * 1.5 + u3 * TWO_PI) * curl_a
+            local pz2 = (u3 - 0.5) * spread * 0.45 + math_cos(p2 * TWO_PI + u0 * TWO_PI) * curl_a * 0.5
+            -- Rotate flight path & heading by pa_dir across full 360 degrees
+            local px = lx * c_dir - ly * s_dir
+            local py = lx * s_dir + ly * c_dir
+            local px2 = lx2 * c_dir - ly2 * s_dir
+            local py2 = lx2 * s_dir + ly2 * c_dir
+            local fx, fy, fz = vec3_norm(px2 - px, py2 - py, pz2 - pz)
+            local up_x, up_y, up_z = -s_dir, c_dir, 0.25
+            if math_abs(fx * up_x + fy * up_y + fz * up_z) > 0.92 then up_x, up_y, up_z = 0.0, 0.0, 1.0 end
+            local rx, ry, rz = vec3_norm(vec3_cross(fx, fy, fz, up_x, up_y, up_z))
+            local bx, by, bz = vec3_norm(vec3_cross(rx, ry, rz, fx, fy, fz))
+            local bank = math_sin(phase * TWO_PI * 1.5 + u3 * TWO_PI) * 0.55
+            local roll_a = bank + t_raw * spin_rad * (0.75 + 0.5 * u2) + ((math_abs(spin_rad) > 1e-4) and (u1 * TWO_PI) or 0.0)
+            rx, ry, rz, bx, by, bz = roll_basis(rx, ry, rz, bx, by, bz, roll_a)
+            local s = sz * (0.65 + 0.65 * u0)
+            local nx, ny, nz = px + fx * s, py + fy * s, pz + fz * s
+            local tx, ty, tz = px - fx * (s * 0.85), py - fy * (s * 0.85), pz - fz * (s * 0.85)
+            local kx, ky, kz = tx + bx * (s * 0.28), ty + by * (s * 0.28), tz + bz * (s * 0.28)
+            local lwx, lwy, lwz = tx - rx * (s * 0.68), ty - ry * (s * 0.68), tz - rz * (s * 0.68)
+            local rwx, rwy, rwz = tx + rx * (s * 0.68), ty + ry * (s * 0.68), tz + rz * (s * 0.68)
+            local lix, liy, liz = tx - rx * (s * 0.14), ty - ry * (s * 0.14), tz - rz * (s * 0.14)
+            local rix, riy, riz = tx + rx * (s * 0.14), ty + ry * (s * 0.14), tz + rz * (s * 0.14)
+            local cr, cg, cb = oklab_lerp(c1r, c1g, c1b, c2r, c2g, c2b, u3)
+            local facets = {
+                { nx, ny, nz, lwx, lwy, lwz, lix, liy, liz, 1.00 }, { nx, ny, nz, rix, riy, riz, rwx, rwy, rwz, 0.88 },
+                { nx, ny, nz, lix, liy, liz, kx, ky, kz, 0.62 }, { nx, ny, nz, kx, ky, kz, rix, riy, riz, 0.72 }
+            }
+            for fi = 1, 4 do
+                local f = facets[fi]; local sh = f[10]
+                tn = tn + 1
+                tris[tn] = { z = (f[3] + f[6] + f[9]) / 3.0, v0 = { f[1], f[2], f[3], cr * sh, cg * sh, cb * sh, 1 }, v1 = { f[4], f[5], f[6], cr * sh, cg * sh, cb * sh, 1 }, v2 = { f[7], f[8], f[9], cr * sh, cg * sh, cb * sh, 1 } }
+            end
+        end
+    else
+        -- True 3D perspective flight: 1 = deep->viewer (-Z), 2 = viewer->deep (+Z), 3 = free 3D yaw+pitch
+        local focal = math_max(w, h) * 0.85
+        local z_far = focal * 2.1
+        local z_near = -focal * 0.78
+        local z_span = z_far - z_near
+        local span3d = math_max(math_sqrt(w * w + h * h) + sz * 4.0, focal * 2.4)
+        local d3x, d3y, d3z = vec3_norm(c_pit * c_dir, -s_pit, c_pit * s_dir)
+        local r3x, r3y, r3z = 0.0, 1.0, 0.0
+        if math_abs(d3y) > 0.94 then r3x, r3y, r3z = 0.0, 0.0, 1.0 end
+        local u3x, u3y, u3z = vec3_norm(vec3_cross(d3x, d3y, d3z, r3x, r3y, r3z))
+        local v3x, v3y, v3z = vec3_norm(vec3_cross(u3x, u3y, u3z, d3x, d3y, d3z))
+
+        local function smooth01(x)
+            if x <= 0.0 then return 0.0 end
+            if x >= 1.0 then return 1.0 end
+            return x * x * (3.0 - 2.0 * x)
+        end
+        local function proj3(vx, vy, vz)
+            local denom = focal + vz
+            if denom < 80.0 then denom = 80.0 end
+            local pr = focal / denom
+            return vx * pr, vy * pr
+        end
+
+        for i = 1, math_min(cnt, 64) do
+            local u0, u1, u2, u3 = rand4(i, sd, 11, 29)
+            local phase = (t * (0.28 + 0.22 * u0) + u1) % 1.0
+            local p2 = phase + 0.005
+            local px, py, pz, px2, py2, pz2
+            if flight_m == 1 or flight_m == 2 then
+                local ang0 = u2 * TWO_PI + dir_rad
+                local rad_base = (0.18 + 0.82 * math_sqrt(math_max(0.0, u3))) * spread * 0.95
+                local ca0, sa0 = math_cos(ang0), math_sin(ang0)
+                local function eval_z(ph)
+                    local zz, rad
+                    if flight_m == 1 then
+                        zz = z_far - ph * z_span
+                        rad = rad_base * (0.55 + 0.65 * ph)
+                    else
+                        zz = z_near + ph * z_span
+                        rad = rad_base * (1.15 - 0.55 * ph)
+                    end
+                    local swx = math_sin(ph * TWO_PI * 1.5 + u3 * TWO_PI) * curl_a * 0.75
+                    local swy = math_cos(ph * TWO_PI * 1.25 + u0 * TWO_PI) * curl_a * 0.75
+                    return ca0 * rad + swx, sa0 * rad + swy, zz
+                end
+                px, py, pz = eval_z(phase)
+                px2, py2, pz2 = eval_z(p2)
+            else
+                local function eval_free(ph)
+                    local sa = (ph - 0.5) * span3d
+                    local lu = (u2 - 0.5) * spread * 1.35 + math_sin(ph * TWO_PI * 1.5 + u3 * TWO_PI) * curl_a
+                    local lv = (u3 - 0.5) * spread * 1.05 + math_cos(ph * TWO_PI + u0 * TWO_PI) * curl_a * 0.7
+                    return d3x * sa + u3x * lu + v3x * lv,
+                           d3y * sa + u3y * lu + v3y * lv,
+                           d3z * sa + u3z * lu + v3z * lv + focal * 0.35
+                end
+                px, py, pz = eval_free(phase)
+                px2, py2, pz2 = eval_free(p2)
+            end
+
+            local cam_z = focal + pz
+            local alpha_v = smooth01(phase / 0.14) * smooth01((1.0 - phase) / 0.16) * smooth01((cam_z - 90.0) / 240.0)
+            if cam_z >= 85.0 and alpha_v > 0.01 then
+                local fx, fy, fz = vec3_norm(px2 - px, py2 - py, pz2 - pz)
+                local dn_x, dn_y, dn_z = 0.0, 1.0, 0.0
+                if math_abs(fy) > 0.94 then dn_x, dn_y, dn_z = 0.0, 0.0, 1.0 end
+                local rx, ry, rz = vec3_norm(vec3_cross(fx, fy, fz, dn_x, dn_y, dn_z))
+                local bx, by, bz = vec3_norm(vec3_cross(rx, ry, rz, fx, fy, fz))
+                local bank = math_sin(phase * TWO_PI * 1.5 + u3 * TWO_PI) * 0.55
+                local roll_a = bank + t_raw * spin_rad * (0.75 + 0.5 * u2) + ((math_abs(spin_rad) > 1e-4) and (u1 * TWO_PI) or 0.0)
+                rx, ry, rz, bx, by, bz = roll_basis(rx, ry, rz, bx, by, bz, roll_a)
+                local s = sz * (0.65 + 0.65 * u0)
+                local nx, ny, nz = px + fx * s, py + fy * s, pz + fz * s
+                local tx, ty, tz = px - fx * (s * 0.85), py - fy * (s * 0.85), pz - fz * (s * 0.85)
+                local kx, ky, kz = tx + bx * (s * 0.28), ty + by * (s * 0.28), tz + bz * (s * 0.28)
+                local lwx, lwy, lwz = tx - rx * (s * 0.68), ty - ry * (s * 0.68), tz - rz * (s * 0.68)
+                local rwx, rwy, rwz = tx + rx * (s * 0.68), ty + ry * (s * 0.68), tz + rz * (s * 0.68)
+                local lix, liy, liz = tx - rx * (s * 0.14), ty - ry * (s * 0.14), tz - rz * (s * 0.14)
+                local rix, riy, riz = tx + rx * (s * 0.14), ty + ry * (s * 0.14), tz + rz * (s * 0.14)
+                local cr, cg, cb = oklab_lerp(c1r, c1g, c1b, c2r, c2g, c2b, u3)
+                local facets = {
+                    { nx, ny, nz, lwx, lwy, lwz, lix, liy, liz, 1.00 }, { nx, ny, nz, rix, riy, riz, rwx, rwy, rwz, 0.88 },
+                    { nx, ny, nz, lix, liy, liz, kx, ky, kz, 0.62 }, { nx, ny, nz, kx, ky, kz, rix, riy, riz, 0.72 }
+                }
+                for fi = 1, 4 do
+                    local f = facets[fi]
+                    local fnx, fny, fnz = vec3_norm(vec3_cross(f[4] - f[1], f[5] - f[2], f[6] - f[3], f[7] - f[1], f[8] - f[2], f[9] - f[3]))
+                    local lit = 0.62 + 0.38 * math_abs(fnx * 0.25 - fny * 0.55 - fnz * 0.80)
+                    local sh = f[10] * lit
+                    local x0, y0 = proj3(f[1], f[2], f[3])
+                    local x1, y1 = proj3(f[4], f[5], f[6])
+                    local x2, y2 = proj3(f[7], f[8], f[9])
+                    tn = tn + 1
+                    tris[tn] = {
+                        z = (f[3] + f[6] + f[9]) / 3.0,
+                        v0 = { x0, y0, 0.0, cr * sh, cg * sh, cb * sh, alpha_v },
+                        v1 = { x1, y1, 0.0, cr * sh, cg * sh, cb * sh, alpha_v },
+                        v2 = { x2, y2, 0.0, cr * sh, cg * sh, cb * sh, alpha_v }
+                    }
+                end
+            end
         end
     end
 else
@@ -9566,8 +9894,24 @@ if in_mode == 1 then
 else
     out_str = (raw_type(sf_txt) == "string" and sf_txt ~= "") and sf_txt or "SCORE 012345"
 end
-out_str = str_sub(out_str, 1, 48)
-local n_ch = #out_str
+local function utf8_chars(s, max_n)
+    local out, n = {}, 0
+    local i, len = 1, #s
+    while i <= len and n < max_n do
+        local b = str_byte(s, i)
+        local clen = 1
+        if b >= 0xF0 then clen = 4
+        elseif b >= 0xE0 then clen = 3
+        elseif b >= 0xC0 then clen = 2 end
+        if i + clen - 1 > len then clen = len - i + 1 end
+        n = n + 1
+        out[n] = str_sub(s, i, i + clen - 1)
+        i = i + clen
+    end
+    return out, n
+end
+
+local chars, n_ch = utf8_chars(out_str, 48)
 if n_ch <= 0 then return end
 
 local loaded_img = false
@@ -9585,13 +9929,29 @@ local cmap_str = "0123456789.:+- "
 if map_m == 2 then cmap_str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.:+- "
 elseif map_m == 3 and raw_type(sf_cmap) == "string" and sf_cmap ~= "" then cmap_str = sf_cmap end
 
+local max_cell = cols * rows - 1
+local cmap_lut = {}
+do
+    local cmap_chars, cmap_n = utf8_chars(cmap_str, cols * rows + 256)
+    for idx = 1, cmap_n do
+        local c = cmap_chars[idx]
+        if cmap_lut[c] == nil then
+            cmap_lut[c] = math_min(max_cell, idx - 1)
+        end
+    end
+end
+
 local function char_to_cell(ch)
     if map_m == 0 then
         local b = str_byte(ch, 1) or 32
-        return math_max(0, math_min(cols * rows - 1, b - 32))
+        return math_max(0, math_min(max_cell, b - 32))
     end
-    local pos = string.find(cmap_str, ch, 1, true) or string.find(cmap_str, str_upper(ch), 1, true)
-    if pos then return math_min(cols * rows - 1, pos - 1) end
+    local cid = cmap_lut[ch]
+    if cid ~= nil then return cid end
+    if #ch == 1 then
+        cid = cmap_lut[str_upper(ch)]
+        if cid ~= nil then return cid end
+    end
     return -1
 end
 
@@ -9613,7 +9973,7 @@ if loaded_img then
     local gw, gh = sz * aspect * 0.5, sz * 0.5
     local quads, qn = {}, 0
     for i = 1, n_ch do
-        local ch = str_sub(out_str, i, i)
+        local ch = chars[i]
         if ch ~= " " then
             local cid = char_to_cell(ch)
             if cid >= 0 then
@@ -9650,11 +10010,11 @@ else
     local BM = { 16, 8, 4, 2, 1 }
     local dot = sz / 7.2
     local dr = dot * 0.44
-    local up_str = str_upper(out_str)
     local r0, g0, b0 = (sf_tint ~= 0) and cr or 0.94, (sf_tint ~= 0) and cg or 0.97, (sf_tint ~= 0) and cb or 1.0
     local verts, vn = {}, 0
     for ci = 1, n_ch do
-        local gl = F57[str_byte(up_str, ci)]
+        local ch = chars[ci]
+        local gl = (#ch == 1) and F57[str_byte(str_upper(ch), 1)] or nil
         if gl then
             local cx = start_x + (ci - 1) * step_x
             for row = 1, 7 do

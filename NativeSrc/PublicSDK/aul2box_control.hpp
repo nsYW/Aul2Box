@@ -200,6 +200,11 @@ inline std::mutex& settings_mutex() {
     return s_mtx;
 }
 
+inline std::mutex& ini_io_mutex() {
+    static std::mutex s_ini_mtx;
+    return s_ini_mtx;
+}
+
 inline void set_app_data_path(const wchar_t* path) noexcept {
     if (!path || !path[0]) return;
     try {
@@ -223,7 +228,8 @@ inline std::wstring get_settings_ini_path() {
             base = L"C:\\ProgramData\\aviutl2";
         }
     }
-    while (!base.empty() && (base.back() == L'\\' || base.back() == L'/')) {
+    while (base.size() > 1 && (base.back() == L'\\' || base.back() == L'/')) {
+        if (base.size() == 3 && base[1] == L':') break;
         base.pop_back();
     }
     std::filesystem::path dir = std::filesystem::path(base) / L"Aul2Box";
@@ -233,10 +239,14 @@ inline std::wstring get_settings_ini_path() {
 }
 
 inline int read_int(const wchar_t* section, const wchar_t* key, int def_val, int min_val, int max_val) noexcept {
-    if (!section || !key) return def_val;
+    if (!section || !key || min_val > max_val) return def_val;
     try {
         const std::wstring ini = get_settings_ini_path();
-        const int v = static_cast<int>(::GetPrivateProfileIntW(section, key, def_val, ini.c_str()));
+        int v = def_val;
+        {
+            std::lock_guard<std::mutex> lk(ini_io_mutex());
+            v = static_cast<int>(::GetPrivateProfileIntW(section, key, def_val, ini.c_str()));
+        }
         return std::clamp(v, min_val, max_val);
     } catch (...) {
         return def_val;
@@ -249,6 +259,7 @@ inline bool write_int(const wchar_t* section, const wchar_t* key, int val) noexc
         const std::wstring ini = get_settings_ini_path();
         wchar_t buf[32] = {};
         swprintf_s(buf, L"%d", val);
+        std::lock_guard<std::mutex> lk(ini_io_mutex());
         return ::WritePrivateProfileStringW(section, key, buf, ini.c_str()) != FALSE;
     } catch (...) {
         return false;

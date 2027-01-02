@@ -149,8 +149,11 @@ void AsyncPrewarmer::run_prewarm_batch() {
         m_paused_export.store(true, std::memory_order_relaxed);
         return;
     }
-    if (g_mem_gov && g_mem_gov->pressure_level() != PressureLevel::OK) {
-        return;
+    if (g_mem_gov) {
+        g_mem_gov->maybe_poll();
+        if (g_mem_gov->pressure_level() != PressureLevel::OK) {
+            return;
+        }
     }
 
     if (ver < kVerReadSection || !g_edit_handle || !g_edit_handle->call_read_section_param || !g_cache) {

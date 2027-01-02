@@ -472,6 +472,20 @@ local function unpack_trs_frames(res, n)
     return frames
 end
 
+local function unpack_flat_rmf(res, n)
+    if raw_type(res) ~= "table" or #res < n * 9 or raw_type(res[1]) ~= "number" then return nil end
+    local frames = {}
+    for i = 1, n do
+        local b = (i - 1) * 9
+        frames[i] = {
+            tx = safe_num(res[b + 1], 1), ty = safe_num(res[b + 2], 0), tz = safe_num(res[b + 3], 0),
+            nx = safe_num(res[b + 4], 0), ny = safe_num(res[b + 5], 1), nz = safe_num(res[b + 6], 0),
+            bx = safe_num(res[b + 7], 0), by = safe_num(res[b + 8], 0), bz = safe_num(res[b + 9], 1),
+        }
+    end
+    return frames
+end
+
 local function compute_bishop_frames(pts_xyz, closed, init_up, obj)
     local n = #pts_xyz
     if n == 0 then return {} end
@@ -479,19 +493,38 @@ local function compute_bishop_frames(pts_xyz, closed, init_up, obj)
         return { { tx = 1.0, ty = 0.0, tz = 0.0, nx = 0.0, ny = 1.0, nz = 0.0, bx = 0.0, by = 0.0, bz = 1.0 } }
     end
 
-    -- 1. Try native aul2box_core rmf_bishop_frame(s) when available
+    -- When a closed loop repeats its first vertex at the end, compute frames on the unique ring
+    -- and copy frame[1] onto frame[n] for exact seam continuity.
+    local repeated_seam = false
+    local work_pts = pts_xyz
+    if closed and n >= 3 then
+        local p1, pn = pts_xyz[1], pts_xyz[n]
+        local dx, dy, dz = pn[1] - p1[1], pn[2] - p1[2], pn[3] - p1[3]
+        if dx * dx + dy * dy + dz * dz <= 1e-12 then
+            repeated_seam = true
+            work_pts = {}
+            for i = 1, n - 1 do work_pts[i] = pts_xyz[i] end
+        end
+    end
+    local wn = #work_pts
+
+    -- 1. Try native aul2box_core rmf_bishop_frames for open curves (expects flat 3N + up xyz, returns 9N)
     local core = resolve_core(obj)
-    if core then
+    if core and not closed then
         local fn = core.rmf_bishop_frames or core.rmf_bishop_frame
         if raw_type(fn) == "function" then
             local flat = {}
-            for i = 1, n do
-                local p = pts_xyz[i]
+            for i = 1, wn do
+                local p = work_pts[i]
                 local b = (i - 1) * 3
                 flat[b + 1], flat[b + 2], flat[b + 3] = p[1], p[2], p[3]
             end
-            local ok, res = pcall(fn, flat, closed and 1 or 0)
-            local frames = ok and unpack_trs_frames(res, n) or nil
+            local ux, uy, uz = 0.0, 0.0, 1.0
+            if raw_type(init_up) == "table" then
+                ux, uy, uz = safe_num(init_up[1], 0.0), safe_num(init_up[2], 0.0), safe_num(init_up[3], 1.0)
+            end
+            local ok, res = pcall(fn, flat, ux, uy, uz)
+            local frames = ok and (unpack_flat_rmf(res, wn) or unpack_trs_frames(res, wn)) or nil
             if frames then return frames end
         end
     end
@@ -500,9 +533,15 @@ local function compute_bishop_frames(pts_xyz, closed, init_up, obj)
     local B = get_aul2box()
     if B and raw_type(B.bishop_frame) == "function" then
         local up = (raw_type(init_up) == "table") and init_up or { 0.0, 0.0, 1.0 }
-        local ok, res = pcall(B.bishop_frame, pts_xyz, closed == true, up)
-        local frames = ok and unpack_trs_frames(res, n) or nil
-        if frames then return frames end
+        local ok, res = pcall(B.bishop_frame, work_pts, closed == true, up)
+        local frames = ok and unpack_trs_frames(res, wn) or nil
+        if frames then
+            if repeated_seam then
+                local f1 = frames[1]
+                frames[n] = { tx = f1.tx, ty = f1.ty, tz = f1.tz, nx = f1.nx, ny = f1.ny, nz = f1.nz, bx = f1.bx, by = f1.by, bz = f1.bz }
+            end
+            return frames
+        end
     end
 
     -- 3. Minimal standalone orthonormal fallback (only if aul2box is unavailable)
@@ -511,9 +550,9 @@ local function compute_bishop_frames(pts_xyz, closed, init_up, obj)
     if raw_type(init_up) == "table" then
         ux, uy, uz = safe_num(init_up[1], 0.0), safe_num(init_up[2], 0.0), safe_num(init_up[3], 1.0)
     end
-    for i = 1, n do
-        local p0 = pts_xyz[closed and ((i == 1) and n or (i - 1)) or ((i == 1) and 1 or (i - 1))]
-        local p1 = pts_xyz[closed and ((i == n) and 1 or (i + 1)) or ((i == n) and n or (i + 1))]
+    for i = 1, wn do
+        local p0 = work_pts[closed and ((i == 1) and wn or (i - 1)) or ((i == 1) and 1 or (i - 1))]
+        local p1 = work_pts[closed and ((i == wn) and 1 or (i + 1)) or ((i == wn) and wn or (i + 1))]
         local tx, ty, tz = vec3_norm(p1[1] - p0[1], p1[2] - p0[2], p1[3] - p0[3])
         local rx, ry, rz = ux, uy, uz
         if math_abs(tx * rx + ty * ry + tz * rz) > 0.94 then
@@ -523,6 +562,10 @@ local function compute_bishop_frames(pts_xyz, closed, init_up, obj)
         local nx, ny, nz = vec3_norm(rx - d * tx, ry - d * ty, rz - d * tz)
         local bx, by, bz = vec3_norm(vec3_cross(tx, ty, tz, nx, ny, nz))
         frames[i] = { tx = tx, ty = ty, tz = tz, nx = nx, ny = ny, nz = nz, bx = bx, by = by, bz = bz }
+    end
+    if repeated_seam then
+        local f1 = frames[1]
+        frames[n] = { tx = f1.tx, ty = f1.ty, tz = f1.tz, nx = f1.nx, ny = f1.ny, nz = f1.nz, bx = f1.bx, by = f1.by, bz = f1.bz }
     end
     return frames
 end
@@ -597,30 +640,37 @@ local function make_curve_evaluator(cpts, opts)
     local ctype = opts and opts.curve_type or "catmull"
     if ctype == 0 then ctype = "catmull"
     elseif ctype == 1 then ctype = "bezier"
-    elseif ctype == 2 then ctype = "polyline"
-    elseif ctype == 3 then ctype = "tcb" end
+    elseif ctype == 2 or ctype == "linear" then ctype = "polyline"
+    elseif ctype == 3 then ctype = "tcb"
+    elseif ctype == 5 then ctype = "bezier_handles" end
+    local has_handles = raw_type(opts) == "table" and (raw_type(opts.handles_in) == "table" or raw_type(opts.handles_out) == "table")
+    if ctype == "bezier" and has_handles then ctype = "bezier_handles" end
 
     if n == 1 then
         local p = cpts[1]
         return function() return p[1], p[2], p[3] end
     end
 
-    -- Try native aul2box_core spline_create / spline_eval when available
+    -- Try native aul2box_core spline_create / spline_eval_arclen for open Catmull-Rom / TCB curves
     local core = resolve_core(opts and opts.obj)
-    if core and raw_type(core.spline_create) == "function" and raw_type(core.spline_eval) == "function"
-        and (ctype == "catmull" or ctype == "bezier") and n >= 2 then
+    local eval_sym = core and (core.spline_eval_arclen or core.spline_eval) or nil
+    if core and not closed and raw_type(core.spline_create) == "function" and raw_type(eval_sym) == "function"
+        and (ctype == "catmull" or ctype == "tcb") and n >= 2 then
         local flat = {}
         for i = 1, n do
             local b = (i - 1) * 3
             flat[b + 1], flat[b + 2], flat[b + 3] = cpts[i][1], cpts[i][2], cpts[i][3]
         end
-        local mode_id = (ctype == "bezier") and 1 or 0
-        local ok_c, handle = pcall(core.spline_create, flat, n, mode_id, closed and 1 or 0)
+        local kind_id = (ctype == "tcb") and 1 or 0
+        local T_v = safe_num(opts and opts.tcb_t, 0.0)
+        local C_v = safe_num(opts and opts.tcb_c, 0.0)
+        local B_v = safe_num(opts and opts.tcb_b, 0.0)
+        local ok_c, handle = pcall(core.spline_create, flat, kind_id, T_v, C_v, B_v)
         if ok_c and handle then
-            local ok_t, tx, ty, tz = pcall(core.spline_eval, handle, 0.5)
+            local ok_t, tx, ty, tz = pcall(eval_sym, handle, 0.5)
             if ok_t and raw_type(tx) == "number" and tx == tx and raw_type(ty) == "number" and raw_type(tz) == "number" then
                 return function(u)
-                    local ok, x, y, z = pcall(core.spline_eval, handle, saturate(u))
+                    local ok, x, y, z = pcall(eval_sym, handle, saturate(u))
                     if ok and raw_type(x) == "number" and x == x then
                         return x, safe_num(y, 0.0), safe_num(z, 0.0)
                     end
@@ -645,6 +695,55 @@ local function make_curve_evaluator(cpts, opts)
             return p1[1] + (p2[1] - p1[1]) * f,
                    p1[2] + (p2[2] - p1[2]) * f,
                    p1[3] + (p2[3] - p1[3]) * f
+        end
+    elseif ctype == "bezier_handles" then
+        local h_in = raw_type(opts and opts.handles_in) == "table" and opts.handles_in or nil
+        local h_out = raw_type(opts and opts.handles_out) == "table" and opts.handles_out or nil
+        local h_abs = (opts and opts.handles_absolute == true)
+        local function getp(k)
+            if closed then return cpts[((k - 1) % n) + 1] end
+            if k < 1 then return cpts[1] end
+            if k > n then return cpts[n] end
+            return cpts[k]
+        end
+        local function read_h(tbl, idx)
+            if not tbl then return nil end
+            local h = tbl[idx]
+            if raw_type(h) ~= "table" then return nil end
+            return safe_num(h.x ~= nil and h.x or h[1], 0.0),
+                   safe_num(h.y ~= nil and h.y or h[2], 0.0),
+                   safe_num(h.z ~= nil and h.z or h[3], 0.0)
+        end
+        return function(u)
+            local s = saturate(u) * segs
+            local i = math_max(0, math_min(segs - 1, math_floor(s)))
+            local f = clamp(s - i, 0.0, 1.0)
+            local k1 = i + 1
+            local k2 = closed and ((i + 1) % n + 1) or math_min(n, k1 + 1)
+            local p1, p2 = cpts[k1], cpts[k2]
+            local h1x, h1y, h1z
+            local ox, oy, oz = read_h(h_out, k1)
+            if ox ~= nil then
+                if h_abs then h1x, h1y, h1z = ox, oy, oz
+                else h1x, h1y, h1z = p1[1] + ox, p1[2] + oy, p1[3] + oz end
+            else
+                local p0 = getp(k1 - 1)
+                h1x, h1y, h1z = p1[1] + (p2[1] - p0[1]) / 6.0, p1[2] + (p2[2] - p0[2]) / 6.0, p1[3] + (p2[3] - p0[3]) / 6.0
+            end
+            local h2x, h2y, h2z
+            local ix, iy, iz = read_h(h_in, k2)
+            if ix ~= nil then
+                if h_abs then h2x, h2y, h2z = ix, iy, iz
+                else h2x, h2y, h2z = p2[1] + ix, p2[2] + iy, p2[3] + iz end
+            else
+                local p3 = getp(k2 + 1)
+                h2x, h2y, h2z = p2[1] - (p3[1] - p1[1]) / 6.0, p2[2] - (p3[2] - p1[2]) / 6.0, p2[3] - (p3[3] - p1[3]) / 6.0
+            end
+            local om = 1.0 - f
+            local b0, b1, b2, b3 = om * om * om, 3.0 * om * om * f, 3.0 * om * f * f, f * f * f
+            return b0 * p1[1] + b1 * h1x + b2 * h2x + b3 * p2[1],
+                   b0 * p1[2] + b1 * h1y + b2 * h2y + b3 * p2[2],
+                   b0 * p1[3] + b1 * h1z + b2 * h2z + b3 * p2[3]
         end
     elseif ctype == "bezier" then
         if n == 4 and not closed then
@@ -748,6 +847,13 @@ function PathBus.build(ctrl_pts, opts)
         local norm_pts, det3d = normalize_ctrl_pts(ctrl_pts, opts)
         is3d = (opts.is3d ~= nil) and (opts.is3d == true) or det3d
         sampled_xyz = norm_pts
+        if closed and #sampled_xyz >= 2 then
+            local p1, pn = sampled_xyz[1], sampled_xyz[#sampled_xyz]
+            local dx, dy, dz = pn[1] - p1[1], pn[2] - p1[2], pn[3] - p1[3]
+            if dx * dx + dy * dy + dz * dz > 1e-12 then
+                sampled_xyz[#sampled_xyz + 1] = { p1[1], p1[2], p1[3] }
+            end
+        end
     else
         local eval_fn, cleanup_fn
         if raw_type(opts.eval_fn) == "function" then
@@ -823,28 +929,92 @@ function PathBus.build(ctrl_pts, opts)
     end
 
     local frames = compute_bishop_frames(sampled_xyz, closed, opts.init_up, opts.obj)
+    local repeated_seam = false
+    local close_len = 0.0
+    if closed and n >= 3 then
+        local p1, pn = sampled_xyz[1], sampled_xyz[n]
+        local cdx, cdy, cdz = pn[1] - p1[1], pn[2] - p1[2], pn[3] - p1[3]
+        local cd2 = cdx * cdx + cdy * cdy + cdz * cdz
+        if cd2 <= 1e-12 then
+            repeated_seam = true
+        else
+            close_len = math_sqrt(cd2)
+        end
+    end
+
+    local dtx_arr, dty_arr, dtz_arr = {}, {}, {}
+    local crx_arr, cry_arr, crz_arr = {}, {}, {}
+    local sum_crx, sum_cry, sum_crz = 0.0, 0.0, 0.0
+    for i = 1, n do
+        local i0, i1, ds
+        if closed and repeated_seam then
+            if i == 1 or i == n then
+                i0, i1 = n - 1, 2
+                ds = (total_len - cum_len[n - 1]) + (cum_len[2] - cum_len[1])
+            else
+                i0, i1 = i - 1, i + 1
+                ds = cum_len[i1] - cum_len[i0]
+            end
+        elseif closed then
+            if i == 1 then
+                i0, i1 = n, math_min(n, 2)
+                ds = close_len + (cum_len[i1] - cum_len[1])
+            elseif i == n then
+                i0, i1 = math_max(1, n - 1), 1
+                ds = (cum_len[n] - cum_len[i0]) + close_len
+            else
+                i0, i1 = i - 1, i + 1
+                ds = cum_len[i1] - cum_len[i0]
+            end
+        else
+            i0, i1 = math_max(1, i - 1), math_min(n, i + 1)
+            ds = cum_len[i1] - cum_len[i0]
+        end
+        ds = math_max(ds, 1e-6)
+        local f = frames[i]
+        local f0, f1 = frames[i0], frames[i1]
+        local dtx = (f1.tx - f0.tx) / ds
+        local dty = (f1.ty - f0.ty) / ds
+        local dtz = (f1.tz - f0.tz) / ds
+        dtx_arr[i], dty_arr[i], dtz_arr[i] = dtx, dty, dtz
+        local cx_k, cy_k, cz_k = vec3_cross(f.tx, f.ty, f.tz, dtx, dty, dtz)
+        crx_arr[i], cry_arr[i], crz_arr[i] = cx_k, cy_k, cz_k
+        sum_crx = sum_crx + math_abs(cx_k)
+        sum_cry = sum_cry + math_abs(cy_k)
+        sum_crz = sum_crz + math_abs(cz_k)
+    end
+
+    -- Choose one consistent plane normal for signed curvature across the entire path
+    -- so planar XY/XZ/YZ and 3D banking curves never vanish or flip sign from arbitrary init_up.
+    local kappa_axis = 3 -- 3: XY (+Z), 2: XZ (AviUtl2 world up -Y), 1: YZ (+X)
+    if is3d then
+        if sum_cry >= sum_crz and sum_cry >= sum_crx then
+            kappa_axis = 2
+        elseif sum_crx > sum_crz then
+            kappa_axis = 1
+        end
+    end
+
     local pts = {}
     for i = 1, n do
         local p = sampled_xyz[i]
         local f = frames[i]
-        local i0 = closed and ((i == 1) and n or (i - 1)) or math_max(1, i - 1)
-        local i1 = closed and ((i == n) and 1 or (i + 1)) or math_min(n, i + 1)
-        local f0, f1 = frames[i0], frames[i1]
-        local ds
-        if closed and (i == 1 or i == n) then
-            ds = math_max(total_len / math_max(n - 1, 1) * 2.0, 1e-6)
+        local kappa
+        if kappa_axis == 2 then
+            kappa = safe_num(-cry_arr[i], 0.0)
+        elseif kappa_axis == 1 then
+            kappa = safe_num(crx_arr[i], 0.0)
         else
-            ds = math_max(cum_len[i1] - cum_len[i0], 1e-6)
+            kappa = safe_num(crz_arr[i], 0.0)
         end
-        local dtx = (f1.tx - f0.tx) / ds
-        local dty = (f1.ty - f0.ty) / ds
-        local dtz = (f1.tz - f0.tz) / ds
-        local kappa = safe_num(dtx * f.nx + dty * f.ny + dtz * f.nz, 0.0)
         pts[i] = {
             x = p[1], y = p[2], z = p[3],
             tx = f.tx, ty = f.ty, tz = f.tz,
             nx = f.nx, ny = f.ny, nz = f.nz,
             bx = f.bx, by = f.by, bz = f.bz,
+            kx = safe_num(dtx_arr[i], 0.0),
+            ky = safe_num(dty_arr[i], 0.0),
+            kz = safe_num(dtz_arr[i], 0.0),
             s = cum_len[i],
             kappa = kappa,
         }
@@ -861,6 +1031,101 @@ function PathBus.build(ctrl_pts, opts)
         oz        = oz,
         stamp     = make_stamp(opts.obj),
     }
+end
+
+local function path_scope_key(st, slot)
+    local sc = (raw_type(st) == "table" and st.scene_id) or 0
+    local rf = (raw_type(st) == "table" and st.reference == true)
+    if rf then
+        return "ref_" .. tostring(sc) .. "_" .. tostring(slot)
+    end
+    if sc == 0 then return slot end
+    return tostring(sc) .. "_" .. tostring(slot)
+end
+
+local function path_pass_prefix(st)
+    return string.format("%d:%d:%d:%d|",
+        (raw_type(st) == "table" and st.scene_id) or 0,
+        (raw_type(st) == "table" and st.origin_frame) or 0,
+        (raw_type(st) == "table" and st.rendering_id) or 0,
+        (raw_type(st) == "table" and st.reference == true) and 1 or 0)
+end
+
+local _path_vm_cache = {}
+
+local function serialize_path_entry(entry)
+    local pts = entry and entry.pts
+    if raw_type(pts) ~= "table" or #pts < 2 then return nil end
+    local n = #pts
+    local max_n = 256
+    local out = {
+        string.format("%d,%d,%.6g,%.6g,%.6g",
+            entry.closed and 1 or 0,
+            entry.is3d and 1 or 0,
+            safe_num(entry.ox, 0.0),
+            safe_num(entry.oy, 0.0),
+            safe_num(entry.oz, 0.0)),
+    }
+    if n <= max_n then
+        for i = 1, n do
+            local p = pts[i]
+            out[#out + 1] = string.format("%.6g,%.6g,%.6g", safe_num(p.x, 0.0), safe_num(p.y, 0.0), safe_num(p.z, 0.0))
+        end
+    else
+        for i = 0, max_n - 1 do
+            local idx = clamp_int(1 + (i / (max_n - 1)) * (n - 1), 1, n, 1)
+            local p = pts[idx]
+            out[#out + 1] = string.format("%.6g,%.6g,%.6g", safe_num(p.x, 0.0), safe_num(p.y, 0.0), safe_num(p.z, 0.0))
+        end
+    end
+    return path_pass_prefix(entry.stamp) .. table.concat(out, ";")
+end
+
+local function deserialize_path_entry(raw, obj, slot, now)
+    local prefix = path_pass_prefix(now)
+    if raw_type(raw) ~= "string" or #raw > 32768 or raw:sub(1, #prefix) ~= prefix then
+        return nil
+    end
+    local skey = path_scope_key(now, slot)
+    local cached = _path_vm_cache[skey]
+    if cached and cached.raw == raw then
+        return cached.entry
+    end
+    local body = raw:sub(#prefix + 1)
+    local first = true
+    local closed, is3d, ox, oy, oz = false, false, 0.0, 0.0, 0.0
+    local pts = {}
+    for seg in body:gmatch("[^;]+") do
+        local vals = {}
+        for tok in seg:gmatch("[^,]+") do
+            local v = tonumber(tok)
+            if not v or v ~= v or math_abs(v) >= 1e8 then return nil end
+            vals[#vals + 1] = v
+        end
+        if first then
+            if #vals ~= 5 then return nil end
+            closed = (vals[1] ~= 0)
+            is3d = (vals[2] ~= 0)
+            ox, oy, oz = vals[3], vals[4], vals[5]
+            first = false
+        else
+            if #vals ~= 3 then return nil end
+            pts[#pts + 1] = { vals[1], vals[2], vals[3] }
+            if #pts > 2048 then return nil end
+        end
+    end
+    if #pts < 2 then return nil end
+    local built = PathBus.build(pts, {
+        pre_sampled = true,
+        closed = closed,
+        is3d = is3d,
+        ox = ox, oy = oy, oz = oz,
+        obj = obj,
+    })
+    built.slot = slot
+    built.stamp = now
+    _path_vm_cache[skey] = { raw = raw, entry = built }
+    return built
 end
 
 function PathBus.publish(obj, slot, ctrl_pts, opts)
@@ -880,27 +1145,45 @@ function PathBus.publish(obj, slot, ctrl_pts, opts)
     entry.slot = s
     entry.stamp = make_stamp(obj)
 
+    local st = entry.stamp
+    local skey = path_scope_key(st, s)
     local paths = ensure_bus_sub("paths")
-    paths[s] = entry
+    paths[skey] = entry
+
+    -- Mirror published path to AviUtl2 cross-VM global table when available
+    local gt = (raw_type(build_opts.global) == "table" and build_opts.global)
+        or (raw_type(_G.global) == "table" and _G.global) or nil
+    if gt then
+        local payload = serialize_path_entry(entry)
+        if payload then
+            gt["Aul2Box_path_" .. tostring(skey)] = payload
+        end
+    end
 
     -- Maintain backward compatibility with _G._AUL2_BUS.trackline[slot] for @Trackingライン適用
     if not build_opts.skip_trackline then
         local trackline = ensure_bus_sub("trackline")
         local n = #entry.pts
         local tip = (n > 0) and entry.pts[n] or nil
-        trackline[s] = {
-            pts      = entry.pts,
-            count    = n,
-            x        = tip and tip.x or 0.0,
-            y        = tip and tip.y or 0.0,
-            scene    = entry.stamp.scene_id,
-            timeline = entry.stamp.origin_frame,
-            ox       = entry.ox,
-            oy       = entry.oy,
-            oz       = entry.oz,
-            is3d     = entry.is3d,
-            frame    = entry.stamp.frame,
+        local pass_key = path_pass_prefix(st)
+        local tl_rec = {
+            pts          = entry.pts,
+            count        = n,
+            x            = tip and tip.x or 0.0,
+            y            = tip and tip.y or 0.0,
+            scene        = st.scene_id,
+            timeline     = st.origin_frame,
+            rendering_id = st.rendering_id,
+            reference    = st.reference,
+            stamp        = st,
+            pass         = pass_key,
+            ox           = entry.ox,
+            oy           = entry.oy,
+            oz           = entry.oz,
+            is3d         = entry.is3d,
+            frame        = st.frame,
         }
+        trackline[skey] = tl_rec
     end
     return entry
 end
@@ -931,7 +1214,171 @@ function PathBus.get(slot)
     return nil
 end
 
-function PathBus.sample(path_or_slot, u)
+local function stamp_matches_now(info, now)
+    if raw_type(info) ~= "table" then return false end
+    local t = info.stamp
+    if raw_type(t) == "table" then
+        return t.scene_id == now.scene_id
+           and t.origin_frame == now.origin_frame
+           and t.rendering_id == now.rendering_id
+           and (t.reference == true) == (now.reference == true)
+    end
+    if info.scene ~= nil or info.timeline ~= nil then
+        if info.scene ~= now.scene_id or info.timeline ~= now.origin_frame then return false end
+        if info.rendering_id ~= nil and info.rendering_id ~= now.rendering_id then return false end
+        if info.reference ~= nil then
+            if (info.reference == true) ~= (now.reference == true) then return false end
+        elseif now.reference then
+            return false
+        end
+        return true
+    end
+    return false
+end
+
+local function upgrade_trackline_entry(slot, tl)
+    if raw_type(tl) ~= "table" or raw_type(tl.pts) ~= "table" or #tl.pts < 2 then return nil end
+    local built = PathBus.build(tl.pts, {
+        pre_sampled = true,
+        closed = false,
+        is3d = (tl.is3d == true),
+        ox = safe_num(tl.ox, 0.0),
+        oy = safe_num(tl.oy, 0.0),
+        oz = safe_num(tl.oz, 0.0),
+    })
+    built.slot = slot
+    if raw_type(tl.stamp) == "table" then built.stamp = tl.stamp end
+    return built
+end
+
+-- Both vector publishers and native curves can share slots. Reject old passes,
+-- including a reference-frame evaluation at the same timeline position.
+function PathBus.current(obj, slot, g_override)
+    local s = clamp_int(slot, 0, 32, 0)
+    if s < 1 then return nil end
+    local now = make_stamp(obj)
+    local skey = path_scope_key(now, s)
+    local g = _G._AUL2_BUS
+    if raw_type(g) == "table" then
+        local paths = raw_type(g.paths) == "table" and g.paths or nil
+        if paths then
+            local path = paths[skey]
+            if raw_type(path) == "table" and stamp_matches_now(path, now) then
+                return path
+            end
+            if skey ~= s then
+                local legacy = paths[s]
+                if raw_type(legacy) == "table" and stamp_matches_now(legacy, now) then
+                    return legacy
+                end
+            end
+        end
+        local tls = raw_type(g.trackline) == "table" and g.trackline or nil
+        if tls then
+            local tl = tls[skey]
+            if raw_type(tl) == "table" and stamp_matches_now(tl, now) then
+                return upgrade_trackline_entry(s, tl)
+            end
+            if skey ~= s then
+                local legacy_tl = tls[s]
+                if raw_type(legacy_tl) == "table" and stamp_matches_now(legacy_tl, now) then
+                    return upgrade_trackline_entry(s, legacy_tl)
+                end
+            end
+        end
+    end
+    -- Cross-VM fallback via AviUtl2 global table (strictly pass-stamped & scoped)
+    local gt = (raw_type(g_override) == "table" and g_override)
+        or (raw_type(_G.global) == "table" and _G.global) or nil
+    if gt then
+        local raw = gt["Aul2Box_path_" .. tostring(skey)]
+        if raw_type(raw) == "string" then
+            return deserialize_path_entry(raw, obj, s, now)
+        end
+    end
+    return nil
+end
+
+local function sample_legacy_path_entry(entry, su)
+    local fn = raw_type(entry.sample) == "function" and entry.sample
+        or (raw_type(entry.eval) == "function" and entry.eval) or nil
+    if fn then
+        local ok, a, b, c, d, e, f = pcall(fn, su)
+        if ok then
+            if raw_type(a) == "table" then
+                local tx, ty, tz = safe_num(a.tx, 1.0), safe_num(a.ty, 0.0), safe_num(a.tz, 0.0)
+                local tl = math_sqrt(tx * tx + ty * ty + tz * tz) + 1e-6
+                return safe_num(a.x or a[1], 0.0), safe_num(a.y or a[2], 0.0), safe_num(a.z or a[3], 0.0),
+                       tx / tl, ty / tl, tz / tl
+            elseif raw_type(a) == "number" and raw_type(b) == "number" then
+                local tx, ty, tz = safe_num(d, 1.0), safe_num(e, 0.0), safe_num(f, 0.0)
+                local tl = math_sqrt(tx * tx + ty * ty + tz * tz) + 1e-6
+                return safe_num(a, 0.0), safe_num(b, 0.0), safe_num(c, 0.0), tx / tl, ty / tl, tz / tl
+            end
+        end
+    end
+    local pts = raw_type(entry.points) == "table" and entry.points or (#entry >= 2 and entry or nil)
+    if pts and #pts >= 2 then
+        local n = #pts
+        local s = su * (n - 1)
+        local i0 = math_min(n - 1, math_floor(s) + 1)
+        local f = s - (i0 - 1)
+        local pa, pb = pts[i0], pts[i0 + 1]
+        if raw_type(pa) == "table" and raw_type(pb) == "table" then
+            local ax, ay, az = safe_num(pa.x or pa[1], 0.0), safe_num(pa.y or pa[2], 0.0), safe_num(pa.z or pa[3], 0.0)
+            local bx, by, bz = safe_num(pb.x or pb[1], 0.0), safe_num(pb.y or pb[2], 0.0), safe_num(pb.z or pb[3], 0.0)
+            local dx, dy, dz = bx - ax, by - ay, bz - az
+            local dl = math_sqrt(dx * dx + dy * dy + dz * dz) + 1e-6
+            return ax + dx * f, ay + dy * f, az + dz * f, dx / dl, dy / dl, dz / dl
+        end
+    end
+    if raw_type(entry.flat) == "table" then
+        local stride = math_max(2, math_floor(safe_num(entry.stride, 3)))
+        local n = math_floor(#entry.flat / stride)
+        if n >= 2 then
+            local s = clamp(su, 0.0, 1.0) * (n - 1)
+            local i0 = math_min(n - 2, math_floor(s))
+            local f = s - i0
+            local o0, o1 = i0 * stride, (i0 + 1) * stride
+            local ax, ay = safe_num(entry.flat[o0 + 1], 0.0), safe_num(entry.flat[o0 + 2], 0.0)
+            local az = (stride >= 3) and safe_num(entry.flat[o0 + 3], 0.0) or 0.0
+            local bx, by = safe_num(entry.flat[o1 + 1], 0.0), safe_num(entry.flat[o1 + 2], 0.0)
+            local bz = (stride >= 3) and safe_num(entry.flat[o1 + 3], 0.0) or 0.0
+            local dx, dy, dz = bx - ax, by - ay, bz - az
+            local dl = math_sqrt(dx * dx + dy * dy + dz * dz) + 1e-6
+            return ax + dx * f, ay + dy * f, az + dz * f, dx / dl, dy / dl, dz / dl
+        end
+    end
+    return nil
+end
+
+-- Unified slot sampler shared by particle emitters and legacy callers.
+-- Standard PathBus entries (pts + stamp) use PathBus.current + PathBus.sample;
+-- untagged legacy tables (points / flat / eval) fall through a single adapter.
+function PathBus.sample_slot(obj, slot, u, opts)
+    local s = clamp_int(slot, 0, 32, 0)
+    if s < 1 then return nil end
+    local entry = nil
+    if raw_type(obj) == "table" then
+        entry = PathBus.current(obj, s)
+        if not entry and not (raw_type(opts) == "table" and opts.require_stamp == true) then
+            local g = _G._AUL2_BUS
+            local raw = raw_type(g) == "table" and raw_type(g.paths) == "table" and g.paths[s] or nil
+            if raw_type(raw) == "table" and raw.stamp == nil and raw.scene == nil and raw.timeline == nil then
+                entry = raw
+            end
+        end
+    else
+        entry = PathBus.get(s)
+    end
+    if raw_type(entry) ~= "table" then return nil end
+    if raw_type(entry.pts) == "table" and #entry.pts >= 1 then
+        return PathBus.sample(entry, u)
+    end
+    return sample_legacy_path_entry(entry, saturate(safe_num(u, 0.0)))
+end
+
+function PathBus.sample(path_or_slot, u, opts)
     local path = path_or_slot
     if raw_type(path_or_slot) == "number" then
         path = PathBus.get(path_or_slot)
@@ -961,10 +1408,11 @@ function PathBus.sample(path_or_slot, u)
         if t <= 0.0 then t = 0.0 elseif t >= 1.0 then t = 1.0 end
     end
 
+    local by_time = (raw_type(opts) == "table" and opts.mode == "time")
     local cum = path.cum_len
     local total = safe_num(path.total_len, 0.0)
     local lo, hi, f
-    if raw_type(cum) == "table" and #cum >= n and total > 1e-9 then
+    if not by_time and raw_type(cum) == "table" and #cum >= n and total > 1e-9 then
         local target = t * total
         lo, hi = 1, n
         while lo + 1 < hi do
@@ -997,6 +1445,91 @@ function PathBus.sample(path_or_slot, u)
     local bx, by, bz = vec3_norm(vec3_cross(tx, ty, tz, nx, ny, nz))
     local kappa = safe_num(a.kappa, 0.0) + (safe_num(b.kappa, 0.0) - safe_num(a.kappa, 0.0)) * f
     return x, y, z, tx, ty, tz, nx, ny, nz, bx, by, bz, kappa
+end
+
+-- Singularity-guarded 3D Bishop-frame pose sampler shared by objects, camera body, and camera target.
+-- Basis convention: local +X = forward tangent T, local +Y = normal N, local +Z = binormal B = T x N.
+-- Matches 2D atan2(ty, tx) -> rz when moving in XY plane; avoids gimbal flips on pure-Z / near-vertical / closed loops.
+function PathBus.sample_pose(path_or_slot, u, opts)
+    local o = raw_type(opts) == "table" and opts or {}
+    local path = path_or_slot
+    if raw_type(path_or_slot) == "number" then
+        path = PathBus.get(path_or_slot)
+    end
+    local x, y, z, tx, ty, tz, nx, ny, nz, bx, by, bz, kappa = PathBus.sample(path, u, o)
+    local rev = (o.reverse == true)
+    if rev then
+        tx, ty, tz = -tx, -ty, -tz
+        bx, by, bz = -bx, -by, -bz
+        kappa = -kappa
+    end
+    local la = safe_num(o.look_ahead, 0.0)
+    if math_abs(la) > 1e-5 and raw_type(path) == "table" and raw_type(path.pts) == "table" and #path.pts >= 2 then
+        local u2 = safe_num(u, 0.0) + (rev and -la or la)
+        if not path.closed then u2 = clamp(u2, 0.0, 1.0) end
+        local x2, y2, z2 = PathBus.sample(path, u2, o)
+        local dx, dy, dz = x2 - x, y2 - y, z2 - z
+        local d2 = dx * dx + dy * dy + dz * dz
+        if d2 > 1e-8 then
+            local dl = math_sqrt(d2)
+            tx, ty, tz = dx / dl, dy / dl, dz / dl
+            local dn = nx * tx + ny * ty + nz * tz
+            local pnx, pny, pnz = nx - dn * tx, ny - dn * ty, nz - dn * tz
+            local pnl2 = pnx * pnx + pny * pny + pnz * pnz
+            if pnl2 < 1e-8 then
+                -- Fallback orthogonal vector when look-ahead tangent aligns with prior normal
+                local ax, ay, az = (math_abs(ty) < 0.9) and 0.0 or 1.0, (math_abs(ty) < 0.9) and 1.0 or 0.0, 0.0
+                pnx, pny, pnz = vec3_cross(tx, ty, tz, ax, ay, az)
+            end
+            nx, ny, nz = vec3_norm(pnx, pny, pnz)
+            bx, by, bz = vec3_norm(vec3_cross(tx, ty, tz, nx, ny, nz))
+        end
+    end
+    local bank_deg = safe_num(o.bank_deg, 0.0) + safe_num(o.roll_deg, 0.0)
+    local bank_gain = safe_num(o.bank_gain, 0.0)
+    if math_abs(bank_gain) > 1e-6 then
+        bank_deg = bank_deg + math.atan(kappa * bank_gain) * (180.0 / math_pi)
+    end
+    if math_abs(bank_deg) > 1e-6 then
+        local rad = bank_deg * (math_pi / 180.0)
+        local cr, sr = math_cos(rad), math_sin(rad)
+        local rnx, rny, rnz = nx * cr + bx * sr, ny * cr + by * sr, nz * cr + bz * sr
+        local rbx, rby, rbz = bx * cr - nx * sr, by * cr - ny * sr, bz * cr - nz * sr
+        nx, ny, nz = vec3_norm(rnx, rny, rnz)
+        bx, by, bz = vec3_norm(rbx, rby, rbz)
+    end
+    -- Extract ZYX Euler (rz, ry, rx) from rotation matrix R = [T, N, B] with singularity guard at |tz| -> 1
+    local sy = clamp(-tz, -1.0, 1.0)
+    local ry_rad = math.asin(sy)
+    local rx_rad, rz_rad
+    if math_abs(sy) < 0.99999 then
+        rx_rad = math_atan2(nz, bz)
+        rz_rad = math_atan2(ty, tx)
+    else
+        -- Gimbal pole (pure +/-Z tangent): lock rx=0 and resolve roll/yaw smoothly from N
+        rx_rad = 0.0
+        rz_rad = math_atan2(-nx, ny)
+    end
+    local RAD2DEG = 180.0 / math_pi
+    return {
+        x = x, y = y, z = z,
+        rx = safe_num(rx_rad * RAD2DEG, 0.0),
+        ry = safe_num(ry_rad * RAD2DEG, 0.0),
+        rz = safe_num(rz_rad * RAD2DEG, 0.0),
+        tx = tx, ty = ty, tz = tz,
+        nx = nx, ny = ny, nz = nz,
+        bx = bx, by = by, bz = bz,
+        kappa = kappa,
+        bank = safe_num(bank_deg, 0.0),
+    }
+end
+
+function PathBus.sample_pose_slot(obj, slot, u, opts)
+    local entry = (raw_type(obj) == "table") and PathBus.current(obj, slot) or PathBus.get(slot)
+    if raw_type(entry) ~= "table" or raw_type(entry.pts) ~= "table" or #entry.pts < 1 then
+        return nil
+    end
+    return PathBus.sample_pose(entry, u, opts)
 end
 
 -- Extract ordered boundary contour from current object alpha and publish to PathBus
@@ -1065,7 +1598,7 @@ function PathBus.publish_from_alpha(obj, slot, max_pts, opts)
         return clamp((thresh - v0) / d, 0.0, 1.0)
     end
     local function ekey(x, y)
-        return math_floor(x * 16.0 + 0.5) * 65536 + math_floor(y * 16.0 + 0.5)
+        return math_floor((x + 2.0) * 16.0 + 0.5) * 65536 + math_floor((y + 2.0) * 16.0 + 0.5)
     end
 
     local adj = {}
@@ -1169,7 +1702,7 @@ function PathBus.publish_from_alpha(obj, slot, max_pts, opts)
     for i = 1, out_n do
         local idx = clamp_int(1 + (i - 1) * (raw_len - 1) / math_max(out_n - 1, 1), 1, raw_len, 1)
         local c = best_chain[idx]
-        contour[i] = { c[1] * sx - hw, c[2] * sy - hh, 0.0 }
+        contour[i] = { (c[1] + 0.5) * sx - hw, (c[2] + 0.5) * sy - hh, 0.0 }
     end
 
     return PathBus.publish(obj, slot, contour, {
@@ -1188,7 +1721,7 @@ local Field93 = {}
 
 -- Pure-Lua deterministic 3D gradient noise & fBm fallback (for Shape 2: 3D Curl/fBm)
 local function hash3(ix, iy, iz, seed)
-    local h = (ix * 374761393 + iy * 668265263 + iz * 2147483647 + seed * 1274126177) % 2147483647
+    local h = ((ix % 65521) * 374761393 + (iy % 65521) * 668265263 + (iz % 65521) * 1597334677 + (seed % 65521) * 1274126177) % 2147483647
     if h < 0 then h = h + 2147483647 end
     local s = math_sin(h * 0.0001731 + 1.37) * 43758.5453123
     return s - math_floor(s)
@@ -1240,10 +1773,32 @@ local function eval_audio_weight(obj, cfg, idx, total)
     local slot = clamp_int(cfg.slot, 0, 32, 0)
     local raw = 0.0
 
-    -- 1. Check Audio Bus slot if requested
+    -- 1. Check Audio Bus slot if requested (validate scene, frame, rendering_id & reference_frame)
     local g = _G._AUL2_BUS
-    if slot > 0 and raw_type(g) == "table" and raw_type(g.audio) == "table" and raw_type(g.audio[slot]) == "table" then
-        local ab = g.audio[slot]
+    local ab = (slot > 0 and raw_type(g) == "table" and raw_type(g.audio) == "table" and raw_type(g.audio[slot]) == "table") and g.audio[slot] or nil
+    if ab and raw_type(obj) == "table" then
+        local ok_ctx = true
+        if ab.scene_id ~= nil and obj.scene_id ~= nil and ab.scene_id ~= obj.scene_id then
+            ok_ctx = false
+        end
+        if ok_ctx and ab.published_frame ~= nil then
+            local cur_abs = (raw_type(obj.frame_s) == "number" and raw_type(obj.frame) == "number")
+                and (obj.frame_s + obj.frame) or (raw_type(obj.frame) == "number" and obj.frame or nil)
+            if cur_abs ~= nil and math_abs(ab.published_frame - cur_abs) > 1e-6 then ok_ctx = false end
+        end
+        if ok_ctx and raw_type(obj.getinfo) == "function" then
+            if ab.rendering_id ~= nil then
+                local ok_r, rid = pcall(obj.getinfo, "rendering_id")
+                if ok_r and rid ~= nil and rid ~= ab.rendering_id then ok_ctx = false end
+            end
+            if ok_ctx and ab.reference_frame ~= nil then
+                local ok_rf, rf = pcall(obj.getinfo, "reference_frame")
+                if ok_rf and (rf == true) ~= (ab.reference_frame == true) then ok_ctx = false end
+            end
+        end
+        if not ok_ctx then ab = nil end
+    end
+    if ab then
         if band == 1 then raw = safe_num(ab.low or ab.bass or ab.sub or ab.rms, 0.0)
         elseif band == 2 then raw = safe_num(ab.mid or ab.rms, 0.0)
         elseif band == 3 then raw = safe_num(ab.high or ab.treble or ab.rms, 0.0)
@@ -1373,7 +1928,7 @@ function Field93.eval(obj, x, y, z, idx, total, cfg, prepared_mask)
     idx = clamp_int(idx, 1, 1000000, 1)
     total = clamp_int(total, 1, 1000000, 1)
 
-    local shape = clamp_int(cfg.shape, 0, 7, 0)
+    local shape = clamp_int(cfg.shape, 0, 8, 0)
     local cx = safe_num(cfg.cx ~= nil and cfg.cx or (raw_type(cfg.center) == "table" and cfg.center[1]), 0.0)
     local cy = safe_num(cfg.cy ~= nil and cfg.cy or (raw_type(cfg.center) == "table" and cfg.center[2]), 0.0)
     local cz = safe_num(cfg.cz ~= nil and cfg.cz or (raw_type(cfg.center) == "table" and cfg.center[3]), 0.0)
@@ -1535,29 +2090,57 @@ function Field93.eval(obj, x, y, z, idx, total, cfg, prepared_mask)
         local d = math_sqrt(rx * rx + ry * ry + rz * rz)
         if d > 1e-6 then dx, dy, dz = rx / d, ry / d, rz / d else dx, dy, dz = 0.0, -1.0, 0.0 end
     elseif shape == 6 then
-        -- 6 = Modulator Bus Slot (_G._AUL2_BUS.modulators[slot])
-        local slot = clamp_int(cfg.slot, 1, 32, 1)
-        local g = _G._AUL2_BUS
-        local mod = raw_type(g) == "table" and raw_type(g.modulators) == "table" and g.modulators[slot] or nil
-        if mod == nil and raw_type(g) == "table" and raw_type(g.param_slots) == "table" then
-            mod = g.param_slots[slot]
-        end
-        if raw_type(mod) == "number" then
-            w = saturate(mod)
-        elseif raw_type(mod) == "table" then
-            if raw_type(mod.eval) == "function" then
-                local ok, mv, mdx, mdy, mdz = pcall(mod.eval, obj, x, y, z, idx, total)
-                if ok and raw_type(mv) == "number" then
-                    w = saturate(mv)
-                    dx, dy, dz = safe_num(mdx, 0.0), safe_num(mdy, 0.0), safe_num(mdz, 0.0)
+        -- 6 = Modulator Bus Slot (_G._AUL2_BUS.modulators[1..16])
+        local slot = math_floor(safe_num(cfg.slot, 0) + 0.5)
+        if slot >= 1 and slot <= 16 then
+            local g = _G._AUL2_BUS
+            local mod = raw_type(g) == "table" and raw_type(g.modulators) == "table" and g.modulators[slot] or nil
+            if raw_type(mod) == "number" then
+                w = saturate(mod)
+            elseif raw_type(mod) == "table" then
+                local ctx_ok = true
+                if raw_type(obj) == "table" then
+                    if raw_type(mod.matches) == "function" then
+                        ctx_ok = mod:matches(obj)
+                    elseif mod.scene_id ~= nil and obj.scene_id ~= nil and mod.scene_id ~= obj.scene_id then
+                        ctx_ok = false
+                    end
                 end
-            else
-                w = saturate(safe_num(mod.value ~= nil and mod.value or (mod.v ~= nil and mod.v or (mod.weight ~= nil and mod.weight or mod.w)), 0.0))
-                dx = safe_num(mod.dx ~= nil and mod.dx or mod.x, 0.0)
-                dy = safe_num(mod.dy ~= nil and mod.dy or mod.y, 0.0)
-                dz = safe_num(mod.dz ~= nil and mod.dz or mod.z, 0.0)
+                if ctx_ok then
+                    if raw_type(mod.eval) == "function" then
+                        local ok, mv, mdx, mdy, mdz = pcall(mod.eval, obj, x, y, z, idx, total)
+                        if ok and raw_type(mv) == "number" then
+                            w = saturate(mv)
+                            dx, dy, dz = safe_num(mdx, 0.0), safe_num(mdy, 0.0), safe_num(mdz, 0.0)
+                        end
+                    else
+                        local mv = mod.val01
+                        if mv == nil then mv = mod.value end
+                        if mv == nil then mv = mod.v end
+                        if mv == nil then mv = mod.weight end
+                        if mv == nil then mv = mod.w end
+                        w = saturate(safe_num(mv, 0.0))
+                        dx = safe_num(mod.dx ~= nil and mod.dx or mod.x, 0.0)
+                        dy = safe_num(mod.dy ~= nil and mod.dy or mod.y, 0.0)
+                        dz = safe_num(mod.dz ~= nil and mod.dz or mod.z, 0.0)
+                    end
+                end
             end
         end
+    elseif shape == 8 then
+        -- A published TA field is already weighted by the source. Cloner
+        -- controls below scale the response, including its normal push.
+        if prepared_mask and prepared_mask.ta_sample then
+            w,dx,dy,dz=prepared_mask.ta_sample(x,y,z,idx,total)
+        else
+            local B=get_aul2box()
+            local bus=B and B.bus
+            if not (obj and bus and bus.field_weight) then return 0,0,0,0 end
+            local rec=bus.effect_field(obj,clamp_int(cfg.slot,1,8,1))
+            w,dx,dy,dz=bus.field_weight(obj,rec,x+safe_num(obj.ox,0),y+safe_num(obj.oy,0),z+safe_num(obj.oz,0),idx,total)
+        end
+        if w==nil then return 0,0,0,0 end
+        w=saturate(math_abs(w))
     else
         -- 7 = MaskBus Slot (_G._AUL2_BUS.masks[slot])
         local slot = clamp_int(cfg.slot, 1, 32, 1)
@@ -1691,6 +2274,9 @@ local function lookup_delay_override(obj, eff_count, cur_step_f, cur_mode, cur_o
     if raw_type(ov) ~= "table" then
         return step_f, mode, order, sp_freq, d_seed, rand_f, false
     end
+    if ov.field and ov.field.matches and not ov.field.matches(ov.field,obj) then
+        return step_f,mode,order,sp_freq,d_seed,rand_f,false
+    end
     local cur_f = safe_num(obj.frame, 0.0)
     if raw_type(ov.frame) == "number" and ov.frame == ov.frame and math_abs(cur_f - ov.frame) > 2.0 then
         return step_f, mode, order, sp_freq, d_seed, rand_f, false
@@ -1724,7 +2310,7 @@ local function lookup_delay_override(obj, eff_count, cur_step_f, cur_mode, cur_o
     if r_ms > 1e-4 then
         rand_f = clamp(r_ms * 0.001 * fps, 0.0, 30.0)
     end
-    return step_f, mode, order, sp_freq, d_seed, rand_f, true
+    return step_f, mode, order, sp_freq, d_seed, rand_f, true, ov.field, rev
 end
 
 Cloner.resolve_delay_override = lookup_delay_override
@@ -1841,7 +2427,13 @@ function Cloner.compute_transforms(obj, cfg)
     local path_world = (cfg.use_path_origin == true or cfg.use_path_origin == 1)
     local path_ox, path_oy, path_oz = 0.0, 0.0, 0.0
     if layout == 5 then
-        path_entry = raw_type(cfg.path) == "table" and cfg.path or PathBus.get(cfg.path_slot or 1)
+        if raw_type(cfg.path) == "table" then
+            path_entry = cfg.path
+        elseif cfg.allow_stale_path == true then
+            path_entry = PathBus.get(cfg.path_slot or 1)
+        else
+            path_entry = PathBus.current(obj, cfg.path_slot or 1)
+        end
         if path_entry and path_world and raw_type(obj) == "table" then
             path_ox = safe_num(path_entry.ox, 0.0) - safe_num(obj.x, 0.0)
             path_oy = safe_num(path_entry.oy, 0.0) - safe_num(obj.y, 0.0)
@@ -1911,7 +2503,7 @@ function Cloner.compute_transforms(obj, cfg)
     local sc_scl = math_abs(safe_num(cfg.scatter_scale, 0.0))
 
     -- Clone Delay (TimeDelayCore x Cloner engine link: per-clone frame delay & animated pose stagger)
-    local eff_step_f, eff_d_mode, eff_d_order, eff_sp_freq, eff_d_seed, eff_rand_f, ov_applied =
+    local eff_step_f, eff_d_mode, eff_d_order, eff_sp_freq, eff_d_seed, eff_rand_f, ov_applied, ov_field, ov_rev =
         lookup_delay_override(obj, count, cfg.clone_delay_f, cfg.clone_delay_mode, cfg.delay_order, cfg.spring_freq, cfg.delay_seed or seed)
     if not ov_applied then
         eff_rand_f = clamp(safe_num(cfg.clone_delay_rand_f, 0.0), 0.0, 30.0)
@@ -1941,6 +2533,43 @@ function Cloner.compute_transforms(obj, cfg)
     }
     dly.pose_on = (dly.step_f > 1e-4) and (dly.mode == 0 or dly.mode == 2)
     dly.time_on = (dly.step_f > 1e-4) and (dly.mode == 0 or dly.mode == 1)
+    if f_active and fcfg.shape==8 then
+        local B=get_aul2box()
+        local bus=B and B.bus
+        local rec=bus and bus.field_weight and bus.effect_field(obj,clamp_int(fcfg.slot,1,8,1))
+        if rec then
+            field_view={ta_sample=function(x,y,z,i,n)
+                if has_grot then x,y,z=quat_rot(gqw,gqx,gqy,gqz,x,y,z) end
+                local w,dx,dy,dz=bus.field_weight(obj,rec,x+safe_num(obj.ox,0),y+safe_num(obj.oy,0),z+safe_num(obj.oz,0),i,n)
+                field_view.sign=w and w<0 and -1 or 1
+                if has_grot and w then
+                    dx,dy,dz=quat_rot(gqw,-gqx,-gqy,-gqz,safe_num(dx,0),safe_num(dy,0),safe_num(dz,0))
+                end
+                return w,dx,dy,dz
+            end}
+        else
+            f_active=false
+        end
+    end
+    if ov_field and safe_num(ov_field.field_mix,1)>0 and count>1 then
+        local B=get_aul2box()
+        local bus=B and B.bus
+        local rec=bus and bus.field_delay and bus.effect_field(obj,ov_field.field_slot)
+        if rec then
+            -- Evaluate the undelayed clone centre. The time offset may move
+            -- it along the curve but must not feed back into field sampling.
+            function dly.adjust(i,frames,x,y,z)
+                if has_grot then x,y,z=quat_rot(gqw,gqx,gqy,gqz,x,y,z) end
+                local base=reorder_u(i,count,dly.order,dly.seed)
+                local u=ov_rev and dly.order~=4 and (1-base) or base
+                u=bus.field_delay(obj,rec,ov_field,u,x+safe_num(obj.ox,0),y+safe_num(obj.oy,0),z+safe_num(obj.oz,0),i,count)
+                if ov_rev then u=1-u end
+                frames=math_max(0,frames+(u-base)*(count-1)*dly.step_f)
+                local dt=frames/dly.fps
+                return frames,dt,math_max(0,dly.t_now-dt)
+            end
+        end
+    end
     if dly.pose_on and dly.has_gv then
         local function gv0(k, def)
             local ok_v, val = pcall(obj.getvalue, k, dly.t_now)
@@ -2036,6 +2665,16 @@ function Cloner.compute_transforms(obj, cfg)
         elseif layout == 5 then
             -- 5 = PathBus Distribution
             local raw_u = trim0 + (trim1 - trim0) * u + path_offset
+            if dly.adjust then
+                local v=((path_entry and path_entry.closed) or path_loop) and raw_u%1 or saturate(raw_u)
+                if path_entry then
+                    local px,py,pz=PathBus.sample(path_entry,v)
+                    x,y,z=px+path_ox,py+path_oy,pz+path_oz
+                else
+                    x=(v-.5)*radius*2
+                end
+                delay_frames,dt_sec,t_delayed=dly.adjust(i,delay_frames,x,y,z)
+            end
             if dly.pose_on and dt_sec > 1e-5 and (math_abs(path_offset) > 1e-5 or path_loop) then
                 raw_u = raw_u - (dt_sec / dly.total_t) * (math_abs(path_offset) > 1e-5 and path_offset or 1.0)
             end
@@ -2087,6 +2726,9 @@ function Cloner.compute_transforms(obj, cfg)
             local _ = r3 -- reserved deterministic lane
         end
 
+        if dly.adjust and layout~=5 then
+            delay_frames,dt_sec,t_delayed=dly.adjust(i,delay_frames,x,y,z)
+        end
         -- Step progression
         local step_k = i - 1
         rx = rx + step_rx * step_k
@@ -2155,15 +2797,16 @@ function Cloner.compute_transforms(obj, cfg)
 
         if weight > 1e-6 then
             if f_active then
-                x = x + (fx_ox + fdx * fx_push) * weight
-                y = y + (fx_oy + fdy * fx_push) * weight
-                z = z + (fx_oz + fdz * fx_push) * weight
-                rx = rx + fx_rx * weight
-                ry = ry + fx_ry * weight
-                rz = rz + fx_rz * weight
-                local fs = math_max(0.0, 1.0 + fx_scale * weight)
+                local signed=(fcfg.shape==8 and field_view.sign or 1)*weight
+                x = x + (fx_ox + fdx * fx_push) * signed
+                y = y + (fx_oy + fdy * fx_push) * signed
+                z = z + (fx_oz + fdz * fx_push) * signed
+                rx = rx + fx_rx * signed
+                ry = ry + fx_ry * signed
+                rz = rz + fx_rz * signed
+                local fs = math_max(0.0, 1.0 + fx_scale * signed)
                 sx, sy = sx * fs, sy * fs
-                alpha = saturate(alpha * saturate(1.0 + fx_alpha * weight))
+                alpha = saturate(alpha * math_max(0.0, 1.0 + fx_alpha * weight))
             elseif mask_cfg then
                 -- MaskBus standalone modulates clone visibility/scale cleanly
                 alpha = saturate(alpha * weight)
@@ -2215,7 +2858,7 @@ function Cloner.compute_transforms(obj, cfg)
         end)
     end
     for i = 1, #items do items[i]._depth = nil end
-    return items
+    return items,dly.step_f,dly.mode
 end
 
 -- Draw clones cleanly via world-space obj.draw(...) by default (full scene viewport & Camera Control),
@@ -2296,7 +2939,8 @@ function Cloner.draw(obj, items, opts)
         local td = get_time_delay()
         if td and raw_type(td.push_frame) == "function" and raw_type(td.fetch_frame) == "function" then
             local cur_f = math_floor(safe_num(obj.frame, 0.0) + 0.5)
-            local rkey = "cloner_"
+            local is_ref = (raw_type(obj.getinfo) == "function" and select(2, pcall(obj.getinfo, "reference_frame")) == true)
+            local rkey = (is_ref and "cloner_ref_" or "cloner_")
                 .. tostring(math_floor(safe_num(obj.scene_id, 0.0))) .. "_"
                 .. tostring(math_floor(safe_num(obj.id, safe_num(obj.layer, 0.0)))) .. "_"
                 .. tostring(math_floor(safe_num(obj.effect_id, 0.0))) .. "_"

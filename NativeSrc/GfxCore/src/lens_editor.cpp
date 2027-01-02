@@ -126,7 +126,9 @@ struct Editor {
     }
     const Parameter& parameter() const {
         const int i=int(send(Property,CB_GETCURSEL));
-        return props[i<0?0:send(Property,CB_GETITEMDATA,i)];
+        const LRESULT raw=i<0?0:send(Property,CB_GETITEMDATA,i);
+        const size_t idx=(raw>=0&&static_cast<size_t>(raw)<std::size(props))?static_cast<size_t>(raw):0u;
+        return props[idx];
     }
     void properties() {
         int prev=parameter().key;
@@ -162,7 +164,8 @@ struct Editor {
         int i=0;
         for(auto& row:rows) {
             auto kind=std::find(std::begin(kinds),std::end(kinds),int(row[0]))-std::begin(kinds);
-            std::wstring caption=std::to_wstring(++i)+L"    "+(row[15]==2?L"★ ":row[15]==0?L"○ ":L"● ")+tr(names[kind]);
+            const size_t kidx=(kind>=0&&static_cast<size_t>(kind)<std::size(names))?static_cast<size_t>(kind):0u;
+            std::wstring caption=std::to_wstring(++i)+L"    "+(row[15]==2?L"★ ":row[15]==0?L"○ ":L"● ")+tr(names[kidx]);
             send(Layers,LB_ADDSTRING,0,LPARAM(caption.c_str()));
         }
         send(Layers,LB_SETCURSEL,layer);
@@ -279,7 +282,7 @@ struct Editor {
         if(id==Add||id==Duplicate) {
             if(rows.size()>=limit) return;
             int kind=int(send(Types,CB_GETCURSEL));
-            if(kind<0) return;
+            if(id==Add&&(kind<0||kind>=int(std::size(kinds)))) return;
             Row r=id==Add?create(kinds[kind]):rows[layer];
             rows.insert(rows.begin()+layer+1,r);++layer;
         } else if(id==Remove && rows.size()>1) {
@@ -296,7 +299,8 @@ struct Editor {
             float* col=rows[layer].data()+(id==Tint?12:16);
             CHOOSECOLORW cc{sizeof(CHOOSECOLORW)};
             cc.hwndOwner=dlg; cc.lpCustColors=palette; cc.Flags=CC_RGBINIT|CC_FULLOPEN;
-            cc.rgbResult=RGB(int(col[0]*255),int(col[1]*255),int(col[2]*255));
+            auto ch=[](float v){return int(std::lround(std::clamp(std::isfinite(v)?v:0.f,0.f,1.f)*255.f));};
+            cc.rgbResult=RGB(ch(col[0]),ch(col[1]),ch(col[2]));
             if(!ChooseColorW(&cc)) return;
             col[0]=GetRValue(cc.rgbResult)/255.f;
             col[1]=GetGValue(cc.rgbResult)/255.f;

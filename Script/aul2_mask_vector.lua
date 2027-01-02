@@ -827,19 +827,19 @@ local function slice_linear_range(pts, cum, total, segs, closed, d0, d1, out)
         out[1] = p_start
     else
         local last = out[#out]
-        if math_abs(last.x - p_start.x) > 1e-4 or math_abs(last.y - p_start.y) > 1e-4 then
+        if math_abs(last.x - p_start.x) > 1e-4 or math_abs(last.y - p_start.y) > 1e-4 or math_abs((last.z or 0.0) - (p_start.z or 0.0)) > 1e-4 then
             out[#out + 1] = p_start
         end
     end
     for seg = seg_start, seg_end - 1 do
         local vx, vy, vz = pt_xy(pts[(seg % n) + 1])
         local last = out[#out]
-        if math_abs(last.x - vx) > 1e-4 or math_abs(last.y - vy) > 1e-4 then
+        if math_abs(last.x - vx) > 1e-4 or math_abs(last.y - vy) > 1e-4 or math_abs((last.z or 0.0) - (vz or 0.0)) > 1e-4 then
             out[#out + 1] = make_pt(vx, vy, vz)
         end
     end
     local last = out[#out]
-    if math_abs(last.x - p_end.x) > 1e-4 or math_abs(last.y - p_end.y) > 1e-4 then
+    if math_abs(last.x - p_end.x) > 1e-4 or math_abs(last.y - p_end.y) > 1e-4 or math_abs((last.z or 0.0) - (p_end.z or 0.0)) > 1e-4 then
         out[#out + 1] = p_end
     end
 end
@@ -895,6 +895,7 @@ end
 -- Exact PathBus schema: { pts = {{x,y,z, tx,ty,tz, nx,ny,nz, bx,by,bz, s, kappa}, ...},
 --                         cum_len, total_len, closed, is3d=false, ox, oy, oz }
 function VectorShape.publish_to_pathbus(obj, slot, pts, closed)
+    obj = raw_type(obj) == "table" and obj or {}
     local s = safe_int(slot, 0, 32, 0)
     if s < 1 or s > 32 then return nil end
     if raw_type(pts) ~= "table" or #pts < 2 then return nil end
@@ -970,6 +971,9 @@ function VectorShape.publish_to_pathbus(obj, slot, pts, closed)
         scene     = (raw_type(obj) == "table" and obj.scene_id) or 0,
         frame     = (raw_type(obj) == "table" and obj.frame) or 0,
         timeline  = (raw_type(obj) == "table") and ((obj.frame_s or 0) + (obj.frame or 0)) or 0,
+        stamp = {scene_id=obj.scene_id or 0, origin_frame=obj.originframe or ((obj.frame_s or 0)+(obj.frame or 0)),
+                 rendering_id=obj.getinfo and obj.getinfo("rendering_id") or 0,
+                 reference=obj.getinfo and obj.getinfo("reference_frame")==true or false},
     }
     g.paths[s]     = rec
     g.trackline[s] = rec
@@ -1355,6 +1359,214 @@ function VectorShape.render_gpu(obj, pts, cfg)
     end
 
     return true, work_pts, stroke_pts
+end
+
+function MaskBus.run_slice_ring_wipe(obj, cfg)
+    local w, h = cfg.w, cfg.h
+    local wt = cfg.wt
+    local cu, cv = cfg.cu, cfg.cv
+    local ang_deg, ang_rad = cfg.ang_deg, cfg.ang_rad
+    local shader = cfg.shader or "slice_ring_hdr"
+    local px_fn = cfg.px or function(o, ...) return o.pixelshader(...) end
+    local last_fn = cfg.last or px_fn
+
+    local count = safe_int(cfg.wipe_count, 1, wt == 5 and 20 or 100, 5)
+    local width = wt == 6 and safe_num(cfg.ring_width, 5, 500, 200) * 0.5 or 0
+    local cb = { w, h, cu * w, cv * h, safe_num(cfg.wipe_feather, 0, 100, 2), count, width, safe_int(cfg.ring_shape, 0, 8, 0) }
+    -- CircleSlicer offsets each disk independently; spacing is based on the unadjusted diameter.
+    local diameter = math_min(w, h)
+    local extra = safe_num(cfg.ring_size, -200, 1000, 0)
+    local t = safe_num(cfg.wipe_progress, wt == 5 and -100 or 0, 100, 50) * 0.01
+    local direction = t < 0 and -1 or 1
+    t = math_abs(t)
+    local amount = safe_num(cfg.ring_random, 0, 100, 0) * 0.01
+    local seed = safe_int(cfg.ring_seed, 0, 99999, 2018)
+    local lag = safe_num(cfg.wipe_stagger, 0, 100, 0) * 0.01
+    local order = safe_int(cfg.ring_order, 0, 4, 0)
+    local function noise(i, k)
+        local x = math_sin(seed * 0.09461 + i * 93.147 + k * 17.53) * 43758.5453
+        return x - math_floor(x)
+    end
+    local seq = {}
+    for i = 0, count - 1 do seq[i] = i end
+    if wt == 5 and order == 4 then
+        -- Local L'Ecuyer TW223 stream for LuaJIT's seeded Fisher-Yates permutation.
+        -- Other effects share math.random, so leave that stream untouched.
+        local function shuffled()
+            local ffi, bit = require("ffi"), require("bit")
+            local bits, value = ffi.new("uint64_t[1]"), ffi.new("double[1]")
+            local x = seed
+            local function initial()
+                x = x * math_pi + 2.718281828459045
+                value[0] = x
+                ffi.copy(bits, value, 8)
+                return bits[0]
+            end
+            local a, b, c, d = initial(), initial(), initial(), initial()
+            local l, r, xor = bit.lshift, bit.rshift, bit.bxor
+            local function advance(v, trim, tap, shift)
+                return xor(l(r(v, trim), trim + shift), r(xor(l(v, tap), v), 64 - trim - shift))
+            end
+            local mask = ffi.new("uint64_t", 4503599627370495)
+            local indices = {}
+            for k = 1, count + 9 do
+                a, b = advance(a, 1, 31, 18), advance(b, 6, 19, 28)
+                c, d = advance(c, 9, 24, 7), advance(d, 17, 21, 8)
+                if k > 10 then
+                    local f = tonumber(bit.band(xor(a, b, c, d), mask)) / 4503599627370496
+                    local i = count + 10 - k
+                    indices[i] = math_floor(f * (i + 1))
+                end
+            end
+            return indices
+        end
+        local function shuffled_pure()
+            local function bxor32(a, b)
+                local r, p = 0, 1
+                while a > 0 or b > 0 do
+                    local aa, bb = a % 2, b % 2
+                    if aa ~= bb then r = r + p end
+                    a, b, p = (a - aa) * 0.5, (b - bb) * 0.5, p * 2
+                end
+                return r
+            end
+            local function shl64(hi, lo, n)
+                if n == 0 then return hi, lo end
+                if n >= 32 then
+                    local k = n - 32
+                    local m = 2 ^ (32 - k)
+                    return (lo % m) * (2 ^ k), 0
+                end
+                local m = 2 ^ (32 - n)
+                local s = 2 ^ n
+                return (hi % m) * s + math_floor(lo / m), (lo % m) * s
+            end
+            local function shr64(hi, lo, n)
+                if n == 0 then return hi, lo end
+                if n >= 32 then return 0, math_floor(hi / (2 ^ (n - 32))) end
+                local s = 2 ^ n
+                return math_floor(hi / s), math_floor(lo / s) + (hi % s) * (2 ^ (32 - n))
+            end
+            local function adv(hi, lo, trim, tap, shift)
+                local r1h, r1l = shr64(hi, lo, trim)
+                local a1h, a1l = shl64(r1h, r1l, trim + shift)
+                local t1h, t1l = shl64(hi, lo, tap)
+                local xh, xl = bxor32(t1h, hi), bxor32(t1l, lo)
+                local b1h, b1l = shr64(xh, xl, 64 - trim - shift)
+                return bxor32(a1h, b1h), bxor32(a1l, b1l)
+            end
+            local x = seed
+            local function initial()
+                x = x * math_pi + 2.718281828459045
+                local m, e = math.frexp(x)
+                local f = (m * 2 - 1) * 1048576
+                local hm = math_floor(f)
+                return (e + 1022) * 1048576 + hm, math_floor((f - hm) * 4294967296)
+            end
+            local ah, al = initial()
+            local bh, bl = initial()
+            local ch, cl = initial()
+            local dh, dl = initial()
+            local indices = {}
+            for k = 1, count + 9 do
+                ah, al = adv(ah, al, 1, 31, 18)
+                bh, bl = adv(bh, bl, 6, 19, 28)
+                ch, cl = adv(ch, cl, 9, 24, 7)
+                dh, dl = adv(dh, dl, 17, 21, 8)
+                if k > 10 then
+                    local xh = bxor32(bxor32(ah, bh), bxor32(ch, dh))
+                    local xl = bxor32(bxor32(al, bl), bxor32(cl, dl))
+                    local f = ((xh % 1048576) * 4294967296 + xl) / 4503599627370496
+                    local i = count + 10 - k
+                    indices[i] = math_floor(f * (i + 1))
+                end
+            end
+            return indices
+        end
+        local ok, indices = pcall(shuffled)
+        if not ok then ok, indices = pcall(shuffled_pure) end
+        for i = count - 1, 1, -1 do
+            local j = ok and indices[i] or math_floor(noise(i, 3) * (i + 1))
+            seq[i], seq[j] = seq[j], seq[i]
+        end
+    end
+    local function ring_rand(lo, hi, i)
+        if raw_type(obj.rand) == "function" then
+            local ok, v = pcall(obj.rand, lo, hi, seed, i)
+            if ok and raw_type(v) == "number" and v >= math_floor(math_min(lo, hi)) and v <= math_ceil(math_max(lo, hi)) then return v end
+        end
+        if hi <= lo then return lo end
+        local r = lo < 0 and 1 - noise(i, 1) or noise(i, 2)
+        return lo + (hi - lo) * r
+    end
+    local rz = wt == 6 and (obj.getvalue("rz") or obj.rz or 0) or 0
+    local ring_vary = cfg.ring_vary
+    local ring_ease = cfg.ring_ease
+    local ring_alt = cfg.ring_alt
+    local ring_parts = cfg.ring_parts
+    local current, visible = diameter, count
+    for i = 0, 19 do
+        local angle
+        local next_diameter = current
+        if wt == 5 and i < visible then
+            if ring_vary == 1 then
+                next_diameter = current - ring_rand(10, current / count * 2.5, i)
+            elseif i < count - 1 then
+                next_diameter = diameter - diameter / (count - 1) * (i + 1)
+            end
+        end
+        if wt == 6 then
+            angle = (i % 2 == 0 and 1 or -2) * (rz + ang_deg) * DEG2RAD * t
+        else
+            local rank = order == 1 and count - 1 - i or order == 2 and math_abs(count - 1 - 2 * i)
+                or order == 3 and count - math_abs(count - 1 - 2 * i) or seq[i] or i
+            if direction < 0 then rank = count - 1 - rank end
+            local progress = math_max(0, math_min(1, t * (1 + lag * (count - 1)) - lag * rank))
+            if ring_ease and i < visible then progress = ring_ease(progress * 100) * 0.01 end
+            local sign = 1
+            if ring_alt == 1 then
+                sign = i % 2 == 0 and -1 or 1
+            elseif amount > 0 and i < visible then
+                local scale = ring_vary == 1 and 1000 or 100
+                sign = 1 + amount * (ring_rand(-scale, scale, i) / scale - 1)
+            end
+            angle = ang_rad + direction * sign * safe_num(cfg.ring_rot, -3600, 3600, 360) * DEG2RAD * progress
+            if i < visible and ring_vary == 1 and next_diameter <= 0 then visible = i end
+        end
+        local k = 9 + 4 * i
+        cb[k], cb[k + 1], cb[k + 2], cb[k + 3] = math_cos(angle), math_sin(angle), (current + extra) * 0.5, 0
+        current = next_diameter
+    end
+    cb[6] = visible
+    if wt == 6 then
+        -- Legacy MaskingSlider accumulates into a square of the longer side.
+        -- Rotate the object and each mask together, then apply the object offset.
+        local side = math_max(w, h)
+        cb[12], cb[16], cb[19], cb[20] = obj.ox or 0, obj.oy or 0, w, h
+        if w ~= h and obj.getinfo("filter") ~= true and raw_type(obj.clearbuffer) == "function" then
+            local dst = "cache:__aul2_mask_slider"
+            if obj.clearbuffer(dst, side, side) ~= false then
+                cb[19], cb[20] = side, side
+                if px_fn(obj, shader, dst, "object", cb, "copy", "clamp") ~= false
+                    and obj.copybuffer("object", dst) then return end
+                cb[19], cb[20] = w, h
+            end
+        end
+    else
+        cb[12], cb[16] = (diameter + extra) * 0.5, ring_parts == 1 and 1 or 2
+    end
+    if wt == 5 and visible > 0 and ring_parts == 1 and raw_type(obj.multiobject) == "function" and obj.getinfo("filter") ~= true then
+        -- Nested disks let the host run downstream filters separately on each child.
+        local function slice()
+            local k = 9 + 4 * (obj.index or 0)
+            local disk = { w, h, cu * w, cv * h, cb[5], 1, 0, 0, cb[k], cb[k + 1], cb[k + 2], cb[12] }
+            for j = 13, 88 do disk[j] = 0 end
+            px_fn(obj, shader, "object", "object", disk, "copy", "clamp")
+        end
+        obj.multiobject(visible, slice)
+        return
+    end
+    last_fn(obj, shader, "object", "object", cb, "copy", "clamp")
 end
 
 return {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common_textvec.hpp"
+#include "../../PublicSDK/aul2_queue_ttl.hpp"
 
 namespace textvec {
 
@@ -35,15 +36,22 @@ struct Mat2D {
     static Mat2D translate(float tx, float ty) noexcept { return { 1, 0, 0, 1, tx, ty }; }
     static Mat2D scale(float sx, float sy) noexcept { return { sx, 0, 0, sy, 0, 0 }; }
     static Mat2D rotate_deg(float deg) noexcept {
+        if (!std::isfinite(deg)) return identity();
         float r = deg * kDegToRad;
         float cs = std::cos(r), sn = std::sin(r);
         return { cs, sn, -sn, cs, 0, 0 };
     }
     static Mat2D skew_x_deg(float deg) noexcept {
-        return { 1.0f, 0.0f, std::tan(deg * kDegToRad), 1.0f, 0.0f, 0.0f };
+        if (!std::isfinite(deg)) return identity();
+        float t = std::tan(deg * kDegToRad);
+        if (!std::isfinite(t)) t = (t < 0.0f) ? -1.0e6f : 1.0e6f;
+        return { 1.0f, 0.0f, std::clamp(t, -1.0e6f, 1.0e6f), 1.0f, 0.0f, 0.0f };
     }
     static Mat2D skew_y_deg(float deg) noexcept {
-        return { 1.0f, std::tan(deg * kDegToRad), 0.0f, 1.0f, 0.0f, 0.0f };
+        if (!std::isfinite(deg)) return identity();
+        float t = std::tan(deg * kDegToRad);
+        if (!std::isfinite(t)) t = (t < 0.0f) ? -1.0e6f : 1.0e6f;
+        return { 1.0f, std::clamp(t, -1.0e6f, 1.0e6f), 0.0f, 1.0f, 0.0f, 0.0f };
     }
 
     Mat2D operator*(const Mat2D& rhs) const noexcept {
@@ -421,52 +429,6 @@ struct FileInfoSummary {
     int layers      = 0;
 };
 
-class RenderCommandQueue {
-public:
-    static constexpr size_t kMaxPending = 256;
-
-    int32_t enqueue(VectorRequest&& req) {
-        std::lock_guard<std::mutex> lk(m_mtx);
-        if (m_queue.size() >= kMaxPending) {
-            auto oldest = m_queue.begin();
-            for (auto it = m_queue.begin(); it != m_queue.end(); ++it) {
-                if (it->first < oldest->first) oldest = it;
-            }
-            m_queue.erase(oldest);
-        }
-        int32_t tok = ++m_next_token;
-        if (tok <= 0 || tok >= 0x7FFFFFF0) {
-            m_next_token = 1;
-            tok = 1;
-        }
-        m_queue.emplace(tok, std::move(req));
-        return tok;
-    }
-
-    bool consume(int32_t token, VectorRequest& out) {
-        if (token <= 0) return false;
-        std::lock_guard<std::mutex> lk(m_mtx);
-        auto it = m_queue.find(token);
-        if (it == m_queue.end()) return false;
-        out = std::move(it->second);
-        m_queue.erase(it);
-        return true;
-    }
-
-    void clear() {
-        std::lock_guard<std::mutex> lk(m_mtx);
-        m_queue.clear();
-    }
-
-    int pending_count() const {
-        std::lock_guard<std::mutex> lk(m_mtx);
-        return static_cast<int>(m_queue.size());
-    }
-
-private:
-    mutable std::mutex                      m_mtx;
-    int32_t                                 m_next_token = 0;
-    std::unordered_map<int32_t, VectorRequest> m_queue;
-};
+using RenderCommandQueue = aul2_queue::BoundedCommandQueue<VectorRequest, 9u, 256ULL>;
 
 }

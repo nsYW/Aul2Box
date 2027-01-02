@@ -29,6 +29,12 @@ def program(original):
     yield v._build_mock_host_lua(groups.ROOT / "Script")
     lib = (groups.ROOT / "Script/aul2box.lua").read_text(encoding="utf8")
     yield f'package.preload.aul2box=assert(loadstring([====[{lib}]====]))'
+    for mod_path in sorted((groups.ROOT / "Script/aul2_lib").glob("*.lua")):
+        msrc = mod_path.read_text(encoding="utf-8-sig")
+        eq = "===="
+        while "]" + eq + "]" in msrc:
+            eq += "="
+        yield f'package.preload["aul2_lib.{mod_path.stem}"]=function(...) return assert(loadstring([{eq}[\n{msrc}\n]{eq}], "@{mod_path.name}"))(...) end'
     for name, code in (("body", body), ("output", output)):
         init = v._parse_header_bindings(code, 0)[0]
         yield f'local {name}_init = assert(loadstring([====[{init}]====]))'

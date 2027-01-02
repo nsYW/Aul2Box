@@ -17,6 +17,35 @@ int wmain(int argc,wchar_t** argv) {
     for(int kind:kinds) example.push_back(create(kind));
     if(decode(encode(example))!=example || !decode("AULENS 1\n0 2").empty()||
        !ofp("OFP\x03").empty()||!decode("AULENS 1\nnan").empty()) return 1;
+    // Regression: malformed OFP containing NaN in dynamic trigger fields (borderOff=72 / innerRad=73) must be rejected without UB.
+    {
+        std::string bad_ofp="OFP\x03";
+        auto put_u16=[&](uint16_t v){ bad_ofp.push_back(char(v&0xff)); bad_ofp.push_back(char(v>>8)); };
+        auto put_tag=[&](uint16_t id,const std::string& payload){ put_u16(id); put_u16(uint16_t(payload.size())); bad_ofp.append(payload); };
+        auto put_u32=[&](uint16_t id,uint32_t v){
+            std::string b(4,0); std::memcpy(b.data(),&v,4); put_tag(id,b);
+        };
+        auto put_field_f=[&](uint32_t fid,float val){
+            put_u32(50,fid); put_u32(51,0);
+            std::string v(32,0); std::memcpy(v.data(),&val,4); put_tag(52,v);
+            put_tag(2000,std::string(1,0));
+        };
+        auto put_field_b=[&](uint32_t fid,uint8_t val){
+            put_u32(50,fid); put_u32(51,0);
+            std::string v(32,0); v[0]=char(val); put_tag(52,v);
+            put_tag(2000,std::string(1,0));
+        };
+        put_tag(3000,std::string(1,0));
+        put_tag(4000,std::string(1,0));
+        put_u32(1,1);
+        put_tag(2,std::string(24,0));
+        put_tag(3,std::string(1,0));
+        put_tag(4,std::string(1,0));
+        put_field_b(106,1);
+        put_field_f(72,std::numeric_limits<float>::quiet_NaN());
+        put_tag(1000,std::string(1,0));
+        if(!ofp(bad_ofp).empty()) return 1;
+    }
     example[0][15]=0; example[2][15]=2;
     if(visible(example).size()!=1||visible(example).front()!=example[2]) return 2;
     int count=0,records=0,hidden=0,bad=0;
@@ -89,6 +118,13 @@ int wmain(int argc,wchar_t** argv) {
         int cR=(centerPx>>16)&255,cB=centerPx&255;
         int hR=(haloPx>>16)&255,hB=haloPx&255;
         if(!(cR>150 && cB>220 && hB>hR+25 && lumAt(Preview::width/2,Preview::height/2)>lumAt(Preview::width/2+38,Preview::height/2))) return 18;
+        // 6) Regression: sharp partial arc (arc=180, softness=0) must not NaN smoothstep, and arc=0 renders zero luma.
+        Row sharpArc=create(6);
+        sharpArc[1]=180; sharpArc[2]=120; sharpArc[20]=180.f; sharpArc[22]=0.f;
+        if(!preview.render({sharpArc},0,0) || totalLuma()==0) return 19;
+        Row zeroArc=sharpArc;
+        zeroArc[20]=0.f; zeroArc[22]=0.f;
+        if(!preview.render({zeroArc},0,0) || totalLuma()!=0) return 19;
     }
 #endif
     if(argc>1) for(auto& file:std::filesystem::recursive_directory_iterator(argv[1])) {

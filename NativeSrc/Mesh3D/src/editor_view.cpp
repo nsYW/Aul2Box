@@ -253,8 +253,10 @@ static bool recover_view(const XMFLOAT4 (&points)[6], FXMMATRIX local_to_world,
 }
 
 bool GpuRenderer::editor_view(FILTER_PROC_VIDEO* video,ID3D11Texture2D* target,RenderRequest& req) {
+    if (!video || !video->scene || !target) return false;
     ComPtr<ID3D11Device> dev;
     target->GetDevice(&dev);
+    if (!dev) return false;
     std::shared_ptr<ProjectionProbe> probe;
     uint64_t project;
     {
@@ -276,6 +278,7 @@ bool GpuRenderer::editor_view(FILTER_PROC_VIDEO* video,ID3D11Texture2D* target,R
     // Host callbacks are synchronous. Never hold the renderer lock across one.
     ComPtr<ID3D11DeviceContext> ctx;
     dev->GetImmediateContext(&ctx);
+    if (!ctx) return false;
     XMFLOAT4 points[6]{};
     if (!probe->read(ctx.Get(),video,points) || video->get_framebuffer_texture2d()!=target) return false;
     D3D11_TEXTURE2D_DESC desc{};

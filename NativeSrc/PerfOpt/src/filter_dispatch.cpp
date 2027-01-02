@@ -1,4 +1,5 @@
 #include "common_opt.hpp"
+#include "../../PublicSDK/rgb_item.hpp"
 #include "../../PublicSDK/aul2_dispatch.hpp"
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
@@ -103,7 +104,7 @@ FILTER_ITEM_TRACK  g_glow_knee    = { L"Soft Knee",  0.50,  0.01, 2.0,   0.01 };
 FILTER_ITEM_TRACK  g_glow_int     = { L"Intensity",  1.00,  0.0,  8.0,   0.01 };
 FILTER_ITEM_TRACK  g_glow_radius  = { L"Radius",     24.0,  1.0,  200.0, 0.5  };
 FILTER_ITEM_SELECT g_glow_blend   = { L"Blend Mode", 0,     g_glow_blend_opts };
-FILTER_ITEM_COLOR  g_glow_tint    = { L"Tint",       0xFFFFFF                 };
+aul2box::RgbItem  g_glow_tint    = { L"Tint",       0xFFFFFF                 };
 FILTER_ITEM_TRACK  g_glow_anamo   = { L"Anamorphic", 0.0,  -1.0,  1.0,   0.01 };
 
 void* g_glow_items[] = {
@@ -136,12 +137,12 @@ bool proc_video_fast_glow(FILTER_PROC_VIDEO* video) {
 }
 
 FILTER_ITEM_TRACK g_ol_width  = { L"Outline Width",   6.0,    0.0,   500.0, 0.1  };
-FILTER_ITEM_COLOR g_ol_color  = { L"Outline Color",   0xFFFFFF                   };
+aul2box::RgbItem g_ol_color  = { L"Outline Color",   0xFFFFFF                   };
 FILTER_ITEM_TRACK g_ol_alpha  = { L"Outline Alpha",   1.0,    0.0,   1.0,   0.01 };
 FILTER_ITEM_TRACK g_sh_off_x  = { L"Shadow Offset X", 8.0,   -500.0, 500.0, 0.5  };
 FILTER_ITEM_TRACK g_sh_off_y  = { L"Shadow Offset Y", 8.0,   -500.0, 500.0, 0.5  };
 FILTER_ITEM_TRACK g_sh_blur   = { L"Shadow Blur",     10.0,   0.0,   200.0, 0.5  };
-FILTER_ITEM_COLOR g_sh_color  = { L"Shadow Color",    0x000000                   };
+aul2box::RgbItem g_sh_color  = { L"Shadow Color",    0x000000                   };
 FILTER_ITEM_TRACK g_sh_alpha  = { L"Shadow Alpha",    0.65,   0.0,   1.0,   0.01 };
 FILTER_ITEM_TRACK g_ol_thresh = { L"Alpha Threshold", 0.50,   0.01,  0.99,  0.01 };
 
@@ -215,7 +216,7 @@ bool proc_video_resize_anime4k(FILTER_PROC_VIDEO* video) {
     SOPT_FILTER_CATCH(true)
 }
 
-FILTER_ITEM_COLOR g_key_color   = { L"Key Color",    0x00FF00               };
+aul2box::RgbItem g_key_color   = { L"Key Color",    0x00FF00               };
 FILTER_ITEM_TRACK g_key_tol     = { L"Tolerance",    0.22,  0.01, 1.0, 0.005 };
 FILTER_ITEM_TRACK g_key_soft    = { L"Softness",     0.10,  0.001,0.5, 0.005 };
 FILTER_ITEM_TRACK g_key_despill = { L"Despill",      0.85,  0.0,  1.0, 0.01  };

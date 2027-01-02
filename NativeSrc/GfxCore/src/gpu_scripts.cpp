@@ -494,10 +494,12 @@ bool GpuEngine::draw_sprites(FILTER_PROC_VIDEO* video,const GpuCommand& cmd,cons
         if (!upload_cb_locked(ctx.Get(),&params,sizeof(params))) return false;
         constexpr UINT vb_capacity=65535u*UINT(sizeof(VERTEX_COLOR));
         const UINT byte_size=count*stride;
-        const UINT vb_offset=(byte_size<=vb_capacity-s.sprite_vb_cursor) ? s.sprite_vb_cursor : 0u;
+        const UINT vb_offset=(s.sprite_vb_cursor<vb_capacity && byte_size<=vb_capacity-s.sprite_vb_cursor)
+            ? s.sprite_vb_cursor : 0u;
         D3D11_MAPPED_SUBRESOURCE mapped{};
         const auto map_mode=vb_offset ? D3D11_MAP_WRITE_NO_OVERWRITE : D3D11_MAP_WRITE_DISCARD;
         if (FAILED(ctx->Map(s.sprite_vb.Get(),0,map_mode,0,&mapped))) return false;
+        if (map_mode==D3D11_MAP_WRITE_DISCARD) s.sprite_vb_cursor=0u;
         auto* vb_dst=static_cast<unsigned char*>(mapped.pData)+vb_offset;
         bool valid_pose=true;
         const float half_w=0.5f*float(out.Width), half_h=0.5f*float(out.Height);
@@ -558,7 +560,8 @@ bool GpuEngine::draw_sprites(FILTER_PROC_VIDEO* video,const GpuCommand& cmd,cons
         }
         ctx->Unmap(s.sprite_vb.Get(),0);
         if (!valid_pose) return false;
-        s.sprite_vb_cursor=(vb_offset+byte_size+15u)&~15u;
+        const UINT next_cursor=(vb_offset+byte_size+15u)&~15u;
+        s.sprite_vb_cursor=(next_cursor<vb_capacity) ? next_cursor : vb_capacity;
 
         const D3D11_VIEWPORT vp{0,0,float(out.Width),float(out.Height),0,1};
         ctx->RSSetViewports(1,&vp);
@@ -582,10 +585,11 @@ bool GpuEngine::draw_sprites(FILTER_PROC_VIDEO* video,const GpuCommand& cmd,cons
             ctx->OMSetRenderTargets(0,nullptr,nullptr);
             bool copied_region=false;
             if (tight_bounds && min_x<=max_x && min_y<=max_y) {
-                const LONG l=(std::max)(0L,LONG(std::floor(min_x))-2L);
-                const LONG t=(std::max)(0L,LONG(std::floor(min_y))-2L);
-                const LONG r=(std::min)(LONG(out.Width),LONG(std::ceil(max_x))+2L);
-                const LONG b=(std::min)(LONG(out.Height),LONG(std::ceil(max_y))+2L);
+                const float wf=static_cast<float>(out.Width), hf=static_cast<float>(out.Height);
+                const LONG l=(min_x<=2.0f) ? 0L : (min_x>=wf+2.0f ? LONG(out.Width) : LONG(std::floor(min_x))-2L);
+                const LONG t=(min_y<=2.0f) ? 0L : (min_y>=hf+2.0f ? LONG(out.Height) : LONG(std::floor(min_y))-2L);
+                const LONG r=(max_x>=wf-2.0f) ? LONG(out.Width) : (max_x<=-2.0f ? 0L : LONG(std::ceil(max_x))+2L);
+                const LONG b=(max_y>=hf-2.0f) ? LONG(out.Height) : (max_y<=-2.0f ? 0L : LONG(std::ceil(max_y))+2L);
                 if (l<r && t<b && int64_t(r-l)*(b-t)*2<int64_t(out.Width)*out.Height) {
                     const D3D11_BOX box{UINT(l),UINT(t),0,UINT(r),UINT(b),1};
                     ctx->CopySubresourceRegion(backdrop.surface.texture,0,box.left,box.top,0,dst,0,&box);

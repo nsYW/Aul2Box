@@ -423,6 +423,21 @@
 --track@wipe_luma_dir:輝度の方向成分%,0,100,0,0.1
 --hide@wipe_luma_dir:family_mode~=2
 --hide@wipe_luma_dir:wipe_type~=4
+--select@wipe_luma_src:輝度マップ元=0,現在の画像=0,外部画像ファイル=1,別レイヤー=2,マスクバス槽=3
+--hide@wipe_luma_src:family_mode~=2
+--hide@wipe_luma_src:wipe_type~=4
+--file@wipe_luma_file:輝度マップ画像
+--hide@wipe_luma_file:family_mode~=2
+--hide@wipe_luma_file:wipe_type~=4
+--hide@wipe_luma_file:wipe_luma_src~=1
+--track@wipe_luma_layer:参照レイヤー,1,9999,1,1
+--hide@wipe_luma_layer:family_mode~=2
+--hide@wipe_luma_layer:wipe_type~=4
+--hide@wipe_luma_layer:wipe_luma_src~=2
+--track@wipe_luma_slot:マスクバス槽,1,16,1,1
+--hide@wipe_luma_slot:family_mode~=2
+--hide@wipe_luma_slot:wipe_type~=4
+--hide@wipe_luma_slot:wipe_luma_src~=3
 --check@wipe_sym:両側扇開き,0
 --hide@wipe_sym:family_mode~=2
 --hide@wipe_sym:wipe_type~=0
@@ -754,1124 +769,22 @@
 --hide@p3_ease_y2:sp_mode==6
 --hide@p3_ease_y2:p3_ease_mode~=3
 
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, m = pcall(require, "aul2box")
+    if not ok and package and type(package.path) == "string" then local o, d = package.path, obj and type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""; if d ~= "" then package.path = o..";"..d.."\\?.lua;"..d.."\\..\\?.lua"; ok, m = pcall(require, "aul2box"); package.path = o end end
+    B = ok and type(m) == "table" and m or nil
+end
+local FX = B and B.lib and B.lib("fx_pack_rt")
+if not FX then return end
 if family_mode == 0 then
-    return (function(hm_preset,ht_shape,ht_driver,ht_file_use,ht_file,ht_file_layer,luma_slot,dot_size,pat_ang,grad_ang,progress,feather,ht_rand,ht_seed,ht_sx,ht_sy,ht_brick,invert_m,pm_shape,pm_appear,pm_order,pm_prog,pm_cell,pm_ang1,pm_ang2,pm_dir,pm_brick,pm_sx)
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local motion_time = obj.time
-local progress, pm_prog = progress, pm_prog
-if ease_mode and ease_mode ~= 0 then
-    local B = require("aul2box")
-    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
-    local function ease_percent(v)
-        return B.motion_ease(obj, v * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
-    end
-    progress = ease_percent(progress)
-    pm_prog = ease_percent(pm_prog)
-end
-
-local math_cos   = math.cos
-local math_floor = math.floor
-local math_huge  = math.huge
-local math_max   = math.max
-local math_min   = math.min
-local math_pi    = math.pi
-local math_sin   = math.sin
-local math_sqrt  = math.sqrt
-local DEG2RAD    = math_pi / 180.0
-
-local function safe_num(x, lo, hi, def)
-    local v = tonumber(x)
-    if not v or not (v >= lo and v <= hi) then
-        if not v or v ~= v then return def end
-        if v < lo then return lo end
-        if v > hi then return hi end
-        return def
-    end
-    return v
-end
-
-local function safe_int(x, lo, hi, def)
-    return math_floor(safe_num(x, lo, hi, def) + 0.5)
-end
-
-local function hex_to_rgb(col)
-    local c = tonumber(col)
-    if not c or c ~= c or c == math_huge or c == -math_huge then c = 0x38bdf8 end
-    c = math_floor(c) % 16777216
-    if c < 0 then c = c + 16777216 end
-    return (math_floor(c / 65536) % 256) / 255.0,
-           (math_floor(c / 256) % 256) / 255.0,
-           (c % 256) / 255.0
-end
-
-local function safe_require(name)
-    local ok, mod = pcall(require, name)
-    if ok and mod then return mod end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, mod = pcall(require, name)
-    package.path = old_path
-    return (ok and mod) or nil
-end
-
-local function quat_rot(qw, qx, qy, qz, vx, vy, vz)
-    local tx = 2.0 * (qy * vz - qz * vy)
-    local ty = 2.0 * (qz * vx - qx * vz)
-    local tz = 2.0 * (qx * vy - qy * vx)
-    return vx + qw * tx + (qy * tz - qz * ty),
-           vy + qw * ty + (qz * tx - qx * tz),
-           vz + qw * tz + (qx * ty - qy * tx)
-end
-
-local function resolve_luma_slot(slot, path)
-    if type(path)=="number" or (type(path)=="string" and path~="") then
-        local B=safe_require("aul2box")
-        local map=B and B.external_map and B.external_map(obj,path)
-        return map~=nil, map or "object", 0
-    end
-    local meta = require("aul2box").bus.render_buffer(obj, slot, true)
-    if meta then return true, meta.name, safe_int(meta.channel, 0, 4, 0) end
-    return false, "object", 0
-end
-
--- Invert disk area clipped to the staggered lattice Voronoi cell. Each
--- of the three pairs of sides removes two caps up to the covering radius.
--- Tabulate only the overlapping tail, dense near full coverage.
-local function dot_args(args, shift, circle)
-    local n = #args
-    local override = circle and hm_preset == 1 and safe_int(pm_coverage, 0, 2, 0) or 0
-    local enabled = circle and (override == 2 or (override == 0 and (dot_coverage == true or dot_coverage == 1)))
-    args[n] = enabled and 1 or 0
-    if not enabled then
-        for i=1,16 do args[n+i] = 0 end
-        return args
-    end
-    local function cap(r, h)
-        if r <= h then return 0 end
-        return r*r*math.acos(h/r) - h*math.sqrt(r*r-h*h)
-    end
-    local a = 0.5*math.sqrt(1+shift*shift)
-    local b = 0.5*math.sqrt(1+(1-shift)^2)
-    args[n+1], args[n+16] = 2*a*b, 0.5
-    for k=1,14 do
-        local target = 1-(1-math.pi*0.25)*(k/15)^2
-        local lo, hi = 0.5, args[n+k]
-        for _=1,16 do
-            local r = (lo+hi)*0.5
-            local area = math.pi*r*r - 2*(cap(r,0.5)+cap(r,a)+cap(r,b))
-            if area < target then lo = r else hi = r end
-        end
-        args[n+1+k] = (lo+hi)*0.5
-    end
-    return args
-end
-
-local function run_halftone(w, h)
-    local sh   = safe_int(ht_shape, 0, 7, 0)
-    local drv  = safe_int(ht_driver, 0, 6, 0)
-    local slot = safe_int(luma_slot, 1, 16, 1)
-    local pit  = safe_num(dot_size, 2.0, 160.0, 16.0)
-    local pang = safe_num(pat_ang, -360.0, 360.0, 0.0) * DEG2RAD
-    local gang = safe_num(grad_ang, -360.0, 360.0, 0.0) * DEG2RAD
-    local prog = safe_num(progress, 0.0, 100.0, 50.0) * 0.01
-    local fth  = safe_num(feather, 0.0, 100.0, 50.0) * 0.01
-    local inv  = (invert_m and invert_m ~= 0) and 1.0 or 0.0
-    local sx   = safe_num(ht_sx, -100.0, 100.0, 0.0) * 0.01
-    local sy   = safe_num(ht_sy, -100.0, 100.0, 0.0) * 0.01
-    local brk  = safe_num(ht_brick, 0.0, 100.0, 0.0) * 0.01
-    local rnd  = safe_num(ht_rand, 0.0, 100.0, 0.0) * 0.01
-    local sd   = safe_int(ht_seed, 0, 99999, 1)
-
-    local done = false
-    if drv == 3 or drv == 4 then
-        local has_luma, cname, lch = resolve_luma_slot(slot, (ht_file_use==1 and ht_file_layer or ht_file))
-        if has_luma then
-            local ok = pcall(_abpx,obj, "alpha_halftone_mask@ハーフトーン抜@Aul2Box_Mask", "object", { "object", cname }, dot_args({
-                w, h, sh, drv,
-                pit, pang, gang, prog,
-                fth, inv, 1.0, lch,
-                sx, sy, brk, rnd,
-                sd, 0.0, 0.0, 0.0
-            }, brk, sh == 0), "copy", "clamp")
-            if ok then done = true end
-        end
-    end
-    if not done then
-        _ablast(obj,"alpha_halftone_mask@ハーフトーン抜@Aul2Box_Mask", "object", { "object", "object" }, dot_args({
-            w, h, sh, drv,
-            pit, pang, gang, prog,
-            fth, inv, 0.0, 0.0,
-            sx, sy, brk, rnd,
-            sd, 0.0, 0.0, 0.0
-        }, brk, sh == 0), "copy", "clamp")
-    end
-end
-
-local function run_poly_mosaic(w, h)
-    local sh   = safe_int(pm_shape, 0, 4, 0)
-    local ap   = safe_int(pm_appear, 0, 7, 0)
-    local od   = safe_int(pm_order, 0, 3, 0)
-    local prog = safe_num(pm_prog, 0.0, 100.0, 50.0) * 0.01
-    local indv = safe_num(pm_indv, 0.0, 100.0, 0.0) * 0.01
-    local onum = safe_int(obj.num, 1, 10000, 1)
-    local oidx = safe_int(obj.index, 0, onum - 1, 0)
-    if onum > 1 and indv > 1e-4 then
-        local span_i = 1.0 - indv * ((onum - 1.0) / onum)
-        local off_i  = (oidx / onum) * indv
-        prog = math_max(0.0, math_min(1.0, (prog - off_i) / math_max(span_i, 0.02)))
-    end
-    local cell = safe_num(pm_cell, 4.0, 300.0, 40.0)
-    local a1   = safe_num(pm_ang1, -3600.0, 3600.0, 0.0) * DEG2RAD
-    local a2   = safe_num(pm_ang2, -3600.0, 3600.0, 90.0) * DEG2RAD
-    local dirA = safe_num(pm_dir, -3600.0, 3600.0, 0.0) * DEG2RAD
-    local brk  = safe_num(pm_brick, 0.0, 100.0, 0.0) * 0.01
-    local sx   = safe_num(pm_sx, -100.0, 100.0, 0.0) * 0.01
-    local sy   = safe_num(pm_sy, -100.0, 100.0, 0.0) * 0.01
-    local stg  = safe_num(pm_stagger, 0.0, 95.0, 45.0) * 0.01
-    local sft  = safe_num(pm_soft, 0.0, 100.0, 8.0) * 0.01
-    local rnd  = safe_num(pm_rand, 0.0, 100.0, 0.0) * 0.01
-    local sd   = safe_int(pm_seed, 0, 99999, 1)
-    local rord = (pm_rev_ord and pm_rev_ord ~= 0) and 1.0 or 0.0
-    local inv  = (pm_inv and pm_inv ~= 0) and 1.0 or 0.0
-    local slot = safe_int(pm_slot, 1, 16, 1)
-
-    local done = false
-    if od == 3 then
-        local has_luma, cname, lch = resolve_luma_slot(slot, (pm_file_use==1 and pm_file_layer or pm_file))
-        if has_luma then
-            local ok = pcall(_abpx,obj, "ps_poly_mosaic_mask@ハーフトーン抜@Aul2Box_Mask", "object", { "object", cname }, dot_args({
-                w, h, sh, ap,
-                od, prog, cell, a1,
-                a2, dirA, brk, sx,
-                sy, stg, sft, rnd,
-                sd, rord, inv, 1.0,
-                lch, 0.0, 0.0, 0.0
-            }, brk, sh == 3), "copy", "clamp")
-            if ok then done = true end
-        end
-    end
-    if not done then
-        _ablast(obj,"ps_poly_mosaic_mask@ハーフトーン抜@Aul2Box_Mask", "object", { "object", "object" }, dot_args({
-            w, h, sh, ap,
-            od, prog, cell, a1,
-            a2, dirA, brk, sx,
-            sy, stg, sft, rnd,
-            sd, rord, inv, 0.0,
-            0.0, 0.0, 0.0, 0.0
-        }, brk, sh == 3), "copy", "clamp")
-    end
-end
-
-local function run_poly_region(w, h)
-    local op = safe_int(pr_op, 0, 12, 0)
-    local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
-    local is_saving = (type(obj.getinfo) == "function") and (obj.getinfo("saving") == true) or false
-    local bus=safe_require("aul2box").bus
-    local chain=bus.raw()
-    local poly=chain.extra_polygon or {}
-    chain.extra_polygon=poly
-    local key=bus.render_key(obj,table.concat({obj.id or 0,obj.layer or 0,obj.index or 0},"/"))
-    local prior=poly[key]
-    if prior and not prior:matches(obj) then prior=nil end
-    if pr_send~=1 then poly[key]=nil end
-    if op == 6 and pr_send~=1 and not is_filter and type(obj.effect) == "function" then
-        obj.effect()
-        local nw, nh = tonumber(obj.w), tonumber(obj.h)
-        if nw and nh and nw == nw and nh == nh and nw > 0 and nh > 0 and nw < 65536 and nh < 65536 then
-            w, h = nw, nh
-        end
-    end
-    local n = safe_int(pr_n, 3, 16, 5)
-    local hw, hh = w * 0.5, h * 0.5
-    local r0 = math_min(hw, hh) * 0.62
-
-    local def_pts = {}
-    for i = 1, n do
-        local a = (i - 1) * (2.0 * math_pi / n) - math_pi * 0.5
-        def_pts[i * 2 - 1] = math_cos(a) * r0
-        def_pts[i * 2]     = math_sin(a) * r0
-    end
-
-    local init_pts = {}
-    local cur_tbl = (type(pr_pts) == "table") and pr_pts or nil
-    for i = 1, n do
-        local xi, yi = i * 2 - 1, i * 2
-        init_pts[xi] = (cur_tbl and type(cur_tbl[xi]) == "number") and safe_num(cur_tbl[xi], -8192.0, 8192.0, def_pts[xi]) or def_pts[xi]
-        init_pts[yi] = (cur_tbl and type(cur_tbl[yi]) == "number") and safe_num(cur_tbl[yi], -8192.0, 8192.0, def_pts[yi]) or def_pts[yi]
-    end
-
-    if pr_guide and pr_guide ~= 0 and not is_saving and type(obj.setanchor) == "function" then
-        obj.setanchor("pr_pts", n, "loop", "color", 0x38bdf8, init_pts)
-    end
-
-    local pts = (type(pr_pts) == "table" and #pr_pts >= n * 2) and pr_pts or init_pts
-    if prior or pr_send==1 then
-        local joined=prior and prior.points or {}
-        for j=1,math_min(8192-#joined,n*2) do
-            joined[#joined+1]=safe_num(pts[j],-8192,8192,def_pts[j])
-        end
-        if pr_send==1 then
-            poly[key]=bus.stamp_render({points=joined},obj)
-            return
-        end
-        pts,n=joined,#joined/2
-    end
-    local coords_local = {}
-    local cb_verts = {}
-    local cx, cy = 0.0, 0.0
-    local max_i = math_max(96, n)
-    for i = 1, max_i do
-        if i <= n then
-            local lx = safe_num(pts[i * 2 - 1], -8192.0, 8192.0, def_pts[i * 2 - 1])
-            local ly = safe_num(pts[i * 2],     -8192.0, 8192.0, def_pts[i * 2])
-            coords_local[i * 2 - 1] = lx
-            coords_local[i * 2]     = ly
-            cx = cx + lx
-            cy = cy + ly
-            if i <= 96 then
-                cb_verts[i * 2 - 1] = lx + hw
-                cb_verts[i * 2]     = ly + hh
-            end
-        elseif i <= 96 then
-            cb_verts[i * 2 - 1] = 0.0
-            cb_verts[i * 2]     = 0.0
-        end
-    end
-    cx, cy = cx / n, cy / n
-
-    local str   = safe_num(pr_str, 0.0, 100.0, 65.0) * 0.01
-    local rad   = safe_num(pr_rad, 1.0, 120.0, 16.0)
-    local fth   = safe_num(pr_fth, 0.0, 100.0, 3.0)
-    local inv   = (pr_inv and pr_inv ~= 0) and 1.0 or 0.0
-    local cr, cg, cb = hex_to_rgb(pr_col)
-    local erase = (pr_erase and pr_erase ~= 0) and 1.0 or 0.0
-    local mx    = safe_num(pr_mx, -2000.0, 2000.0, 0.0)
-    local my    = safe_num(pr_my, -2000.0, 2000.0, 0.0)
-    local lslot = safe_int(pr_lslot, 0, 16, 0)
-    local lth   = safe_num(pr_lth, 0.0, 100.0, 50.0) * 0.01
-
-    local has_luma, cname, lch = false, "object", 0
-    if lslot >= 1 or (pr_file_use==1 or (type(pr_file)=="string" and pr_file~="")) then
-        has_luma, cname, lch = resolve_luma_slot(lslot, (pr_file_use==1 and pr_file_layer or pr_file))
-    end
-
-    local phue = safe_num(pr_hue, -180.0, 180.0, 0.0) / 360.0
-    local psat = safe_num(pr_sat, 0.0, 300.0, 130.0) * 0.01
-    local pbri = safe_num(pr_bri, 0.0, 300.0, 110.0) * 0.01
-    local pcnt = safe_num(pr_cnt, 0.0, 300.0, 115.0) * 0.01
-    local vspd = safe_num(pr_vspd, 0.0, 30.0, 8.0)
-    local vt   = safe_num(motion_time, 0.0, 1e6, 0.0) * vspd * 6.2831853
-    local vamp = rad * str
-    local vibx = (math_sin(vt * 1.73 + 0.4) + 0.5 * math_cos(vt * 3.11 + 1.2)) * vamp * 0.65
-    local viby = (math_cos(vt * 2.19 + 0.9) + 0.5 * math_sin(vt * 3.83 + 2.1)) * vamp * 0.65
-
-    local cb_args = {
-        w, h, op, math_min(n, 96), str, rad, fth, inv,
-        cr, cg, cb, erase, mx, my, has_luma and 1.0 or 0.0, lch,
-        lth, phue, psat, pbri,
-        pcnt, vibx, viby, 0.0,
-        0.0, 0.0, 0.0, 0.0
-    }
-    for i = 1, 192 do cb_args[#cb_args + 1] = cb_verts[i] end
-
-    if op ~= 6 then
-        local done = false
-        if has_luma then
-            local ok = pcall(_abpx,obj, "ps_poly_region_fx@ハーフトーン抜@Aul2Box_Mask", "object", { "object", cname }, cb_args, "copy", "clamp")
-            if ok then done = true end
-        end
-        if not done then
-            cb_args[15] = 0.0
-            cb_args[16] = 0.0
-            _ablast(obj,"ps_poly_region_fx@ハーフトーン抜@Aul2Box_Mask", "object", { "object", "object" }, cb_args, "copy", "clamp")
-        end
-        return
-    end
-
-    -- Mode 6: 3D Extruded Cookie-Cutter via B.earcut
-    local B = safe_require("aul2box")
-    local tris = nil
-    if B and type(B.earcut) == "function" then
-        local ok_e, res_e = pcall(B.earcut, coords_local, nil, 2)
-        if ok_e and type(res_e) == "table" and #res_e >= 3 then tris = res_e end
-    end
-    if not tris then
-        tris = {}
-        for k = 2, n - 1 do
-            tris[#tris + 1] = 1; tris[#tris + 1] = k; tris[#tris + 1] = k + 1
-        end
-    end
-
-    local thick = safe_num(pr_thick, 0.0, 300.0, 28.0)
-    local rx_r = safe_num(pr_rx, -180.0, 180.0, 0.0) * DEG2RAD * 0.5
-    local ry_r = safe_num(pr_ry, -180.0, 180.0, 0.0) * DEG2RAD * 0.5
-    local cxr, sxr, cyr, syr = math_cos(rx_r), math_sin(rx_r), math_cos(ry_r), math_sin(ry_r)
-    local qw = cxr * cyr
-    local qx = sxr * cyr
-    local qy = cxr * syr
-    local qz = -sxr * syr
-
-    local fnx, fny, fnz = quat_rot(qw, qx, qy, qz, 0.0, 0.0, -1.0)
-    local bdx, bdy, bdz = quat_rot(qw, qx, qy, qz, 0.0, 0.0, thick)
-    local invW, invH = 1.0 / w, 1.0 / h
-
-    local side_v, svn = {}, 0
-    local front_v, fvn = {}, 0
-    local back_v, bvn = {}, 0
-
-    if thick > 0.2 then
-        for k = 1, n do
-            local kn = (k < n) and (k + 1) or 1
-            local lx0, ly0 = coords_local[k * 2 - 1], coords_local[k * 2]
-            local lx1, ly1 = coords_local[kn * 2 - 1], coords_local[kn * 2]
-            local ex, ey = lx1 - lx0, ly1 - ly0
-            local elen = math_sqrt(ex * ex + ey * ey)
-            if elen > 1e-4 then
-                local enx, eny, enz = quat_rot(qw, qx, qy, qz, ey / elen, -ex / elen, 0.0)
-                local lit = 0.35 + 0.65 * math_max(0.0, enx * -0.45 + eny * -0.55 + enz * -0.70)
-                local sr, sg, sb = math_min(1.0, cr * lit), math_min(1.0, cg * lit), math_min(1.0, cb * lit)
-                local tx0, ty0, tz0 = quat_rot(qw, qx, qy, qz, lx0 - cx, ly0 - cy, 0.0)
-                local tx1, ty1, tz1 = quat_rot(qw, qx, qy, qz, lx1 - cx, ly1 - cy, 0.0)
-                local fx0, fy0, fz0 = cx + mx + tx0, cy + my + ty0, tz0
-                local fx1, fy1, fz1 = cx + mx + tx1, cy + my + ty1, tz1
-                svn = svn + 1; side_v[svn] = { fx0,       fy0,       fz0,       sr, sg, sb, 1.0 }
-                svn = svn + 1; side_v[svn] = { fx0 + bdx, fy0 + bdy, fz0 + bdz, sr, sg, sb, 1.0 }
-                svn = svn + 1; side_v[svn] = { fx1 + bdx, fy1 + bdy, fz1 + bdz, sr, sg, sb, 1.0 }
-                svn = svn + 1; side_v[svn] = { fx1,       fy1,       fz1,       sr, sg, sb, 1.0 }
-            end
-        end
-    end
-
-    for k = 1, #tris, 3 do
-        local i0, i1, i2 = tris[k], tris[k + 1], tris[k + 2]
-        if i0 and i1 and i2 and i0 <= n and i1 <= n and i2 <= n then
-            local lx0, ly0 = coords_local[i0 * 2 - 1], coords_local[i0 * 2]
-            local lx1, ly1 = coords_local[i1 * 2 - 1], coords_local[i1 * 2]
-            local lx2, ly2 = coords_local[i2 * 2 - 1], coords_local[i2 * 2]
-            local tx0, ty0, tz0 = quat_rot(qw, qx, qy, qz, lx0 - cx, ly0 - cy, 0.0)
-            local tx1, ty1, tz1 = quat_rot(qw, qx, qy, qz, lx1 - cx, ly1 - cy, 0.0)
-            local tx2, ty2, tz2 = quat_rot(qw, qx, qy, qz, lx2 - cx, ly2 - cy, 0.0)
-            local u0, v0 = math_max(0.0, math_min(1.0, (lx0 + hw) * invW)), math_max(0.0, math_min(1.0, (ly0 + hh) * invH))
-            local u1, v1 = math_max(0.0, math_min(1.0, (lx1 + hw) * invW)), math_max(0.0, math_min(1.0, (ly1 + hh) * invH))
-            local u2, v2 = math_max(0.0, math_min(1.0, (lx2 + hw) * invW)), math_max(0.0, math_min(1.0, (ly2 + hh) * invH))
-            fvn = fvn + 1; front_v[fvn] = { cx + mx + tx0, cy + my + ty0, tz0, u0, v0, fnx, fny, fnz }
-            fvn = fvn + 1; front_v[fvn] = { cx + mx + tx1, cy + my + ty1, tz1, u1, v1, fnx, fny, fnz }
-            fvn = fvn + 1; front_v[fvn] = { cx + mx + tx2, cy + my + ty2, tz2, u2, v2, fnx, fny, fnz }
-            if thick > 0.2 then
-                bvn = bvn + 1; back_v[bvn] = { cx + mx + tx0 + bdx, cy + my + ty0 + bdy, tz0 + bdz, u0, v0, -fnx, -fny, -fnz }
-                bvn = bvn + 1; back_v[bvn] = { cx + mx + tx2 + bdx, cy + my + ty2 + bdy, tz2 + bdz, u2, v2, -fnx, -fny, -fnz }
-                bvn = bvn + 1; back_v[bvn] = { cx + mx + tx1 + bdx, cy + my + ty1 + bdy, tz1 + bdz, u1, v1, -fnx, -fny, -fnz }
-            end
-        end
-    end
-
-    local function draw_batched(verts, arity)
-        local vn = #verts
-        if vn < arity then return end
-        local limit = 3072
-        if vn <= limit then obj.drawpoly(verts, arity, 1.0); return end
-        for s = 1, vn, limit do
-            local e = math_min(vn, s + limit - 1)
-            local chunk = {}
-            for k = s, e do chunk[#chunk + 1] = verts[k] end
-            if #chunk >= arity then obj.drawpoly(chunk, arity, 1.0) end
-        end
-    end
-    if is_filter then
-        obj.copybuffer("cache:aul2_pr_orig", "object")
-        obj.setoption("drawtarget", "tempbuffer", w, h)
-        obj.clearbuffer("tempbuffer", w, h)
-        if erase < 0.5 then
-            obj.draw()
-            obj.copybuffer("object", "cache:aul2_pr_orig")
-        end
-        if fnz <= 0.0 then
-            draw_batched(back_v, 3)
-            draw_batched(side_v, 4)
-            draw_batched(front_v, 3)
-        else
-            draw_batched(front_v, 3)
-            draw_batched(side_v, 4)
-            draw_batched(back_v, 3)
-        end
-        obj.copybuffer("object", "tempbuffer")
-        obj.setoption("drawtarget", "framebuffer")
-    else
-        if erase < 0.5 then
-            obj.copybuffer("cache:aul2_pr_orig", "object")
-            obj.draw()
-            obj.copybuffer("object", "cache:aul2_pr_orig")
-        end
-        if fnz <= 0.0 then
-            draw_batched(back_v, 3)
-            draw_batched(side_v, 4)
-            draw_batched(front_v, 3)
-        else
-            draw_batched(front_v, 3)
-            draw_batched(side_v, 4)
-            draw_batched(back_v, 3)
-        end
-    end
-end
-
-local w, h = obj.w, obj.h
-if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
-
-local preset = safe_int(hm_preset, 0, 2, 0)
-if preset == 1 then
-    run_poly_mosaic(w, h)
-elseif preset == 2 then
-    run_poly_region(w, h)
-else
-    run_halftone(w, h)
-end
-    end)(hm_preset,ht_shape,ht_driver,ht_file_use,ht_file,ht_file_layer,luma_slot,dot_size,pat_ang,grad_ang,progress,feather,ht_rand,ht_seed,ht_sx,ht_sy,ht_brick,invert_m,pm_shape,pm_appear,pm_order,pm_prog,pm_cell,pm_ang1,pm_ang2,pm_dir,pm_brick,pm_sx)
-end
-if family_mode == 1 then
-    return (function()
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local motion_time = obj.time
-local gm_param1 = gm_param1
-if ease_mode and ease_mode ~= 0 then
-    local B = require("aul2box")
-    if gm_type == 6 and timing_scope ~= 2 then
-        motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
-    end
-    if gm_type ~= 6 or timing_scope ~= 1 then
-        gm_param1 = B.motion_ease(obj, gm_param1 * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
-    end
-end
-
-local math_floor = math.floor
-local DEG2RAD    = math.pi / 180.0
-
-local function safe_num(x, lo, hi, def)
-    local v = tonumber(x)
-    if not v or not (v >= lo and v <= hi) then
-        if not v or v ~= v then return def end
-        if v < lo then return lo end
-        if v > hi then return hi end
-        return def
-    end
-    return v
-end
-
-local function safe_int(x, lo, hi, def)
-    return math_floor(safe_num(x, lo, hi, def) + 0.5)
-end
-
-local w, h = obj.w, obj.h
-if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
-
-local mtype = safe_int(gm_type, 0, 7, 0)
-local p1 = safe_num(gm_param1, 0.0, 100.0, 25.0) * 0.01
-local ring_w = safe_num(gm_ring_w, 0.0, 500.0, 0.0)
-local cols = safe_num(gm_cols, 1.0, 64.0, 6.0)
-local rows = safe_num(gm_rows, 1.0, 64.0, 4.0)
-local ang = safe_num(gm_angle, -360.0, 360.0, 0.0) * DEG2RAD
-local fth = safe_num(gm_feather, 0.0, 100.0, 1.5)
-local sd = safe_int(gm_seed, 0, 9999, 1)
-local inv = (gm_invert and gm_invert ~= 0) and 1.0 or 0.0
-local cur_t = safe_num(motion_time, 0.0, 1e6, 0.0)
-local nvx = safe_num(gm_nvx, -20.0, 20.0, 0.0) * cur_t
-local nvy = safe_num(gm_nvy, -20.0, 20.0, 0.0) * cur_t
-local nvt = safe_num(gm_nvt, -20.0, 20.0, 0.0) * cur_t
-local mx = safe_num(gm_mx, -4000.0, 4000.0, 0.0)
-local my = safe_num(gm_my, -4000.0, 4000.0, 0.0)
-local msc = safe_num(gm_mscale, 10.0, 500.0, 100.0) * 0.01
-local mdil = safe_num(gm_mdilate, -40.0, 40.0, 0.0)
-local mamt = safe_num(gm_mamt, 0.0, 100.0, 100.0) * 0.01
-
-local done = false
-local function safe_require(name)
-    local ok, mod = pcall(require, name)
-    if ok and mod then return mod end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, mod = pcall(require, name)
-    package.path = old_path
-    return (ok and mod) or nil
-end
-
-if mtype == 7 then
-    local slot = safe_int(gm_slot, 1, 16, 1)
-    local cname,has_luma,lch=nil,false,0
-    if (gm_file_use==1 or (type(gm_file)=="string" and gm_file~="")) then
-        local B=safe_require("aul2box")
-        cname=B and B.external_map and B.external_map(obj,(gm_file_use==1 and gm_file_layer or gm_file))
-        has_luma=cname~=nil
-    else
-        local meta = require("aul2box").bus.render_buffer(obj, slot, true)
-        if meta then cname, has_luma, lch = meta.name, true, safe_int(meta.channel,0,4,0) end
-    end
-    if has_luma then
-        local ok = pcall(_abpx,obj, "geom_pattern_mask@図形マスク@Aul2Box_Mask", "object", { "object", cname }, {
-            w, h, mtype, p1, cols, rows, ang, fth, sd, inv, 1.0, lch,
-            ring_w, nvx, nvy, nvt, mx, my, msc, mdil, mamt, 0.0, 0.0, 0.0
-        }, "copy", "clamp")
-        if ok then done = true end
-    end
-end
-
-if not done then
-    local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
-    _ablast(obj,"geom_pattern_mask@図形マスク@Aul2Box_Mask", "object", { "object", "object" }, {
-        w, h, mtype, p1, cols, rows, ang, fth, sd, inv, 0.0, 0.0,
-        ring_w, nvx, nvy, nvt, mx, my, msc, mdil, mamt, 0.0, 0.0, 0.0
-    }, "copy", "clamp")
-end
-    end)()
-end
-if family_mode == 2 then
-    return (function()
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local wipe_progress, wipe_af2, ring_ease = wipe_progress, wipe_af2
-if ease_mode and ease_mode ~= 0 then
-    local B = require("aul2box")
-    local function ease_percent(v)
-        return B.motion_ease(obj, v * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
-    end
-    if wipe_type==5 then ring_ease=ease_percent else wipe_progress=ease_percent(wipe_progress) end
-    wipe_af2 = ease_percent(wipe_af2)
-end
-
-local math_atan2 = math.atan2
-local math_floor = math.floor
-local DEG2RAD    = math.pi / 180.0
-
-local function safe_num(x, lo, hi, def)
-    local v = tonumber(x)
-    if not v or not (v >= lo and v <= hi) then
-        if not v or v ~= v then return def end
-        if v < lo then return lo end
-        if v > hi then return hi end
-        return def
-    end
-    return v
-end
-
-local function safe_int(x, lo, hi, def)
-    return math_floor(safe_num(x, lo, hi, def) + 0.5)
-end
-
-local w, h = obj.w, obj.h
-if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
-
-local wt = safe_int(wipe_type, 0, 6, 0)
-if wt == 0 and wipe_sym and wipe_sym ~= 0 then
-    wt = 2
-end
-if wt ~= 4 and type(obj.setanchor) == "function" then
-    obj.setanchor("wipe_cx,wipe_cy", 0, "small")
-end
-
-local ang_deg = safe_num(wipe_angle, -3600.0, 3600.0, 0.0)
-local ang_rad = ang_deg * DEG2RAD
-if wt == 3 and wipe_auto_diag and wipe_auto_diag ~= 0 then
-    ang_rad = math_atan2(h, w) + ang_rad
-end
-local end_span = wt == 4 and safe_num(wipe_luma_dir,0,100,0)*.01 or 0.0
-if wt == 0 and wipe_use_end and wipe_use_end ~= 0 then
-    local end_deg = safe_num(wipe_end_ang, -3600.0, 3600.0, 360.0)
-    end_span = safe_num((end_deg - ang_deg) / 360.0, -1.0, 1.0, 1.0)
-end
-
-local cu = 0.5 + safe_num(wipe_cx, -4000.0, 4000.0, 0.0) / w
-local cv = 0.5 + safe_num(wipe_cy, -4000.0, 4000.0, 0.0) / h
-if wt>=5 then
-    local count=safe_int(wipe_count,1,wt==5 and 20 or 100,5)
-    local width=wt==6 and safe_num(ring_width,5,500,200)*.5 or 0
-    local cb={w,h,cu*w,cv*h,safe_num(wipe_feather,0,100,2),count,width,safe_int(ring_shape,0,8,0)}
-    -- CircleSlicer offsets each disk independently; spacing is based on the unadjusted diameter.
-    local diameter=math.min(w,h)
-    local extra=safe_num(ring_size,-200,1000,0)
-    local t=safe_num(wipe_progress,wt==5 and -100 or 0,100,50)*.01
-    local direction=t<0 and -1 or 1
-    t=math.abs(t)
-    local amount=safe_num(ring_random,0,100,0)*.01
-    local seed=safe_int(ring_seed,0,99999,2018)
-    local lag=safe_num(wipe_stagger,0,100,0)*.01
-    local order=safe_int(ring_order,0,4,0)
-    local function noise(i,k)
-        local x=math.sin(seed*.09461+i*93.147+k*17.53)*43758.5453
-        return x-math_floor(x)
-    end
-    local seq={}
-    for i=0,count-1 do seq[i]=i end
-    if wt==5 and order==4 then
-        -- Local L'Ecuyer TW223 stream for LuaJIT's seeded Fisher-Yates permutation.
-        -- Other effects share math.random, so leave that stream untouched.
-        local function shuffled()
-            local ffi,bit=require("ffi"),require("bit")
-            local bits,value=ffi.new("uint64_t[1]"),ffi.new("double[1]")
-            local x=seed
-            local function initial()
-                x=x*math.pi+2.718281828459045
-                value[0]=x
-                ffi.copy(bits,value,8)
-                return bits[0]
-            end
-            local a,b,c,d=initial(),initial(),initial(),initial()
-            local l,r,xor=bit.lshift,bit.rshift,bit.bxor
-            local function advance(v,trim,tap,shift)
-                return xor(l(r(v,trim),trim+shift),r(xor(l(v,tap),v),64-trim-shift))
-            end
-            local mask=ffi.new("uint64_t",4503599627370495)
-            local indices={}
-            for k=1,count+9 do
-                a,b=advance(a,1,31,18),advance(b,6,19,28)
-                c,d=advance(c,9,24,7),advance(d,17,21,8)
-                if k>10 then
-                    local f=tonumber(bit.band(xor(a,b,c,d),mask))/4503599627370496
-                    local i=count+10-k
-                    indices[i]=math_floor(f*(i+1))
-                end
-            end
-            return indices
-        end
-        local function shuffled_pure()
-            local function bxor32(a, b)
-                local r, p = 0, 1
-                while a > 0 or b > 0 do
-                    local aa, bb = a % 2, b % 2
-                    if aa ~= bb then r = r + p end
-                    a, b, p = (a - aa) * 0.5, (b - bb) * 0.5, p * 2
-                end
-                return r
-            end
-            local function shl64(h, l, n)
-                if n == 0 then return h, l end
-                if n >= 32 then
-                    local k = n - 32
-                    local m = 2 ^ (32 - k)
-                    return (l % m) * (2 ^ k), 0
-                end
-                local m = 2 ^ (32 - n)
-                local s = 2 ^ n
-                return (h % m) * s + math_floor(l / m), (l % m) * s
-            end
-            local function shr64(h, l, n)
-                if n == 0 then return h, l end
-                if n >= 32 then return 0, math_floor(h / (2 ^ (n - 32))) end
-                local s = 2 ^ n
-                return math_floor(h / s), math_floor(l / s) + (h % s) * (2 ^ (32 - n))
-            end
-            local function adv(h, l, trim, tap, shift)
-                local r1h, r1l = shr64(h, l, trim)
-                local a1h, a1l = shl64(r1h, r1l, trim + shift)
-                local t1h, t1l = shl64(h, l, tap)
-                local xh, xl = bxor32(t1h, h), bxor32(t1l, l)
-                local b1h, b1l = shr64(xh, xl, 64 - trim - shift)
-                return bxor32(a1h, b1h), bxor32(a1l, b1l)
-            end
-            local x = seed
-            local function initial()
-                x = x * math.pi + 2.718281828459045
-                local m, e = math.frexp(x)
-                local f = (m * 2 - 1) * 1048576
-                local hm = math_floor(f)
-                return (e + 1022) * 1048576 + hm, math_floor((f - hm) * 4294967296)
-            end
-            local ah, al = initial()
-            local bh, bl = initial()
-            local ch, cl = initial()
-            local dh, dl = initial()
-            local indices = {}
-            for k = 1, count + 9 do
-                ah, al = adv(ah, al, 1, 31, 18)
-                bh, bl = adv(bh, bl, 6, 19, 28)
-                ch, cl = adv(ch, cl, 9, 24, 7)
-                dh, dl = adv(dh, dl, 17, 21, 8)
-                if k > 10 then
-                    local xh = bxor32(bxor32(ah, bh), bxor32(ch, dh))
-                    local xl = bxor32(bxor32(al, bl), bxor32(cl, dl))
-                    local f = ((xh % 1048576) * 4294967296 + xl) / 4503599627370496
-                    local i = count + 10 - k
-                    indices[i] = math_floor(f * (i + 1))
-                end
-            end
-            return indices
-        end
-        local ok,indices=pcall(shuffled)
-        if not ok then ok,indices=pcall(shuffled_pure) end
-        for i=count-1,1,-1 do
-            local j=ok and indices[i] or math_floor(noise(i,3)*(i+1))
-            seq[i],seq[j]=seq[j],seq[i]
-        end
-    end
-    local function ring_rand(lo,hi,i)
-        if type(obj.rand)=="function" then
-            local ok,v=pcall(obj.rand,lo,hi,seed,i)
-            if ok and type(v)=="number" and v>=math.floor(math.min(lo,hi)) and v<=math.ceil(math.max(lo,hi)) then return v end
-        end
-        if hi<=lo then return lo end
-        local r=lo<0 and 1-noise(i,1) or noise(i,2)
-        return lo+(hi-lo)*r
-    end
-    local rz=wt==6 and (obj.getvalue("rz") or obj.rz or 0) or 0
-    local current,visible=diameter,count
-    for i=0,19 do
-        local angle
-        local next_diameter=current
-        if wt==5 and i<visible then
-            if ring_vary==1 then
-                next_diameter=current-ring_rand(10,current/count*2.5,i)
-            elseif i<count-1 then
-                next_diameter=diameter-diameter/(count-1)*(i+1)
-            end
-        end
-        if wt==6 then
-            angle=(i%2==0 and 1 or -2)*(rz+ang_deg)*DEG2RAD*t
-        else
-            local rank=order==1 and count-1-i or order==2 and math.abs(count-1-2*i)
-                or order==3 and count-math.abs(count-1-2*i) or seq[i] or i
-            if direction<0 then rank=count-1-rank end
-            local progress=math.max(0,math.min(1,t*(1+lag*(count-1))-lag*rank))
-            if ring_ease and i<visible then progress=ring_ease(progress*100)*.01 end
-            local sign=1
-            if ring_alt==1 then
-                sign=i%2==0 and -1 or 1
-            elseif amount>0 and i<visible then
-                local scale=ring_vary==1 and 1000 or 100
-                sign=1+amount*(ring_rand(-scale,scale,i)/scale-1)
-            end
-            angle=ang_rad+direction*sign*safe_num(ring_rot,-3600,3600,360)*DEG2RAD*progress
-            if i<visible and ring_vary==1 and next_diameter<=0 then visible=i end
-        end
-        local k=9+4*i
-        cb[k],cb[k+1],cb[k+2],cb[k+3]=math.cos(angle),math.sin(angle),(current+extra)*.5,0
-        current=next_diameter
-    end
-    cb[6]=visible
-    if wt==6 then
-        -- Legacy MaskingSlider accumulates into a square of the longer side.
-        -- Rotate the object and each mask together, then apply the object offset.
-        local side=math.max(w,h)
-        cb[12],cb[16],cb[19],cb[20]=obj.ox or 0,obj.oy or 0,w,h
-        if w~=h and obj.getinfo("filter")~=true and type(obj.clearbuffer)=="function" then
-            local dst="cache:__aul2_mask_slider"
-            if obj.clearbuffer(dst,side,side)~=false then
-                cb[19],cb[20]=side,side
-                if _abpx(obj,"slice_ring_hdr@解析ワイプ@Aul2Box_Mask",dst,"object",cb,"copy","clamp")~=false
-                    and obj.copybuffer("object",dst) then return end
-                cb[19],cb[20]=w,h
-            end
-        end
-    else
-        cb[12],cb[16]=(diameter+extra)*.5,ring_parts==1 and 1 or 2
-    end
-    if wt==5 and visible>0 and ring_parts==1 and type(obj.multiobject)=="function" and obj.getinfo("filter")~=true then
-        -- Nested disks let the host run downstream filters separately on each child.
-        local function slice()
-            local k=9+4*(obj.index or 0)
-            local disk={w,h,cu*w,cv*h,cb[5],1,0,0,cb[k],cb[k+1],cb[k+2],cb[12]}
-            for j=13,88 do disk[j]=0 end
-            _abpx(obj,"slice_ring_hdr@解析ワイプ@Aul2Box_Mask","object","object",disk,"copy","clamp")
-        end
-        obj.multiobject(visible,slice)
-        return
-    end
-    _ablast(obj,"slice_ring_hdr@解析ワイプ@Aul2Box_Mask","object","object",cb,"copy","clamp")
-    return
-end
-_ablast(obj,"analytic_wipe_hdr@解析ワイプ@Aul2Box_Mask", "object", "object", {
-    w, h, wt,
-    safe_num(wipe_progress, 0.0, 100.0, 50.0) * 0.01,
-    ang_rad,
-    safe_num(wipe_count, 1.0, 100.0, 8.0),
-    safe_num(wipe_feather, 0.0, 100.0, 2.0) * 0.01,
-    cu, cv,
-    (wipe_invert and wipe_invert ~= 0) and 1.0 or 0.0,
-    safe_num(wipe_af2, 0.0, 100.0, 0.0) * 0.01,
-    end_span,
-    (wipe_cw and wipe_cw ~= 0) and 1.0 or 0.0,
-    ((wt==3 and wipe_slats==1) or (wt==1 and wipe_fan==1)) and 1.0 or 0.0,
-    (wipe_cross2 and wipe_cross2 ~= 0) and 1.0 or 0.0,
-    safe_num(wipe_stagger, 0.0, 95.0, 0.0) * 0.01
-}, "copy", "dot")
-    end)()
-end
-if family_mode == 3 then
-    return (function(ease_mode,ease_pick,ease_id,ease_slot,ease_x1,ease_y1,ease_x2,ease_y2,sp_mode,eb_top,eb_bot,eb_left,eb_right)
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local motion_time = obj.time
-local qd_prog = qd_prog
-if ease_mode and ease_mode ~= 0 and sp_mode >= 3 and sp_mode ~= 4 and sp_mode ~= 5 and sp_mode ~= 6 then
-    local B = require("aul2box")
-    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
-    qd_prog = B.motion_ease(obj, qd_prog * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
-end
-
-local math_abs   = math.abs
-local math_floor = math.floor
-local math_sqrt  = math.sqrt
-local DEG2RAD    = math.pi / 180.0
-
-local function safe_num(x, lo, hi, def)
-    local v = tonumber(x)
-    if not v or not (v >= lo and v <= hi) then
-        if not v or v ~= v then return def end
-        if v < lo then return lo end
-        if v > hi then return hi end
-        return def
-    end
-    return v
-end
-
-local function safe_int(x, lo, hi, def)
-    return math_floor(safe_num(x, lo, hi, def) + 0.5)
-end
-
-local function solve_h_clip(src_pts, dst_pts)
-    local A, b = {}, {}
-    for i = 1, 4 do
-        local x, y = src_pts[i * 2 - 1], src_pts[i * 2]
-        local u, v = dst_pts[i * 2 - 1], dst_pts[i * 2]
-        A[i * 2 - 1] = { x, y, 1.0, 0.0, 0.0, 0.0, -u * x, -u * y }
-        b[i * 2 - 1] = u
-        A[i * 2]     = { 0.0, 0.0, 0.0, x, y, 1.0, -v * x, -v * y }
-        b[i * 2]     = v
-    end
-    for col = 1, 8 do
-        local piv, best = col, math_abs(A[col][col])
-        for row = col + 1, 8 do
-            local val = math_abs(A[row][col])
-            if val > best then best = val; piv = row end
-        end
-        if best < 1e-12 then return { 1, 0, 0, 0, 1, 0, 0, 0, 1 } end
-        if piv ~= col then A[col], A[piv] = A[piv], A[col]; b[col], b[piv] = b[piv], b[col] end
-        local diag = A[col][col]
-        for row = col + 1, 8 do
-            local f = A[row][col] / diag
-            for k = col, 8 do A[row][k] = A[row][k] - f * A[col][k] end
-            b[row] = b[row] - f * b[col]
-        end
-    end
-    local hv = { 0, 0, 0, 0, 0, 0, 0, 0, 1.0 }
-    for row = 8, 1, -1 do
-        local s = b[row]
-        for k = row + 1, 8 do s = s - A[row][k] * hv[k] end
-        hv[row] = s / A[row][row]
-    end
-    return hv
-end
-
-local w, h = obj.w, obj.h
-if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
-
-local cm = safe_int(sp_mode, 0, 8, 0)
-local inv = (sp_inv and sp_inv ~= 0) and 1.0 or 0.0
-local cx = safe_num(sp_cx, -4000.0, 4000.0, 0.0)
-local cy = safe_num(sp_cy, -4000.0, 4000.0, 0.0)
-local fth = safe_num(sp_fth, 0.0, 200.0, 1.5)
-local sd = safe_int(sp_seed, 0, 99999, 42)
-
-if cm == 8 then
-    local asp = safe_num(bn_asp, -100.0, 100.0, 0.0) * 0.01
-    local ax = (asp > 0.0) and (1.0 + asp * 3.0) or 1.0
-    local ay = (asp < 0.0) and (1.0 - asp * 3.0) or 1.0
-    local ph = safe_num(motion_time, 0.0, 1e6, 0.0) * safe_num(bn_spd, -20.0, 20.0, 1.0)
-    _ablast(obj,"ps_boundary_noise_blur@特殊クリップ@Aul2Box_Mask", "object", "object", {
-        w, h,
-        safe_num(bn_edge, 1.0, 120.0, 18.0),
-        safe_num(bn_freq, 1.0, 120.0, 16.0),
-        ax, ay, ph,
-        safe_num(bn_str, 0.0, 100.0, 75.0) * 0.01,
-        safe_int(bn_ntype, 0, 3, 0),
-        fth, sd, inv
-    }, "copy", "clamp")
-    return
-end
-
-local p0, p1, p2, p3, p6 = 0.0, 0.0, 0.0, 0.0, 0.0
-local H = { 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0 }
-
-if cm == 0 then
-    p0 = safe_num(eb_top, 0.0, 2000.0, 0.0)
-    p1 = safe_num(eb_bot, 0.0, 2000.0, 80.0)
-    p2 = safe_num(eb_left, 0.0, 2000.0, 0.0)
-    p3 = safe_num(eb_right, 0.0, 2000.0, 0.0)
-    p6 = (eb_smooth and eb_smooth ~= 0) and 1.0 or 0.0
-elseif cm == 1 then
-    p0 = safe_num(gz_cell, 4.0, 300.0, 24.0)
-    p1 = safe_num(gz_rad, 0.0, 2000.0, 200.0)
-    p2 = safe_int(gz_teeth, 0, 32, 0)
-    p3 = safe_num(gz_tdepth, 0.0, 80.0, 20.0) * 0.01
-elseif cm == 2 then
-    p0 = safe_num(tr_w, 5.0, 500.0, 48.0)
-    p1 = safe_num(tr_h, 0.0, 1000.0, 48.0)
-    p2 = safe_num(tr_off, -2000.0, 2000.0, 0.0)
-    local em = 0
-    if tr_top and tr_top ~= 0 then em = em + 1 end
-    if tr_bot and tr_bot ~= 0 then em = em + 2 end
-    if tr_left and tr_left ~= 0 then em = em + 4 end
-    if tr_right and tr_right ~= 0 then em = em + 8 end
-    p3 = em
-elseif cm == 3 then
-    p0 = safe_num(tr_w, 5.0, 500.0, 48.0)
-    p1 = safe_num(tr_h, 0.0, 1000.0, 48.0)
-    p2 = safe_num(tr_ang, -3600.0, 3600.0, 0.0) * DEG2RAD
-    p3 = safe_num(tr_off, -2000.0, 2000.0, 0.0) + safe_num(tr_speed, -500.0, 500.0, 0.0) * safe_num(motion_time, 0.0, 1e6, 0.0)
-elseif cm == 4 then
-    p0 = safe_int(sl_cnt, 1, 48, 6)
-    p1 = safe_num(sl_size, 1.0, 1000.0, 60.0)
-    p2 = safe_num(sl_ang, -3600.0, 3600.0, 0.0) * DEG2RAD
-    p3 = safe_num(sl_step, -180.0, 180.0, 30.0) * DEG2RAD
-elseif cm == 5 then
-    p0 = safe_int(sl_inverse, 0, 48, 0)
-    if p0 == 0 then p0 = safe_int(sl_cnt, 1, 16, 4) end
-    p1 = safe_num(sl_ang, -3600.0, 3600.0, 0.0) * DEG2RAD
-    p2 = safe_num(sl_step, -180.0, 180.0, 30.0) * DEG2RAD
-    p6 = (sl_rand and sl_rand ~= 0) and 1.0 or 0.0
-elseif cm == 6 then
-    p0 = safe_int(sl_cnt, 1, 48, 6)
-    p1 = safe_num(sl_size, 1.0, 1000.0, 40.0)
-    p2 = safe_num(sl_ang, -3600.0, 3600.0, 0.0) * DEG2RAD
-    p3 = safe_num(sl_inc, 0.0, 300.0, 0.0) * 0.01
-    p6 = (sl_rand and sl_rand ~= 0) and 1.0 or 0.0
-else
-    local hw, hh = w * 0.5, h * 0.5
-    local def_pts = { -hw * 0.75, -hh * 0.75, hw * 0.75, -hh * 0.75, hw * 0.75, hh * 0.75, -hw * 0.75, hh * 0.75 }
-    local def_pts2 = { -hw * 0.45, -hh * 0.55, hw * 0.55, -hh * 0.45, hw * 0.45, hh * 0.55, -hw * 0.55, hh * 0.45 }
-    local is_saving = (type(obj.getinfo) == "function") and (obj.getinfo("saving") == true) or false
-    local morph_on = (qd_morph_on and qd_morph_on ~= 0)
-    if qd_anchor and qd_anchor ~= 0 and not is_saving and type(obj.setanchor) == "function" then
-        obj.setanchor("qd_pts", 4, "loop", "color", 0x38bdf8, def_pts)
-        if morph_on then
-            obj.setanchor("qd_pts2", 4, "loop", "color", 0xf97316, def_pts2)
-        end
-    end
-    local pts = (type(qd_pts) == "table" and #qd_pts >= 8) and qd_pts or def_pts
-    local pts2 = (type(qd_pts2) == "table" and #qd_pts2 >= 8) and qd_pts2 or def_pts2
-    local mp = morph_on and (safe_num(qd_prog, 0.0, 100.0, 0.0) * 0.01) or 0.0
-    local q_uv = {}
-    for i = 1, 4 do
-        local x1 = safe_num(pts[i * 2 - 1], -8192.0, 8192.0, def_pts[i * 2 - 1])
-        local y1 = safe_num(pts[i * 2],     -8192.0, 8192.0, def_pts[i * 2])
-        if morph_on then
-            local x2 = safe_num(pts2[i * 2 - 1], -8192.0, 8192.0, def_pts2[i * 2 - 1])
-            local y2 = safe_num(pts2[i * 2],     -8192.0, 8192.0, def_pts2[i * 2])
-            x1 = x1 + (x2 - x1) * mp
-            y1 = y1 + (y2 - y1) * mp
-        end
-        q_uv[i * 2 - 1] = (x1 + hw) / w
-        q_uv[i * 2]     = (y1 + hh) / h
-    end
-    H = solve_h_clip(q_uv, { 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0 })
-    p0 = safe_int(qd_shape, 0, 3, 0)
-    if qd_shape==4 and obj.getinfo("filter")~=true then
-        local key="cache:__aul2_qd_source"
-        if obj.copybuffer(key,"object") then
-            local method=safe_int(qd_geom,0,4,4)
-            local size=method==4 and math.min(2048,math.max(128,w,h)) or safe_int(qd_size,1,2000,100)
-            local line=math.floor(safe_num(qd_line,0,50,0)*size*.01+.5)
-            if method~=4 and line==0 then line=4000 end
-            local ok,loaded=pcall(obj.load,"figure",qd_fig or "円",0xffffff,size,line)
-            local shape="cache:__aul2_qd_shape"
-            local got=ok and loaded~=false
-            if got and method~=4 then
-                -- V1 interpolates the two side edges at each row, then
-                -- interpolates across that row. A homography is not equivalent
-                -- for a trapezoid or for a concave intermediate keyframe.
-                local div=safe_int(qd_div,1,50,8)
-                local max_dim=math.max(w,h)
-                local arity=method<2 and 3 or 4
-                local function render_grid()
-                    local _abpoly=_abgpu and _abgpu.render and _abgpu.render.drawpoly
-                        or function(o,...) return o.drawpoly(...) end
-                    local scale=1
-                    local tw,th=w,h
-                    if method%2==1 then
-                        local candidates={}
-                        if max_dim<=8192 then candidates[#candidates+1]=2 end
-                        if max_dim>4096 and max_dim<8192 then candidates[#candidates+1]=8192/max_dim end
-                        candidates[#candidates+1]=1
-                        local opened=false
-                        for _,cand in ipairs(candidates) do
-                            local cw,ch=math.max(1,math.floor(w*cand+.5)),math.max(1,math.floor(h*cand+.5))
-                            if obj.setoption("drawtarget","tempbuffer",cw,ch)~=false then
-                                scale,tw,th,opened=cand,cw,ch,true
-                                break
-                            end
-                        end
-                        if not opened then return false end
-                    else
-                        if obj.setoption("drawtarget","tempbuffer",tw,th)==false then return false end
-                    end
-                    obj.clearbuffer("tempbuffer",tw,th)
-                    local batch,prev={},{}
-                    for j=0,div do
-                        local v=j/div
-                        local ax=q_uv[1]+(q_uv[7]-q_uv[1])*v
-                        local ay=q_uv[2]+(q_uv[8]-q_uv[2])*v
-                        local bx=q_uv[3]+(q_uv[5]-q_uv[3])*v
-                        local by=q_uv[4]+(q_uv[6]-q_uv[4])*v
-                        local row={}
-                        for i=0,div do
-                            local u=i/div
-                            row[i]={(ax+(bx-ax)*u-.5)*tw,(ay+(by-ay)*u-.5)*th,0,u,v}
-                            if i>0 and j>0 then
-                                local n=#batch
-                                batch[n+1],batch[n+2],batch[n+3]=prev[i-1],prev[i],row[i]
-                                if arity==3 then batch[n+4],batch[n+5],batch[n+6]=prev[i-1],row[i],row[i-1]
-                                else batch[n+4]=row[i-1] end
-                                if #batch>=3072 then
-                                    if _abpoly(obj,batch,arity,1)==false then return false end
-                                    batch={}
-                                end
-                            end
-                        end
-                        prev=row
-                    end
-                    if #batch>0 and _abpoly(obj,batch,arity,1)==false then return false end
-                    return obj.copybuffer(shape,"tempbuffer")
-                end
-                local old_target=obj.getoption("drawtarget") or "framebuffer"
-                local rendered,ready=pcall(render_grid)
-                obj.setoption("drawtarget",old_target)
-                got=rendered and ready
-                if got then H={1,0,0,0,1,0,0,0,1} end
-            elseif got then got=obj.copybuffer(shape,"object") end
-            if not obj.copybuffer("object",key) then return end
-            if got then
-                _ablast(obj,"ps_quad_figure@特殊クリップ@Aul2Box_Mask","object",{"object",shape},
-                    {H[1],H[2],H[3],H[4],H[5],H[6],H[7],H[8],H[9],inv,method%2==0 and method~=4 and 0 or .25/w,method%2==0 and method~=4 and 0 or .25/h},"copy","clamp")
-                return
-            end
-        end
-    end
-    p1 = safe_num(qd_line, 0.0, 50.0, 0.0) * 0.02
-end
-
-_ablast(obj,"ps_special_clip_hdr@特殊クリップ@Aul2Box_Mask", "object", "object", {
-    w, h, cm, inv,
-    p0, p1, p2, p3,
-    cx, cy, p6, 0.0,
-    H[1], H[2], H[3], H[4],
-    H[5], H[6], H[7], H[8],
-    H[9], fth, sd, 0.0
-}, "copy", "dot")
-    end)(p3_ease_mode,p3_ease_pick,p3_ease_id,p3_ease_slot,p3_ease_x1,p3_ease_y1,p3_ease_x2,p3_ease_y2,sp_mode,eb_top,eb_bot,eb_left,eb_right)
+    return FX.mask_halftone(obj, B, {hm_preset=hm_preset,ht_shape=ht_shape,ht_driver=ht_driver,ht_file_use=ht_file_use,ht_file=ht_file,ht_file_layer=ht_file_layer,luma_slot=luma_slot,dot_size=dot_size,pat_ang=pat_ang,grad_ang=grad_ang,progress=progress,feather=feather,ht_rand=ht_rand,ht_seed=ht_seed,ht_sx=ht_sx,ht_sy=ht_sy,ht_brick=ht_brick,invert_m=invert_m,pm_shape=pm_shape,pm_appear=pm_appear,pm_order=pm_order,pm_prog=pm_prog,pm_cell=pm_cell,pm_ang1=pm_ang1,pm_ang2=pm_ang2,pm_dir=pm_dir,pm_brick=pm_brick,pm_sx=pm_sx,pm_sy=pm_sy,pm_stagger=pm_stagger,pm_soft=pm_soft,pm_rand=pm_rand,pm_seed=pm_seed,pm_indv=pm_indv,pm_file_use=pm_file_use,pm_file=pm_file,pm_file_layer=pm_file_layer,pm_slot=pm_slot,pm_rev_ord=pm_rev_ord,pm_inv=pm_inv,pr_op=pr_op,pr_n=pr_n,pr_send=pr_send,pr_fth=pr_fth,pr_col=pr_col,pr_file_use=pr_file_use,pr_file=pr_file,pr_file_layer=pr_file_layer,pr_lslot=pr_lslot,pr_lth=pr_lth,pr_inv=pr_inv,pr_guide=pr_guide,pr_str=pr_str,pr_rad=pr_rad,pr_vspd=pr_vspd,pr_hue=pr_hue,pr_sat=pr_sat,pr_bri=pr_bri,pr_cnt=pr_cnt,pr_mx=pr_mx,pr_my=pr_my,pr_thick=pr_thick,pr_rx=pr_rx,pr_ry=pr_ry,pr_erase=pr_erase,pr_pts=pr_pts,get_pr_pts=function() return pr_pts end,dot_coverage=dot_coverage,pm_coverage=pm_coverage,ease_mode=ease_mode,ease_pick=ease_pick,ease_id=ease_id,ease_slot=ease_slot,ease_x1=ease_x1,ease_y1=ease_y1,ease_x2=ease_x2,ease_y2=ease_y2}, "@ハーフトーン抜@Aul2Box_Mask")
+elseif family_mode == 1 then
+    return FX.mask_geom(obj, B, {gm_type=gm_type,gm_param1=gm_param1,gm_ring_w=gm_ring_w,gm_cols=gm_cols,gm_rows=gm_rows,gm_angle=gm_angle,gm_feather=gm_feather,gm_nvx=gm_nvx,gm_nvy=gm_nvy,gm_nvt=gm_nvt,gm_file_use=gm_file_use,gm_file=gm_file,gm_file_layer=gm_file_layer,gm_slot=gm_slot,gm_mx=gm_mx,gm_my=gm_my,gm_mscale=gm_mscale,gm_mdilate=gm_mdilate,gm_mamt=gm_mamt,gm_seed=gm_seed,gm_invert=gm_invert,timing_scope=timing_scope,ease_mode=ease_mode,ease_pick=ease_pick,ease_id=ease_id,ease_slot=ease_slot,ease_x1=ease_x1,ease_y1=ease_y1,ease_x2=ease_x2,ease_y2=ease_y2}, "@図形マスク@Aul2Box_Mask")
+elseif family_mode == 2 then
+    return FX.mask_analytic_wipe(obj, B, {wipe_type=wipe_type,wipe_progress=wipe_progress,wipe_af2=wipe_af2,wipe_angle=wipe_angle,wipe_luma_dir=wipe_luma_dir,wipe_luma_src=wipe_luma_src,wipe_luma_file=wipe_luma_file,wipe_luma_layer=wipe_luma_layer,wipe_luma_slot=wipe_luma_slot,wipe_sym=wipe_sym,wipe_use_end=wipe_use_end,wipe_end_ang=wipe_end_ang,wipe_slats=wipe_slats,wipe_count=wipe_count,wipe_cw=wipe_cw,wipe_fan=wipe_fan,wipe_auto_diag=wipe_auto_diag,wipe_cross2=wipe_cross2,wipe_stagger=wipe_stagger,wipe_feather=wipe_feather,wipe_cx=wipe_cx,wipe_cy=wipe_cy,get_center=function() return wipe_cx, wipe_cy end,wipe_invert=wipe_invert,ring_size=ring_size,ring_rot=ring_rot,ring_alt=ring_alt,ring_random=ring_random,ring_vary=ring_vary,ring_parts=ring_parts,ring_seed=ring_seed,ring_order=ring_order,ring_width=ring_width,ring_shape=ring_shape,ease_mode=ease_mode,ease_pick=ease_pick,ease_id=ease_id,ease_slot=ease_slot,ease_x1=ease_x1,ease_y1=ease_y1,ease_x2=ease_x2,ease_y2=ease_y2}, "@解析ワイプ@Aul2Box_Mask")
+elseif family_mode == 3 then
+    return FX.mask_special_clip(obj, B, {sp_mode=sp_mode,eb_top=eb_top,eb_bot=eb_bot,eb_left=eb_left,eb_right=eb_right,eb_smooth=eb_smooth,gz_cell=gz_cell,gz_rad=gz_rad,gz_teeth=gz_teeth,gz_tdepth=gz_tdepth,tr_w=tr_w,tr_h=tr_h,tr_off=tr_off,tr_speed=tr_speed,tr_ang=tr_ang,tr_top=tr_top,tr_bot=tr_bot,tr_left=tr_left,tr_right=tr_right,sl_cnt=sl_cnt,sl_inverse=sl_inverse,sl_size=sl_size,sl_ang=sl_ang,sl_step=sl_step,sl_inc=sl_inc,sl_rand=sl_rand,qd_shape=qd_shape,qd_fig=qd_fig,qd_geom=qd_geom,qd_div=qd_div,qd_size=qd_size,qd_line=qd_line,qd_anchor=qd_anchor,qd_morph_on=qd_morph_on,qd_prog=qd_prog,qd_pts=qd_pts,qd_pts2=qd_pts2,get_qd_pts=function() return qd_pts, qd_pts2 end,bn_ntype=bn_ntype,bn_edge=bn_edge,bn_freq=bn_freq,bn_asp=bn_asp,bn_spd=bn_spd,bn_str=bn_str,sp_cx=sp_cx,sp_cy=sp_cy,sp_fth=sp_fth,sp_seed=sp_seed,sp_inv=sp_inv,ease_mode=p3_ease_mode,ease_pick=p3_ease_pick,ease_id=p3_ease_id,ease_slot=p3_ease_slot,ease_x1=p3_ease_x1,ease_y1=p3_ease_y1,ease_x2=p3_ease_x2,ease_y2=p3_ease_y2}, "@特殊クリップ@Aul2Box_Mask")
 end
 @輝度マップ保存
 --hidemenu
@@ -2816,116 +1729,6 @@ float4 ps_poly_mosaic_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
     return float4(safe_f(outC.r, 0.0f, 65000.0f), safe_f(outC.g, 0.0f, 65000.0f), safe_f(outC.b, 0.0f, 65000.0f), safe_f(outC.a, 0.0f, 1.0f));
 }
 ]]
---[[pixelshader@ps_boundary_noise_blur:
-Texture2D src    : register(t0);
-SamplerState smp : register(s0);
-
-cbuffer constant0 : register(b0) {
-    float width;
-    float height;
-    float edgePx;
-    float freq;
-    float aspX;
-    float aspY;
-    float phase;
-    float strength;
-    float nType;
-    float fthPx;
-    float seedVal;
-    float invFlag;
-};
-
-float safe_bn(float x, float lo, float hi) {
-    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
-}
-
-float2 hash22_bn(float2 p, float sd) {
-    float3 p3 = frac(float3(p.xyx + sd * 0.137f) * float3(0.1031f, 0.1030f, 0.0973f));
-    p3 += dot(p3, p3.yzx + 33.33f);
-    return frac((p3.xx + p3.yz) * p3.zy);
-}
-
-float vnoise_bn(float2 p, float sd) {
-    float2 i = floor(p);
-    float2 f = frac(p);
-    float2 u = f * f * (3.0f - 2.0f * f);
-    float a = hash22_bn(i, sd).x;
-    float b = hash22_bn(i + float2(1.0f, 0.0f), sd).x;
-    float c = hash22_bn(i + float2(0.0f, 1.0f), sd).x;
-    float d = hash22_bn(i + float2(1.0f, 1.0f), sd).x;
-    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
-}
-
-float eval_bn_noise(float2 p, uint nt, float sd) {
-    if (nt == 1u) return vnoise_bn(p, sd);
-    if (nt == 2u) {
-        float n1 = 1.0f - abs(vnoise_bn(p, sd) * 2.0f - 1.0f);
-        float n2 = 1.0f - abs(vnoise_bn(p * 2.07f + 4.3f, sd + 17.0f) * 2.0f - 1.0f);
-        return saturate(n1 * 0.65f + n2 * 0.35f);
-    }
-    if (nt == 3u) {
-        float2 ip = floor(p);
-        float2 fp = frac(p);
-        float md = 4.0f;
-        [unroll]
-        for (int wy = -1; wy <= 1; ++wy) {
-            [unroll]
-            for (int wx = -1; wx <= 1; ++wx) {
-                float2 nb = float2((float)wx, (float)wy);
-                float2 ft = nb + hash22_bn(ip + nb, sd);
-                md = min(md, length(ft - fp));
-            }
-        }
-        return saturate(1.0f - md);
-    }
-    float v = 0.0f;
-    float a = 0.55f;
-    [unroll]
-    for (int i = 0; i < 4; ++i) {
-        v += a * vnoise_bn(p, sd + (float)i * 13.7f);
-        p = p * 2.03f + float2(19.1f, 7.3f);
-        a *= 0.5f;
-    }
-    return saturate(v);
-}
-
-float4 ps_boundary_noise_blur(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    float4 c = src.SampleLevel(smp, uv, 0.0f);
-    float oa = safe_bn(c.a, 0.0f, 1.0f);
-    if (oa < 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
-
-    float2 invS = 1.0f / float2(max(width, 1.0f), max(height, 1.0f));
-    float rad = clamp(edgePx, 1.0f, 120.0f);
-    static const int TAPS = 24;
-    static const float GOLDEN = 2.39996323f;
-    float accA = oa;
-    [unroll]
-    for (int i = 0; i < TAPS; ++i) {
-        float fi = (float)i + 0.5f;
-        float r = sqrt(fi / (float)TAPS) * rad;
-        float th = fi * GOLDEN;
-        float2 su = uv + float2(cos(th), sin(th)) * r * invS;
-        float inB = (su.x >= 0.0f && su.x <= 1.0f && su.y >= 0.0f && su.y <= 1.0f) ? 1.0f : 0.0f;
-        accA += safe_bn(src.SampleLevel(smp, saturate(su), 0.0f).a, 0.0f, 1.0f) * inB;
-    }
-    float edgeA = saturate(accA / (float)(TAPS + 1));
-    float edgeBand = 1.0f - smoothstep(0.92f, 0.999f, edgeA);
-
-    float2 np = (pos.xy / max(freq, 1.0f)) * float2(aspX, aspY) + float2(phase * 0.7f, phase * 0.43f);
-    uint nt = (uint)clamp(round(nType), 0.0f, 3.0f);
-    float nv = eval_bn_noise(np, nt, seedVal);
-
-    float str = saturate(strength);
-    float sf = clamp(fthPx / max(rad * 2.0f, 2.0f), 0.01f, 0.48f);
-    float th = nv * str;
-    float eroded = smoothstep(th - sf, th + sf, edgeA);
-    float keep = lerp(1.0f, eroded, edgeBand);
-    if (invFlag > 0.5f) keep = 1.0f - keep;
-    keep = saturate(keep);
-    float4 outC = c * keep;
-    return float4(safe_bn(outC.r, 0.0f, 65000.0f), safe_bn(outC.g, 0.0f, 65000.0f), safe_bn(outC.b, 0.0f, 65000.0f), safe_bn(outC.a, 0.0f, 1.0f));
-}
-]]
 --[[pixelshader@ps_poly_region_fx:
 Texture2D src     : register(t0);
 Texture2D lumaTex : register(t1);
@@ -3170,482 +1973,15 @@ float4 ps_poly_region_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 }
 ]]
 
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local motion_time = obj.time
-local progress, pm_prog = progress, pm_prog
-if ease_mode and ease_mode ~= 0 then
-    local B = require("aul2box")
-    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
-    local function ease_percent(v)
-        return B.motion_ease(obj, v * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
-    end
-    progress = ease_percent(progress)
-    pm_prog = ease_percent(pm_prog)
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, m = pcall(require, "aul2box")
+    if not ok and package and type(package.path) == "string" then local o, d = package.path, obj and type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""; if d ~= "" then package.path = o..";"..d.."\\?.lua;"..d.."\\..\\?.lua"; ok, m = pcall(require, "aul2box"); package.path = o end end
+    B = ok and type(m) == "table" and m or nil
 end
-
-local math_cos   = math.cos
-local math_floor = math.floor
-local math_huge  = math.huge
-local math_max   = math.max
-local math_min   = math.min
-local math_pi    = math.pi
-local math_sin   = math.sin
-local math_sqrt  = math.sqrt
-local DEG2RAD    = math_pi / 180.0
-
-local function safe_num(x, lo, hi, def)
-    local v = tonumber(x)
-    if not v or not (v >= lo and v <= hi) then
-        if not v or v ~= v then return def end
-        if v < lo then return lo end
-        if v > hi then return hi end
-        return def
-    end
-    return v
-end
-
-local function safe_int(x, lo, hi, def)
-    return math_floor(safe_num(x, lo, hi, def) + 0.5)
-end
-
-local function hex_to_rgb(col)
-    local c = tonumber(col)
-    if not c or c ~= c or c == math_huge or c == -math_huge then c = 0x38bdf8 end
-    c = math_floor(c) % 16777216
-    if c < 0 then c = c + 16777216 end
-    return (math_floor(c / 65536) % 256) / 255.0,
-           (math_floor(c / 256) % 256) / 255.0,
-           (c % 256) / 255.0
-end
-
-local function safe_require(name)
-    local ok, mod = pcall(require, name)
-    if ok and mod then return mod end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, mod = pcall(require, name)
-    package.path = old_path
-    return (ok and mod) or nil
-end
-
-local function quat_rot(qw, qx, qy, qz, vx, vy, vz)
-    local tx = 2.0 * (qy * vz - qz * vy)
-    local ty = 2.0 * (qz * vx - qx * vz)
-    local tz = 2.0 * (qx * vy - qy * vx)
-    return vx + qw * tx + (qy * tz - qz * ty),
-           vy + qw * ty + (qz * tx - qx * tz),
-           vz + qw * tz + (qx * ty - qy * tx)
-end
-
-local function resolve_luma_slot(slot, path)
-    if type(path)=="number" or (type(path)=="string" and path~="") then
-        local B=safe_require("aul2box")
-        local map=B and B.external_map and B.external_map(obj,path)
-        return map~=nil, map or "object", 0
-    end
-    local meta = require("aul2box").bus.render_buffer(obj, slot, true)
-    if meta then return true, meta.name, safe_int(meta.channel, 0, 4, 0) end
-    return false, "object", 0
-end
-
--- Invert disk area clipped to the staggered lattice Voronoi cell. Each
--- of the three pairs of sides removes two caps up to the covering radius.
--- Tabulate only the overlapping tail, dense near full coverage.
-local function dot_args(args, shift, circle)
-    local n = #args
-    local override = circle and hm_preset == 1 and safe_int(pm_coverage, 0, 2, 0) or 0
-    local enabled = circle and (override == 2 or (override == 0 and (dot_coverage == true or dot_coverage == 1)))
-    args[n] = enabled and 1 or 0
-    if not enabled then
-        for i=1,16 do args[n+i] = 0 end
-        return args
-    end
-    local function cap(r, h)
-        if r <= h then return 0 end
-        return r*r*math.acos(h/r) - h*math.sqrt(r*r-h*h)
-    end
-    local a = 0.5*math.sqrt(1+shift*shift)
-    local b = 0.5*math.sqrt(1+(1-shift)^2)
-    args[n+1], args[n+16] = 2*a*b, 0.5
-    for k=1,14 do
-        local target = 1-(1-math.pi*0.25)*(k/15)^2
-        local lo, hi = 0.5, args[n+k]
-        for _=1,16 do
-            local r = (lo+hi)*0.5
-            local area = math.pi*r*r - 2*(cap(r,0.5)+cap(r,a)+cap(r,b))
-            if area < target then lo = r else hi = r end
-        end
-        args[n+1+k] = (lo+hi)*0.5
-    end
-    return args
-end
-
-local function run_halftone(w, h)
-    local sh   = safe_int(ht_shape, 0, 7, 0)
-    local drv  = safe_int(ht_driver, 0, 6, 0)
-    local slot = safe_int(luma_slot, 1, 16, 1)
-    local pit  = safe_num(dot_size, 2.0, 160.0, 16.0)
-    local pang = safe_num(pat_ang, -360.0, 360.0, 0.0) * DEG2RAD
-    local gang = safe_num(grad_ang, -360.0, 360.0, 0.0) * DEG2RAD
-    local prog = safe_num(progress, 0.0, 100.0, 50.0) * 0.01
-    local fth  = safe_num(feather, 0.0, 100.0, 50.0) * 0.01
-    local inv  = (invert_m and invert_m ~= 0) and 1.0 or 0.0
-    local sx   = safe_num(ht_sx, -100.0, 100.0, 0.0) * 0.01
-    local sy   = safe_num(ht_sy, -100.0, 100.0, 0.0) * 0.01
-    local brk  = safe_num(ht_brick, 0.0, 100.0, 0.0) * 0.01
-    local rnd  = safe_num(ht_rand, 0.0, 100.0, 0.0) * 0.01
-    local sd   = safe_int(ht_seed, 0, 99999, 1)
-
-    local done = false
-    if drv == 3 or drv == 4 then
-        local has_luma, cname, lch = resolve_luma_slot(slot, (ht_file_use==1 and ht_file_layer or ht_file))
-        if has_luma then
-            local ok = pcall(_abpx,obj, "alpha_halftone_mask", "object", { "object", cname }, dot_args({
-                w, h, sh, drv,
-                pit, pang, gang, prog,
-                fth, inv, 1.0, lch,
-                sx, sy, brk, rnd,
-                sd, 0.0, 0.0, 0.0
-            }, brk, sh == 0), "copy", "clamp")
-            if ok then done = true end
-        end
-    end
-    if not done then
-        _ablast(obj,"alpha_halftone_mask", "object", { "object", "object" }, dot_args({
-            w, h, sh, drv,
-            pit, pang, gang, prog,
-            fth, inv, 0.0, 0.0,
-            sx, sy, brk, rnd,
-            sd, 0.0, 0.0, 0.0
-        }, brk, sh == 0), "copy", "clamp")
-    end
-end
-
-local function run_poly_mosaic(w, h)
-    local sh   = safe_int(pm_shape, 0, 4, 0)
-    local ap   = safe_int(pm_appear, 0, 7, 0)
-    local od   = safe_int(pm_order, 0, 3, 0)
-    local prog = safe_num(pm_prog, 0.0, 100.0, 50.0) * 0.01
-    local indv = safe_num(pm_indv, 0.0, 100.0, 0.0) * 0.01
-    local onum = safe_int(obj.num, 1, 10000, 1)
-    local oidx = safe_int(obj.index, 0, onum - 1, 0)
-    if onum > 1 and indv > 1e-4 then
-        local span_i = 1.0 - indv * ((onum - 1.0) / onum)
-        local off_i  = (oidx / onum) * indv
-        prog = math_max(0.0, math_min(1.0, (prog - off_i) / math_max(span_i, 0.02)))
-    end
-    local cell = safe_num(pm_cell, 4.0, 300.0, 40.0)
-    local a1   = safe_num(pm_ang1, -3600.0, 3600.0, 0.0) * DEG2RAD
-    local a2   = safe_num(pm_ang2, -3600.0, 3600.0, 90.0) * DEG2RAD
-    local dirA = safe_num(pm_dir, -3600.0, 3600.0, 0.0) * DEG2RAD
-    local brk  = safe_num(pm_brick, 0.0, 100.0, 0.0) * 0.01
-    local sx   = safe_num(pm_sx, -100.0, 100.0, 0.0) * 0.01
-    local sy   = safe_num(pm_sy, -100.0, 100.0, 0.0) * 0.01
-    local stg  = safe_num(pm_stagger, 0.0, 95.0, 45.0) * 0.01
-    local sft  = safe_num(pm_soft, 0.0, 100.0, 8.0) * 0.01
-    local rnd  = safe_num(pm_rand, 0.0, 100.0, 0.0) * 0.01
-    local sd   = safe_int(pm_seed, 0, 99999, 1)
-    local rord = (pm_rev_ord and pm_rev_ord ~= 0) and 1.0 or 0.0
-    local inv  = (pm_inv and pm_inv ~= 0) and 1.0 or 0.0
-    local slot = safe_int(pm_slot, 1, 16, 1)
-
-    local done = false
-    if od == 3 then
-        local has_luma, cname, lch = resolve_luma_slot(slot, (pm_file_use==1 and pm_file_layer or pm_file))
-        if has_luma then
-            local ok = pcall(_abpx,obj, "ps_poly_mosaic_mask", "object", { "object", cname }, dot_args({
-                w, h, sh, ap,
-                od, prog, cell, a1,
-                a2, dirA, brk, sx,
-                sy, stg, sft, rnd,
-                sd, rord, inv, 1.0,
-                lch, 0.0, 0.0, 0.0
-            }, brk, sh == 3), "copy", "clamp")
-            if ok then done = true end
-        end
-    end
-    if not done then
-        _ablast(obj,"ps_poly_mosaic_mask", "object", { "object", "object" }, dot_args({
-            w, h, sh, ap,
-            od, prog, cell, a1,
-            a2, dirA, brk, sx,
-            sy, stg, sft, rnd,
-            sd, rord, inv, 0.0,
-            0.0, 0.0, 0.0, 0.0
-        }, brk, sh == 3), "copy", "clamp")
-    end
-end
-
-local function run_poly_region(w, h)
-    local op = safe_int(pr_op, 0, 12, 0)
-    local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
-    local is_saving = (type(obj.getinfo) == "function") and (obj.getinfo("saving") == true) or false
-    local bus=safe_require("aul2box").bus
-    local chain=bus.raw()
-    local poly=chain.extra_polygon or {}
-    chain.extra_polygon=poly
-    local key=bus.render_key(obj,table.concat({obj.id or 0,obj.layer or 0,obj.index or 0},"/"))
-    local prior=poly[key]
-    if prior and not prior:matches(obj) then prior=nil end
-    if pr_send~=1 then poly[key]=nil end
-    if op == 6 and pr_send~=1 and not is_filter and type(obj.effect) == "function" then
-        obj.effect()
-        local nw, nh = tonumber(obj.w), tonumber(obj.h)
-        if nw and nh and nw == nw and nh == nh and nw > 0 and nh > 0 and nw < 65536 and nh < 65536 then
-            w, h = nw, nh
-        end
-    end
-    local n = safe_int(pr_n, 3, 16, 5)
-    local hw, hh = w * 0.5, h * 0.5
-    local r0 = math_min(hw, hh) * 0.62
-
-    local def_pts = {}
-    for i = 1, n do
-        local a = (i - 1) * (2.0 * math_pi / n) - math_pi * 0.5
-        def_pts[i * 2 - 1] = math_cos(a) * r0
-        def_pts[i * 2]     = math_sin(a) * r0
-    end
-
-    local init_pts = {}
-    local cur_tbl = (type(pr_pts) == "table") and pr_pts or nil
-    for i = 1, n do
-        local xi, yi = i * 2 - 1, i * 2
-        init_pts[xi] = (cur_tbl and type(cur_tbl[xi]) == "number") and safe_num(cur_tbl[xi], -8192.0, 8192.0, def_pts[xi]) or def_pts[xi]
-        init_pts[yi] = (cur_tbl and type(cur_tbl[yi]) == "number") and safe_num(cur_tbl[yi], -8192.0, 8192.0, def_pts[yi]) or def_pts[yi]
-    end
-
-    if pr_guide and pr_guide ~= 0 and not is_saving and type(obj.setanchor) == "function" then
-        obj.setanchor("pr_pts", n, "loop", "color", 0x38bdf8, init_pts)
-    end
-
-    local pts = (type(pr_pts) == "table" and #pr_pts >= n * 2) and pr_pts or init_pts
-    if prior or pr_send==1 then
-        local joined=prior and prior.points or {}
-        for j=1,math_min(8192-#joined,n*2) do
-            joined[#joined+1]=safe_num(pts[j],-8192,8192,def_pts[j])
-        end
-        if pr_send==1 then
-            poly[key]=bus.stamp_render({points=joined},obj)
-            return
-        end
-        pts,n=joined,#joined/2
-    end
-    local coords_local = {}
-    local cb_verts = {}
-    local cx, cy = 0.0, 0.0
-    local max_i = math_max(96, n)
-    for i = 1, max_i do
-        if i <= n then
-            local lx = safe_num(pts[i * 2 - 1], -8192.0, 8192.0, def_pts[i * 2 - 1])
-            local ly = safe_num(pts[i * 2],     -8192.0, 8192.0, def_pts[i * 2])
-            coords_local[i * 2 - 1] = lx
-            coords_local[i * 2]     = ly
-            cx = cx + lx
-            cy = cy + ly
-            if i <= 96 then
-                cb_verts[i * 2 - 1] = lx + hw
-                cb_verts[i * 2]     = ly + hh
-            end
-        elseif i <= 96 then
-            cb_verts[i * 2 - 1] = 0.0
-            cb_verts[i * 2]     = 0.0
-        end
-    end
-    cx, cy = cx / n, cy / n
-
-    local str   = safe_num(pr_str, 0.0, 100.0, 65.0) * 0.01
-    local rad   = safe_num(pr_rad, 1.0, 120.0, 16.0)
-    local fth   = safe_num(pr_fth, 0.0, 100.0, 3.0)
-    local inv   = (pr_inv and pr_inv ~= 0) and 1.0 or 0.0
-    local cr, cg, cb = hex_to_rgb(pr_col)
-    local erase = (pr_erase and pr_erase ~= 0) and 1.0 or 0.0
-    local mx    = safe_num(pr_mx, -2000.0, 2000.0, 0.0)
-    local my    = safe_num(pr_my, -2000.0, 2000.0, 0.0)
-    local lslot = safe_int(pr_lslot, 0, 16, 0)
-    local lth   = safe_num(pr_lth, 0.0, 100.0, 50.0) * 0.01
-
-    local has_luma, cname, lch = false, "object", 0
-    if lslot >= 1 or (pr_file_use==1 or (type(pr_file)=="string" and pr_file~="")) then
-        has_luma, cname, lch = resolve_luma_slot(lslot, (pr_file_use==1 and pr_file_layer or pr_file))
-    end
-
-    local phue = safe_num(pr_hue, -180.0, 180.0, 0.0) / 360.0
-    local psat = safe_num(pr_sat, 0.0, 300.0, 130.0) * 0.01
-    local pbri = safe_num(pr_bri, 0.0, 300.0, 110.0) * 0.01
-    local pcnt = safe_num(pr_cnt, 0.0, 300.0, 115.0) * 0.01
-    local vspd = safe_num(pr_vspd, 0.0, 30.0, 8.0)
-    local vt   = safe_num(motion_time, 0.0, 1e6, 0.0) * vspd * 6.2831853
-    local vamp = rad * str
-    local vibx = (math_sin(vt * 1.73 + 0.4) + 0.5 * math_cos(vt * 3.11 + 1.2)) * vamp * 0.65
-    local viby = (math_cos(vt * 2.19 + 0.9) + 0.5 * math_sin(vt * 3.83 + 2.1)) * vamp * 0.65
-
-    local cb_args = {
-        w, h, op, math_min(n, 96), str, rad, fth, inv,
-        cr, cg, cb, erase, mx, my, has_luma and 1.0 or 0.0, lch,
-        lth, phue, psat, pbri,
-        pcnt, vibx, viby, 0.0,
-        0.0, 0.0, 0.0, 0.0
-    }
-    for i = 1, 192 do cb_args[#cb_args + 1] = cb_verts[i] end
-
-    if op ~= 6 then
-        local done = false
-        if has_luma then
-            local ok = pcall(_abpx,obj, "ps_poly_region_fx", "object", { "object", cname }, cb_args, "copy", "clamp")
-            if ok then done = true end
-        end
-        if not done then
-            cb_args[15] = 0.0
-            cb_args[16] = 0.0
-            _ablast(obj,"ps_poly_region_fx", "object", { "object", "object" }, cb_args, "copy", "clamp")
-        end
-        return
-    end
-
-    -- Mode 6: 3D Extruded Cookie-Cutter via B.earcut
-    local B = safe_require("aul2box")
-    local tris = nil
-    if B and type(B.earcut) == "function" then
-        local ok_e, res_e = pcall(B.earcut, coords_local, nil, 2)
-        if ok_e and type(res_e) == "table" and #res_e >= 3 then tris = res_e end
-    end
-    if not tris then
-        tris = {}
-        for k = 2, n - 1 do
-            tris[#tris + 1] = 1; tris[#tris + 1] = k; tris[#tris + 1] = k + 1
-        end
-    end
-
-    local thick = safe_num(pr_thick, 0.0, 300.0, 28.0)
-    local rx_r = safe_num(pr_rx, -180.0, 180.0, 0.0) * DEG2RAD * 0.5
-    local ry_r = safe_num(pr_ry, -180.0, 180.0, 0.0) * DEG2RAD * 0.5
-    local cxr, sxr, cyr, syr = math_cos(rx_r), math_sin(rx_r), math_cos(ry_r), math_sin(ry_r)
-    local qw = cxr * cyr
-    local qx = sxr * cyr
-    local qy = cxr * syr
-    local qz = -sxr * syr
-
-    local fnx, fny, fnz = quat_rot(qw, qx, qy, qz, 0.0, 0.0, -1.0)
-    local bdx, bdy, bdz = quat_rot(qw, qx, qy, qz, 0.0, 0.0, thick)
-    local invW, invH = 1.0 / w, 1.0 / h
-
-    local side_v, svn = {}, 0
-    local front_v, fvn = {}, 0
-    local back_v, bvn = {}, 0
-
-    if thick > 0.2 then
-        for k = 1, n do
-            local kn = (k < n) and (k + 1) or 1
-            local lx0, ly0 = coords_local[k * 2 - 1], coords_local[k * 2]
-            local lx1, ly1 = coords_local[kn * 2 - 1], coords_local[kn * 2]
-            local ex, ey = lx1 - lx0, ly1 - ly0
-            local elen = math_sqrt(ex * ex + ey * ey)
-            if elen > 1e-4 then
-                local enx, eny, enz = quat_rot(qw, qx, qy, qz, ey / elen, -ex / elen, 0.0)
-                local lit = 0.35 + 0.65 * math_max(0.0, enx * -0.45 + eny * -0.55 + enz * -0.70)
-                local sr, sg, sb = math_min(1.0, cr * lit), math_min(1.0, cg * lit), math_min(1.0, cb * lit)
-                local tx0, ty0, tz0 = quat_rot(qw, qx, qy, qz, lx0 - cx, ly0 - cy, 0.0)
-                local tx1, ty1, tz1 = quat_rot(qw, qx, qy, qz, lx1 - cx, ly1 - cy, 0.0)
-                local fx0, fy0, fz0 = cx + mx + tx0, cy + my + ty0, tz0
-                local fx1, fy1, fz1 = cx + mx + tx1, cy + my + ty1, tz1
-                svn = svn + 1; side_v[svn] = { fx0,       fy0,       fz0,       sr, sg, sb, 1.0 }
-                svn = svn + 1; side_v[svn] = { fx0 + bdx, fy0 + bdy, fz0 + bdz, sr, sg, sb, 1.0 }
-                svn = svn + 1; side_v[svn] = { fx1 + bdx, fy1 + bdy, fz1 + bdz, sr, sg, sb, 1.0 }
-                svn = svn + 1; side_v[svn] = { fx1,       fy1,       fz1,       sr, sg, sb, 1.0 }
-            end
-        end
-    end
-
-    for k = 1, #tris, 3 do
-        local i0, i1, i2 = tris[k], tris[k + 1], tris[k + 2]
-        if i0 and i1 and i2 and i0 <= n and i1 <= n and i2 <= n then
-            local lx0, ly0 = coords_local[i0 * 2 - 1], coords_local[i0 * 2]
-            local lx1, ly1 = coords_local[i1 * 2 - 1], coords_local[i1 * 2]
-            local lx2, ly2 = coords_local[i2 * 2 - 1], coords_local[i2 * 2]
-            local tx0, ty0, tz0 = quat_rot(qw, qx, qy, qz, lx0 - cx, ly0 - cy, 0.0)
-            local tx1, ty1, tz1 = quat_rot(qw, qx, qy, qz, lx1 - cx, ly1 - cy, 0.0)
-            local tx2, ty2, tz2 = quat_rot(qw, qx, qy, qz, lx2 - cx, ly2 - cy, 0.0)
-            local u0, v0 = math_max(0.0, math_min(1.0, (lx0 + hw) * invW)), math_max(0.0, math_min(1.0, (ly0 + hh) * invH))
-            local u1, v1 = math_max(0.0, math_min(1.0, (lx1 + hw) * invW)), math_max(0.0, math_min(1.0, (ly1 + hh) * invH))
-            local u2, v2 = math_max(0.0, math_min(1.0, (lx2 + hw) * invW)), math_max(0.0, math_min(1.0, (ly2 + hh) * invH))
-            fvn = fvn + 1; front_v[fvn] = { cx + mx + tx0, cy + my + ty0, tz0, u0, v0, fnx, fny, fnz }
-            fvn = fvn + 1; front_v[fvn] = { cx + mx + tx1, cy + my + ty1, tz1, u1, v1, fnx, fny, fnz }
-            fvn = fvn + 1; front_v[fvn] = { cx + mx + tx2, cy + my + ty2, tz2, u2, v2, fnx, fny, fnz }
-            if thick > 0.2 then
-                bvn = bvn + 1; back_v[bvn] = { cx + mx + tx0 + bdx, cy + my + ty0 + bdy, tz0 + bdz, u0, v0, -fnx, -fny, -fnz }
-                bvn = bvn + 1; back_v[bvn] = { cx + mx + tx2 + bdx, cy + my + ty2 + bdy, tz2 + bdz, u2, v2, -fnx, -fny, -fnz }
-                bvn = bvn + 1; back_v[bvn] = { cx + mx + tx1 + bdx, cy + my + ty1 + bdy, tz1 + bdz, u1, v1, -fnx, -fny, -fnz }
-            end
-        end
-    end
-
-    local function draw_batched(verts, arity)
-        local vn = #verts
-        if vn < arity then return end
-        local limit = arity == 4 and 3072 or 3072
-        if vn <= limit then obj.drawpoly(verts, arity, 1.0); return end
-        for s = 1, vn, limit do
-            local e = math_min(vn, s + limit - 1)
-            local chunk = {}
-            for k = s, e do chunk[#chunk + 1] = verts[k] end
-            if #chunk >= arity then obj.drawpoly(chunk, arity, 1.0) end
-        end
-    end
-    if is_filter then
-        obj.copybuffer("cache:aul2_pr_orig", "object")
-        obj.setoption("drawtarget", "tempbuffer", w, h)
-        obj.clearbuffer("tempbuffer", w, h)
-        if erase < 0.5 then
-            obj.draw()
-            obj.copybuffer("object", "cache:aul2_pr_orig")
-        end
-        if fnz <= 0.0 then
-            draw_batched(back_v, 3)
-            draw_batched(side_v, 4)
-            draw_batched(front_v, 3)
-        else
-            draw_batched(front_v, 3)
-            draw_batched(side_v, 4)
-            draw_batched(back_v, 3)
-        end
-        obj.copybuffer("object", "tempbuffer")
-        obj.setoption("drawtarget", "framebuffer")
-    else
-        if erase < 0.5 then
-            obj.copybuffer("cache:aul2_pr_orig", "object")
-            obj.draw()
-            obj.copybuffer("object", "cache:aul2_pr_orig")
-        end
-        if fnz <= 0.0 then
-            draw_batched(back_v, 3)
-            draw_batched(side_v, 4)
-            draw_batched(front_v, 3)
-        else
-            draw_batched(front_v, 3)
-            draw_batched(side_v, 4)
-            draw_batched(back_v, 3)
-        end
-    end
-end
-
-local w, h = obj.w, obj.h
-if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
-
-local preset = safe_int(hm_preset, 0, 2, 0)
-if preset == 1 then
-    run_poly_mosaic(w, h)
-elseif preset == 2 then
-    run_poly_region(w, h)
-else
-    run_halftone(w, h)
-end
+local FX = B and B.lib and B.lib("fx_pack_rt")
+if not FX then return end
+FX.mask_halftone(obj, B, {hm_preset=hm_preset,ht_shape=ht_shape,ht_driver=ht_driver,ht_file_use=ht_file_use,ht_file=ht_file,ht_file_layer=ht_file_layer,luma_slot=luma_slot,dot_size=dot_size,pat_ang=pat_ang,grad_ang=grad_ang,progress=progress,feather=feather,ht_rand=ht_rand,ht_seed=ht_seed,ht_sx=ht_sx,ht_sy=ht_sy,ht_brick=ht_brick,invert_m=invert_m,pm_shape=pm_shape,pm_appear=pm_appear,pm_order=pm_order,pm_prog=pm_prog,pm_cell=pm_cell,pm_ang1=pm_ang1,pm_ang2=pm_ang2,pm_dir=pm_dir,pm_brick=pm_brick,pm_sx=pm_sx,pm_sy=pm_sy,pm_stagger=pm_stagger,pm_soft=pm_soft,pm_rand=pm_rand,pm_seed=pm_seed,pm_indv=pm_indv,pm_file_use=pm_file_use,pm_file=pm_file,pm_file_layer=pm_file_layer,pm_slot=pm_slot,pm_rev_ord=pm_rev_ord,pm_inv=pm_inv,pr_op=pr_op,pr_n=pr_n,pr_send=pr_send,pr_fth=pr_fth,pr_col=pr_col,pr_file_use=pr_file_use,pr_file=pr_file,pr_file_layer=pr_file_layer,pr_lslot=pr_lslot,pr_lth=pr_lth,pr_inv=pr_inv,pr_guide=pr_guide,pr_str=pr_str,pr_rad=pr_rad,pr_vspd=pr_vspd,pr_hue=pr_hue,pr_sat=pr_sat,pr_bri=pr_bri,pr_cnt=pr_cnt,pr_mx=pr_mx,pr_my=pr_my,pr_thick=pr_thick,pr_rx=pr_rx,pr_ry=pr_ry,pr_erase=pr_erase,pr_pts=pr_pts,get_pr_pts=function() return pr_pts end,dot_coverage=dot_coverage,pm_coverage=pm_coverage,ease_mode=ease_mode,ease_pick=ease_pick,ease_id=ease_id,ease_slot=ease_slot,ease_x1=ease_x1,ease_y1=ease_y1,ease_x2=ease_x2,ease_y2=ease_y2}, "")
 @図形マスク
 --hidemenu
 --information:Aul2Box Mask: 角丸(中抜き枠)・格子・モザイク・斜め帯・多角星・波形・動的ノイズ・保存輝度(位置/倍率/拡張/適用度)マスク v3.2
@@ -3951,102 +2287,15 @@ float4 geom_pattern_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 }
 ]]
 
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local motion_time = obj.time
-local gm_param1 = gm_param1
-if ease_mode and ease_mode ~= 0 then
-    local B = require("aul2box")
-    if gm_type == 6 and timing_scope ~= 2 then
-        motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
-    end
-    if gm_type ~= 6 or timing_scope ~= 1 then
-        gm_param1 = B.motion_ease(obj, gm_param1 * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
-    end
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, m = pcall(require, "aul2box")
+    if not ok and package and type(package.path) == "string" then local o, d = package.path, obj and type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""; if d ~= "" then package.path = o..";"..d.."\\?.lua;"..d.."\\..\\?.lua"; ok, m = pcall(require, "aul2box"); package.path = o end end
+    B = ok and type(m) == "table" and m or nil
 end
-
-local math_floor = math.floor
-local DEG2RAD    = math.pi / 180.0
-
-local function safe_num(x, lo, hi, def)
-    local v = tonumber(x)
-    if not v or not (v >= lo and v <= hi) then
-        if not v or v ~= v then return def end
-        if v < lo then return lo end
-        if v > hi then return hi end
-        return def
-    end
-    return v
-end
-
-local function safe_int(x, lo, hi, def)
-    return math_floor(safe_num(x, lo, hi, def) + 0.5)
-end
-
-local w, h = obj.w, obj.h
-if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
-
-local mtype = safe_int(gm_type, 0, 7, 0)
-local p1 = safe_num(gm_param1, 0.0, 100.0, 25.0) * 0.01
-local ring_w = safe_num(gm_ring_w, 0.0, 500.0, 0.0)
-local cols = safe_num(gm_cols, 1.0, 64.0, 6.0)
-local rows = safe_num(gm_rows, 1.0, 64.0, 4.0)
-local ang = safe_num(gm_angle, -360.0, 360.0, 0.0) * DEG2RAD
-local fth = safe_num(gm_feather, 0.0, 100.0, 1.5)
-local sd = safe_int(gm_seed, 0, 9999, 1)
-local inv = (gm_invert and gm_invert ~= 0) and 1.0 or 0.0
-local cur_t = safe_num(motion_time, 0.0, 1e6, 0.0)
-local nvx = safe_num(gm_nvx, -20.0, 20.0, 0.0) * cur_t
-local nvy = safe_num(gm_nvy, -20.0, 20.0, 0.0) * cur_t
-local nvt = safe_num(gm_nvt, -20.0, 20.0, 0.0) * cur_t
-local mx = safe_num(gm_mx, -4000.0, 4000.0, 0.0)
-local my = safe_num(gm_my, -4000.0, 4000.0, 0.0)
-local msc = safe_num(gm_mscale, 10.0, 500.0, 100.0) * 0.01
-local mdil = safe_num(gm_mdilate, -40.0, 40.0, 0.0)
-local mamt = safe_num(gm_mamt, 0.0, 100.0, 100.0) * 0.01
-
-local done = false
-local function safe_require(name)
-    local ok, mod = pcall(require, name)
-    if ok and mod then return mod end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, mod = pcall(require, name)
-    package.path = old_path
-    return (ok and mod) or nil
-end
-
-if mtype == 7 then
-    local slot = safe_int(gm_slot, 1, 16, 1)
-    local cname,has_luma,lch=nil,false,0
-    if (gm_file_use==1 or (type(gm_file)=="string" and gm_file~="")) then
-        local B=safe_require("aul2box")
-        cname=B and B.external_map and B.external_map(obj,(gm_file_use==1 and gm_file_layer or gm_file))
-        has_luma=cname~=nil
-    else
-        local meta = require("aul2box").bus.render_buffer(obj, slot, true)
-        if meta then cname, has_luma, lch = meta.name, true, safe_int(meta.channel,0,4,0) end
-    end
-    if has_luma then
-        local ok = pcall(_abpx,obj, "geom_pattern_mask", "object", { "object", cname }, {
-            w, h, mtype, p1, cols, rows, ang, fth, sd, inv, 1.0, lch,
-            ring_w, nvx, nvy, nvt, mx, my, msc, mdil, mamt, 0.0, 0.0, 0.0
-        }, "copy", "clamp")
-        if ok then done = true end
-    end
-end
-
-if not done then
-    local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
-    _ablast(obj,"geom_pattern_mask", "object", { "object", "object" }, {
-        w, h, mtype, p1, cols, rows, ang, fth, sd, inv, 0.0, 0.0,
-        ring_w, nvx, nvy, nvt, mx, my, msc, mdil, mamt, 0.0, 0.0, 0.0
-    }, "copy", "clamp")
-end
+local FX = B and B.lib and B.lib("fx_pack_rt")
+if not FX then return end
+FX.mask_geom(obj, B, {gm_type=gm_type,gm_param1=gm_param1,gm_ring_w=gm_ring_w,gm_cols=gm_cols,gm_rows=gm_rows,gm_angle=gm_angle,gm_feather=gm_feather,gm_nvx=gm_nvx,gm_nvy=gm_nvy,gm_nvt=gm_nvt,gm_file_use=gm_file_use,gm_file=gm_file,gm_file_layer=gm_file_layer,gm_slot=gm_slot,gm_mx=gm_mx,gm_my=gm_my,gm_mscale=gm_mscale,gm_mdilate=gm_mdilate,gm_mamt=gm_mamt,gm_seed=gm_seed,gm_invert=gm_invert,timing_scope=timing_scope,ease_mode=ease_mode,ease_pick=ease_pick,ease_id=ease_id,ease_slot=ease_slot,ease_x1=ease_x1,ease_y1=ease_y1,ease_x2=ease_x2,ease_y2=ease_y2}, "")
 @高度合成
 --information:Aul2Box Mask: HDR Oklab/Linear 48種高度ブレンド・透過バケツ塗り(BFS)・色抽出・市松透過・α加工 v3.4
 --label:Aul2Box\マスク合成
@@ -4799,40 +3048,21 @@ else
                                 for x = lx, rx do
                                     vis[row + x] = 1
                                 end
-                                if cy > 0 then
-                                    local nrow = (cy - 1) * pw
+                                local function push_row(nrow)
                                     local in_run = false
                                     for x = lx, rx do
                                         local ni = nrow + x
                                         if vis[ni] == 0 and px[ni * 4 + 3] < ath then
                                             if not in_run then
-                                                vis[ni] = 2
-                                                qbuf[qt] = ni
-                                                qt = qt + 1
-                                                in_run = true
+                                                vis[ni] = 2; qbuf[qt] = ni; qt = qt + 1; in_run = true
                                             end
                                         else
                                             in_run = false
                                         end
                                     end
                                 end
-                                if cy + 1 < ph then
-                                    local nrow = (cy + 1) * pw
-                                    local in_run = false
-                                    for x = lx, rx do
-                                        local ni = nrow + x
-                                        if vis[ni] == 0 and px[ni * 4 + 3] < ath then
-                                            if not in_run then
-                                                vis[ni] = 2
-                                                qbuf[qt] = ni
-                                                qt = qt + 1
-                                                in_run = true
-                                            end
-                                        else
-                                            in_run = false
-                                        end
-                                    end
-                                end
+                                if cy > 0 then push_row((cy - 1) * pw) end
+                                if cy + 1 < ph then push_row((cy + 1) * pw) end
                             end
                         end
                         if do_bleed then
@@ -6249,116 +4479,6 @@ float4 ps_knockout_outline_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) :
     return float4(safe_f(outC.r, 0.0f, 65000.0f), safe_f(outC.g, 0.0f, 65000.0f), safe_f(outC.b, 0.0f, 65000.0f), safe_f(outC.a, 0.0f, 1.0f));
 }
 ]]
---[[pixelshader@ps_boundary_noise_blur:
-Texture2D src    : register(t0);
-SamplerState smp : register(s0);
-
-cbuffer constant0 : register(b0) {
-    float width;
-    float height;
-    float edgePx;
-    float freq;
-    float aspX;
-    float aspY;
-    float phase;
-    float strength;
-    float nType;
-    float fthPx;
-    float seedVal;
-    float invFlag;
-};
-
-float safe_bn(float x, float lo, float hi) {
-    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
-}
-
-float2 hash22_bn(float2 p, float sd) {
-    float3 p3 = frac(float3(p.xyx + sd * 0.137f) * float3(0.1031f, 0.1030f, 0.0973f));
-    p3 += dot(p3, p3.yzx + 33.33f);
-    return frac((p3.xx + p3.yz) * p3.zy);
-}
-
-float vnoise_bn(float2 p, float sd) {
-    float2 i = floor(p);
-    float2 f = frac(p);
-    float2 u = f * f * (3.0f - 2.0f * f);
-    float a = hash22_bn(i, sd).x;
-    float b = hash22_bn(i + float2(1.0f, 0.0f), sd).x;
-    float c = hash22_bn(i + float2(0.0f, 1.0f), sd).x;
-    float d = hash22_bn(i + float2(1.0f, 1.0f), sd).x;
-    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
-}
-
-float eval_bn_noise(float2 p, uint nt, float sd) {
-    if (nt == 1u) return vnoise_bn(p, sd);
-    if (nt == 2u) {
-        float n1 = 1.0f - abs(vnoise_bn(p, sd) * 2.0f - 1.0f);
-        float n2 = 1.0f - abs(vnoise_bn(p * 2.07f + 4.3f, sd + 17.0f) * 2.0f - 1.0f);
-        return saturate(n1 * 0.65f + n2 * 0.35f);
-    }
-    if (nt == 3u) {
-        float2 ip = floor(p);
-        float2 fp = frac(p);
-        float md = 4.0f;
-        [unroll]
-        for (int wy = -1; wy <= 1; ++wy) {
-            [unroll]
-            for (int wx = -1; wx <= 1; ++wx) {
-                float2 nb = float2((float)wx, (float)wy);
-                float2 ft = nb + hash22_bn(ip + nb, sd);
-                md = min(md, length(ft - fp));
-            }
-        }
-        return saturate(1.0f - md);
-    }
-    float v = 0.0f;
-    float a = 0.55f;
-    [unroll]
-    for (int i = 0; i < 4; ++i) {
-        v += a * vnoise_bn(p, sd + (float)i * 13.7f);
-        p = p * 2.03f + float2(19.1f, 7.3f);
-        a *= 0.5f;
-    }
-    return saturate(v);
-}
-
-float4 ps_boundary_noise_blur(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    float4 c = src.SampleLevel(smp, uv, 0.0f);
-    float oa = safe_bn(c.a, 0.0f, 1.0f);
-    if (oa < 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
-
-    float2 invS = 1.0f / float2(max(width, 1.0f), max(height, 1.0f));
-    float rad = clamp(edgePx, 1.0f, 120.0f);
-    static const int TAPS = 24;
-    static const float GOLDEN = 2.39996323f;
-    float accA = oa;
-    [unroll]
-    for (int i = 0; i < TAPS; ++i) {
-        float fi = (float)i + 0.5f;
-        float r = sqrt(fi / (float)TAPS) * rad;
-        float th = fi * GOLDEN;
-        float2 su = uv + float2(cos(th), sin(th)) * r * invS;
-        float inB = (su.x >= 0.0f && su.x <= 1.0f && su.y >= 0.0f && su.y <= 1.0f) ? 1.0f : 0.0f;
-        accA += safe_bn(src.SampleLevel(smp, saturate(su), 0.0f).a, 0.0f, 1.0f) * inB;
-    }
-    float edgeA = saturate(accA / (float)(TAPS + 1));
-    float edgeBand = 1.0f - smoothstep(0.92f, 0.999f, edgeA);
-
-    float2 np = (pos.xy / max(freq, 1.0f)) * float2(aspX, aspY) + float2(phase * 0.7f, phase * 0.43f);
-    uint nt = (uint)clamp(round(nType), 0.0f, 3.0f);
-    float nv = eval_bn_noise(np, nt, seedVal);
-
-    float str = saturate(strength);
-    float sf = clamp(fthPx / max(rad * 2.0f, 2.0f), 0.01f, 0.48f);
-    float th = nv * str;
-    float eroded = smoothstep(th - sf, th + sf, edgeA);
-    float keep = lerp(1.0f, eroded, edgeBand);
-    if (invFlag > 0.5f) keep = 1.0f - keep;
-    keep = saturate(keep);
-    float4 outC = c * keep;
-    return float4(safe_bn(outC.r, 0.0f, 65000.0f), safe_bn(outC.g, 0.0f, 65000.0f), safe_bn(outC.b, 0.0f, 65000.0f), safe_bn(outC.a, 0.0f, 1.0f));
-}
-]]
 --[[pixelshader@ps_scaled_outline_hdr:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -6536,7 +4656,11 @@ local function expand_sh(px, py)
     local ex = math_min(math_max(0, math_floor(px + 0.5)), mpx)
     local ey = math_min(math_max(0, math_floor(py + 0.5)), mpy)
     if ex > 0 or ey > 0 then
-        pcall(obj.effect, "領域拡張", "左", ex, "右", ex, "上", ey, "下", ey)
+        if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+            _abgpu.render.expand_object(obj,ex,ey)
+        else
+            pcall(obj.effect, "領域拡張", "左", ex, "右", ex, "上", ey, "下", ey)
+        end
         local nw, nh = tonumber(obj.w), tonumber(obj.h)
         if nw and nh and nw == nw and nh == nh and nw > 0 and nh > 0 and nw < 65536 and nh < 65536 then
             w, h = nw, nh
@@ -6644,10 +4768,15 @@ elseif sm == 1 then
     local ang_d = safe_num(cs_angle, -3600.0, 3600.0, 45.0)
     local len_v = safe_num(cs_len, 2.0, 500.0, 90.0)
     local soft_v = safe_num(cs_soft, 0.02, 2.0, 0.42)
-    expand_sh(math_min(512, len_v * (1.0 + soft_v * 0.5) + 4.0), math_min(512, len_v * (1.0 + soft_v * 0.5) + 4.0))
     local op_v = safe_num(cs_opacity, 0.0, 100.0, 85.0) * 0.01
     local fo_v = safe_num(cs_falloff, 0.2, 4.0, 1.25)
     local only_b = (cs_only and cs_only ~= 0)
+    if op_v>0 then
+        -- The outermost cone tap is 1.6 half-widths off axis.
+        local ax,ay=math.abs(math_cos(ang_d*DEG2RAD)),math.abs(math_sin(ang_d*DEG2RAD))
+        local side=.72*soft_v*len_v
+        expand_sh(ax*len_v+ay*side+2,ay*len_v+ax*side+2)
+    end
     if B and type(B.shadow_area_cone) == "function" then
         local ok = pcall(B.shadow_area_cone, "object", "object", {
             w = w, h = h, angle_deg = ang_d, length = len_v,
@@ -6667,7 +4796,7 @@ elseif sm <= 5 then
     local blr = safe_num(ir_blur, 0.5, 80.0, 10.0)
     local str = safe_num(ir_strength, 0.0, 200.0, 85.0) * 0.01
     local shk = safe_num(ir_shrink, 0.0, 60.0, 0.0)
-    if sm == 5 then
+    if sm == 5 and str>0 then
         expand_sh(math_min(128, blr + 8.0), math_min(128, blr + 8.0))
     end
     local shr, shg, shb = hex_to_rgb(ir_sh_col)
@@ -6696,7 +4825,7 @@ elseif sm == 6 then
     local iw = safe_num(sdf_inner_w, 0.0, 120.0, 0.0)
     local gr = safe_num(sdf_glow_r, 0.0, 150.0, 24.0)
     local s_pad = math_min(384, ow + gr * 1.5 + 8.0)
-    expand_sh(s_pad, s_pad)
+    if ow>0 or gr>0 then expand_sh(s_pad, s_pad) end
     local orig_c = "cache:aul2_sdf_orig"
     local cur_src = run_jfa(w, h, orig_c, "cache:aul2_sdf_a", "cache:aul2_sdf_b", math_max(ow + gr * 2.0, math_max(iw, 16.0)))
     local c1r, c1g, c1b = hex_to_rgb(sdf_col1)
@@ -6717,11 +4846,16 @@ elseif sm == 7 then
     local nct = safe_num(nm_contrast, 5.0, 100.0, 40.0) * 0.01
     local nauto = (nm_bg_auto and nm_bg_auto ~= 0)
     local br, bg, bb = hex_to_rgb(nm_base_col)
-    local is_filter = (type(obj.getinfo) == "function") and obj.getinfo("filter") or false
+    local filter_flag = (type(obj.getinfo) == "function") and obj.getinfo("filter") or false
+    local is_filter = filter_flag==true or filter_flag==1
     if nst == 0 and not is_filter and type(obj.effect) == "function" then
         local pad = safe_int(ndist + nblr + 6.0, 0, 200, 0)
         if pad > 0 then
-            pcall(obj.effect, "領域拡張", "左", pad, "右", pad, "上", pad, "下", pad)
+            if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+                _abgpu.render.expand_object(obj,pad,pad)
+            else
+                pcall(obj.effect, "領域拡張", "左", pad, "右", pad, "上", pad, "下", pad)
+            end
             local nw, nh = tonumber(obj.w), tonumber(obj.h)
             if nw and nh and nw == nw and nh == nh and nw > 0 and nh > 0 and nw < 65536 and nh < 65536 then
                 w, h = nw, nh
@@ -6786,12 +4920,17 @@ else
     local op = safe_num(sc_opac, 0.0, 100.0, 100.0) * 0.01
     local cr, cg, cb = hex_to_rgb(sc_col)
     local only_f = (sc_only and sc_only ~= 0) and 1.0 or 0.0
-    local is_filter = (type(obj.getinfo) == "function") and obj.getinfo("filter") or false
-    if sc_pad and sc_pad ~= 0 and not is_filter and type(obj.effect) == "function" then
-        local px = safe_int(w * (scl - 1.0) * 0.5 + blr + 4.0, 0, 1024, 0)
-        local py = safe_int(h * (scl - 1.0) * 0.5 + blr + 4.0, 0, 1024, 0)
+    local filter_flag = (type(obj.getinfo) == "function") and obj.getinfo("filter") or false
+    local is_filter = filter_flag==true or filter_flag==1
+    if op>0 and (scl>1 or blr>0) and sc_pad and sc_pad ~= 0 and not is_filter and type(obj.effect) == "function" then
+        local px = math.ceil(w * (scl - 1.0) * 0.5 + blr + 2.0)
+        local py = math.ceil(h * (scl - 1.0) * 0.5 + blr + 2.0)
         if px > 0 or py > 0 then
-            pcall(obj.effect, "領域拡張", "左", px, "右", px, "上", py, "下", py)
+            if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+                _abgpu.render.expand_object(obj,px,py)
+            else
+                pcall(obj.effect, "領域拡張", "左", px, "右", px, "上", py, "下", py)
+            end
             local nw, nh = tonumber(obj.w), tonumber(obj.h)
             if nw and nh and nw == nw and nh == nh and nw > 0 and nh > 0 and nw < 65536 and nh < 65536 then
                 w, h = nw, nh
@@ -6815,6 +4954,17 @@ end
 --track@wipe_angle:角度,-3600,3600,0,0.1
 --track@wipe_luma_dir:輝度の方向成分%,0,100,0,0.1
 --hide@wipe_luma_dir:wipe_type~=4
+--select@wipe_luma_src:輝度マップ元=0,現在の画像=0,外部画像ファイル=1,別レイヤー=2,マスクバス槽=3
+--hide@wipe_luma_src:wipe_type~=4
+--file@wipe_luma_file:輝度マップ画像
+--hide@wipe_luma_file:wipe_type~=4
+--hide@wipe_luma_file:wipe_luma_src~=1
+--track@wipe_luma_layer:参照レイヤー,1,9999,1,1
+--hide@wipe_luma_layer:wipe_type~=4
+--hide@wipe_luma_layer:wipe_luma_src~=2
+--track@wipe_luma_slot:マスクバス槽,1,16,1,1
+--hide@wipe_luma_slot:wipe_type~=4
+--hide@wipe_luma_slot:wipe_luma_src~=3
 --check@wipe_sym:両側扇開き,0
 --hide@wipe_sym:wipe_type~=0
 --check@wipe_use_end:終了角指定,0
@@ -6954,6 +5104,8 @@ float4 slice_ring_hdr(float4 pos:SV_Position, float2 uv:TEXCOORD) : SV_Target {
 
 --[[pixelshader@analytic_wipe_hdr:
 Texture2D src : register(t0);
+Texture2D lumaMap : register(t1);
+SamplerState smp : register(s0);
 
 cbuffer constant0 : register(b0) {
     float width;
@@ -6972,6 +5124,10 @@ cbuffer constant0 : register(b0) {
     float fanMode;
     float cross2;
     float stagger;
+    float useExtLuma;
+    float lumaCh;
+    float pad0;
+    float pad1;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -7084,8 +5240,20 @@ float4 analytic_wipe_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
             }
         }
     } else {
-        float3 rgb = max(c.rgb / max(oa, 1e-5f), 0.0f);
-        float luma = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+        float luma;
+        if (useExtLuma > 0.5f) {
+            float4 mc = lumaMap.SampleLevel(smp, saturate(uv), 0.0f);
+            float ma = safe_f(mc.a, 0.0f, 1.0f);
+            if (lumaCh > 0.5f) {
+                luma = ma;
+            } else {
+                float3 mrgb = clamp(max(mc.rgb, 0.0f), 0.0f, 65000.0f);
+                luma = saturate(dot(mrgb, float3(0.2126f, 0.7152f, 0.0722f)));
+            }
+        } else {
+            float3 rgb = max(c.rgb / max(oa, 1e-5f), 0.0f);
+            luma = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+        }
         // Directional luma key. endSpan is unused by non-clock modes.
         if (endSpan > 0.0f) {
             float2 normal = float2(cos(angleRad), sin(angleRad));
@@ -7117,276 +5285,15 @@ float4 analytic_wipe_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 }
 ]]
 
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local wipe_progress, wipe_af2, ring_ease = wipe_progress, wipe_af2
-if ease_mode and ease_mode ~= 0 then
-    local B = require("aul2box")
-    local function ease_percent(v)
-        return B.motion_ease(obj, v * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
-    end
-    if wipe_type==5 then ring_ease=ease_percent else wipe_progress=ease_percent(wipe_progress) end
-    wipe_af2 = ease_percent(wipe_af2)
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, m = pcall(require, "aul2box")
+    if not ok and package and type(package.path) == "string" then local o, d = package.path, obj and type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""; if d ~= "" then package.path = o..";"..d.."\\?.lua;"..d.."\\..\\?.lua"; ok, m = pcall(require, "aul2box"); package.path = o end end
+    B = ok and type(m) == "table" and m or nil
 end
-
-local math_atan2 = math.atan2
-local math_floor = math.floor
-local DEG2RAD    = math.pi / 180.0
-
-local function safe_num(x, lo, hi, def)
-    local v = tonumber(x)
-    if not v or not (v >= lo and v <= hi) then
-        if not v or v ~= v then return def end
-        if v < lo then return lo end
-        if v > hi then return hi end
-        return def
-    end
-    return v
-end
-
-local function safe_int(x, lo, hi, def)
-    return math_floor(safe_num(x, lo, hi, def) + 0.5)
-end
-
-local w, h = obj.w, obj.h
-if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
-
-local wt = safe_int(wipe_type, 0, 6, 0)
-if wt == 0 and wipe_sym and wipe_sym ~= 0 then
-    wt = 2
-end
-if wt ~= 4 and type(obj.setanchor) == "function" then
-    obj.setanchor("wipe_cx,wipe_cy", 0, "small")
-end
-
-local ang_deg = safe_num(wipe_angle, -3600.0, 3600.0, 0.0)
-local ang_rad = ang_deg * DEG2RAD
-if wt == 3 and wipe_auto_diag and wipe_auto_diag ~= 0 then
-    ang_rad = math_atan2(h, w) + ang_rad
-end
-local end_span = wt == 4 and safe_num(wipe_luma_dir,0,100,0)*.01 or 0.0
-if wt == 0 and wipe_use_end and wipe_use_end ~= 0 then
-    local end_deg = safe_num(wipe_end_ang, -3600.0, 3600.0, 360.0)
-    end_span = safe_num((end_deg - ang_deg) / 360.0, -1.0, 1.0, 1.0)
-end
-
-local cu = 0.5 + safe_num(wipe_cx, -4000.0, 4000.0, 0.0) / w
-local cv = 0.5 + safe_num(wipe_cy, -4000.0, 4000.0, 0.0) / h
-if wt>=5 then
-    local count=safe_int(wipe_count,1,wt==5 and 20 or 100,5)
-    local width=wt==6 and safe_num(ring_width,5,500,200)*.5 or 0
-    local cb={w,h,cu*w,cv*h,safe_num(wipe_feather,0,100,2),count,width,safe_int(ring_shape,0,8,0)}
-    -- CircleSlicer offsets each disk independently; spacing is based on the unadjusted diameter.
-    local diameter=math.min(w,h)
-    local extra=safe_num(ring_size,-200,1000,0)
-    local t=safe_num(wipe_progress,wt==5 and -100 or 0,100,50)*.01
-    local direction=t<0 and -1 or 1
-    t=math.abs(t)
-    local amount=safe_num(ring_random,0,100,0)*.01
-    local seed=safe_int(ring_seed,0,99999,2018)
-    local lag=safe_num(wipe_stagger,0,100,0)*.01
-    local order=safe_int(ring_order,0,4,0)
-    local function noise(i,k)
-        local x=math.sin(seed*.09461+i*93.147+k*17.53)*43758.5453
-        return x-math_floor(x)
-    end
-    local seq={}
-    for i=0,count-1 do seq[i]=i end
-    if wt==5 and order==4 then
-        -- Local L'Ecuyer TW223 stream for LuaJIT's seeded Fisher-Yates permutation.
-        -- Other effects share math.random, so leave that stream untouched.
-        local function shuffled()
-            local ffi,bit=require("ffi"),require("bit")
-            local bits,value=ffi.new("uint64_t[1]"),ffi.new("double[1]")
-            local x=seed
-            local function initial()
-                x=x*math.pi+2.718281828459045
-                value[0]=x
-                ffi.copy(bits,value,8)
-                return bits[0]
-            end
-            local a,b,c,d=initial(),initial(),initial(),initial()
-            local l,r,xor=bit.lshift,bit.rshift,bit.bxor
-            local function advance(v,trim,tap,shift)
-                return xor(l(r(v,trim),trim+shift),r(xor(l(v,tap),v),64-trim-shift))
-            end
-            local mask=ffi.new("uint64_t",4503599627370495)
-            local indices={}
-            for k=1,count+9 do
-                a,b=advance(a,1,31,18),advance(b,6,19,28)
-                c,d=advance(c,9,24,7),advance(d,17,21,8)
-                if k>10 then
-                    local f=tonumber(bit.band(xor(a,b,c,d),mask))/4503599627370496
-                    local i=count+10-k
-                    indices[i]=math_floor(f*(i+1))
-                end
-            end
-            return indices
-        end
-        local function shuffled_pure()
-            local function bxor32(a, b)
-                local r, p = 0, 1
-                while a > 0 or b > 0 do
-                    local aa, bb = a % 2, b % 2
-                    if aa ~= bb then r = r + p end
-                    a, b, p = (a - aa) * 0.5, (b - bb) * 0.5, p * 2
-                end
-                return r
-            end
-            local function shl64(h, l, n)
-                if n == 0 then return h, l end
-                if n >= 32 then
-                    local k = n - 32
-                    local m = 2 ^ (32 - k)
-                    return (l % m) * (2 ^ k), 0
-                end
-                local m = 2 ^ (32 - n)
-                local s = 2 ^ n
-                return (h % m) * s + math_floor(l / m), (l % m) * s
-            end
-            local function shr64(h, l, n)
-                if n == 0 then return h, l end
-                if n >= 32 then return 0, math_floor(h / (2 ^ (n - 32))) end
-                local s = 2 ^ n
-                return math_floor(h / s), math_floor(l / s) + (h % s) * (2 ^ (32 - n))
-            end
-            local function adv(h, l, trim, tap, shift)
-                local r1h, r1l = shr64(h, l, trim)
-                local a1h, a1l = shl64(r1h, r1l, trim + shift)
-                local t1h, t1l = shl64(h, l, tap)
-                local xh, xl = bxor32(t1h, h), bxor32(t1l, l)
-                local b1h, b1l = shr64(xh, xl, 64 - trim - shift)
-                return bxor32(a1h, b1h), bxor32(a1l, b1l)
-            end
-            local x = seed
-            local function initial()
-                x = x * math.pi + 2.718281828459045
-                local m, e = math.frexp(x)
-                local f = (m * 2 - 1) * 1048576
-                local hm = math_floor(f)
-                return (e + 1022) * 1048576 + hm, math_floor((f - hm) * 4294967296)
-            end
-            local ah, al = initial()
-            local bh, bl = initial()
-            local ch, cl = initial()
-            local dh, dl = initial()
-            local indices = {}
-            for k = 1, count + 9 do
-                ah, al = adv(ah, al, 1, 31, 18)
-                bh, bl = adv(bh, bl, 6, 19, 28)
-                ch, cl = adv(ch, cl, 9, 24, 7)
-                dh, dl = adv(dh, dl, 17, 21, 8)
-                if k > 10 then
-                    local xh = bxor32(bxor32(ah, bh), bxor32(ch, dh))
-                    local xl = bxor32(bxor32(al, bl), bxor32(cl, dl))
-                    local f = ((xh % 1048576) * 4294967296 + xl) / 4503599627370496
-                    local i = count + 10 - k
-                    indices[i] = math_floor(f * (i + 1))
-                end
-            end
-            return indices
-        end
-        local ok,indices=pcall(shuffled)
-        if not ok then ok,indices=pcall(shuffled_pure) end
-        for i=count-1,1,-1 do
-            local j=ok and indices[i] or math_floor(noise(i,3)*(i+1))
-            seq[i],seq[j]=seq[j],seq[i]
-        end
-    end
-    local function ring_rand(lo,hi,i)
-        if type(obj.rand)=="function" then
-            local ok,v=pcall(obj.rand,lo,hi,seed,i)
-            if ok and type(v)=="number" and v>=math.floor(math.min(lo,hi)) and v<=math.ceil(math.max(lo,hi)) then return v end
-        end
-        if hi<=lo then return lo end
-        local r=lo<0 and 1-noise(i,1) or noise(i,2)
-        return lo+(hi-lo)*r
-    end
-    local rz=wt==6 and (obj.getvalue("rz") or obj.rz or 0) or 0
-    local current,visible=diameter,count
-    for i=0,19 do
-        local angle
-        local next_diameter=current
-        if wt==5 and i<visible then
-            if ring_vary==1 then
-                next_diameter=current-ring_rand(10,current/count*2.5,i)
-            elseif i<count-1 then
-                next_diameter=diameter-diameter/(count-1)*(i+1)
-            end
-        end
-        if wt==6 then
-            angle=(i%2==0 and 1 or -2)*(rz+ang_deg)*DEG2RAD*t
-        else
-            local rank=order==1 and count-1-i or order==2 and math.abs(count-1-2*i)
-                or order==3 and count-math.abs(count-1-2*i) or seq[i] or i
-            if direction<0 then rank=count-1-rank end
-            local progress=math.max(0,math.min(1,t*(1+lag*(count-1))-lag*rank))
-            if ring_ease and i<visible then progress=ring_ease(progress*100)*.01 end
-            local sign=1
-            if ring_alt==1 then
-                sign=i%2==0 and -1 or 1
-            elseif amount>0 and i<visible then
-                local scale=ring_vary==1 and 1000 or 100
-                sign=1+amount*(ring_rand(-scale,scale,i)/scale-1)
-            end
-            angle=ang_rad+direction*sign*safe_num(ring_rot,-3600,3600,360)*DEG2RAD*progress
-            if i<visible and ring_vary==1 and next_diameter<=0 then visible=i end
-        end
-        local k=9+4*i
-        cb[k],cb[k+1],cb[k+2],cb[k+3]=math.cos(angle),math.sin(angle),(current+extra)*.5,0
-        current=next_diameter
-    end
-    cb[6]=visible
-    if wt==6 then
-        -- Legacy MaskingSlider accumulates into a square of the longer side.
-        -- Rotate the object and each mask together, then apply the object offset.
-        local side=math.max(w,h)
-        cb[12],cb[16],cb[19],cb[20]=obj.ox or 0,obj.oy or 0,w,h
-        if w~=h and obj.getinfo("filter")~=true and type(obj.clearbuffer)=="function" then
-            local dst="cache:__aul2_mask_slider"
-            if obj.clearbuffer(dst,side,side)~=false then
-                cb[19],cb[20]=side,side
-                if _abpx(obj,"slice_ring_hdr",dst,"object",cb,"copy","clamp")~=false
-                    and obj.copybuffer("object",dst) then return end
-                cb[19],cb[20]=w,h
-            end
-        end
-    else
-        cb[12],cb[16]=(diameter+extra)*.5,ring_parts==1 and 1 or 2
-    end
-    if wt==5 and visible>0 and ring_parts==1 and type(obj.multiobject)=="function" and obj.getinfo("filter")~=true then
-        -- Nested disks let the host run downstream filters separately on each child.
-        local function slice()
-            local k=9+4*(obj.index or 0)
-            local disk={w,h,cu*w,cv*h,cb[5],1,0,0,cb[k],cb[k+1],cb[k+2],cb[12]}
-            for j=13,88 do disk[j]=0 end
-            _abpx(obj,"slice_ring_hdr","object","object",disk,"copy","clamp")
-        end
-        obj.multiobject(visible,slice)
-        return
-    end
-    _ablast(obj,"slice_ring_hdr","object","object",cb,"copy","clamp")
-    return
-end
-_ablast(obj,"analytic_wipe_hdr", "object", "object", {
-    w, h, wt,
-    safe_num(wipe_progress, 0.0, 100.0, 50.0) * 0.01,
-    ang_rad,
-    safe_num(wipe_count, 1.0, 100.0, 8.0),
-    safe_num(wipe_feather, 0.0, 100.0, 2.0) * 0.01,
-    cu, cv,
-    (wipe_invert and wipe_invert ~= 0) and 1.0 or 0.0,
-    safe_num(wipe_af2, 0.0, 100.0, 0.0) * 0.01,
-    end_span,
-    (wipe_cw and wipe_cw ~= 0) and 1.0 or 0.0,
-    ((wt==3 and wipe_slats==1) or (wt==1 and wipe_fan==1)) and 1.0 or 0.0,
-    (wipe_cross2 and wipe_cross2 ~= 0) and 1.0 or 0.0,
-    safe_num(wipe_stagger, 0.0, 95.0, 0.0) * 0.01
-}, "copy", "dot")
-
+local FX = B and B.lib and B.lib("fx_pack_rt")
+if not FX then return end
+FX.mask_analytic_wipe(obj, B, {wipe_type=wipe_type,wipe_progress=wipe_progress,wipe_af2=wipe_af2,wipe_angle=wipe_angle,wipe_luma_dir=wipe_luma_dir,wipe_luma_src=wipe_luma_src,wipe_luma_file=wipe_luma_file,wipe_luma_layer=wipe_luma_layer,wipe_luma_slot=wipe_luma_slot,wipe_sym=wipe_sym,wipe_use_end=wipe_use_end,wipe_end_ang=wipe_end_ang,wipe_slats=wipe_slats,wipe_count=wipe_count,wipe_cw=wipe_cw,wipe_fan=wipe_fan,wipe_auto_diag=wipe_auto_diag,wipe_cross2=wipe_cross2,wipe_stagger=wipe_stagger,wipe_feather=wipe_feather,wipe_cx=wipe_cx,wipe_cy=wipe_cy,get_center=function() return wipe_cx, wipe_cy end,wipe_invert=wipe_invert,ring_size=ring_size,ring_rot=ring_rot,ring_alt=ring_alt,ring_random=ring_random,ring_vary=ring_vary,ring_parts=ring_parts,ring_seed=ring_seed,ring_order=ring_order,ring_width=ring_width,ring_shape=ring_shape,ease_mode=ease_mode,ease_pick=ease_pick,ease_id=ease_id,ease_slot=ease_slot,ease_x1=ease_x1,ease_y1=ease_y1,ease_x2=ease_x2,ease_y2=ease_y2}, "")
 @特殊クリップ
 --hidemenu
 --information:Aul2Box Mask: 片側ぼかし・ギザ円・三角・斜め三角・切れ込み・反転斜め・斜めEX・四角変形モーフ・境界ノイズ暈 v3.4
@@ -7926,268 +5833,15 @@ float4 ps_boundary_noise_blur(float4 pos : SV_Position, float2 uv : TEXCOORD) : 
 }
 ]]
 
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local motion_time = obj.time
-local qd_prog = qd_prog
-if ease_mode and ease_mode ~= 0 and sp_mode >= 3 and sp_mode ~= 4 and sp_mode ~= 5 and sp_mode ~= 6 then
-    local B = require("aul2box")
-    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
-    qd_prog = B.motion_ease(obj, qd_prog * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, m = pcall(require, "aul2box")
+    if not ok and package and type(package.path) == "string" then local o, d = package.path, obj and type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""; if d ~= "" then package.path = o..";"..d.."\\?.lua;"..d.."\\..\\?.lua"; ok, m = pcall(require, "aul2box"); package.path = o end end
+    B = ok and type(m) == "table" and m or nil
 end
-
-local math_abs   = math.abs
-local math_floor = math.floor
-local math_sqrt  = math.sqrt
-local DEG2RAD    = math.pi / 180.0
-
-local function safe_num(x, lo, hi, def)
-    local v = tonumber(x)
-    if not v or not (v >= lo and v <= hi) then
-        if not v or v ~= v then return def end
-        if v < lo then return lo end
-        if v > hi then return hi end
-        return def
-    end
-    return v
-end
-
-local function safe_int(x, lo, hi, def)
-    return math_floor(safe_num(x, lo, hi, def) + 0.5)
-end
-
-local function solve_h_clip(src_pts, dst_pts)
-    local A, b = {}, {}
-    for i = 1, 4 do
-        local x, y = src_pts[i * 2 - 1], src_pts[i * 2]
-        local u, v = dst_pts[i * 2 - 1], dst_pts[i * 2]
-        A[i * 2 - 1] = { x, y, 1.0, 0.0, 0.0, 0.0, -u * x, -u * y }
-        b[i * 2 - 1] = u
-        A[i * 2]     = { 0.0, 0.0, 0.0, x, y, 1.0, -v * x, -v * y }
-        b[i * 2]     = v
-    end
-    for col = 1, 8 do
-        local piv, best = col, math_abs(A[col][col])
-        for row = col + 1, 8 do
-            local val = math_abs(A[row][col])
-            if val > best then best = val; piv = row end
-        end
-        if best < 1e-12 then return { 1, 0, 0, 0, 1, 0, 0, 0, 1 } end
-        if piv ~= col then A[col], A[piv] = A[piv], A[col]; b[col], b[piv] = b[piv], b[col] end
-        local diag = A[col][col]
-        for row = col + 1, 8 do
-            local f = A[row][col] / diag
-            for k = col, 8 do A[row][k] = A[row][k] - f * A[col][k] end
-            b[row] = b[row] - f * b[col]
-        end
-    end
-    local hv = { 0, 0, 0, 0, 0, 0, 0, 0, 1.0 }
-    for row = 8, 1, -1 do
-        local s = b[row]
-        for k = row + 1, 8 do s = s - A[row][k] * hv[k] end
-        hv[row] = s / A[row][row]
-    end
-    return hv
-end
-
-local w, h = obj.w, obj.h
-if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
-
-local cm = safe_int(sp_mode, 0, 8, 0)
-local inv = (sp_inv and sp_inv ~= 0) and 1.0 or 0.0
-local cx = safe_num(sp_cx, -4000.0, 4000.0, 0.0)
-local cy = safe_num(sp_cy, -4000.0, 4000.0, 0.0)
-local fth = safe_num(sp_fth, 0.0, 200.0, 1.5)
-local sd = safe_int(sp_seed, 0, 99999, 42)
-
-if cm == 8 then
-    local asp = safe_num(bn_asp, -100.0, 100.0, 0.0) * 0.01
-    local ax = (asp > 0.0) and (1.0 + asp * 3.0) or 1.0
-    local ay = (asp < 0.0) and (1.0 - asp * 3.0) or 1.0
-    local ph = safe_num(motion_time, 0.0, 1e6, 0.0) * safe_num(bn_spd, -20.0, 20.0, 1.0)
-    _ablast(obj,"ps_boundary_noise_blur", "object", "object", {
-        w, h,
-        safe_num(bn_edge, 1.0, 120.0, 18.0),
-        safe_num(bn_freq, 1.0, 120.0, 16.0),
-        ax, ay, ph,
-        safe_num(bn_str, 0.0, 100.0, 75.0) * 0.01,
-        safe_int(bn_ntype, 0, 3, 0),
-        fth, sd, inv
-    }, "copy", "clamp")
-    return
-end
-
-local p0, p1, p2, p3, p6 = 0.0, 0.0, 0.0, 0.0, 0.0
-local H = { 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0 }
-
-if cm == 0 then
-    p0 = safe_num(eb_top, 0.0, 2000.0, 0.0)
-    p1 = safe_num(eb_bot, 0.0, 2000.0, 80.0)
-    p2 = safe_num(eb_left, 0.0, 2000.0, 0.0)
-    p3 = safe_num(eb_right, 0.0, 2000.0, 0.0)
-    p6 = (eb_smooth and eb_smooth ~= 0) and 1.0 or 0.0
-elseif cm == 1 then
-    p0 = safe_num(gz_cell, 4.0, 300.0, 24.0)
-    p1 = safe_num(gz_rad, 0.0, 2000.0, 200.0)
-    p2 = safe_int(gz_teeth, 0, 32, 0)
-    p3 = safe_num(gz_tdepth, 0.0, 80.0, 20.0) * 0.01
-elseif cm == 2 then
-    p0 = safe_num(tr_w, 5.0, 500.0, 48.0)
-    p1 = safe_num(tr_h, 0.0, 1000.0, 48.0)
-    p2 = safe_num(tr_off, -2000.0, 2000.0, 0.0)
-    local em = 0
-    if tr_top and tr_top ~= 0 then em = em + 1 end
-    if tr_bot and tr_bot ~= 0 then em = em + 2 end
-    if tr_left and tr_left ~= 0 then em = em + 4 end
-    if tr_right and tr_right ~= 0 then em = em + 8 end
-    p3 = em
-elseif cm == 3 then
-    p0 = safe_num(tr_w, 5.0, 500.0, 48.0)
-    p1 = safe_num(tr_h, 0.0, 1000.0, 48.0)
-    p2 = safe_num(tr_ang, -3600.0, 3600.0, 0.0) * DEG2RAD
-    p3 = safe_num(tr_off, -2000.0, 2000.0, 0.0) + safe_num(tr_speed, -500.0, 500.0, 0.0) * safe_num(motion_time, 0.0, 1e6, 0.0)
-elseif cm == 4 then
-    p0 = safe_int(sl_cnt, 1, 48, 6)
-    p1 = safe_num(sl_size, 1.0, 1000.0, 60.0)
-    p2 = safe_num(sl_ang, -3600.0, 3600.0, 0.0) * DEG2RAD
-    p3 = safe_num(sl_step, -180.0, 180.0, 30.0) * DEG2RAD
-elseif cm == 5 then
-    p0 = safe_int(sl_inverse, 0, 48, 0)
-    if p0 == 0 then p0 = safe_int(sl_cnt, 1, 16, 4) end
-    p1 = safe_num(sl_ang, -3600.0, 3600.0, 0.0) * DEG2RAD
-    p2 = safe_num(sl_step, -180.0, 180.0, 30.0) * DEG2RAD
-    p6 = (sl_rand and sl_rand ~= 0) and 1.0 or 0.0
-elseif cm == 6 then
-    p0 = safe_int(sl_cnt, 1, 48, 6)
-    p1 = safe_num(sl_size, 1.0, 1000.0, 40.0)
-    p2 = safe_num(sl_ang, -3600.0, 3600.0, 0.0) * DEG2RAD
-    p3 = safe_num(sl_inc, 0.0, 300.0, 0.0) * 0.01
-    p6 = (sl_rand and sl_rand ~= 0) and 1.0 or 0.0
-else
-    local hw, hh = w * 0.5, h * 0.5
-    local def_pts = { -hw * 0.75, -hh * 0.75, hw * 0.75, -hh * 0.75, hw * 0.75, hh * 0.75, -hw * 0.75, hh * 0.75 }
-    local def_pts2 = { -hw * 0.45, -hh * 0.55, hw * 0.55, -hh * 0.45, hw * 0.45, hh * 0.55, -hw * 0.55, hh * 0.45 }
-    local is_saving = (type(obj.getinfo) == "function") and (obj.getinfo("saving") == true) or false
-    local morph_on = (qd_morph_on and qd_morph_on ~= 0)
-    if qd_anchor and qd_anchor ~= 0 and not is_saving and type(obj.setanchor) == "function" then
-        obj.setanchor("qd_pts", 4, "loop", "color", 0x38bdf8, def_pts)
-        if morph_on then
-            obj.setanchor("qd_pts2", 4, "loop", "color", 0xf97316, def_pts2)
-        end
-    end
-    local pts = (type(qd_pts) == "table" and #qd_pts >= 8) and qd_pts or def_pts
-    local pts2 = (type(qd_pts2) == "table" and #qd_pts2 >= 8) and qd_pts2 or def_pts2
-    local mp = morph_on and (safe_num(qd_prog, 0.0, 100.0, 0.0) * 0.01) or 0.0
-    local q_uv = {}
-    for i = 1, 4 do
-        local x1 = safe_num(pts[i * 2 - 1], -8192.0, 8192.0, def_pts[i * 2 - 1])
-        local y1 = safe_num(pts[i * 2],     -8192.0, 8192.0, def_pts[i * 2])
-        if morph_on then
-            local x2 = safe_num(pts2[i * 2 - 1], -8192.0, 8192.0, def_pts2[i * 2 - 1])
-            local y2 = safe_num(pts2[i * 2],     -8192.0, 8192.0, def_pts2[i * 2])
-            x1 = x1 + (x2 - x1) * mp
-            y1 = y1 + (y2 - y1) * mp
-        end
-        q_uv[i * 2 - 1] = (x1 + hw) / w
-        q_uv[i * 2]     = (y1 + hh) / h
-    end
-    H = solve_h_clip(q_uv, { 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0 })
-    p0 = safe_int(qd_shape, 0, 3, 0)
-    if qd_shape==4 and obj.getinfo("filter")~=true then
-        local key="cache:__aul2_qd_source"
-        if obj.copybuffer(key,"object") then
-            local method=safe_int(qd_geom,0,4,4)
-            local size=method==4 and math.min(2048,math.max(128,w,h)) or safe_int(qd_size,1,2000,100)
-            local line=math.floor(safe_num(qd_line,0,50,0)*size*.01+.5)
-            if method~=4 and line==0 then line=4000 end
-            local ok,loaded=pcall(obj.load,"figure",qd_fig or "円",0xffffff,size,line)
-            local shape="cache:__aul2_qd_shape"
-            local got=ok and loaded~=false
-            if got and method~=4 then
-                -- V1 interpolates the two side edges at each row, then
-                -- interpolates across that row. A homography is not equivalent
-                -- for a trapezoid or for a concave intermediate keyframe.
-                local div=safe_int(qd_div,1,50,8)
-                local max_dim=math.max(w,h)
-                local arity=method<2 and 3 or 4
-                local function render_grid()
-                    local _abpoly=_abgpu and _abgpu.render and _abgpu.render.drawpoly
-                        or function(o,...) return o.drawpoly(...) end
-                    local scale=1
-                    local tw,th=w,h
-                    if method%2==1 then
-                        local candidates={}
-                        if max_dim<=8192 then candidates[#candidates+1]=2 end
-                        if max_dim>4096 and max_dim<8192 then candidates[#candidates+1]=8192/max_dim end
-                        candidates[#candidates+1]=1
-                        local opened=false
-                        for _,cand in ipairs(candidates) do
-                            local cw,ch=math.max(1,math.floor(w*cand+.5)),math.max(1,math.floor(h*cand+.5))
-                            if obj.setoption("drawtarget","tempbuffer",cw,ch)~=false then
-                                scale,tw,th,opened=cand,cw,ch,true
-                                break
-                            end
-                        end
-                        if not opened then return false end
-                    else
-                        if obj.setoption("drawtarget","tempbuffer",tw,th)==false then return false end
-                    end
-                    obj.clearbuffer("tempbuffer",tw,th)
-                    local batch,prev={},{}
-                    for j=0,div do
-                        local v=j/div
-                        local ax=q_uv[1]+(q_uv[7]-q_uv[1])*v
-                        local ay=q_uv[2]+(q_uv[8]-q_uv[2])*v
-                        local bx=q_uv[3]+(q_uv[5]-q_uv[3])*v
-                        local by=q_uv[4]+(q_uv[6]-q_uv[4])*v
-                        local row={}
-                        for i=0,div do
-                            local u=i/div
-                            row[i]={(ax+(bx-ax)*u-.5)*tw,(ay+(by-ay)*u-.5)*th,0,u,v}
-                            if i>0 and j>0 then
-                                local n=#batch
-                                batch[n+1],batch[n+2],batch[n+3]=prev[i-1],prev[i],row[i]
-                                if arity==3 then batch[n+4],batch[n+5],batch[n+6]=prev[i-1],row[i],row[i-1]
-                                else batch[n+4]=row[i-1] end
-                                if #batch>=3072 then
-                                    if _abpoly(obj,batch,arity,1)==false then return false end
-                                    batch={}
-                                end
-                            end
-                        end
-                        prev=row
-                    end
-                    if #batch>0 and _abpoly(obj,batch,arity,1)==false then return false end
-                    return obj.copybuffer(shape,"tempbuffer")
-                end
-                local old_target=obj.getoption("drawtarget") or "framebuffer"
-                local rendered,ready=pcall(render_grid)
-                obj.setoption("drawtarget",old_target)
-                got=rendered and ready
-                if got then H={1,0,0,0,1,0,0,0,1} end
-            elseif got then got=obj.copybuffer(shape,"object") end
-            if not obj.copybuffer("object",key) then return end
-            if got then
-                _ablast(obj,"ps_quad_figure","object",{"object",shape},
-                    {H[1],H[2],H[3],H[4],H[5],H[6],H[7],H[8],H[9],inv,method%2==0 and method~=4 and 0 or .25/w,method%2==0 and method~=4 and 0 or .25/h},"copy","clamp")
-                return
-            end
-        end
-    end
-    p1 = safe_num(qd_line, 0.0, 50.0, 0.0) * 0.02
-end
-
-_ablast(obj,"ps_special_clip_hdr", "object", "object", {
-    w, h, cm, inv,
-    p0, p1, p2, p3,
-    cx, cy, p6, 0.0,
-    H[1], H[2], H[3], H[4],
-    H[5], H[6], H[7], H[8],
-    H[9], fth, sd, 0.0
-}, "copy", "dot")
+local FX = B and B.lib and B.lib("fx_pack_rt")
+if not FX then return end
+FX.mask_special_clip(obj, B, {sp_mode=sp_mode,eb_top=eb_top,eb_bot=eb_bot,eb_left=eb_left,eb_right=eb_right,eb_smooth=eb_smooth,gz_cell=gz_cell,gz_rad=gz_rad,gz_teeth=gz_teeth,gz_tdepth=gz_tdepth,tr_w=tr_w,tr_h=tr_h,tr_off=tr_off,tr_speed=tr_speed,tr_ang=tr_ang,tr_top=tr_top,tr_bot=tr_bot,tr_left=tr_left,tr_right=tr_right,sl_cnt=sl_cnt,sl_inverse=sl_inverse,sl_size=sl_size,sl_ang=sl_ang,sl_step=sl_step,sl_inc=sl_inc,sl_rand=sl_rand,qd_shape=qd_shape,qd_fig=qd_fig,qd_geom=qd_geom,qd_div=qd_div,qd_size=qd_size,qd_line=qd_line,qd_anchor=qd_anchor,qd_morph_on=qd_morph_on,qd_prog=qd_prog,qd_pts=qd_pts,qd_pts2=qd_pts2,get_qd_pts=function() return qd_pts, qd_pts2 end,bn_ntype=bn_ntype,bn_edge=bn_edge,bn_freq=bn_freq,bn_asp=bn_asp,bn_spd=bn_spd,bn_str=bn_str,sp_cx=sp_cx,sp_cy=sp_cy,sp_fth=sp_fth,sp_seed=sp_seed,sp_inv=sp_inv,ease_mode=ease_mode,ease_pick=ease_pick,ease_id=ease_id,ease_slot=ease_slot,ease_x1=ease_x1,ease_y1=ease_y1,ease_x2=ease_x2,ease_y2=ease_y2}, "")
 @筆跡マスク
 --information:Aul2Box Mask: 最大16点スプライン筆跡ブラシマスク (進行描画・可変太さ・ぼかし・反転/軌跡塗) v3.2
 --label:Aul2Box\マスク合成
@@ -9243,12 +6897,14 @@ local only_f = (so_only and so_only ~= 0) and 1.0 or 0.0
 local src_a = safe_num(so_src_a, 0.0, 100.0, 100.0) * 0.01
 local edge_a = safe_num(so_edge_a, 0.0, 100.0, 100.0) * 0.01
 
-local is_filter = (type(obj.getinfo) == "function") and obj.getinfo("filter") or false
-if so_pad and so_pad ~= 0 and not is_filter and type(obj.effect) == "function" then
-    local out_reach = (pos_m == 1) and 0.0 or ((pos_m == 2) and (w1 * 0.5 + w2 + w3 + og) or (w1 + w2 + w3 + og))
-    local pad = safe_int(out_reach + math_max(0.0, iso_off) + rnd + fth + 4.0, 0, 512, 0)
-    if pad > 0 then
-        pcall(obj.effect, "領域拡張", "左", pad, "右", pad, "上", pad, "下", pad)
+if so_pad and so_pad ~= 0 and edge_a>0 and type(obj.effect) == "function" then
+    local stroke=pos_m==1 and 0 or ((pos_m==2 and w1*.5 or w1)+w2+w3)
+    -- The outer glow is an exponential tail. Stop below 1/255 alpha.
+    local glow=og>.5 and math_max(0,math.log(math_max(1,gint*edge_a*255)))*math_max(1,og*.42) or 0
+    if stroke>0 or glow>0 then
+        local pad=stroke+glow+math_max(0,iso_off)+rnd+fth+2
+        local render=(_abgpu or require("aul2box")).render
+        render.expand_object(obj,pad,pad)
         local nw, nh = tonumber(obj.w), tonumber(obj.h)
         if nw and nh and nw == nw and nh == nh and nw > 0 and nh > 0 and nw < 65536 and nh < 65536 then
             w, h = nw, nh
@@ -9303,7 +6959,7 @@ _ablast(obj,"ps_so_compose", "object", { cur_dst, orig_c }, {
 }, "copy", "clamp")
 @マスクバス発行
 --information:Aul2Box Mask: Mask & SDF Bus (Slot 1..16 / ブール演算 / JFA-SDF拡張・ぼかし / 汎用効果マスク) v1.0
---label:Aul2Box\マスク合成
+--label:Aul2Box\便利機能
 --require:2003500
 --filter
 --select@mb_slot:発行スロット=1,Mask 1=1,Mask 2=2,Mask 3=3,Mask 4=4,Mask 5=5,Mask 6=6,Mask 7=7,Mask 8=8,Mask 9=9,Mask 10=10,Mask 11=11,Mask 12=12,Mask 13=13,Mask 14=14,Mask 15=15,Mask 16=16
@@ -9526,18 +7182,14 @@ float4 ps_maskbus_compose(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
     float2 postSz = float2(max(width, 1.0f), max(height, 1.0f));
     float2 preSz  = float2(max((float)preW_u, 1.0f), max((float)preH_u, 1.0f));
 
+    // Keep the mask registered to the original image after a symmetric pad.
+    // Clamp at the source edge so a white mask still admits the entire halo.
+    float2 preUv = (uv - 0.5f) * (postSz / preSz) + 0.5f;
     float4 preC = float4(0.0f, 0.0f, 0.0f, 0.0f);
-    if (abs(preSz.x - postSz.x) < 0.5f && abs(preSz.y - postSz.y) < 0.5f) {
-        preC = preTex.SampleLevel(smp, uv, 0.0f);
-    } else {
-        float2 preUv = (pos.xy - 0.5f * (postSz - preSz)) / preSz;
-        if (preUv.x >= 0.0f && preUv.x <= 1.0f && preUv.y >= 0.0f && preUv.y <= 1.0f) {
-            preC = preTex.SampleLevel(smp, preUv, 0.0f);
-        }
-    }
-
+    if (all(preUv >= 0.0f) && all(preUv <= 1.0f))
+        preC = preTex.SampleLevel(smp, preUv, 0.0f);
     float4 postC = postTex.SampleLevel(smp, uv, 0.0f);
-    float m = mbc_safe(maskTex.SampleLevel(smp, uv, 0.0f).a, 0.0f, 1.0f);
+    float m = mbc_safe(maskTex.SampleLevel(smp, preUv, 0.0f).a, 0.0f, 1.0f);
 
     float expAbs = abs(expandPx);
     float fth = max(featherPx, 0.0f);
@@ -9552,7 +7204,7 @@ float4 ps_maskbus_compose(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
         for (int i = 0; i < TAPS; ++i) {
             float ang = (float)i * 0.39269908f;
             float2 off = float2(cos(ang), sin(ang)) * rad * invM;
-            float s = mbc_safe(maskTex.SampleLevel(smp, uv + off, 0.0f).a, 0.0f, 1.0f);
+            float s = mbc_safe(maskTex.SampleLevel(smp, preUv + off, 0.0f).a, 0.0f, 1.0f);
             extVal = (expandPx >= 0.0f) ? max(extVal, s) : min(extVal, s);
             acc += s * 0.5f;
             wSum += 0.5f;

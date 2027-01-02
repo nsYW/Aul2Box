@@ -43,11 +43,18 @@ public:
     VolGpuEngine(const VolGpuEngine&) = delete;
     VolGpuEngine& operator=(const VolGpuEngine&) = delete;
 
+    enum class SimKind : uint8_t {
+        None = 0,
+        Particles,
+        Mpm2D,
+        Both,
+    };
+
     bool execute_command(ID3D11Texture2D* obj_tex, int frame, double obj_time, const VolCommand& cmd,
                          FILTER_PROC_VIDEO* video = nullptr, const Aul2ParticleStage* stage = nullptr,
                          bool* drawn = nullptr);
 
-    void release_sim(int64_t sim_id);
+    void release_sim(int64_t sim_id, SimKind kind = SimKind::Both);
 
     // Deterministic VRAM pool & particle state clear (arms unbind+Flush on next frame)
     void clear_cache();
@@ -237,7 +244,7 @@ private:
     struct ExternalDepthRef {
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv;
         uint32_t source_type = 0u; // 0 = none, 1 = Mesh3D linear meters, 2 = SmartFX normalized (near=1..far=0)
-        float    near_z      = 0.25f;
+        float    near_z      = 0.5f;
         float    far_z       = 16.0f;
     };
 
@@ -325,6 +332,8 @@ private:
     uint64_t           m_tick            = 0;
     Aul2AovMeta        m_last_meta{};
     bool               m_has_meta        = false;
+    uint64_t           m_device_gen      = 0;
+    uint64_t           m_meta_device_gen = 0;
 
     aul2box_bus::Aul2GpuTimerRing m_gpu_timer;
 
@@ -367,7 +376,7 @@ private:
     bool run_contact_step_locked(ID3D11DeviceContext*, D3D11StateGuard&, ParticleSimState&, const ParticleField&,
                                  ID3D11ShaderResourceView*, ID3D11UnorderedAccessView* const*, int&);
     bool run_field_locked(ID3D11DeviceContext*, D3D11StateGuard&, ParticleSimState&, const ParticleField&,
-                          ID3D11ShaderResourceView*, const FieldHistory*, bool, int&);
+                          ID3D11ShaderResourceView*, const FieldHistory*, const FieldLifeLut*, bool, int&);
     Microsoft::WRL::ComPtr<ID3D11DepthStencilView>    m_layer_depth;
     Microsoft::WRL::ComPtr<ID3D11DepthStencilState>   m_layer_test;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_layer_depth_srv, m_layer_color_srv;

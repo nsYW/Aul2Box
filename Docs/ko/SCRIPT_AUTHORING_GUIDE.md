@@ -7,6 +7,8 @@
 > **AviUtl ExEdit2(AviUtl2 / LuaJIT 2.1 / D3D11 FP16 프리멀티플라이드 선형 HDR)** 및 **Aul2Box** 위에서 크래시 제로 · GC 스터터 제로 · 엄격 HLSL 5.0 준수 Script2 스크립트를 작성하기 위한 실전 가이드입니다.
 > 하단의 **6종 실전 템플릿**은 모두 실제 `luaJIT.dll`(`$env:AVIUTL2_DIR` 기반) 및 Windows SDK `fxc.exe /WX /Ges /O3` 검증을 통과했으며, `%AppData%\Script\`에 바로 저장해 실행할 수 있습니다.
 
+> **서드파티 스크립트 제로 락인 권장 진입점**: `local ok, aul2 = pcall(require, "aul2_sdk"); local obj = ok and aul2.wrap(obj) or obj`(선택 `{ accelerate = true }`) 두 줄만으로 기본 `obj.*` 호환성을 유지하면서 `obj:blur/glow/outline/quads/camera/light/audio_level/publish`와 `aul2.math` / `aul2.engine`을 사용할 수 있으며, Aul2Box 미설치 환경에서도 자동 폴백됩니다. 자세한 내용은 [API 레퍼런스](API_REFERENCE.md)를 참고하세요.
+
 ---
 
 ## 목차

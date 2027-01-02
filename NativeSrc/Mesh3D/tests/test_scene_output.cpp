@@ -3,6 +3,7 @@
 #include "../src/scene_output.hpp"
 #include "../src/layer_clip.hpp"
 #include "../src/media_depth.hpp"
+#include "../src/common_mesh3d.hpp"
 
 using namespace mesh3d::scene_output;
 
@@ -73,6 +74,20 @@ void test_media_depth() {
     order.encode(table,{flat,3});
     expect(order.mode({flat,3})==2 && table[0]==125 && table[1]==(210u|0x80000000u),
            "interleaved callbacks preserve timeline priority");
+
+    // Regression: MediaOrder::add past capacity must not overflow ranges[]
+    MediaOrder big{};
+    for (unsigned i=0;i<MediaOrder::capacity+32u;++i) {
+        big.add(i+1u,{XMFLOAT4(0,0,1,static_cast<float>(i)),static_cast<int>(i)});
+    }
+    expect(big.count==MediaOrder::capacity &&
+           big.ranges[MediaOrder::capacity-1u].end==MediaOrder::capacity+32u,
+           "MediaOrder::add clamps at capacity without buffer overflow");
+
+    // Regression: utf8_to_wide / cp932_to_wide guard against len > INT_MAX truncation
+    const size_t huge_len = static_cast<size_t>((std::numeric_limits<int>::max)()) + 16u;
+    expect(utf8_to_wide("abc", huge_len).empty(), "utf8_to_wide rejects len > INT_MAX");
+    expect(cp932_to_wide("abc", huge_len).empty(), "cp932_to_wide rejects len > INT_MAX");
 }
 } // namespace
 

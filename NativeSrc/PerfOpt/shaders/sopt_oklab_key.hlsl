@@ -57,7 +57,7 @@ void cs_oklab_key(uint3 gid : SV_DispatchThreadID) {
 
     float4 src_pm = au2_sanitize_hdr_color(g_src.Load(int3(gid.xy, 0)));
     if (src_pm.a <= 1e-5) {
-        g_dst[gid.xy] = float4(0.0, 0.0, 0.0, 0.0);
+        g_dst[gid.xy] = (g_view_matte != 0u) ? float4(0.0, 0.0, 0.0, 1.0) : float4(0.0, 0.0, 0.0, 0.0);
         return;
     }
 
@@ -123,42 +123,70 @@ void cs_matte_refine(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThrea
     uint cy = gtid.y + 2u;
     float4 center = s_key_tile[cy][cx];
 
-    float a_min = 1.0;
-    float a_max = 0.0;
-    float a_sum = 0.0;
-    float w_sum = 0.0;
+    float a_min1 = 1.0;
+    float a_max1 = 0.0;
+    float a_min2 = 1.0;
+    float a_max2 = 0.0;
+    float a_sum  = 0.0;
+    float w_sum  = 0.0;
+    float3 fg_rgb_sum = float3(0.0, 0.0, 0.0);
+    float  fg_w_sum   = 0.0;
 
-    float sig = max(g_feather * 0.5, 0.35);
+    float sig = clamp(g_feather * 0.45, 0.35, 3.0);
     float inv_2s2 = 0.5 / (sig * sig);
 
     [unroll]
     for (int dy = -2; dy <= 2; ++dy) {
         [unroll]
         for (int dx = -2; dx <= 2; ++dx) {
-            float a = s_key_tile[(uint)((int)cy + dy)][(uint)((int)cx + dx)].a;
+            float4 s = s_key_tile[(uint)((int)cy + dy)][(uint)((int)cx + dx)];
+            float a = s.a;
+            a_min2 = min(a_min2, a);
+            a_max2 = max(a_max2, a);
             if (abs(dx) <= 1 && abs(dy) <= 1) {
-                a_min = min(a_min, a);
-                a_max = max(a_max, a);
+                a_min1 = min(a_min1, a);
+                a_max1 = max(a_max1, a);
             }
-            float w = exp(-(float)(dx * dx + dy * dy) * inv_2s2);
+            float d2 = (float)(dx * dx + dy * dy);
+            float w = exp(-d2 * inv_2s2);
             a_sum += a * w;
             w_sum += w;
+            // Alpha-weighted foreground RGB extension (s.rgb is premultiplied -> s.rgb / s.a is straight RGB)
+            float cw = exp(-d2 * 0.5);
+            fg_rgb_sum += max(s.rgb, 0.0) * cw;
+            fg_w_sum   += a * cw;
         }
     }
 
     float a_blur = a_sum / max(w_sum, SOPT_EPS);
-    float a_morph = center.a;
-    if (g_choke > 0.0) {
-        a_morph = lerp(center.a, a_min, saturate(g_choke * 0.5));
-    } else if (g_choke < 0.0) {
-        a_morph = lerp(center.a, a_max, saturate(-g_choke * 0.5));
+    float a_base = (g_feather > 1e-4) ? lerp(center.a, a_blur, saturate(g_feather * 0.25)) : center.a;
+
+    // Progressive choke across 3x3 (|choke| in [0..2]) and 5x5 (|choke| in [2..5]),
+    // applied on top of feathered alpha so feather>=4 never overrides choke.
+    float abs_c = abs(g_choke);
+    float t1    = saturate(abs_c * 0.5);
+    float t2    = saturate((abs_c - 2.0) / 3.0);
+    float c_w   = saturate(t1 + t2 * 0.5);
+
+    float new_a = a_base;
+    if (g_choke > 1e-4) {
+        float m_tgt = lerp(a_min1, a_min2, t2);
+        new_a = lerp(a_base, min(a_base, m_tgt), c_w);
+    } else if (g_choke < -1e-4) {
+        float m_tgt = lerp(a_max1, a_max2, t2);
+        new_a = lerp(a_base, max(a_base, m_tgt), c_w);
     }
 
-    float new_a = lerp(a_morph, a_blur, saturate(g_feather * 0.25));
     if (g_view_matte != 0u) {
         g_dst[gid.xy] = float4(new_a, new_a, new_a, 1.0);
     } else {
-        float3 rgb = au2_unpremul(center);
+        float3 center_rgb = au2_unpremul(center);
+        float3 rgb = center_rgb;
+        if ((new_a > center.a + 1e-4 || center.a < 0.05) && fg_w_sum > SOPT_EPS) {
+            float3 fg_rgb = fg_rgb_sum / max(fg_w_sum, SOPT_EPS);
+            float ext_w = (center.a < 1e-4) ? 1.0 : saturate((new_a - center.a) / max(new_a, 1e-4));
+            rgb = lerp(center_rgb, fg_rgb, ext_w);
+        }
         g_dst[gid.xy] = au2_sanitize_hdr_color(float4(rgb * new_a, new_a));
     }
 }

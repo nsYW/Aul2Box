@@ -1,4 +1,5 @@
 #include "common_volfx.hpp"
+#include "../../PublicSDK/rgb_item.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 #include "../../PublicSDK/aul2_dispatch.hpp"
 #include "../../PublicSDK/automatic_output.hpp"
@@ -22,37 +23,60 @@ extern VolGpuEngine* g_gpu_engine;
 namespace {
 
 struct InstanceUserData {
-    int64_t effect_id = 0;
-    bool    is_sim    = false;
+    int64_t               effect_id = 0;
+    int64_t               sim_id    = 0;
+    VolGpuEngine::SimKind sim_kind  = VolGpuEngine::SimKind::None;
+    bool                  has_sim   = false;
 };
 
-void* create_userdata_sim(int64_t effect_id) {
+constexpr int64_t kLayerDissolveSalt = 0x4C440000LL;
+constexpr int64_t kMpm2DSalt         = 0x4D504D00LL;
+
+float resolve_host_dt(const FILTER_PROC_VIDEO* video) noexcept {
+    double fps = 60.0;
+    if (video && video->scene && video->scene->rate > 0 && video->scene->scale > 0) {
+        fps = static_cast<double>(video->scene->rate) / static_cast<double>(video->scene->scale);
+    }
+    return clamp_f(static_cast<float>(1.0 / (std::max)(fps, 1.0)), 0.001f, 0.5f);
+}
+
+void* create_userdata_kind(int64_t effect_id, VolGpuEngine::SimKind kind, int64_t sim_id) {
     try {
         auto* ud = new InstanceUserData();
         ud->effect_id = effect_id;
-        ud->is_sim    = true;
+        ud->sim_id    = sim_id;
+        ud->sim_kind  = kind;
+        ud->has_sim   = false;
         return ud;
     } catch (...) {
         return nullptr;
     }
+}
+
+void* create_userdata_particles(int64_t effect_id) {
+    const int64_t sim_id = (effect_id != 0) ? effect_id : 1;
+    return create_userdata_kind(effect_id, VolGpuEngine::SimKind::Particles, sim_id);
+}
+
+void* create_userdata_layer_dissolve(int64_t effect_id) {
+    const int64_t sim_id = (effect_id != 0) ? (effect_id ^ kLayerDissolveSalt) : 1001;
+    return create_userdata_kind(effect_id, VolGpuEngine::SimKind::Particles, sim_id);
+}
+
+void* create_userdata_mpm_2d(int64_t effect_id) {
+    const int64_t sim_id = (effect_id != 0) ? (effect_id ^ kMpm2DSalt) : 2001;
+    return create_userdata_kind(effect_id, VolGpuEngine::SimKind::Mpm2D, sim_id);
 }
 
 void* create_userdata_vol(int64_t effect_id) {
-    try {
-        auto* ud = new InstanceUserData();
-        ud->effect_id = effect_id;
-        ud->is_sim    = false;
-        return ud;
-    } catch (...) {
-        return nullptr;
-    }
+    return create_userdata_kind(effect_id, VolGpuEngine::SimKind::None, 0);
 }
 
-void destroy_userdata(int64_t effect_id, void* userdata) {
+void destroy_userdata(int64_t , void* userdata) {
     try {
         auto* ud = static_cast<InstanceUserData*>(userdata);
-        if (ud && ud->is_sim && g_gpu_engine) {
-            g_gpu_engine->release_sim(effect_id);
+        if (ud && ud->has_sim && ud->sim_kind != VolGpuEngine::SimKind::None && g_gpu_engine) {
+            g_gpu_engine->release_sim(ud->sim_id, ud->sim_kind);
         }
         delete ud;
     } catch (...) {
@@ -120,8 +144,8 @@ FILTER_ITEM_SELECT g_pt_shape      = { L"Sprite Shape",        0,   g_pt_shape_o
 FILTER_ITEM_SELECT g_pt_blend      = { L"Blend Mode",          0,   g_pt_blend_opts };
 FILTER_ITEM_TRACK  g_pt_size       = { L"Particle Size",     0.045, 0.005, 0.6,      0.001 };
 FILTER_ITEM_TRACK  g_pt_hdr        = { L"HDR Glow Boost",    2.4,   0.1,  16.0,      0.05  };
-FILTER_ITEM_COLOR  g_pt_col_a      = { L"Start Color",       0x38CCFF };
-FILTER_ITEM_COLOR  g_pt_col_b      = { L"End Color",         0xFF3A88 };
+aul2box::RgbItem  g_pt_col_a      = { L"Start Color",       0x38CCFF };
+aul2box::RgbItem  g_pt_col_b      = { L"End Color",         0xFF3A88 };
 FILTER_ITEM_TRACK  g_pt_yaw        = { L"Camera Yaw",        0.0, -360.0, 360.0,     0.5   };
 FILTER_ITEM_TRACK  g_pt_pitch      = { L"Camera Pitch",     12.0,  -85.0,  85.0,     0.5   };
 FILTER_ITEM_TRACK  g_pt_orbit_spd  = { L"Orbit Speed (deg/s)", 18.0, -180.0, 180.0,  0.5   };
@@ -162,12 +186,16 @@ bool proc_video_particles(FILTER_PROC_VIDEO* video) {
 
     int64_t eff_id = 1;
     if (g_host_version.load(std::memory_order_relaxed) >= kVerUserDataSafe && video->userdata) {
-        eff_id = static_cast<InstanceUserData*>(video->userdata)->effect_id;
-    } else if (video->object) {
-        eff_id = video->object->effect_id;
+        auto* ud = static_cast<InstanceUserData*>(video->userdata);
+        eff_id       = ud->effect_id;
+        p.sim_id     = (eff_id != 0) ? eff_id : 1;
+        ud->sim_id   = p.sim_id;
+        ud->sim_kind = VolGpuEngine::SimKind::Particles;
+        ud->has_sim  = true;
+    } else {
+        if (video->object) eff_id = video->object->effect_id;
+        p.sim_id = (eff_id != 0) ? eff_id : 1;
     }
-
-    p.sim_id              = (eff_id != 0) ? eff_id : 1;
     p.particle_count      = static_cast<uint32_t>(clamp_i(static_cast<int>(std::llround(safe_finite(g_pt_count.value, 65536.0))), 64, static_cast<int>(active_max_particles())));
     p.emitter_shape       = clamp_i(g_pt_emitter.value, 0, 4);
     p.emit_radius         = safe_finite_f(g_pt_radius.value, 1.6f);
@@ -202,11 +230,8 @@ bool proc_video_particles(FILTER_PROC_VIDEO* video) {
     p.cam_dist            = safe_finite_f(g_pt_cam_dist.value, 6.2f);
     p.cam_fov_deg         = safe_finite_f(g_pt_fov.value, 45.0f);
 
-    double fps = 60.0;
-    if (video->scene && video->scene->rate > 0 && video->scene->scale > 0) {
-        fps = static_cast<double>(video->scene->rate) / static_cast<double>(video->scene->scale);
-    }
-    p.dt = clamp_f(static_cast<float>(1.0 / (std::max)(fps, 1.0)), 0.004f, 0.05f);
+    p.dt = resolve_host_dt(video);
+    p.dt_explicit = true;
     p.clear_bg = true;
 
     int frame = video->object ? video->object->frame : 0;
@@ -252,12 +277,16 @@ bool proc_video_layer_dissolve(FILTER_PROC_VIDEO* video) {
 
     int64_t eff_id = 1001;
     if (g_host_version.load(std::memory_order_relaxed) >= kVerUserDataSafe && video->userdata) {
-        eff_id = static_cast<InstanceUserData*>(video->userdata)->effect_id;
-    } else if (video->object) {
-        eff_id = video->object->effect_id;
+        auto* ud = static_cast<InstanceUserData*>(video->userdata);
+        eff_id       = ud->effect_id;
+        p.sim_id     = (eff_id != 0) ? (eff_id ^ kLayerDissolveSalt) : 1001;
+        ud->sim_id   = p.sim_id;
+        ud->sim_kind = VolGpuEngine::SimKind::Particles;
+        ud->has_sim  = true;
+    } else {
+        if (video->object) eff_id = video->object->effect_id;
+        p.sim_id = (eff_id != 0) ? (eff_id ^ kLayerDissolveSalt) : 1001;
     }
-
-    p.sim_id              = (eff_id != 0) ? (eff_id ^ 0x4C440000LL) : 1001;
     p.particle_count      = static_cast<uint32_t>(clamp_i(static_cast<int>(std::llround(safe_finite(g_ld_count.value, 131072.0))), 64, static_cast<int>(active_max_particles())));
     p.emitter_shape       = 4; // Live Layer RGB+Alpha Emission!
     p.attractor_type      = 0;
@@ -282,11 +311,8 @@ bool proc_video_layer_dissolve(FILTER_PROC_VIDEO* video) {
     p.cam_dist            = 5.0f;
     p.cam_fov_deg         = 45.0f;
 
-    double fps = 60.0;
-    if (video->scene && video->scene->rate > 0 && video->scene->scale > 0) {
-        fps = static_cast<double>(video->scene->rate) / static_cast<double>(video->scene->scale);
-    }
-    p.dt = clamp_f(static_cast<float>(1.0 / (std::max)(fps, 1.0)), 0.004f, 0.05f);
+    p.dt = resolve_host_dt(video);
+    p.dt_explicit = true;
 
     int frame = video->object ? video->object->frame : 0;
     double obj_time = video->object ? video->object->time : 0.0;
@@ -313,9 +339,9 @@ FILTER_ITEM_TRACK  g_cl_alt_thick  = { L"Cloud Thickness",  900.0,   150.0, 4000
 FILTER_ITEM_TRACK  g_cl_sun_azim   = { L"Sun Azimuth",       35.0,  -180.0,  180.0,  0.5  };
 FILTER_ITEM_TRACK  g_cl_sun_elev   = { L"Sun Elevation",     26.0,    -5.0,   88.0,  0.5  };
 FILTER_ITEM_TRACK  g_cl_sun_int    = { L"Sun Intensity",      3.4,     0.0,   16.0,  0.05 };
-FILTER_ITEM_COLOR  g_cl_sun_col    = { L"Sun Color",         0xFFE6BD };
+aul2box::RgbItem  g_cl_sun_col    = { L"Sun Color",         0xFFE6BD };
 FILTER_ITEM_TRACK  g_cl_silver     = { L"Silver Lining",      0.75,    0.0,    2.0,  0.02 };
-FILTER_ITEM_COLOR  g_cl_sky_col    = { L"Sky Color",         0x2258C8 };
+aul2box::RgbItem  g_cl_sky_col    = { L"Sky Color",         0x2258C8 };
 FILTER_ITEM_TRACK  g_cl_wind       = { L"Wind Speed",         1.0,   -10.0,   10.0,  0.05 };
 FILTER_ITEM_TRACK  g_cl_steps      = { L"March Steps",       48.0,    16.0,   96.0,  1.0  };
 FILTER_ITEM_SELECT g_cl_tonemap    = { L"Tonemap",            0,      g_vol_tonemap_opts };
@@ -406,7 +432,7 @@ FILTER_ITEM_TRACK  g_fs_extinct    = { L"Smoke Extinction",   1.35,    0.0,    6
 FILTER_ITEM_TRACK  g_fs_light_x    = { L"Light X (Fog/Rays)", 0.0,    -2.0,    2.0,  0.02 };
 FILTER_ITEM_TRACK  g_fs_light_y    = { L"Light Y (Fog/Rays)", 0.65,   -2.0,    2.0,  0.02 };
 FILTER_ITEM_TRACK  g_fs_godrays    = { L"God-Ray Intensity",  1.6,     0.0,    8.0,  0.05 };
-FILTER_ITEM_COLOR  g_fs_light_col  = { L"Fog / Ray Color",   0xFFE0A8 };
+aul2box::RgbItem  g_fs_light_col  = { L"Fog / Ray Color",   0xFFE0A8 };
 FILTER_ITEM_TRACK  g_fs_steps      = { L"March Steps",       40.0,    16.0,   64.0,  1.0  };
 FILTER_ITEM_SELECT g_fs_tonemap    = { L"Tonemap",            0,      g_vol_tonemap_opts };
 FILTER_ITEM_CHECK  g_fs_comp_src   = { L"Composite Over Source", true };
@@ -534,12 +560,16 @@ bool proc_video_mpm_2d(FILTER_PROC_VIDEO* video) {
 
     int64_t eff_id = 2001;
     if (g_host_version.load(std::memory_order_relaxed) >= kVerUserDataSafe && video->userdata) {
-        eff_id = static_cast<InstanceUserData*>(video->userdata)->effect_id;
-    } else if (video->object) {
-        eff_id = video->object->effect_id;
+        auto* ud = static_cast<InstanceUserData*>(video->userdata);
+        eff_id       = ud->effect_id;
+        m.sim_id     = (eff_id != 0) ? (eff_id ^ kMpm2DSalt) : 2001;
+        ud->sim_id   = m.sim_id;
+        ud->sim_kind = VolGpuEngine::SimKind::Mpm2D;
+        ud->has_sim  = true;
+    } else {
+        if (video->object) eff_id = video->object->effect_id;
+        m.sim_id = (eff_id != 0) ? (eff_id ^ kMpm2DSalt) : 2001;
     }
-
-    m.sim_id          = (eff_id != 0) ? (eff_id ^ 0x4D504D00LL) : 2001;
     m.particle_count  = static_cast<uint32_t>(clamp_i(static_cast<int>(std::llround(safe_finite(g_mpm_count.value, 49152.0))), static_cast<int>(VolGpuEngine::kMinMpmParticles), static_cast<int>(VolGpuEngine::kMaxMpmParticles)));
     m.material_id     = clamp_i(g_mpm_mat.value, 0, 3);
     m.emitter_shape   = clamp_i(g_mpm_emit.value, 0, 3);
@@ -556,11 +586,8 @@ bool proc_video_mpm_2d(FILTER_PROC_VIDEO* video) {
     m.composite_src   = g_mpm_comp.value;
     m.tonemap_mode    = clamp_i(g_mpm_tonemap.value, 0, 3);
 
-    double fps = 60.0;
-    if (video->scene && video->scene->rate > 0 && video->scene->scale > 0) {
-        fps = static_cast<double>(video->scene->rate) / static_cast<double>(video->scene->scale);
-    }
-    m.dt = clamp_f(static_cast<float>(1.0 / (std::max)(fps, 1.0)), 0.004f, 0.05f);
+    m.dt = resolve_host_dt(video);
+    m.dt_explicit = true;
 
     int frame = video->object ? video->object->frame : 0;
     double obj_time = video->object ? video->object->time : 0.0;
@@ -707,6 +734,11 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
 
     int frame = video->object ? video->object->frame : 0;
     double obj_time = video->object ? video->object->time : 0.0;
+    if (cmd.op == VolOp::Particles && cmd.particles.field.count == 0 && !cmd.particles.dt_explicit) {
+        cmd.particles.dt = resolve_host_dt(video);
+    } else if (cmd.op == VolOp::MlsMpm2D && !cmd.mpm_2d.dt_explicit) {
+        cmd.mpm_2d.dt = resolve_host_dt(video);
+    }
     if (cmd.op == VolOp::Particles && cmd.particles.history)
         read_video_history(video,tex,*cmd.particles.history);
     receipt.status = aul2_dispatch::failed;
@@ -746,7 +778,7 @@ FILTER_PLUGIN_TABLE g_filter_particles = {
     g_pt_items,
     &proc_video_particles,
     nullptr,
-    &create_userdata_sim,
+    &create_userdata_particles,
     &destroy_userdata
 };
 
@@ -758,7 +790,7 @@ FILTER_PLUGIN_TABLE g_filter_layer_dissolve = {
     g_ld_items,
     &proc_video_layer_dissolve,
     nullptr,
-    &create_userdata_sim,
+    &create_userdata_layer_dissolve,
     &destroy_userdata
 };
 
@@ -794,7 +826,7 @@ FILTER_PLUGIN_TABLE g_filter_mpm_2d = {
     g_mpm_items,
     &proc_video_mpm_2d,
     nullptr,
-    &create_userdata_sim,
+    &create_userdata_mpm_2d,
     &destroy_userdata
 };
 

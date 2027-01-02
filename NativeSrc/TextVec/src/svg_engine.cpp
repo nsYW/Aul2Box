@@ -43,32 +43,33 @@ std::string decode_xml_entities(const std::string& s) {
             if (i + 3 < s.size() && s[i + 1] == '#') {
                 size_t semi = s.find(';', i + 2);
                 if (semi != std::string::npos && semi - i <= 10) {
-                    uint32_t cp = 0;
-                    if (s[i + 2] == 'x' || s[i + 2] == 'X') {
-                        cp = static_cast<uint32_t>(std::strtoul(s.c_str() + i + 3, nullptr, 16));
-                    } else {
-                        cp = static_cast<uint32_t>(std::strtoul(s.c_str() + i + 2, nullptr, 10));
-                    }
-                    if (cp > 0 && cp <= 0x7Fu) {
-                        out.push_back(static_cast<char>(cp));
-                        i = semi;
-                        continue;
-                    } else if (cp > 0x7Fu && cp <= 0x10FFFFu) {
-                        if (cp <= 0x7FFu) {
-                            out.push_back(static_cast<char>(0xC0u | (cp >> 6)));
-                            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
-                        } else if (cp <= 0xFFFFu) {
-                            out.push_back(static_cast<char>(0xE0u | (cp >> 12)));
-                            out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
-                            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
-                        } else {
-                            out.push_back(static_cast<char>(0xF0u | (cp >> 18)));
-                            out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
-                            out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
-                            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+                    const bool is_hex = (s[i + 2] == 'x' || s[i + 2] == 'X');
+                    const char* dstart = s.c_str() + i + (is_hex ? 3 : 2);
+                    const char* dend_expect = s.c_str() + semi;
+                    if (dstart < dend_expect) {
+                        char* endp = nullptr;
+                        unsigned long long cp = std::strtoull(dstart, &endp, is_hex ? 16 : 10);
+                        const bool valid_cp = (endp == dend_expect) && cp > 0ULL && cp <= 0x10FFFFULL &&
+                                              !(cp >= 0xD800ULL && cp <= 0xDFFFULL);
+                        if (valid_cp) {
+                            if (cp <= 0x7Fu) {
+                                out.push_back(static_cast<char>(cp));
+                            } else if (cp <= 0x7FFu) {
+                                out.push_back(static_cast<char>(0xC0u | (cp >> 6)));
+                                out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+                            } else if (cp <= 0xFFFFu) {
+                                out.push_back(static_cast<char>(0xE0u | (cp >> 12)));
+                                out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+                                out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+                            } else {
+                                out.push_back(static_cast<char>(0xF0u | (cp >> 18)));
+                                out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
+                                out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+                                out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+                            }
+                            i = semi;
+                            continue;
                         }
-                        i = semi;
-                        continue;
                     }
                 }
             }
@@ -89,9 +90,12 @@ public:
     }
 
 private:
+    static constexpr size_t kMaxXmlNodes = 65536;
+
     const std::string& m_s;
     size_t             m_n = 0;
     size_t             m_p = 0;
+    size_t             m_node_count = 0;
 
     void skip_ws() {
         while (m_p < m_n && std::isspace(static_cast<unsigned char>(m_s[m_p]))) ++m_p;
@@ -145,8 +149,8 @@ private:
     }
 
     void parse_children(XmlNode& parent, const std::string& parent_tag, int depth) {
-        if (depth > 64) return;
-        while (m_p < m_n) {
+        if (depth > 64 || m_node_count >= kMaxXmlNodes) return;
+        while (m_p < m_n && m_node_count < kMaxXmlNodes) {
             size_t lt = m_s.find('<', m_p);
             if (lt == std::string::npos) {
                 if (m_p < m_n && !parent_tag.empty()) {
@@ -234,6 +238,7 @@ private:
             if (!self_close) {
                 parse_children(node, node.tag, depth + 1);
             }
+            ++m_node_count;
             parent.children.push_back(std::move(node));
         }
     }
@@ -342,15 +347,29 @@ bool parse_css_color(const std::string& raw, ColorRGBA& out, const ColorRGBA* cu
         size_t rp = s.rfind(')');
         if (lp != std::string::npos && rp != std::string::npos && rp > lp) {
             std::string body = s.substr(lp + 1, rp - lp - 1);
-            for (char& ch : body) if (ch == '/') ch = ',';
-            auto nums = parse_number_list(body);
-            if (nums.size() >= 3) {
-                bool pct = (body.find('%') != std::string::npos);
-                float div = pct ? 100.0f : 255.0f;
-                float r = clamp_f(nums[0] / div, 0.0f, 1.0f);
-                float g = clamp_f(nums[1] / div, 0.0f, 1.0f);
-                float b = clamp_f(nums[2] / div, 0.0f, 1.0f);
-                float a = (nums.size() >= 4) ? clamp_f(nums[3], 0.0f, 1.0f) : 1.0f;
+            float vals[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+            bool  is_pct[4] = { false, false, false, false };
+            int   cnt = 0;
+            const char* p = body.c_str();
+            while (*p && cnt < 4) {
+                while (*p && (std::isspace(static_cast<unsigned char>(*p)) || *p == ',' || *p == '/')) ++p;
+                if (!*p) break;
+                char* endp = nullptr;
+                double v = std::strtod(p, &endp);
+                if (endp == p) { ++p; continue; }
+                float f = 0.0f;
+                if (narrow_clamped_coord(v, f)) {
+                    vals[cnt] = f;
+                    if (*endp == '%') { is_pct[cnt] = true; ++endp; }
+                    ++cnt;
+                }
+                p = endp;
+            }
+            if (cnt >= 3) {
+                float r = clamp_f(vals[0] / (is_pct[0] ? 100.0f : 255.0f), 0.0f, 1.0f);
+                float g = clamp_f(vals[1] / (is_pct[1] ? 100.0f : 255.0f), 0.0f, 1.0f);
+                float b = clamp_f(vals[2] / (is_pct[2] ? 100.0f : 255.0f), 0.0f, 1.0f);
+                float a = (cnt >= 4) ? clamp_f(is_pct[3] ? (vals[3] * 0.01f) : vals[3], 0.0f, 1.0f) : 1.0f;
                 out = ColorRGBA::from_srgb_f(r, g, b, a);
                 return true;
             }
@@ -638,88 +657,107 @@ bool node_matches_rule(const XmlNode& node, const CssRule& r) {
 void emit_svg_elliptical_arc(
     PathSubContour& c,
     Vec2            p0,
-    float           rx,
-    float           ry,
+    float           rx_in,
+    float           ry_in,
     float           x_axis_rot_deg,
     bool            large_arc,
     bool            sweep,
     Vec2            p1)
 {
+    if (!std::isfinite(p0.x) || !std::isfinite(p0.y) || !std::isfinite(p1.x) || !std::isfinite(p1.y)) return;
     if (len2_sq(p1 - p0) < 1e-8f) return;
-    rx = std::abs(rx);
-    ry = std::abs(ry);
-    if (rx < 1e-5f || ry < 1e-5f) {
+    double rx = std::abs(static_cast<double>(rx_in));
+    double ry = std::abs(static_cast<double>(ry_in));
+    if (!std::isfinite(rx) || !std::isfinite(ry) || !std::isfinite(x_axis_rot_deg) || rx < 1e-5 || ry < 1e-5) {
         c.segs.push_back({ SegKind::Line, p0, p1, {}, {} });
         return;
     }
 
-    float phi = x_axis_rot_deg * kDegToRad;
-    float cphi = std::cos(phi);
-    float sphi = std::sin(phi);
+    constexpr double kPiD    = 3.14159265358979323846;
+    constexpr double kTwoPiD = 6.28318530717958647692;
+    const double phi  = static_cast<double>(x_axis_rot_deg) * (kPiD / 180.0);
+    const double cphi = std::cos(phi);
+    const double sphi = std::sin(phi);
 
-    float dx2 = 0.5f * (p0.x - p1.x);
-    float dy2 = 0.5f * (p0.y - p1.y);
-    float x1p =  cphi * dx2 + sphi * dy2;
-    float y1p = -sphi * dx2 + cphi * dy2;
+    const double dx2 = 0.5 * (static_cast<double>(p0.x) - static_cast<double>(p1.x));
+    const double dy2 = 0.5 * (static_cast<double>(p0.y) - static_cast<double>(p1.y));
+    const double x1p =  cphi * dx2 + sphi * dy2;
+    const double y1p = -sphi * dx2 + cphi * dy2;
 
-    float rx2 = rx * rx;
-    float ry2 = ry * ry;
-    float x1p2 = x1p * x1p;
-    float y1p2 = y1p * y1p;
-    float lambda = x1p2 / rx2 + y1p2 / ry2;
-    if (lambda > 1.0f) {
-        float sq = std::sqrt(lambda);
+    double rx2 = rx * rx;
+    double ry2 = ry * ry;
+    const double x1p2 = x1p * x1p;
+    const double y1p2 = y1p * y1p;
+    const double lambda = x1p2 / rx2 + y1p2 / ry2;
+    if (lambda > 1.0) {
+        const double sq = std::sqrt(lambda);
         rx *= sq;
         ry *= sq;
         rx2 = rx * rx;
         ry2 = ry * ry;
     }
 
-    float num = (std::max)(0.0f, rx2 * ry2 - rx2 * y1p2 - ry2 * x1p2);
-    float den = (std::max)(rx2 * y1p2 + ry2 * x1p2, 1e-10f);
-    float coef = std::sqrt(num / den);
+    const double num  = (std::max)(0.0, rx2 * ry2 - rx2 * y1p2 - ry2 * x1p2);
+    const double den  = (std::max)(rx2 * y1p2 + ry2 * x1p2, 1e-18);
+    double coef = std::sqrt(num / den);
     if (large_arc == sweep) coef = -coef;
-    float cxp =  coef * (rx * y1p / ry);
-    float cyp = -coef * (ry * x1p / rx);
+    const double cxp =  coef * (rx * y1p / ry);
+    const double cyp = -coef * (ry * x1p / rx);
 
-    float cx = cphi * cxp - sphi * cyp + 0.5f * (p0.x + p1.x);
-    float cy = sphi * cxp + cphi * cyp + 0.5f * (p0.y + p1.y);
+    const double cx = cphi * cxp - sphi * cyp + 0.5 * (static_cast<double>(p0.x) + static_cast<double>(p1.x));
+    const double cy = sphi * cxp + cphi * cyp + 0.5 * (static_cast<double>(p0.y) + static_cast<double>(p1.y));
 
-    auto vec_angle = [](Vec2 u, Vec2 v) -> float {
-        float dp = clamp_f(dot2(u, v) / (std::max)(len2(u) * len2(v), 1e-10f), -1.0f, 1.0f);
-        float a = std::acos(dp);
-        return (cross2(u, v) < 0.0f) ? -a : a;
+    auto vec_angle = [](double ux, double uy, double vx, double vy) -> double {
+        const double lu = std::sqrt(ux * ux + uy * uy);
+        const double lv = std::sqrt(vx * vx + vy * vy);
+        const double dp = std::clamp((ux * vx + uy * vy) / (std::max)(lu * lv, 1e-18), -1.0, 1.0);
+        const double a  = std::acos(dp);
+        return ((ux * vy - uy * vx) < 0.0) ? -a : a;
     };
 
-    Vec2 v1{ (x1p - cxp) / rx, (y1p - cyp) / ry };
-    Vec2 v2{ (-x1p - cxp) / rx, (-y1p - cyp) / ry };
-    float theta1 = vec_angle({ 1.0f, 0.0f }, v1);
-    float dtheta = vec_angle(v1, v2);
-    if (!sweep && dtheta > 0.0f) dtheta -= kTwoPi;
-    else if (sweep && dtheta < 0.0f) dtheta += kTwoPi;
+    const double v1x = (x1p - cxp) / rx;
+    const double v1y = (y1p - cyp) / ry;
+    const double v2x = (-x1p - cxp) / rx;
+    const double v2y = (-y1p - cyp) / ry;
+    const double theta1 = vec_angle(1.0, 0.0, v1x, v1y);
+    double dtheta = vec_angle(v1x, v1y, v2x, v2y);
+    if (!sweep && dtheta > 0.0) dtheta -= kTwoPiD;
+    else if (sweep && dtheta < 0.0) dtheta += kTwoPiD;
 
-    int segs = clamp_i(static_cast<int>(std::ceil(std::abs(dtheta) / (kPi * 0.5f))), 1, 16);
-    float step = dtheta / static_cast<float>(segs);
-    float alpha = (4.0f / 3.0f) * std::tan(step * 0.25f);
+    if (!std::isfinite(cx) || !std::isfinite(cy) || !std::isfinite(theta1) || !std::isfinite(dtheta)) {
+        c.segs.push_back({ SegKind::Line, p0, p1, {}, {} });
+        return;
+    }
 
-    auto arc_pt = [&](float ang) -> Vec2 {
-        float ex = rx * std::cos(ang);
-        float ey = ry * std::sin(ang);
-        return { cx + cphi * ex - sphi * ey, cy + sphi * ex + cphi * ey };
+    const int segs = clamp_i(static_cast<int>(std::ceil(std::abs(dtheta) / (kPiD * 0.5))), 1, 16);
+    const double step  = dtheta / static_cast<double>(segs);
+    const double alpha = (4.0 / 3.0) * std::tan(step * 0.25);
+
+    auto arc_pt = [&](double ang) -> Vec2 {
+        const double ex = rx * std::cos(ang);
+        const double ey = ry * std::sin(ang);
+        return { static_cast<float>(cx + cphi * ex - sphi * ey),
+                 static_cast<float>(cy + sphi * ex + cphi * ey) };
     };
-    auto arc_tan = [&](float ang) -> Vec2 {
-        float tx = -rx * std::sin(ang);
-        float ty =  ry * std::cos(ang);
-        return { cphi * tx - sphi * ty, sphi * tx + cphi * ty };
+    auto arc_tan = [&](double ang) -> Vec2 {
+        const double tx = -rx * std::sin(ang);
+        const double ty =  ry * std::cos(ang);
+        return { static_cast<float>(cphi * tx - sphi * ty),
+                 static_cast<float>(sphi * tx + cphi * ty) };
     };
 
     Vec2 cur = p0;
     for (int i = 0; i < segs; ++i) {
-        float a0 = theta1 + static_cast<float>(i) * step;
-        float a1 = a0 + step;
+        const double a0 = theta1 + static_cast<double>(i) * step;
+        const double a1 = a0 + step;
         Vec2 end_pt = (i + 1 == segs) ? p1 : arc_pt(a1);
-        Vec2 c1 = cur + arc_tan(a0) * alpha;
-        Vec2 c2 = end_pt - arc_tan(a1) * alpha;
+        Vec2 c1 = cur + arc_tan(a0) * static_cast<float>(alpha);
+        Vec2 c2 = end_pt - arc_tan(a1) * static_cast<float>(alpha);
+        if (!std::isfinite(c1.x) || !std::isfinite(c1.y) || !std::isfinite(c2.x) || !std::isfinite(c2.y) ||
+            !std::isfinite(end_pt.x) || !std::isfinite(end_pt.y)) {
+            c.segs.push_back({ SegKind::Line, cur, p1, {}, {} });
+            return;
+        }
         c.segs.push_back({ SegKind::Cubic, cur, c1, c2, end_pt });
         cur = end_pt;
     }
@@ -861,9 +899,12 @@ public:
     }
 
 private:
+    static constexpr size_t kMaxXmlNodes = 65536;
+
     const std::string& m_s;
     size_t             m_n = 0;
     size_t             m_p = 0;
+    size_t             m_node_count = 0;
 
     void skip_sep() {
         while (m_p < m_n && (std::isspace(static_cast<unsigned char>(m_s[m_p])) || m_s[m_p] == ',')) ++m_p;
@@ -1045,9 +1086,16 @@ void collect_gradients(
 void resolve_gradient_hrefs(std::unordered_map<std::string, SvgGradEntry>& grads) {
     for (auto& kv : grads) {
         if (kv.second.def.stops.empty() && !kv.second.href.empty()) {
-            auto it = grads.find(kv.second.href);
-            if (it != grads.end() && !it->second.def.stops.empty()) {
-                kv.second.def.stops = it->second.def.stops;
+            std::string cur = kv.second.href;
+            for (int hop = 0; hop < 8 && !cur.empty(); ++hop) {
+                auto it = grads.find(cur);
+                if (it == grads.end()) break;
+                if (!it->second.def.stops.empty()) {
+                    kv.second.def.stops = it->second.def.stops;
+                    break;
+                }
+                if (it->second.href == cur) break;
+                cur = it->second.href;
             }
         }
         std::sort(kv.second.def.stops.begin(), kv.second.def.stops.end(),
@@ -1502,7 +1550,8 @@ void walk_svg_node(
     std::unordered_set<std::string>&   visited_use,
     bool                               allow_def_node,
     bool                               ignore_own_mask,
-    int                                depth)
+    int                                depth,
+    int                                mask_depth)
 {
     if (depth > 64) return;
     if (node.tag == "defs" || node.tag == "style" || node.tag == "title" ||
@@ -1525,7 +1574,7 @@ void walk_svg_node(
     }
 
     // Handle <mask> reference (wraps this node/group in MaskedGroupBegin -> content -> MaskedGroupMatte -> mask -> MaskedGroupEnd)
-    if (!ignore_own_mask) {
+    if (!ignore_own_mask && mask_depth < 4) {
         auto mask_it = attrs.find("mask");
         if (mask_it != attrs.end() && !mask_it->second.empty()) {
             std::string mid = extract_url_id(mask_it->second);
@@ -1552,7 +1601,7 @@ void walk_svg_node(
 
                 const size_t content_start = scene.shapes.size();
                 visited_use.insert("mask:" + mid);
-                walk_svg_node(node, parent_xform, parent_style, parent_clips, ctx, scene, visited_use, allow_def_node, true, depth + 1);
+                walk_svg_node(node, parent_xform, parent_style, parent_clips, ctx, scene, visited_use, allow_def_node, true, depth + 1, mask_depth + 1);
 
                 VectorShape m_matte{};
                 m_matte.node_kind = ShapeNodeKind::MaskedGroupMatte;
@@ -1574,7 +1623,7 @@ void walk_svg_node(
                 mask_root_st = apply_node_style(mattrs, mask_root_st, ctx);
                 std::vector<ClipContourRef> no_clips;
                 for (const auto& mch : mnode->children) {
-                    walk_svg_node(mch, mask_xform, mask_root_st, no_clips, ctx, scene, visited_use, false, false, depth + 1);
+                    walk_svg_node(mch, mask_xform, mask_root_st, no_clips, ctx, scene, visited_use, false, false, depth + 1, mask_depth + 1);
                 }
                 visited_use.erase("mask:" + mid);
 
@@ -1645,7 +1694,7 @@ void walk_svg_node(
                     }
 
                     visited_use.insert(ref_id);
-                    walk_svg_node(*target->second, use_xform, st, active_clips, ctx, scene, visited_use, true, false, depth + 1);
+                    walk_svg_node(*target->second, use_xform, st, active_clips, ctx, scene, visited_use, true, false, depth + 1, mask_depth);
                     visited_use.erase(ref_id);
                 }
             }
@@ -1684,7 +1733,7 @@ void walk_svg_node(
         scene.layer_count++;
     }
     for (const auto& ch : node.children) {
-        walk_svg_node(ch, xform, st, active_clips, ctx, scene, visited_use, false, false, depth + 1);
+        walk_svg_node(ch, xform, st, active_clips, ctx, scene, visited_use, false, false, depth + 1, mask_depth);
     }
 }
 
@@ -1747,7 +1796,7 @@ bool parse_svg_text(const std::string& xml_utf8, VectorScene& out_scene) {
 
     std::vector<ClipContourRef> no_clips;
     std::unordered_set<std::string> visited_use;
-    walk_svg_node(*svg, Mat2D::identity(), root_style, no_clips, ctx, out_scene, visited_use, false, false, 0);
+    walk_svg_node(*svg, Mat2D::identity(), root_style, no_clips, ctx, out_scene, visited_use, false, false, 0, 0);
 
     bool has_path = false;
     for (const auto& s : out_scene.shapes) {

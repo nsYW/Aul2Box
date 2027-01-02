@@ -34,6 +34,13 @@ if(AUL2_BUILD_TESTS)
     target_sources(test_audio_timeline PRIVATE src/timeline_automator.cpp)
 
     aul2_add_native_test(test_audio_stream AudioKit tests/test_audio_stream.cpp PASS_DLL_ARG FALSE)
-    target_sources(test_audio_stream PRIVATE src/dsp_dynamics.cpp src/dsp_pitch_vocal.cpp src/audio_simd_avx2.cpp)
+    target_sources(test_audio_stream PRIVATE
+        src/dsp_dynamics.cpp
+        src/dsp_pitch_vocal.cpp
+        src/dsp_denoise.cpp
+        src/dsp_eq.cpp
+        src/dsp_reverb.cpp
+        src/live_bus.cpp
+        src/audio_simd_avx2.cpp)
     target_include_directories(test_audio_stream PRIVATE src)
 endif()

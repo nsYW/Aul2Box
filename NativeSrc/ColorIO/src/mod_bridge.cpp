@@ -49,6 +49,7 @@ void push_enqueued(SCRIPT_MODULE_PARAM* p, const ColorGpuCommand& cmd) {
 
 void mod_prepare_aces_grade(SCRIPT_MODULE_PARAM* p) {
     SCIO_MOD_TRY
+    if (!p) return;
     ColorGpuCommand cmd{};
     cmd.op                 = ColorOp::AcesLogGrade;
     cmd.aces.working_space = get_default_working_space();
@@ -107,10 +108,10 @@ void mod_prepare_aces_grade(SCRIPT_MODULE_PARAM* p) {
     cmd.aces.offset_b      = clamp_f(arg_f(p, 39, 0.0f), -1.0f, 1.0f);
     cmd.aces.offset_master = clamp_f(arg_f(p, 40, 0.0f), -1.0f, 1.0f);
     // Missing peak on pre-v2 calls retains automatic HDR. Explicit numbers are literal.
-    cmd.measure_graded = arg_i(p,46,0)!=0;
-    cmd.scopes.use_oklab_vector = arg_i(p,47,0)!=0;
-    cmd.scopes.is_linear_in = cmd.aces.odt_mode==0;
-    cmd.aces.legacy_peak   = arg_i(p, 45, 0) != 0;
+    cmd.measure_graded = arg_b(p, 46, false);
+    cmd.scopes.use_oklab_vector = arg_b(p, 47, false);
+    cmd.scopes.is_linear_in = cmd.aces.odt_mode == 0;
+    cmd.aces.legacy_peak   = arg_b(p, 45, false);
     cmd.aces.peak_nits     = clamp_f(arg_f(p, 41, 1000.0f), 100.0f, 10000.0f);
 
     std::string lut_utf8   = arg_s(p, 42);
@@ -290,9 +291,9 @@ void mod_get_project_prefs(SCRIPT_MODULE_PARAM* p) {
 void mod_set_exr_aov_layer(SCRIPT_MODULE_PARAM* p) {
     SCIO_MOD_TRY
     std::string layer = arg_s(p, 0);
-    ProjectColorPrefs pr = get_project_prefs();
-    pr.exr_aov_layer = layer.empty() ? "RGB" : layer;
-    set_project_prefs(pr);
+    update_project_prefs([&](ProjectColorPrefs& pr) {
+        pr.exr_aov_layer = layer.empty() ? "RGB" : layer;
+    });
     if (p && p->push_result_boolean) p->push_result_boolean(true);
     SCIO_MOD_CATCH(p)
 }

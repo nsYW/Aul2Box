@@ -45,6 +45,24 @@ bool tbl_b_opt(SCRIPT_MODULE_PARAM* p, int idx, const char* key, bool def) noexc
     return aul2_params::table_bool(p, idx, key, def);
 }
 
+bool has_table_zero_flag(SCRIPT_MODULE_PARAM* p, int idx, const char* key) noexcept {
+    if (!p || !key) return false;
+    char flag[96] = "has_";
+    const size_t n = std::strlen(key);
+    if (n >= sizeof(flag) - 4) return false;
+    std::memcpy(flag + 4, key, n + 1);
+    if (p->get_param_table_double && p->get_param_table_double(idx, flag) == 1.0) return true;
+    if (p->get_param_table_boolean && p->get_param_table_boolean(idx, flag)) return true;
+    return false;
+}
+
+void tbl_hex_rgb(SCRIPT_MODULE_PARAM* p, int idx, const char* key, float rgb[3]) noexcept {
+    const int hex = tbl_i_any(p, idx, key, 0);
+    if (hex > 0 || (hex == 0 && has_table_zero_flag(p, idx, key))) {
+        unpack_hex_rgb(hex & 0xFFFFFF, rgb);
+    }
+}
+
 double param_double_opt(SCRIPT_MODULE_PARAM* p, int idx, double def) noexcept {
     if (!Args::numeric(p, idx) || !p->get_param_double) return def;
     const double v = p->get_param_double(idx);
@@ -122,8 +140,8 @@ void stroke_result_index(SCRIPT_MODULE_PARAM* p) {
     }
 
     if (is_num_key) {
-        const int idx = (p->get_param_int ? p->get_param_int(1) : 0) - 1;
-        if (idx >= 0 && idx < static_cast<int>(d.units.size()) && p->push_result_table_double) {
+        const int64_t idx = static_cast<int64_t>(p->get_param_int ? p->get_param_int(1) : 0) - 1;
+        if (idx >= 0 && idx < static_cast<int64_t>(d.units.size()) && p->push_result_table_double) {
             const auto& u = d.units[static_cast<size_t>(idx)];
             static LPCSTR kUnitKeys[10] = {
                 "id", "char_idx", "cx", "cy", "min_x", "min_y", "max_x", "max_y", "w", "h"
@@ -338,7 +356,7 @@ void mod_prepare_svg_lottie(SCRIPT_MODULE_PARAM* p) {
             sl.mods.trim_end = 0.0f;
         } else {
             float te = tbl_f_any(p, 0, "trim_end", 100.0f);
-            bool has_te_flag = tbl_b_opt(p, 0, "has_trim_end", false);
+            bool has_te_flag = has_table_zero_flag(p, 0, "trim_end");
             sl.mods.trim_end = clamp_f((te == 0.0f && !has_te_flag) ? 100.0f : te, 0.0f, 100.0f);
         }
         sl.mods.trim_offset  = clamp_f(tbl_f_any(p, 0, "trim_offset", 0.0f), -1000.0f, 1000.0f);
@@ -383,8 +401,11 @@ void mod_prepare_mtsdf_text(SCRIPT_MODULE_PARAM* p) {
         if (h > 0) req.height = clamp_i(h, 64, static_cast<int>(kMaxCanvasDim));
 
         auto& tx = req.text;
-        std::string s_txt, s_fnt;
-        if (has_table_str(p, 0, "text", s_txt)) tx.text = utf8_to_wide(s_txt);
+        std::string s_fnt;
+        if (p && p->get_param_table_string) {
+            LPCSTR s_txt = p->get_param_table_string(0, "text");
+            if (s_txt != nullptr) tx.text = utf8_to_wide(s_txt);
+        }
         if (has_table_str(p, 0, "font", s_fnt)) tx.font_family = utf8_to_wide(s_fnt);
 
         tx.align        = clamp_i(tbl_i_any(p, 0, "align", 1), 0, 2);
@@ -403,7 +424,7 @@ void mod_prepare_mtsdf_text(SCRIPT_MODULE_PARAM* p) {
         tx.pos_y        = tbl_f_any(p, 0, "pos_y", 0.0f);
         tx.rotate_deg   = tbl_f_any(p, 0, "rotate", 0.0f);
 
-        if (tbl_b_opt(p, 0, "has_anim_progress", false)) {
+        if (has_table_zero_flag(p, 0, "anim_progress")) {
             tx.anim_progress = clamp_f(tbl_f_any(p, 0, "anim_progress", 1.0f), 0.0f, 1.0f);
         } else {
             tx.anim_progress = clamp_f(tbl_f_default(p, 0, "anim_progress", 1.0f), 0.0f, 1.0f);
@@ -411,34 +432,29 @@ void mod_prepare_mtsdf_text(SCRIPT_MODULE_PARAM* p) {
         tx.anim_stagger    = clamp_f(tbl_f_any(p, 0, "anim_stagger", 0.0f), 0.0f, 1.0f);
         tx.anim_offset_x   = tbl_f_any(p, 0, "anim_offset_x", 0.0f);
         tx.anim_offset_y   = tbl_f_any(p, 0, "anim_offset_y", 0.0f);
-        tx.anim_scale      = tbl_b_opt(p, 0, "has_anim_scale", false)
+        tx.anim_scale      = has_table_zero_flag(p, 0, "anim_scale")
             ? clamp_f(tbl_f_any(p, 0, "anim_scale", 1.0f), 0.0f, 10.0f)
             : clamp_f(tbl_f_default(p, 0, "anim_scale", 1.0f), 0.0f, 10.0f);
         tx.anim_rotate_deg = tbl_f_any(p, 0, "anim_rotate", 0.0f);
-        tx.anim_alpha      = tbl_b_opt(p, 0, "has_anim_alpha", false)
+        tx.anim_alpha      = has_table_zero_flag(p, 0, "anim_alpha")
             ? clamp_f(tbl_f_any(p, 0, "anim_alpha", 1.0f), 0.0f, 1.0f)
             : clamp_f(tbl_f_default(p, 0, "anim_alpha", 1.0f), 0.0f, 1.0f);
 
-        int fh = tbl_i_any(p, 0, "fill_hex", 0);
-        if (fh > 0) unpack_hex_rgb(fh, tx.fill_rgb);
+        tbl_hex_rgb(p, 0, "fill_hex", tx.fill_rgb);
         tx.fill_opacity   = clamp_f(tbl_f_default(p, 0, "fill_opacity", 1.0f), 0.0f, 1.0f);
         tx.hdr_boost      = clamp_f(tbl_f_default(p, 0, "hdr_boost", 1.0f), 0.0f, 32.0f);
         tx.outline_width  = clamp_f(tbl_f_any(p, 0, "outline_width", 0.0f), 0.0f, 64.0f);
-        int o1 = tbl_i_any(p, 0, "outline_hex1", 0);
-        int o2 = tbl_i_any(p, 0, "outline_hex2", 0);
-        if (o1 > 0) unpack_hex_rgb(o1, tx.outline_rgb1);
-        if (o2 > 0) unpack_hex_rgb(o2, tx.outline_rgb2);
+        tbl_hex_rgb(p, 0, "outline_hex1", tx.outline_rgb1);
+        tbl_hex_rgb(p, 0, "outline_hex2", tx.outline_rgb2);
         tx.bevel_strength = clamp_f(tbl_f_any(p, 0, "bevel", 0.0f), 0.0f, 2.0f);
         tx.glow_radius    = clamp_f(tbl_f_any(p, 0, "glow_radius", 0.0f), 0.0f, 64.0f);
         tx.glow_intensity = clamp_f(tbl_f_any(p, 0, "glow_intensity", 0.0f), 0.0f, 16.0f);
-        int gh = tbl_i_any(p, 0, "glow_hex", 0);
-        if (gh > 0) unpack_hex_rgb(gh, tx.glow_rgb);
+        tbl_hex_rgb(p, 0, "glow_hex", tx.glow_rgb);
         tx.shadow_opacity = clamp_f(tbl_f_any(p, 0, "shadow_opacity", 0.0f), 0.0f, 1.0f);
         tx.shadow_blur    = clamp_f(tbl_f_default(p, 0, "shadow_blur", 6.0f), 0.0f, 64.0f);
         tx.shadow_dx      = tbl_f_any(p, 0, "shadow_dx", 6.0f);
         tx.shadow_dy      = tbl_f_any(p, 0, "shadow_dy", 8.0f);
-        int shh = tbl_i_any(p, 0, "shadow_hex", 0);
-        if (shh > 0) unpack_hex_rgb(shh, tx.shadow_rgb);
+        tbl_hex_rgb(p, 0, "shadow_hex", tx.shadow_rgb);
     }
 
     int32_t tok = g_cmd_queue->enqueue(std::move(req));
@@ -476,7 +492,7 @@ void mod_prepare_shape(SCRIPT_MODULE_PARAM* p) {
             sh.mods.trim_end = 0.0f;
         } else {
             float te = tbl_f_any(p, 0, "trim_end", 100.0f);
-            bool has_te = tbl_b_opt(p, 0, "has_trim_end", false);
+            bool has_te = has_table_zero_flag(p, 0, "trim_end");
             sh.mods.trim_end = clamp_f((te == 0.0f && !has_te) ? 100.0f : te, 0.0f, 100.0f);
         }
         sh.mods.trim_offset = tbl_f_any(p, 0, "trim_offset", 0.0f);
@@ -489,16 +505,13 @@ void mod_prepare_shape(SCRIPT_MODULE_PARAM* p) {
         sh.wiggle_speed     = tbl_f_any(p, 0, "wiggle_speed", 1.5f);
 
         sh.fill_mode     = clamp_i(tbl_i_any(p, 0, "fill_mode", 1), 0, 3);
-        int fc1 = tbl_i_any(p, 0, "fill_hex1", 0);
-        int fc2 = tbl_i_any(p, 0, "fill_hex2", 0);
-        if (fc1 > 0) unpack_hex_rgb(fc1, sh.fill_rgb1);
-        if (fc2 > 0) unpack_hex_rgb(fc2, sh.fill_rgb2);
+        tbl_hex_rgb(p, 0, "fill_hex1", sh.fill_rgb1);
+        tbl_hex_rgb(p, 0, "fill_hex2", sh.fill_rgb2);
         sh.grad_angle    = tbl_f_any(p, 0, "grad_angle", 45.0f);
         sh.fill_opacity  = clamp_f(tbl_f_default(p, 0, "fill_opacity", 0.85f), 0.0f, 1.0f);
 
         sh.stroke_width  = clamp_f(tbl_f_any(p, 0, "stroke_width", 12.0f), 0.0f, 200.0f);
-        int sc = tbl_i_any(p, 0, "stroke_hex", 0);
-        if (sc > 0) unpack_hex_rgb(sc, sh.stroke_rgb);
+        tbl_hex_rgb(p, 0, "stroke_hex", sh.stroke_rgb);
         sh.stroke_hdr    = clamp_f(tbl_f_default(p, 0, "stroke_hdr", 2.0f), 0.0f, 32.0f);
         sh.line_cap      = clamp_i(tbl_i_any(p, 0, "line_cap", 1), 0, 2);
         sh.line_join     = clamp_i(tbl_i_any(p, 0, "line_join", 1), 0, 2);
@@ -546,7 +559,8 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
     if (!p || !p->push_result_table_int) return;
 
     DWORD host_v = g_host_version.load(std::memory_order_relaxed);
-    int vram_kb  = g_gpu_renderer ? static_cast<int>(g_gpu_renderer->vram_used_bytes() / 1024ULL) : 0;
+    const uint64_t vram_kb_u64 = g_gpu_renderer ? (g_gpu_renderer->vram_used_bytes() / 1024ULL) : 0ULL;
+    int vram_kb  = static_cast<int>((std::min)(vram_kb_u64, static_cast<uint64_t>((std::numeric_limits<int>::max)())));
     int msaa     = g_gpu_renderer ? g_gpu_renderer->msaa_sample_count() : 4;
     int glyphs   = g_gpu_renderer ? g_gpu_renderer->cached_glyph_count() : 0;
     int files    = g_gpu_renderer ? g_gpu_renderer->cached_file_count() : 0;

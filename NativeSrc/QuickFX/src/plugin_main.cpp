@@ -43,9 +43,11 @@ QuickFxPopup*        g_dock         = nullptr;
 ControlCenterWindow* g_ctrl_center  = nullptr;
 
 // Live settings (reloaded hot via Aul2Box_PluginControl)
-std::atomic<bool> g_qfx_enabled{ true };
-std::atomic<bool> g_qfx_hotkey_enabled{ true };
-std::atomic<bool> g_qfx_show_hidden{ false };
+std::atomic<bool>   g_qfx_enabled{ true };
+std::atomic<bool>   g_qfx_hotkey_enabled{ true };
+std::atomic<bool>   g_qfx_show_hidden{ false };
+std::atomic<size_t> g_catalog_item_count{ 0 };
+std::mutex          g_singleton_mtx;
 
 void reload_quickfx_settings() noexcept {
     const bool enabled = aul2box_ctrl::read_setting(aul2box_ctrl::kPluginQuickFX, 0) != 0;
@@ -121,6 +123,7 @@ void refresh_catalog_now() {
     g_catalog->rebuild(roots, g_edit, lang_override, g_qfx_show_hidden.load(std::memory_order_relaxed));
 
     const auto& st = g_catalog->stats();
+    g_catalog_item_count.store(st.total_items, std::memory_order_relaxed);
     wchar_t buf[256] = {};
     swprintf_s(
         buf,
@@ -219,8 +222,10 @@ void on_apply_item(const CatalogItem& item) {
     ApplyPayload payload;
     payload.item = item;
     if (item.kind == ItemKind::PresetObject) {
-        if (!CatalogIndex::read_utf8_file(item.file_path, payload.preset_bytes)) {
-            log_warn(L"QuickFX: failed to read .object preset file");
+        if (!CatalogIndex::read_utf8_file(item.file_path, payload.preset_bytes) ||
+            payload.preset_bytes.empty() ||
+            payload.preset_bytes.find('\0') != std::string::npos) {
+            log_warn(L"QuickFX: failed to read valid .object preset file");
             return;
         }
     }
@@ -228,9 +233,8 @@ void on_apply_item(const CatalogItem& item) {
     g_edit->call_edit_section_param(&payload, &apply_in_edit_section);
 }
 
-// Deferred UI timer helper to launch Save Preset modal after EDIT_SECTION unlocks
-VOID CALLBACK deferred_save_timer_proc(HWND hwnd, UINT, UINT_PTR timer_id, DWORD) {
-    KillTimer(hwnd, timer_id);
+// Deferred UI handler invoked on the UI thread after EDIT_SECTION unlocks
+void process_pending_save_request() {
     if (!g_pending_save || !g_popup) return;
 
     std::string alias;
@@ -298,12 +302,14 @@ void on_menu_save_preset(EDIT_SECTION* edit) {
         return;
     }
 
-    LPCSTR alias = edit->get_object_alias(obj);
-    if (!alias || !alias[0]) {
+    LPCSTR borrowed = edit->get_object_alias(obj);
+    if (!borrowed || !borrowed[0]) {
         log_warn(L"QuickFX: get_object_alias returned empty data");
         return;
     }
 
+    // get_object_name/get_effect_name may reuse this thread's SDK buffer.
+    std::string alias(borrowed);
     std::wstring suggested;
     if (edit->get_object_name) {
         LPCWSTR obj_name = edit->get_object_name(obj);
@@ -326,14 +332,14 @@ void on_menu_save_preset(EDIT_SECTION* edit) {
 
     {
         std::lock_guard<std::mutex> lk(g_pending_save->mtx);
-        g_pending_save->alias_utf8     = alias;
+        g_pending_save->alias_utf8     = std::move(alias);
         g_pending_save->suggested_name = std::move(suggested);
         g_pending_save->has_data       = true;
     }
 
-    // Fire modal dialog immediately after EDIT_SECTION exits on the UI thread
+    // Post asynchronously to the UI thread (SetTimer fails if called from an EDIT_SECTION worker thread!)
     if (g_popup->hwnd()) {
-        SetTimer(g_popup->hwnd(), 0x5146, 15, &deferred_save_timer_proc);
+        PostMessageW(g_popup->hwnd(), WM_QFX_SAVE_PRESET, 0, 0);
     }
 }
 
@@ -377,6 +383,7 @@ LRESULT CALLBACK local_keyboard_hook_proc(int code, WPARAM wp, LPARAM lp) {
 }
 
 void ensure_singletons() {
+    std::lock_guard<std::mutex> lk(g_singleton_mtx);
     if (!g_catalog)      g_catalog      = new CatalogIndex();
     if (!g_popup)        g_popup        = new QuickFxPopup();
     if (!g_dock)         g_dock         = new QuickFxPopup();
@@ -435,6 +442,10 @@ extern "C" bool Aul2Box_OpenControlCenter(int plugin_index, HWND parent_hwnd) {
         if (qfx::g_ctrl_center->hwnd()) {
             return qfx::g_ctrl_center->post_show(plugin_index, owner);
         }
+        // Never create a top-level Win32 window on a background worker thread without a message pump.
+        if (owner && IsWindow(owner) && GetWindowThreadProcessId(owner, nullptr) != GetCurrentThreadId()) {
+            return false;
+        }
         if (!qfx::g_ctrl_center->init(qfx::g_dll_module, qfx::g_config)) return false;
         return qfx::g_ctrl_center->post_show(plugin_index, owner);
     } catch (...) {
@@ -448,7 +459,7 @@ extern "C" bool Aul2Box_PluginControl(int cmd, int arg, wchar_t* out_buf, int ou
         case aul2box_ctrl::kCtrlGetStatus: {
             const bool en = qfx::g_qfx_enabled.load(std::memory_order_relaxed);
             const bool hk = qfx::g_qfx_hotkey_enabled.load(std::memory_order_relaxed);
-            const size_t n = qfx::g_catalog ? qfx::g_catalog->stats().total_items : 0;
+            const size_t n = qfx::g_catalog_item_count.load(std::memory_order_relaxed);
             wchar_t buf[160] = {};
             swprintf_s(buf, L"%s | %s | %zu items",
                        en ? L"Active" : L"Disabled",
@@ -528,7 +539,10 @@ extern "C" void UninitializePlugin() {
             delete qfx::g_pending_save;
             qfx::g_pending_save = nullptr;
         }
+        qfx::g_catalog_item_count.store(0, std::memory_order_relaxed);
         qfx::g_edit = nullptr;
+        qfx::g_config = nullptr;
+        qfx::g_logger = nullptr;
     } catch (...) {
     }
 }
@@ -554,6 +568,8 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
         }
 
         if (qfx::g_popup) {
+            qfx::g_popup->set_actions(qfx::g_edit,ver);
+            qfx::g_popup->set_save_request_handler(&qfx::process_pending_save_request);
             qfx::g_popup->initialize(
                 qfx::g_dll_module,
                 host_hwnd,
@@ -564,6 +580,7 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
         }
 
         if (qfx::g_dock) {
+            qfx::g_dock->set_actions(qfx::g_edit,ver);
             if (qfx::g_dock->initialize_docked(
                     qfx::g_dll_module,
                     host_hwnd,

@@ -31,6 +31,10 @@ struct MediaOrder {
             ranges[count-1].end=end;
             return;
         }
+        if (count>=capacity) {
+            ranges[capacity-1].end=end;
+            return;
+        }
         if (!count || key.value()<lowest.value()) lowest=key;
         if (!count || key.value()>highest.value()) highest=key;
         ranges[count++]={end,key};

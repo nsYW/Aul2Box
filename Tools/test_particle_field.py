@@ -15,6 +15,12 @@ def program(body):
     lib = (SCRIPT / "aul2box.lua").read_text(encoding="utf-8")
     yield v._build_mock_host_lua(SCRIPT)
     yield f'package.preload.aul2box = assert(loadstring([====[{lib}]====]))'
+    for mod_path in sorted((SCRIPT / "aul2_lib").glob("*.lua")):
+        msrc = mod_path.read_text(encoding="utf-8-sig")
+        eq = "===="
+        while "]" + eq + "]" in msrc:
+            eq += "="
+        yield f'package.preload["aul2_lib.{mod_path.stem}"] = function(...) return assert(loadstring([{eq}[\n{msrc}\n]{eq}], "@{mod_path.name}"))(...) end'
     yield f'local init = assert(loadstring([====[{init}]====]))'
     yield f'local panel = assert(loadstring([====[{v._bind_host_controls(body)}]====]))'
     yield r"""
@@ -31,7 +37,9 @@ local function render(opts, available, t)
     obj.module = function(key)
         assert(key=="ParticleFX")
         return {
-            get_capabilities=function() return {has_particle_field=available or 1,has_field_animation=1} end,
+            get_capabilities=function()
+                return {has_particle_field=available or 1,has_field_animation=1,has_particle_pair_forces=1}
+            end,
             prepare_particles=function(args)
                 assert(not req and args.field_engine==1 and args.sim_id==-101)
                 for k,x in pairs(args) do
@@ -112,6 +120,30 @@ assert(default.source==1 and default.release==1 and default.rate==480 and defaul
 assert(default.sprite==3 and default.clear_bg==1 and default.size==32)
 assert(default.blend_mode==1 and default.hdr_intensity==1)
 assert(default.edge_opacity==0 and default.face_opacity==0)
+assert(default.collision_steps==0 and not default.pair_mode)
+do
+    local legacy=render({g_collide=1})
+    assert(legacy.collision_steps>0 and not legacy.pair_mode)
+    for mode=2,7 do
+        local r=render({g_collide=mode})
+        assert(r.collision_steps>0 and r.pair_mode==mode)
+        assert(r.pair_range==16 and r.pair_pull==600 and r.pair_push==900)
+    end
+    -- A single solve step isolates the sign of the force from later oscillation.
+    local B=require("aul2box")
+    local function separation(mode,d,pull,push)
+        local p={{x=0,y=0,z=0,age=1},{x=d,y=0,z=0,age=1}}
+        B.resolve_particle_pairs(p,2,{pair_mode=mode,collision_radius=2,
+            collision_steps=1,pair_range=16,pair_pull=pull or 100,pair_push=push or 100,
+            friction=0,restitution=0})
+        assert(math.abs(p[1].x+p[2].x-d)<1e-7,"pair center drift")
+        return p[2].x-p[1].x
+    end
+    assert(separation(2,16)<16 and separation(3,16)>16)
+    assert(separation(4,6)>6 and separation(4,16)<16)
+    assert(separation(2,33)==33 and separation(3,33)==33)
+    assert(separation(2,2,0,0)==2 and separation(5,2,0,0)==4)
+end
 assert(default.col_a==0xffffff and default.col_mid==0xffffff and default.col_b==0xffffff)
 assert(render({g_over=1}).clear_bg==0)
 assert(render({g_source=0}).sample_tint==0)
@@ -195,8 +227,60 @@ return "Particle panel passed 12 integrated modifiers, two attraction targets, w
 """
 
 
+def check_fade(body):
+    # Evaluate the actual fallback (including candidate selection) in LuaJIT.
+    if "local function draw_links_mesh(" in body:
+        src = body
+    else:
+        assert 'B.lib("particle_engine")' in body
+        src = (SCRIPT / "aul2_lib" / "particle_engine.lua").read_text(encoding="utf-8-sig")
+    begin=src.index("local function draw_links_mesh(")
+    cut=src.index("\nend",src.index("    return line_verts,lvn\nend",begin))
+    code="""
+local math_min,math_max,math_floor,math_abs,math_sqrt=math.min,math.max,math.floor,math.abs,math.sqrt
+local sat01=function(x) return math.max(0,math.min(1,x)) end
+local ar,al
+local C={tm={link_dist=100, link_max=3, link_w=1, link_alpha=1, mesh_alpha=1},
+         mesh_on=true,link_on=true,plan={motion={mesh={0,0,100,0}}}}
+local obj={drawpoly=function()end}
+local function push_tri_col(t,n,...) ar=select(13,...) return n+3 end
+local function push_line_quad(t,n,...) al=math.max(al,select(11,...)) return n+4 end
+""" + src[begin:cut+4] + """
+local function p(x,y) return {x=x,y=y,z=0,a=1,age_u=0} end
+local function face(d)
+    ar,al=0,0
+    draw_links_mesh({p(0,0),p(-.5*d,12),p(.5*d,12)},3,{},0)
+    return ar
+end
+local function line(d)
+    ar,al=0,0
+    draw_links_mesh({p(0,0),p(d,0)},2,{},0)
+    return al
+end
+for _,fn in ipairs({face,line}) do
+    local prev=fn(51)
+    assert(prev>.99)
+    for i=55,100 do
+       local val=fn(i)
+       assert(val<=prev+.000001 and val>=0)
+       prev=val
+    end
+    assert(fn(78)>.4 and fn(78)<.56 and fn(98)<.01 and fn(98)>0 and fn(100)==0 and fn(105)==0)
+end
+return 'line and longest-edge fade checked'
+"""
+    vm=v.LuaJITVM(v.find_luajit_dll(None))
+    try:
+        ok,msg=vm.run(code,"particle_graph_fade")
+        if not ok: raise RuntimeError(msg)
+        print(msg)
+    finally:
+        vm.close()
+
+
 def main():
     body = dict(v.split_bundle(BUNDLE.read_text(encoding="utf-8"), BUNDLE.stem))["粒子本体"]
+    check_fade(body)
     # Host hide directives share a name lookup between groups and controls.
     # Testing the variable IDs alone misses switches hidden by their own group.
     names = []

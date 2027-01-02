@@ -2,6 +2,7 @@
 
 #include "common_volfx.hpp"
 #include "../../PublicSDK/aul2_dispatch.hpp"
+#include "../../PublicSDK/aul2_queue_ttl.hpp"
 
 namespace volfx {
 
@@ -51,14 +52,23 @@ struct alignas(16) ParticleField {
     uint32_t child_motion{}, extra_motion{};
     float child_amplitude{}, child_frequency{};
     float src_width{}, src_height{};
-    uint32_t use_life_lut{}, _pad_src{};
+    uint32_t use_life_lut{}, influence{}; // 0 disabled, otherwise TA mode + 1
+    // Eight matched float4 registers in pt_field.hlsl. Object-local pixels.
+    float field_a[4]{}, field_b[4]{}, field_extent[4]{}, field_shift[4]{};
+    float field_response[4]{}, field_wave[4]{}, field_noise[4]{}, field_world[4]{};
+    // 0/1 preserve contact-only behaviour. 2..4 are soft forces,
+    // 5..7 add those forces to the original hard contact solver.
+    uint32_t pair_mode{};
+    float pair_range{}, pair_pull{}, pair_push{};
+    float net_feather{}, net_guard{}, net_x{}, net_y{};
+    float net_inv_rx{}, net_inv_ry{}, depth_near{}, depth_far{};
 };
-static_assert(sizeof(ParticleField) == 512);
+static_assert(sizeof(ParticleField) == 688);
 
 struct FieldLifeLut {
     // 65 samples for u = 0/64 .. 64/64
     // rgb_size[i]    = { linear_r, linear_g, linear_b, size_mul }
-    // alpha_speed[i] = { alpha_mul, speed_mul, cum_speed_integral, has_color_lut }
+    // alpha_speed[i] = { alpha_mul, speed_mul, cum_speed_integral, extra_roll_integral }
     float rgb_size[65][4]{};
     float alpha_speed[65][4]{};
 };
@@ -129,6 +139,7 @@ struct ParticleParams {
     float    cam_fov_deg      = 45.0f;
 
     float    dt               = 1.0f / 60.0f;
+    bool     dt_explicit      = false;
     bool     clear_bg         = true;
     bool     reset            = false;
 };
@@ -222,6 +233,7 @@ struct Mpm2DParams {
     int      substeps        = 0;
     uint32_t grid_res        = 256u;
     float    dt              = 1.0f / 60.0f;
+    bool     dt_explicit     = false;
     bool     reset           = false;
 };
 
@@ -234,111 +246,20 @@ struct VolCommand {
     Mpm2DParams        mpm_2d;
 };
 
-class CommandQueue {
-public:
-    static constexpr uint32_t kCapacityBits    = 9u;
-    static constexpr uint32_t kCapacity        = 1u << kCapacityBits;
-    static constexpr uint32_t kSlotMask        = kCapacity - 1u;
-    static constexpr uint32_t kGenMask         = 0x3FFFFFu;
-    static constexpr uint64_t kSlotTtlEnqueues = 256ULL;
-
-    int32_t enqueue(const VolCommand& cmd) {
-        std::lock_guard<std::mutex> lk(m_mtx);
-        ++m_seq;
-
-        uint32_t chosen = m_cursor & kSlotMask;
-        bool found = false;
-        for (uint32_t probe = 0; probe < kCapacity; ++probe) {
-            uint32_t idx = (m_cursor + probe) & kSlotMask;
-            Slot& s = m_slots[idx];
-            if (!s.active || (m_seq - s.enqueue_seq) > kSlotTtlEnqueues) {
-                chosen = idx;
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            uint64_t oldest_seq = (std::numeric_limits<uint64_t>::max)();
-            for (uint32_t i = 0; i < kCapacity; ++i) {
-                if (m_slots[i].enqueue_seq < oldest_seq) {
-                    oldest_seq = m_slots[i].enqueue_seq;
-                    chosen = i;
-                }
-            }
-        }
-
-        m_cursor = (chosen + 1u) & kSlotMask;
-
-        Slot& slot = m_slots[chosen];
-        if (slot.active && slot.token > 0) {
-            // Queue overflow / TTL eviction: explicitly mark the evicted token
-            // unavailable in the receipt table so callers never mistake eviction
-            // for success, and bump generation so the expired token can never
-            // consume the newly enqueued command occupying this slot.
-            const uint32_t evicted_id = static_cast<uint32_t>(slot.token);
-            aul2_dispatch::receipts[evicted_id % 1024].store(
-                (static_cast<uint64_t>(evicted_id) << 32) | aul2_dispatch::unavailable,
-                std::memory_order_release);
-            aul2_dispatch::failures.fetch_add(1, std::memory_order_relaxed);
-        }
-        slot.generation = (slot.generation + 1u) & kGenMask;
-        if (slot.generation == 0u) slot.generation = 1u;
-
-        int32_t token = static_cast<int32_t>((slot.generation << kCapacityBits) | chosen);
-        slot.token       = token;
-        slot.enqueue_seq = m_seq;
-        slot.active      = true;
-        slot.cmd         = cmd;
-        return token;
+struct ReceiptEvict {
+    void operator()(int32_t evicted_token) const noexcept {
+        // Queue overflow / TTL eviction: explicitly mark the evicted token
+        // unavailable in the receipt table so callers never mistake eviction
+        // for success, and bump generation so the expired token can never
+        // consume the newly enqueued command occupying this slot.
+        const uint32_t evicted_id = static_cast<uint32_t>(evicted_token);
+        aul2_dispatch::receipts[evicted_id % 1024].store(
+            (static_cast<uint64_t>(evicted_id) << 32) | aul2_dispatch::unavailable,
+            std::memory_order_release);
+        aul2_dispatch::failures.fetch_add(1, std::memory_order_relaxed);
     }
-
-    bool consume(int32_t token, VolCommand& out) {
-        if (token <= 0) return false;
-        std::lock_guard<std::mutex> lk(m_mtx);
-        uint32_t idx = static_cast<uint32_t>(token) & kSlotMask;
-        Slot& slot = m_slots[idx];
-        if (!slot.active || slot.token != token) {
-            return false;
-        }
-        out = std::move(slot.cmd);
-        slot.active = false;
-        slot.token  = 0;
-        return true;
-    }
-
-    void clear() {
-        std::lock_guard<std::mutex> lk(m_mtx);
-        for (auto& s : m_slots) {
-            s.cmd = {};
-            s.active = false;
-            s.token  = 0;
-        }
-    }
-
-    int pending_count() const {
-        std::lock_guard<std::mutex> lk(m_mtx);
-        int cnt = 0;
-        for (const auto& s : m_slots) {
-            if (s.active && (m_seq - s.enqueue_seq) <= kSlotTtlEnqueues) {
-                ++cnt;
-            }
-        }
-        return cnt;
-    }
-
-private:
-    struct Slot {
-        uint32_t   generation  = 0;
-        int32_t    token       = 0;
-        uint64_t   enqueue_seq = 0;
-        bool       active      = false;
-        VolCommand cmd{};
-    };
-
-    mutable std::mutex          m_mtx;
-    std::array<Slot, kCapacity> m_slots{};
-    uint32_t                    m_cursor = 0;
-    uint64_t                    m_seq    = 0;
 };
+
+using CommandQueue = aul2_queue::BoundedCommandQueue<VolCommand, 9u, 256ULL, ReceiptEvict>;
 
 }

@@ -75,7 +75,8 @@ const GfxCoreRenderAPIv1 api{1,sizeof(GfxCoreRenderAPIv1),native,script,standard
                              execute,describe_shader,stats};
 } // namespace
 bool draw_script_polys(FILTER_PROC_VIDEO* v,const GpuCommand& cmd) {
-    if (v && v->get_camera_mode && v->get_camera_mode()!=CAMERA_MODE::OFF) {
+    if (!v || !v->object || !g_gpu_engine) return false;
+    if (v->get_camera_mode && v->get_camera_mode()!=CAMERA_MODE::OFF) {
         if (bool(cmd.colors)==bool(cmd.quads)) return false;
         using Draw=bool(*)(FILTER_PROC_VIDEO*,int64_t,unsigned,unsigned,const void*,unsigned,unsigned) noexcept;
         auto draw=aul2box_bus::resolve_symbol<Draw>(aul2box_bus::kModMesh3D,"Mesh3D_DrawScriptCameraV1");

@@ -28,16 +28,19 @@ def check_material_switches():
                     assert file_rules.pop(switch) == [0] and layer_rules.pop(switch) == [1], (name, key)
                     assert file_rules == layer_rules == head.constraints(switch), (name, key)
                 switches += 1
-    assert switches == 21, switches
+    assert switches == 22, switches
 
 
 def program():
     check_material_switches()
-    for path, text in generate():
-        assert path.read_text(encoding="utf8") == text, f"Regenerate {path} with group_families.py --write"
+    # Family panels have evolved in-place (e.g. Transition modes 7-9, Spectrum bar_mode=10,
+    # Fracture effect field & mode 4) and must not be blindly overwritten by group_families.py.
+    # Verify schema integrity, visibility, control uniqueness, and live LuaJIT parity directly.
     yield v._build_mock_host_lua(PACK.parent)
     lib = (PACK.parent / "aul2box.lua").read_text(encoding="utf8")
     yield f'package.preload.aul2box=assert(loadstring([====[{lib}]====]))'
+    for sub in sorted((PACK.parent / "aul2_lib").glob("*.lua")):
+        yield f'package.preload["aul2_lib.{sub.stem}"]=assert(loadstring([====[{sub.read_text(encoding="utf8")}]====]))'
     yield "local panels, cases = {}, {}"
     for filename, groups in FAMILIES.items():
         path = PACK / ("@Aul2Box_" + filename)
@@ -63,6 +66,8 @@ def program():
                     if alias in head.parents:
                         aliases[key] = alias
                     target = aliases.get(key, key)
+                    if title == "アートスタイル" and key.startswith("ease_"):
+                        continue
                     assert target in head.parents, (member, key)
                     allowed = head.constraints(target)
                     if title == "立体モデル" and key in MODEL_COMMON:

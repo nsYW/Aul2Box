@@ -582,6 +582,9 @@ void GpuRenderer::release_ibl_resources_locked() {
 
 void GpuRenderer::release_rt_resources_locked() {
     m_depth_stamp = {};
+    m_depth_camera = 0;
+    m_depth_view = {};
+    m_scene_light = {};
     m_oit = {};
     m_lists = {};
     m_deep = {};
@@ -702,6 +705,10 @@ bool GpuRenderer::ensure_ibl_locked(ID3D11DeviceContext* ctx, const RenderReques
     // 1. Allocate cubemaps & BRDF LUT if not created yet
     if (!m_ibl_env_tex || !m_ibl_irrad_tex || !m_ibl_spec_tex || !m_brdf_lut_tex) {
         release_ibl_resources_locked();
+        auto fail_ibl = [&]() -> bool {
+            release_ibl_resources_locked();
+            return false;
+        };
 
         // Env cubemap (256^2 x 6, full mip chain for filtered GGX importance sampling)
         {
@@ -715,14 +722,14 @@ bool GpuRenderer::ensure_ibl_locked(ID3D11DeviceContext* ctx, const RenderReques
             td.Usage            = D3D11_USAGE_DEFAULT;
             td.BindFlags        = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET | D3D11_BIND_UNORDERED_ACCESS;
             td.MiscFlags        = D3D11_RESOURCE_MISC_TEXTURECUBE | D3D11_RESOURCE_MISC_GENERATE_MIPS;
-            if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_ibl_env_tex.GetAddressOf()))) return false;
+            if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_ibl_env_tex.GetAddressOf()))) return fail_ibl();
 
             D3D11_SHADER_RESOURCE_VIEW_DESC srvd{};
             srvd.Format                      = DXGI_FORMAT_R16G16B16A16_FLOAT;
             srvd.ViewDimension               = D3D11_SRV_DIMENSION_TEXTURECUBE;
             srvd.TextureCube.MostDetailedMip = 0;
             srvd.TextureCube.MipLevels       = static_cast<UINT>(-1);
-            if (FAILED(m_device->CreateShaderResourceView(m_ibl_env_tex.Get(), &srvd, m_ibl_env_srv.GetAddressOf()))) return false;
+            if (FAILED(m_device->CreateShaderResourceView(m_ibl_env_tex.Get(), &srvd, m_ibl_env_srv.GetAddressOf()))) return fail_ibl();
 
             D3D11_UNORDERED_ACCESS_VIEW_DESC uavd{};
             uavd.Format                         = DXGI_FORMAT_R16G16B16A16_FLOAT;
@@ -730,7 +737,7 @@ bool GpuRenderer::ensure_ibl_locked(ID3D11DeviceContext* ctx, const RenderReques
             uavd.Texture2DArray.MipSlice        = 0;
             uavd.Texture2DArray.FirstArraySlice = 0;
             uavd.Texture2DArray.ArraySize       = 6;
-            if (FAILED(m_device->CreateUnorderedAccessView(m_ibl_env_tex.Get(), &uavd, m_ibl_env_uav.GetAddressOf()))) return false;
+            if (FAILED(m_device->CreateUnorderedAccessView(m_ibl_env_tex.Get(), &uavd, m_ibl_env_uav.GetAddressOf()))) return fail_ibl();
         }
 
         // Irradiance cubemap (32^2 x 6)
@@ -745,14 +752,14 @@ bool GpuRenderer::ensure_ibl_locked(ID3D11DeviceContext* ctx, const RenderReques
             td.Usage            = D3D11_USAGE_DEFAULT;
             td.BindFlags        = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
             td.MiscFlags        = D3D11_RESOURCE_MISC_TEXTURECUBE;
-            if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_ibl_irrad_tex.GetAddressOf()))) return false;
+            if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_ibl_irrad_tex.GetAddressOf()))) return fail_ibl();
 
             D3D11_SHADER_RESOURCE_VIEW_DESC srvd{};
             srvd.Format                      = DXGI_FORMAT_R16G16B16A16_FLOAT;
             srvd.ViewDimension               = D3D11_SRV_DIMENSION_TEXTURECUBE;
             srvd.TextureCube.MostDetailedMip = 0;
             srvd.TextureCube.MipLevels       = 1;
-            if (FAILED(m_device->CreateShaderResourceView(m_ibl_irrad_tex.Get(), &srvd, m_ibl_irrad_srv.GetAddressOf()))) return false;
+            if (FAILED(m_device->CreateShaderResourceView(m_ibl_irrad_tex.Get(), &srvd, m_ibl_irrad_srv.GetAddressOf()))) return fail_ibl();
 
             D3D11_UNORDERED_ACCESS_VIEW_DESC uavd{};
             uavd.Format                         = DXGI_FORMAT_R16G16B16A16_FLOAT;
@@ -760,7 +767,7 @@ bool GpuRenderer::ensure_ibl_locked(ID3D11DeviceContext* ctx, const RenderReques
             uavd.Texture2DArray.MipSlice        = 0;
             uavd.Texture2DArray.FirstArraySlice = 0;
             uavd.Texture2DArray.ArraySize       = 6;
-            if (FAILED(m_device->CreateUnorderedAccessView(m_ibl_irrad_tex.Get(), &uavd, m_ibl_irrad_uav.GetAddressOf()))) return false;
+            if (FAILED(m_device->CreateUnorderedAccessView(m_ibl_irrad_tex.Get(), &uavd, m_ibl_irrad_uav.GetAddressOf()))) return fail_ibl();
         }
 
         // GGX Specular Prefilter cubemap (128^2 x 6, 5 roughness mips)
@@ -775,14 +782,14 @@ bool GpuRenderer::ensure_ibl_locked(ID3D11DeviceContext* ctx, const RenderReques
             td.Usage            = D3D11_USAGE_DEFAULT;
             td.BindFlags        = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
             td.MiscFlags        = D3D11_RESOURCE_MISC_TEXTURECUBE;
-            if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_ibl_spec_tex.GetAddressOf()))) return false;
+            if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_ibl_spec_tex.GetAddressOf()))) return fail_ibl();
 
             D3D11_SHADER_RESOURCE_VIEW_DESC srvd{};
             srvd.Format                      = DXGI_FORMAT_R16G16B16A16_FLOAT;
             srvd.ViewDimension               = D3D11_SRV_DIMENSION_TEXTURECUBE;
             srvd.TextureCube.MostDetailedMip = 0;
             srvd.TextureCube.MipLevels       = kIblSpecMips;
-            if (FAILED(m_device->CreateShaderResourceView(m_ibl_spec_tex.Get(), &srvd, m_ibl_spec_srv.GetAddressOf()))) return false;
+            if (FAILED(m_device->CreateShaderResourceView(m_ibl_spec_tex.Get(), &srvd, m_ibl_spec_srv.GetAddressOf()))) return fail_ibl();
 
             for (uint32_t m = 0; m < kIblSpecMips; ++m) {
                 D3D11_UNORDERED_ACCESS_VIEW_DESC uavd{};
@@ -791,7 +798,7 @@ bool GpuRenderer::ensure_ibl_locked(ID3D11DeviceContext* ctx, const RenderReques
                 uavd.Texture2DArray.MipSlice        = m;
                 uavd.Texture2DArray.FirstArraySlice = 0;
                 uavd.Texture2DArray.ArraySize       = 6;
-                if (FAILED(m_device->CreateUnorderedAccessView(m_ibl_spec_tex.Get(), &uavd, m_ibl_spec_uav[m].GetAddressOf()))) return false;
+                if (FAILED(m_device->CreateUnorderedAccessView(m_ibl_spec_tex.Get(), &uavd, m_ibl_spec_uav[m].GetAddressOf()))) return fail_ibl();
             }
         }
 
@@ -806,9 +813,9 @@ bool GpuRenderer::ensure_ibl_locked(ID3D11DeviceContext* ctx, const RenderReques
             td.SampleDesc.Count = 1;
             td.Usage            = D3D11_USAGE_DEFAULT;
             td.BindFlags        = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-            if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_brdf_lut_tex.GetAddressOf()))) return false;
-            if (FAILED(m_device->CreateShaderResourceView(m_brdf_lut_tex.Get(), nullptr, m_brdf_lut_srv.GetAddressOf()))) return false;
-            if (FAILED(m_device->CreateUnorderedAccessView(m_brdf_lut_tex.Get(), nullptr, m_brdf_lut_uav.GetAddressOf()))) return false;
+            if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_brdf_lut_tex.GetAddressOf()))) return fail_ibl();
+            if (FAILED(m_device->CreateShaderResourceView(m_brdf_lut_tex.Get(), nullptr, m_brdf_lut_srv.GetAddressOf()))) return fail_ibl();
+            if (FAILED(m_device->CreateUnorderedAccessView(m_brdf_lut_tex.Get(), nullptr, m_brdf_lut_uav.GetAddressOf()))) return fail_ibl();
         }
 
         m_ibl_bytes =
@@ -1048,6 +1055,8 @@ bool GpuRenderer::ensure_lists_locked(bool scene) {
     if (next.planes && (!create_dynamic_cb(m_device.Get(),272,next.rectangle) ||
         !create_dynamic_cb(m_device.Get(),MediaOrder::capacity*4,next.layer_ranges))) {
         next.rectangle.Reset();
+        next.layer_ranges.Reset();
+        next.plane_pair.Reset();
         next.planes.Reset();
     }
     desc.ByteWidth=20;
@@ -1055,8 +1064,9 @@ bool GpuRenderer::ensure_lists_locked(bool scene) {
     desc.Usage=D3D11_USAGE_STAGING;
     desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
     if (FAILED(m_device->CreateBuffer(&desc,nullptr,&next.count))) return false;
-    if (m_lists.gather) m_rt_bytes-=(1+m_lists.pixels*m_msaa_samples)*4ULL+m_lists.capacity*24ULL+68;
-    m_rt_bytes+=heads*4ULL+next.capacity*24ULL+68+(next.rectangle ? 272+MediaOrder::capacity*4 : 0);
+    next.bytes=heads*4ULL+next.capacity*24ULL+68+(next.rectangle ? 272+MediaOrder::capacity*4 : 0);
+    m_rt_bytes-=(std::min)(m_rt_bytes,m_lists.bytes);
+    m_rt_bytes+=next.bytes;
     m_plane_primed=false;
     m_lists=std::move(next);
     return true;
@@ -1208,16 +1218,18 @@ bool GpuRenderer::draw_sorted_locked(ID3D11DeviceContext* ctx, const GpuModel& m
         constexpr UINT limit=0xffffffu;
         // Scratch from a previous view must never block this view's list growth.
         // No sort can still be using it when we handle a gather overflow.
+        if (requested<=lists.capacity) return true;
         if (requested>limit) return false;
         const uint64_t vram_budget=active_vram_budget_bytes();
-        const uint64_t actual=m_rt_bytes+m_model_bytes+m_ibl_bytes+m_trace.bytes+m_map_bytes+m_shadow_bytes;
+        const uint64_t actual=m_rt_bytes+m_model_bytes+m_ibl_bytes+m_trace.bytes+m_map_bytes+m_shadow_bytes+m_light_rt_bytes;
         const uint64_t extra=uint64_t(requested-lists.capacity)*24;
         if (actual+extra>vram_budget) {
-            m_rt_bytes-=uint64_t(m_deep.order.count)*4+uint64_t(m_deep.jobs.count)*16;
+            const uint64_t deep_freed=uint64_t(m_deep.order.count)*4+uint64_t(m_deep.jobs.count)*16;
+            m_rt_bytes-=(std::min)(m_rt_bytes,deep_freed);
             m_deep.order={};
             m_deep.jobs={};
         }
-        const uint64_t resident=m_rt_bytes+m_model_bytes+m_ibl_bytes+m_trace.bytes+m_map_bytes+m_shadow_bytes;
+        const uint64_t resident=m_rt_bytes+m_model_bytes+m_ibl_bytes+m_trace.bytes+m_map_bytes+m_shadow_bytes+m_light_rt_bytes;
         const UINT budget=resident<vram_budget ?
             static_cast<UINT>((vram_budget-resident)/24) : 0;
         const UINT max_count=(std::min)(limit,lists.capacity+budget);
@@ -1241,7 +1253,9 @@ bool GpuRenderer::draw_sorted_locked(ID3D11DeviceContext* ctx, const GpuModel& m
         lists.uav[1]=std::move(uav);
         inputs[1]=lists.srv[1].Get();
         outputs[1]=lists.uav[1].Get();
-        m_rt_bytes+=uint64_t(capacity-lists.capacity)*desc.StructureByteStride;
+        const uint64_t added_bytes=uint64_t(capacity-lists.capacity)*desc.StructureByteStride;
+        m_rt_bytes+=added_bytes;
+        lists.bytes+=added_bytes;
         lists.capacity=capacity;
         return true;
     };
@@ -1410,6 +1424,7 @@ bool GpuRenderer::draw_sorted_locked(ID3D11DeviceContext* ctx, const GpuModel& m
                             D3D11_SUBRESOURCE_DATA data{&direct,0,0};
                             if (SUCCEEDED(m_device->CreateBuffer(&bd,&data,&slot.buffer))) {
                                 m_rt_bytes+=sizeof(direct);
+                                lists.bytes+=sizeof(direct);
                                 slot.ready=true;
                             }
                         } else if (!slot.ready) {
@@ -1724,6 +1739,10 @@ bool GpuRenderer::ensure_render_targets_locked(uint32_t width, uint32_t height) 
 
     release_rt_resources_locked();
     m_msaa_samples = desired_msaa;
+    auto fail_rt = [&]() -> bool {
+        release_rt_resources_locked();
+        return false;
+    };
 
     // MSAA R32F View-Space Linear Depth Target (+ SRV for Min-Depth CS resolve)
     {
@@ -1736,14 +1755,14 @@ bool GpuRenderer::ensure_render_targets_locked(uint32_t width, uint32_t height) 
         td.SampleDesc.Count = m_msaa_samples;
         td.Usage            = D3D11_USAGE_DEFAULT;
         td.BindFlags        = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-        if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_msaa_depth_lin.GetAddressOf()))) return false;
-        if (FAILED(m_device->CreateRenderTargetView(m_msaa_depth_lin.Get(), nullptr, m_msaa_depth_lin_rtv.GetAddressOf()))) return false;
+        if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_msaa_depth_lin.GetAddressOf()))) return fail_rt();
+        if (FAILED(m_device->CreateRenderTargetView(m_msaa_depth_lin.Get(), nullptr, m_msaa_depth_lin_rtv.GetAddressOf()))) return fail_rt();
         if (m_msaa_samples > 1) {
             D3D11_SHADER_RESOURCE_VIEW_DESC srvd{};
             srvd.Format        = DXGI_FORMAT_R32_FLOAT;
             srvd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DMS;
-            if (FAILED(m_device->CreateShaderResourceView(m_msaa_depth_lin.Get(), &srvd, m_msaa_depth_lin_srv.GetAddressOf()))) return false;
-        } else if (FAILED(m_device->CreateShaderResourceView(m_msaa_depth_lin.Get(),nullptr,&m_msaa_depth_lin_srv))) return false;
+            if (FAILED(m_device->CreateShaderResourceView(m_msaa_depth_lin.Get(), &srvd, m_msaa_depth_lin_srv.GetAddressOf()))) return fail_rt();
+        } else if (FAILED(m_device->CreateShaderResourceView(m_msaa_depth_lin.Get(),nullptr,&m_msaa_depth_lin_srv))) return fail_rt();
     }
 
     // MSAA Hardware Depth Buffer
@@ -1757,8 +1776,8 @@ bool GpuRenderer::ensure_render_targets_locked(uint32_t width, uint32_t height) 
         td.SampleDesc.Count = m_msaa_samples;
         td.Usage            = D3D11_USAGE_DEFAULT;
         td.BindFlags        = D3D11_BIND_DEPTH_STENCIL;
-        if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_msaa_ds.GetAddressOf()))) return false;
-        if (FAILED(m_device->CreateDepthStencilView(m_msaa_ds.Get(), nullptr, m_msaa_dsv.GetAddressOf()))) return false;
+        if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_msaa_ds.GetAddressOf()))) return fail_rt();
+        if (FAILED(m_device->CreateDepthStencilView(m_msaa_ds.Get(), nullptr, m_msaa_dsv.GetAddressOf()))) return fail_rt();
     }
 
     // Keep the published depth and normal AOVs private across render calls.
@@ -1773,9 +1792,9 @@ bool GpuRenderer::ensure_render_targets_locked(uint32_t width, uint32_t height) 
         td.SampleDesc.Count = 1;
         td.Usage            = D3D11_USAGE_DEFAULT;
         td.BindFlags        = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-        if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_resolved_depth.GetAddressOf()))) return false;
-        if (FAILED(m_device->CreateShaderResourceView(m_resolved_depth.Get(), nullptr, m_resolved_depth_srv.GetAddressOf()))) return false;
-        if (FAILED(m_device->CreateUnorderedAccessView(m_resolved_depth.Get(), nullptr, m_resolved_depth_uav.GetAddressOf()))) return false;
+        if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_resolved_depth.GetAddressOf()))) return fail_rt();
+        if (FAILED(m_device->CreateShaderResourceView(m_resolved_depth.Get(), nullptr, m_resolved_depth_srv.GetAddressOf()))) return fail_rt();
+        if (FAILED(m_device->CreateUnorderedAccessView(m_resolved_depth.Get(), nullptr, m_resolved_depth_uav.GetAddressOf()))) return fail_rt();
     }
 
     // Resolved World Normal FP16 (SRV + UAV)
@@ -1789,9 +1808,9 @@ bool GpuRenderer::ensure_render_targets_locked(uint32_t width, uint32_t height) 
         td.SampleDesc.Count = 1;
         td.Usage            = D3D11_USAGE_DEFAULT;
         td.BindFlags        = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-        if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_resolved_normal.GetAddressOf()))) return false;
-        if (FAILED(m_device->CreateShaderResourceView(m_resolved_normal.Get(), nullptr, m_resolved_normal_srv.GetAddressOf()))) return false;
-        if (FAILED(m_device->CreateUnorderedAccessView(m_resolved_normal.Get(), nullptr, m_resolved_normal_uav.GetAddressOf()))) return false;
+        if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_resolved_normal.GetAddressOf()))) return fail_rt();
+        if (FAILED(m_device->CreateShaderResourceView(m_resolved_normal.Get(), nullptr, m_resolved_normal_srv.GetAddressOf()))) return fail_rt();
+        if (FAILED(m_device->CreateUnorderedAccessView(m_resolved_normal.Get(), nullptr, m_resolved_normal_uav.GetAddressOf()))) return fail_rt();
     }
 
     m_rt_width  = width;
@@ -1836,6 +1855,7 @@ bool GpuRenderer::ensure_model_targets_locked(bool snapshot) {
     if (snapshot && !m_lists.opaque) {
         if (FAILED(m_device->CreateTexture2D(&td,nullptr,&m_lists.opaque))) return false;
         m_rt_bytes+=bytes;
+        m_lists.bytes+=bytes;
     }
     return true;
 }
@@ -2404,7 +2424,7 @@ uint64_t GpuRenderer::begin_editor_edges(ID3D11Texture2D* target, EditorSnapshot
 void GpuRenderer::resolve_editor_edges(ID3D11Texture2D* target, uint64_t serial, float opacity,
                                        const EditorSnapshots& snapshots) {
     std::lock_guard<std::mutex> lock(m_gpu_mtx);
-    if (!serial || serial!=m_edge_serial || (!snapshots.pooled && !m_edges.image[1])) return;
+    if (!target || !m_device || !serial || serial!=m_edge_serial || (!snapshots.pooled && !m_edges.image[1])) return;
     ++m_edge_serial;
     D3D11_TEXTURE2D_DESC desc{};
     target->GetDesc(&desc);
@@ -2447,14 +2467,15 @@ bool GpuRenderer::accepts_control(ID3D11Texture2D* fb,uintptr_t camera,int layer
 
 ComPtr<ID3D11ShaderResourceView> GpuRenderer::material_map_locked(const std::wstring& path) {
     FileStamp stamp;
-    if (path.empty() || !stat_file_w(path,stamp)) return {};
-    auto it=m_maps.find(path);
+    if (!m_device || path.empty() || !stat_file_w(path,stamp)) return {};
+    const std::wstring key=canonical_key_w(path);
+    auto it=m_maps.find(key);
     if (it!=m_maps.end()) {
         if (it->second.stamp==stamp) {
             it->second.used=m_frame_counter;
             return it->second.srv;
         }
-        m_map_bytes-=it->second.bytes;
+        m_map_bytes-=(std::min)(m_map_bytes,it->second.bytes);
         m_maps.erase(it);
     }
     CpuTextureData pixels;
@@ -2468,7 +2489,7 @@ ComPtr<ID3D11ShaderResourceView> GpuRenderer::material_map_locked(const std::wst
         const auto victim=std::min_element(m_maps.begin(),m_maps.end(),[](const auto& a,const auto& b) {
             return a.second.used<b.second.used;
         });
-        m_map_bytes-=victim->second.bytes;
+        m_map_bytes-=(std::min)(m_map_bytes,victim->second.bytes);
         m_maps.erase(victim);
     }
     D3D11_TEXTURE2D_DESC d{};
@@ -2481,9 +2502,10 @@ ComPtr<ID3D11ShaderResourceView> GpuRenderer::material_map_locked(const std::wst
         FAILED(m_device->CreateShaderResourceView(image.Get(),nullptr,&entry.srv))) return {};
     ComPtr<ID3D11DeviceContext> ctx;
     m_device->GetImmediateContext(&ctx);
+    if (!ctx) return {};
     ctx->UpdateSubresource(image.Get(),0,nullptr,pixels.rgba8.data(),pixels.width*4,0);
     ctx->GenerateMips(entry.srv.Get());
-    m_maps.emplace(path,entry);
+    m_maps.emplace(key,entry);
     m_map_bytes+=entry.bytes;
     return entry.srv;
 }
@@ -2552,7 +2574,8 @@ bool GpuRenderer::apply_scene_node(ID3D11Texture2D* fb, uintptr_t camera, int la
 }
 
 void GpuRenderer::publish_external_light(int slot_1based, int32_t scene_id, int32_t timeline_frame,
-                                         int32_t layer, const SceneLight& light, const PublishedSceneLight& meta) noexcept {
+                                         int32_t layer, const SceneLight& light, const PublishedSceneLight& meta,
+                                         uint32_t reference) noexcept {
     if (slot_1based < 1 || slot_1based > static_cast<int>(kMaxScriptLightSlots)) return;
     std::lock_guard<std::mutex> lock(m_script_lights_mtx);
     auto& s = m_script_lights[static_cast<size_t>(slot_1based - 1)];
@@ -2560,6 +2583,7 @@ void GpuRenderer::publish_external_light(int slot_1based, int32_t scene_id, int3
     s.scene_id       = scene_id;
     s.timeline_frame = timeline_frame;
     s.layer          = layer;
+    s.reference      = reference ? 1u : 0u;
     s.light          = light;
     s.meta           = meta;
 }
@@ -2575,12 +2599,13 @@ void GpuRenderer::clear_all_external_lights() noexcept {
     for (auto& s : m_script_lights) s = {};
 }
 
-void GpuRenderer::collect_active_script_lights_locked(int32_t scene_id, int32_t timeline_frame,
+void GpuRenderer::collect_active_script_lights_locked(int32_t scene_id, int32_t timeline_frame, uint32_t reference,
                                                       std::vector<SceneLight>& out_lights,
                                                       std::vector<PublishedSceneLight>* out_meta) const {
     std::lock_guard<std::mutex> lock(m_script_lights_mtx);
+    const uint32_t ref_bit = reference ? 1u : 0u;
     for (const auto& s : m_script_lights) {
-        if (!s.valid || s.scene_id != scene_id || s.timeline_frame != timeline_frame) continue;
+        if (!s.valid || s.scene_id != scene_id || s.timeline_frame != timeline_frame || s.reference != ref_bit) continue;
         if (out_lights.size() < kMaxLights) {
             out_lights.push_back(s.light);
             if (out_meta) out_meta->push_back(s.meta);
@@ -2608,7 +2633,7 @@ bool GpuRenderer::query_scene_light(const Aul2RenderStamp& wanted, int layer_1ba
     }
     std::vector<SceneLight> tmp_lights;
     std::vector<PublishedSceneLight> script_meta;
-    collect_active_script_lights_locked(wanted.scene_id, wanted.origin_frame, tmp_lights, &script_meta);
+    collect_active_script_lights_locked(wanted.scene_id, wanted.origin_frame, wanted.reference, tmp_lights, &script_meta);
     if (script_meta.empty()) return false;
     if (layer_1based > 0) {
         const int target_layer = layer_1based - 1;
@@ -2632,10 +2657,11 @@ bool GpuRenderer::finish_scene(ID3D11Texture2D* fb,uintptr_t camera,int layer,Sc
 
 bool GpuRenderer::finish_scene_locked(ID3D11Texture2D* fb,uintptr_t camera,int layer,SceneOptions options) {
     (void)camera;
+    if (!m_device) return false;
     if (m_scene_pass.particles && m_lists.plane_samples) {
         ComPtr<ID3D11DeviceContext> ctx;
         m_device->GetImmediateContext(&ctx);
-        if (!sync_plane_count_locked(ctx.Get())) return false;
+        if (!ctx || !sync_plane_count_locked(ctx.Get())) return false;
     }
     auto batch=std::move(m_pending);
     m_pending={};
@@ -2644,6 +2670,7 @@ bool GpuRenderer::finish_scene_locked(ID3D11Texture2D* fb,uintptr_t camera,int l
         collect_active_script_lights_locked(
             aul2box_bus::current_render.scene_id,
             aul2box_bus::current_render.origin_frame,
+            aul2box_bus::current_render.reference,
             script_lights, nullptr);
         for (const auto& sl : script_lights) {
             if (batch.lights.size() >= kMaxLights) break;
@@ -3171,7 +3198,10 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
     if (req.script_batch && !script_blend) pass.plane_limit=0;
     pass.standalone_batch=false;
     if (req.media_blend) {
-        if (!script_blend) return false;
+        if (!script_blend) {
+            if (timer_started) m_gpu_timer.end(ctx);
+            return false;
+        }
         guard->unbind_hazards();
         ctx->CopyResource(m_backdrop.Get(),target_tex);
     }
@@ -3189,7 +3219,8 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
     if (!batch) {
         const int32_t cur_scene_id = stamp.valid ? stamp.scene_id : 0;
         const int32_t cur_timeline = stamp.valid ? stamp.origin_frame : req.frame_index;
-        collect_active_script_lights_locked(cur_scene_id, cur_timeline, script_lights, nullptr);
+        const uint32_t cur_ref     = stamp.valid ? stamp.reference : 0u;
+        collect_active_script_lights_locked(cur_scene_id, cur_timeline, cur_ref, script_lights, nullptr);
     }
     const bool has_script_lights = !script_lights.empty();
     // 8. Shadow Frustum
@@ -3274,7 +3305,7 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
     cbf.ibl_params[3] = static_cast<float>(clamp_i(req.tonemap_mode, 0, 4));
     if (req.tonemap_mode==1) cbf.ibl_params[3] += req.agx_punchy;
 
-    cbf.render_params[0] = static_cast<float>(clamp_i(req.shading_mode, 0, 5));
+    cbf.render_params[0] = static_cast<float>(clamp_i(req.shading_mode, 0, 6));
     cbf.render_params[1] = static_cast<float>(req.frame_index);
     cbf.render_params[2] = req.anim_time;
     cbf.render_params[3] = static_cast<float>(kIblSpecMips - 1u);
@@ -3322,14 +3353,19 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
         L2.color_range[2]      = srgb_to_linear_scalar(req.spot_rgb[2]) * s_scale;
         L2.color_range[3]      = 32.0f;
         XMVECTOR sp = XMVectorSet(req.spot_pos[0], req.spot_pos[1], req.spot_pos[2], 0.0f);
-        XMVECTOR sd = XMVector3Normalize(shadow_focus - sp);
+        XMVECTOR spot_diff = shadow_focus - sp;
+        XMVECTOR sd = (XMVectorGetX(XMVector3LengthSq(spot_diff)) > 1e-10f)
+            ? XMVector3Normalize(spot_diff)
+            : XMVectorSet(0.0f, -1.0f, 0.0f, 0.0f);
         XMFLOAT3 sdf{};
         XMStoreFloat3(&sdf, sd);
+        const float outer_deg = clamp_f(req.spot_outer_deg, 2.0f, 88.0f);
+        const float inner_deg = (std::min)(clamp_f(req.spot_inner_deg, 1.0f, 80.0f), outer_deg - 0.5f);
         L2.spot_dir_inner[0]   = sdf.x;
         L2.spot_dir_inner[1]   = sdf.y;
         L2.spot_dir_inner[2]   = sdf.z;
-        L2.spot_dir_inner[3]   = std::cos(clamp_f(req.spot_inner_deg, 1.0f, 80.0f) * kDegToRad);
-        L2.spot_outer_flags[0] = std::cos(clamp_f(req.spot_outer_deg, 2.0f, 88.0f) * kDegToRad);
+        L2.spot_dir_inner[3]   = std::cos(inner_deg * kDegToRad);
+        L2.spot_outer_flags[0] = std::cos(outer_deg * kDegToRad);
         L2.spot_outer_flags[1] = 0.0f;
     }
 
@@ -3893,13 +3929,18 @@ ID3D11ShaderResourceView* GpuRenderer::get_last_normal_srv() const noexcept {
 
 bool GpuRenderer::get_aov_meta(uint32_t channel_id, Aul2AovMeta* out_meta) const noexcept {
     if (!out_meta) return false;
+    if (out_meta->struct_size != 0u && out_meta->struct_size < sizeof(uint32_t)) {
+        return false;
+    }
     if (channel_id != aul2box_bus::kAovChannelDepth && channel_id != aul2box_bus::kAovChannelNormal) {
         return false;
     }
     std::lock_guard<std::mutex> lk(m_gpu_mtx);
-    if ((m_last_aov_meta.flags & aul2box_bus::kAovFlagValid) == 0u) {
+    if (!m_device_ready || (m_last_aov_meta.flags & aul2box_bus::kAovFlagValid) == 0u) {
         return false;
     }
+    if (channel_id == aul2box_bus::kAovChannelDepth && !m_resolved_depth_srv) return false;
+    if (channel_id == aul2box_bus::kAovChannelNormal && !m_resolved_normal_srv) return false;
     const uint32_t dst_sz = (out_meta->struct_size >= sizeof(Aul2AovMeta))
         ? static_cast<uint32_t>(sizeof(Aul2AovMeta))
         : (out_meta->struct_size > 0 ? out_meta->struct_size : static_cast<uint32_t>(sizeof(Aul2AovMeta)));

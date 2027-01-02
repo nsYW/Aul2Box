@@ -16,21 +16,24 @@ namespace {
 template <typename StateT>
 struct FallbackStatePool {
     std::mutex map_mtx;
-    std::unordered_map<int64_t, std::unique_ptr<StateT>> states;
+    std::unordered_map<int64_t, std::shared_ptr<StateT>> states;
 
-    StateT* get_or_create(int64_t effect_id) {
+    std::shared_ptr<StateT> get_or_create(int64_t effect_id) {
         std::lock_guard<std::mutex> lk(map_mtx);
         auto it = states.find(effect_id);
-        if (it != states.end()) return it->second.get();
-        auto ptr = std::make_unique<StateT>();
-        StateT* raw = ptr.get();
-        states.emplace(effect_id, std::move(ptr));
-        return raw;
+        if (it != states.end() && it->second) return it->second;
+        auto ptr = std::make_shared<StateT>();
+        states[effect_id] = ptr;
+        return ptr;
     }
 
     void clear() {
-        std::lock_guard<std::mutex> lk(map_mtx);
-        states.clear();
+        std::unordered_map<int64_t, std::shared_ptr<StateT>> doomed;
+        {
+            std::lock_guard<std::mutex> lk(map_mtx);
+            doomed.swap(states);
+        }
+        // Destroy removed entries outside map_mtx; in-flight callbacks hold strong shared_ptr refs (M05)!
     }
 };
 
@@ -43,12 +46,26 @@ FallbackStatePool<SpectralDenoiseState> g_fb_denoise;
 std::atomic<uint64_t> g_live_frame_counter{ 0 };
 
 template <typename StateT>
-StateT* resolve_instance(FILTER_PROC_AUDIO* audio, FallbackStatePool<StateT>& fb) {
+struct ResolvedFilterState {
+    StateT*                 ptr = nullptr;
+    std::shared_ptr<StateT> keep_alive;
+};
+
+template <typename StateT>
+ResolvedFilterState<StateT> resolve_instance(FILTER_PROC_AUDIO* audio, FallbackStatePool<StateT>& fb) {
     if (audio && g_host_ver.load(std::memory_order_relaxed) >= kVerUserDataSafe && audio->userdata) {
-        return static_cast<StateT*>(audio->userdata);
+        return { static_cast<StateT*>(audio->userdata), nullptr };
     }
     const int64_t eid = (audio && audio->object) ? audio->object->effect_id : 0;
-    return fb.get_or_create(eid);
+    auto sp = fb.get_or_create(eid);
+    return { sp.get(), std::move(sp) };
+}
+
+int64_t resolve_stream_id(const FILTER_PROC_AUDIO* audio) noexcept {
+    if (!audio || !audio->object) return 0;
+    if (audio->object->id != 0) return audio->object->id;
+    if (audio->object->layer != 0) return 0x4000000000000000LL | static_cast<int64_t>(audio->object->layer);
+    return 0;
 }
 
 template <typename StateT>
@@ -87,54 +104,70 @@ bool run_planar_audio_filter(
 
     const auto t0 = std::chrono::high_resolution_clock::now();
     const int sr = clamp_sr(audio->scene->sample_rate);
-    StateT* st = resolve_instance(audio, fb);
+    ResolvedFilterState<StateT> resolved = resolve_instance(audio, fb);
+    StateT* st = resolved.ptr;
     if (!st) return true;
 
     std::lock_guard<std::mutex> lk(st->mtx);
 
-    const int64_t cur_idx = audio->object->sample_index;
-    if (st->expected_next_sample != cur_idx || st->last_sample_rate != sr || st->last_channels != ch) {
-        st->reset(sr);
-        st->last_sample_rate = sr;
-        st->last_channels    = ch;
-    }
-    st->expected_next_sample = cur_idx + static_cast<int64_t>(n);
+    const int64_t cur_idx   = audio->object->sample_index;
+    const int64_t stream_id = resolve_stream_id(audio);
+    const int64_t filter_id = audio->object->effect_id;
 
-    if (static_cast<int>(st->buf_l.size()) < n) {
-        st->buf_l.resize(static_cast<size_t>(n));
-    }
-    audio->get_sample_data(st->buf_l.data(), 0);
-
-    float* ptr_r = nullptr;
-    if (ch >= 2) {
-        if (static_cast<int>(st->buf_r.size()) < n) {
-            st->buf_r.resize(static_cast<size_t>(n));
+    try {
+        if (st->expected_next_sample != cur_idx || st->last_sample_rate != sr || st->last_channels != ch) {
+            st->reset(sr);
+            st->last_sample_rate = sr;
+            st->last_channels    = ch;
         }
-        audio->get_sample_data(st->buf_r.data(), 1);
-        ptr_r = st->buf_r.data();
-    }
 
-    fn(*st, st->buf_l.data(), ptr_r, n, sr);
+        if (static_cast<int>(st->buf_l.size()) < n) {
+            st->buf_l.resize(static_cast<size_t>(n));
+        }
+        audio->get_sample_data(st->buf_l.data(), 0);
 
-    // Feed real-time MIR Live Bus & EBU R128 LUFS Dock Panel
-    const uint64_t fid = (cur_idx >= 0)
-                             ? static_cast<uint64_t>(cur_idx)
-                             : g_live_frame_counter.fetch_add(1, std::memory_order_relaxed);
-    if constexpr (std::is_same_v<StateT, DynamicsState>) {
-        if (publish_dyn_telem) {
-            DynamicsTelemetry dt = st->last_telemetry();
-            get_live_bus_hub().ingest_block(st->buf_l.data(), ptr_r, n, sr, fid, &dt);
+        float* ptr_r = nullptr;
+        if (ch >= 2) {
+            if (static_cast<int>(st->buf_r.size()) < n) {
+                st->buf_r.resize(static_cast<size_t>(n));
+            }
+            audio->get_sample_data(st->buf_r.data(), 1);
+            ptr_r = st->buf_r.data();
+        }
+
+        fn(*st, st->buf_l.data(), ptr_r, n, sr);
+
+        if constexpr (std::is_same_v<StateT, DynamicsState>) {
+            if (!st->is_initialized()) {
+                st->expected_next_sample = -1;
+                return true;
+            }
+        }
+        st->expected_next_sample = cur_idx + static_cast<int64_t>(n);
+
+        // Feed real-time MIR Live Bus & EBU R128 LUFS Dock Panel (M02: pass stream/filter/interval identity)
+        const uint64_t fid = (cur_idx >= 0)
+                                 ? static_cast<uint64_t>(cur_idx)
+                                 : g_live_frame_counter.fetch_add(1, std::memory_order_relaxed);
+        if constexpr (std::is_same_v<StateT, DynamicsState>) {
+            if (publish_dyn_telem) {
+                DynamicsTelemetry dt = st->last_telemetry();
+                get_live_bus_hub().ingest_block(st->buf_l.data(), ptr_r, n, sr, fid, &dt, stream_id, filter_id, cur_idx);
+            } else {
+                get_live_bus_hub().ingest_block(st->buf_l.data(), ptr_r, n, sr, fid, nullptr, stream_id, filter_id, cur_idx);
+            }
         } else {
-            get_live_bus_hub().ingest_block(st->buf_l.data(), ptr_r, n, sr, fid, nullptr);
+            (void)publish_dyn_telem;
+            get_live_bus_hub().ingest_block(st->buf_l.data(), ptr_r, n, sr, fid, nullptr, stream_id, filter_id, cur_idx);
         }
-    } else {
-        (void)publish_dyn_telem;
-        get_live_bus_hub().ingest_block(st->buf_l.data(), ptr_r, n, sr, fid, nullptr);
-    }
 
-    audio->set_sample_data(st->buf_l.data(), 0);
-    if (ch >= 2 && ptr_r) {
-        audio->set_sample_data(ptr_r, 1);
+        audio->set_sample_data(st->buf_l.data(), 0);
+        if (ch >= 2 && ptr_r) {
+            audio->set_sample_data(ptr_r, 1);
+        }
+    } catch (...) {
+        st->expected_next_sample = -1;
+        throw;
     }
 
     const auto t1 = std::chrono::high_resolution_clock::now();
@@ -337,8 +370,10 @@ bool proc_dynamics(FILTER_PROC_AUDIO* audio) {
     p.ceiling_db      = safe_finite_d(dyn_lim_ceil.value, -0.3);
     p.lookahead_ms    = safe_finite_d(dyn_lim_la.value, 3.0);
 
+    const int64_t sc_src = (audio && audio->object) ? audio->object->effect_id : 0;
+    const int64_t sc_idx = (audio && audio->object) ? audio->object->sample_index : -1;
     return run_planar_audio_filter(audio, g_fb_dyn, [&](DynamicsState& st, float* l, float* r, int n, int sr) {
-        st.process_block(l, r, n, sr, p);
+        st.process_block(l, r, n, sr, p, sc_src, sc_idx);
     }, true);
 }
 

@@ -296,8 +296,29 @@ void mod_measure_lufs(SCRIPT_MODULE_PARAM* p) {
 void mod_live_bus(SCRIPT_MODULE_PARAM* p) {
     SAUDIO_MOD_TRY
     if (!p || !p->push_result_table_double) return;
+
+    static std::mutex       s_last_bus_mtx;
+    static Aul2AudioLiveBus s_last_bus       = make_idle_live_bus();
+    static uint64_t         s_last_reset_gen = 0;
+
+    Aul2AudioLiveBus tmp{};
+    const bool got = get_live_bus_hub().read_snapshot(tmp);
+    const uint64_t cur_gen = get_live_bus_hub().reset_generation();
+
     Aul2AudioLiveBus bus{};
-    get_live_bus_hub().read_snapshot(bus);
+    {
+        std::lock_guard<std::mutex> lk(s_last_bus_mtx);
+        if (cur_gen != s_last_reset_gen) {
+            s_last_bus       = make_idle_live_bus();
+            s_last_reset_gen = cur_gen;
+        }
+        if (got) {
+            s_last_bus = tmp;
+        } else if (!is_audiokit_enabled()) {
+            s_last_bus = tmp;
+        }
+        bus = s_last_bus;
+    }
 
     static LPCSTR kKeys[] = {
         "frame_id",

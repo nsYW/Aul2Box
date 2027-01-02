@@ -256,6 +256,61 @@ do
         return signed_area_single(a, 1, #a) > signed_area_single(b, 1, #b)
     end
 
+    local function flatten_pts(pts)
+        local mode, n = detect_poly_mode(pts)
+        if mode <= 0 or n == 0 then return nil, 0 end
+        local flat = {}
+        for i = 1, n do
+            local x, y = read_point(pts, i, mode)
+            flat[2 * i - 1], flat[2 * i] = x, y
+        end
+        return flat, n
+    end
+
+    local function unflatten_pts(flat)
+        if raw_type(flat) ~= "table" then return nil end
+        local len = #flat
+        if len < 2 or (len % 2) ~= 0 then return nil end
+        local out = {}
+        local m = math_floor(len * 0.5)
+        for i = 1, m do
+            out[i] = { flat[2 * i - 1], flat[2 * i] }
+        end
+        return out
+    end
+
+    local function unpack_contour_list(res, sizes)
+        local rt = raw_type(res)
+        if rt == "userdata" then
+            local cnt = safe_num(res.count, #res)
+            local rings = {}
+            for i = 1, cnt do
+                local c = res[i]
+                local ring = unflatten_pts(c)
+                if ring and #ring >= 3 then rings[#rings + 1] = ring end
+            end
+            return rings
+        elseif rt == "table" then
+            if raw_type(sizes) == "table" then
+                local rings, off = {}, 0
+                for k = 1, #sizes do
+                    local m = math_floor(safe_num(sizes[k], 0))
+                    if m >= 3 then
+                        local ring = {}
+                        for i = 1, m do
+                            ring[i] = { res[off + 2 * i - 1], res[off + 2 * i] }
+                        end
+                        rings[#rings + 1] = ring
+                    end
+                    off = off + m * 2
+                end
+                return rings
+            end
+            return res
+        end
+        return nil
+    end
+
     function poly.boolean_op(polyA, polyB, op, fill_rule)
         local mode_op = (op == "union") and 1
             or ((op == "intersect" or op == "intersection") and 2)
@@ -266,8 +321,23 @@ do
 
         local nat = B.core()
         if nat and raw_type(nat.poly2d_boolean) == "function" then
-            local ok, res = pcall(nat.poly2d_boolean, polyA, polyB, op, fill_rule or "nonzero")
-            if ok and raw_type(res) == "table" then return res end
+            local flatA = flatten_pts(polyA)
+            local flatB = flatten_pts(polyB)
+            if flatA and flatB then
+                local op_id = mode_op - 1 -- Core: 0=union, 1=intersect, 2=diff, 3=xor
+                local fr_id = 1
+                if fill_rule == "evenodd" or fill_rule == 0 then fr_id = 0
+                elseif fill_rule == "positive" or fill_rule == 2 then fr_id = 2
+                elseif fill_rule == "negative" or fill_rule == 3 then fr_id = 3 end
+                local ok, res, sizes = pcall(nat.poly2d_boolean, flatA, flatB, op_id, fr_id)
+                if ok and res ~= nil then
+                    local rings = unpack_contour_list(res, sizes)
+                    if rings then
+                        if #rings > 1 then tbl_sort(rings, cmp_area_desc) end
+                        return rings
+                    end
+                end
+            end
         end
 
         local A = simplify_ring(to_clean_ring(polyA, true))
@@ -532,9 +602,21 @@ do
     function poly.offset(pts, dist, miter_limit, join_type)
         local nat = B.core()
         if nat and raw_type(nat.poly2d_offset) == "function" then
-            local ok, res = pcall(nat.poly2d_offset, pts, safe_num(dist, 0.0),
-                safe_num(miter_limit, 2.0), join_type or "miter")
-            if ok and raw_type(res) == "table" then return res end
+            local flat = flatten_pts(pts)
+            if flat and #flat >= 6 then
+                local d = safe_num(dist, 0.0)
+                local mlim = max_safe(safe_num(miter_limit, 2.0), 1.0)
+                local jt = join_type or "miter"
+                local ok, res, sizes = pcall(nat.poly2d_offset, flat, d, jt, mlim)
+                if ok and res ~= nil then
+                    local rings = unpack_contour_list(res, sizes)
+                    if rings then
+                        if #rings == 0 then return {} end
+                        if #rings > 1 then tbl_sort(rings, cmp_area_desc) end
+                        return rings[1]
+                    end
+                end
+            end
         end
         local ring = simplify_ring(to_clean_ring(pts, false))
         local n = #ring
@@ -644,8 +726,15 @@ do
     function poly.simplify_rdp(pts, eps, closed)
         local nat = B.core()
         if nat and raw_type(nat.poly2d_simplify_rdp) == "function" then
-            local ok, res = pcall(nat.poly2d_simplify_rdp, pts, safe_num(eps, 1.0), closed and true or false)
-            if ok and raw_type(res) == "table" then return res end
+            local flat = flatten_pts(pts)
+            if flat and #flat >= 2 then
+                local ok, res = pcall(nat.poly2d_simplify_rdp, flat, max_safe(safe_num(eps, 1.0), 0.0), closed and true or false)
+                if ok and raw_type(res) == "table" then
+                    if raw_type(res[1]) == "table" then return res end
+                    local pts_out = unflatten_pts(res)
+                    if pts_out then return pts_out end
+                end
+            end
         end
         local mode, n = detect_poly_mode(pts)
         if mode <= 0 or n == 0 then return {} end
@@ -704,8 +793,15 @@ do
     function poly.convex_hull(pts)
         local nat = B.core()
         if nat and raw_type(nat.poly2d_convex_hull) == "function" then
-            local ok, res = pcall(nat.poly2d_convex_hull, pts)
-            if ok and raw_type(res) == "table" then return res end
+            local flat = flatten_pts(pts)
+            if flat and #flat >= 2 then
+                local ok, res = pcall(nat.poly2d_convex_hull, flat)
+                if ok and raw_type(res) == "table" then
+                    if raw_type(res[1]) == "table" then return res end
+                    local pts_out = unflatten_pts(res)
+                    if pts_out then return pts_out end
+                end
+            end
         end
         local mode, n = detect_poly_mode(pts)
         if mode <= 0 or n == 0 then return {} end
@@ -783,8 +879,8 @@ do
                     local d2 = dx * dx + dy * dy
                     if d2 > 1e-18 then
                         local mx, my = 0.5 * (ix + sx[j]), 0.5 * (iy + sy[j])
-                        -- Half-plane keeping points closer to i: left of directed line (mx,my) -> (mx+dy, my-dx)
-                        cell = B.clip_polygon_halfplane(cell, mx, my, mx + dy, my - dx)
+                        -- Half-plane keeping points closer to i: left of directed line (mx,my) -> (mx-dy, my+dx)
+                        cell = B.clip_polygon_halfplane(cell, mx, my, mx - dy, my + dx)
                     end
                 end
             end
@@ -826,7 +922,7 @@ do
             for k = 1, #holes do
                 local hm, hn = detect_poly_mode(holes[k])
                 if hm > 0 and hn >= 3 then
-                    hole_idx[#hole_idx + 1] = math_floor(fn * 0.5)
+                    hole_idx[#hole_idx + 1] = math_floor(fn * 0.5) + 1
                     for i = 1, hn do
                         local x, y = read_point(holes[k], i, hm)
                         fn = fn + 2; flat[fn - 1] = x; flat[fn] = y
@@ -841,12 +937,29 @@ do
     function poly.morph_match(polyA, polyB, n_samples)
         local N = math_floor(clamp(safe_num(n_samples, 64), 3, 2048))
         local nat = B.core()
-        if nat and raw_type(nat.poly2d_morph_match) == "function" then
-            local ok, rA, rB = pcall(nat.poly2d_morph_match, polyA, polyB, N)
-            if ok and raw_type(rA) == "table" then
-                if raw_type(rB) == "table" then return rA, rB end
-                if rA.a and rA.b then return rA.a, rA.b end
-                return rA
+        local morph_fn = nat and (nat.shape_morph_match_2d or nat.poly2d_morph_match) or nil
+        if raw_type(morph_fn) == "function" then
+            local flatA = flatten_pts(to_clean_ring(polyA, true))
+            local flatB = flatten_pts(to_clean_ring(polyB, true))
+            if flatA and flatB and #flatA >= 4 and #flatB >= 4 then
+                local ok, rA, rB = pcall(morph_fn, flatA, flatB, N)
+                if ok and rA ~= nil then
+                    local fa, fb
+                    if raw_type(rA) == "userdata" then
+                        fa, fb = rA.a, rA.b
+                    elseif raw_type(rA) == "table" then
+                        if raw_type(rB) == "table" then
+                            fa, fb = rA, rB
+                        elseif rA.a and rA.b then
+                            fa, fb = rA.a, rA.b
+                        end
+                    end
+                    if raw_type(fa) == "table" and raw_type(fb) == "table" then
+                        local pa = (raw_type(fa[1]) == "table") and fa or unflatten_pts(fa)
+                        local pb = (raw_type(fb[1]) == "table") and fb or unflatten_pts(fb)
+                        if pa and pb and #pa == N and #pb == N then return pa, pb end
+                    end
+                end
             end
         end
         local function resample_ring(ring, count)
@@ -1283,16 +1396,21 @@ do
     end
 
     function mat2d.transform_poly(m, pts, out)
-        if raw_type(pts) ~= "table" or #pts == 0 then return out or {} end
         local res = out or {}
+        if raw_type(pts) ~= "table" or #pts == 0 then
+            for i = #res, 1, -1 do res[i] = nil end
+            return res
+        end
         local a, b, c, d, tx, ty = m.a, m.b, m.c, m.d, m.tx, m.ty
         if raw_type(pts[1]) == "table" then
-            for i = 1, #pts do
+            local n = #pts
+            for i = 1, n do
                 local p = pts[i]
                 local x, y = p[1] or p.x or 0.0, p[2] or p.y or 0.0
                 local nx, ny = a * x + c * y + tx, b * x + d * y + ty
-                if res[i] then res[i][1] = nx; res[i][2] = ny else res[i] = { nx, ny } end
+                if raw_type(res[i]) == "table" then res[i][1] = nx; res[i][2] = ny else res[i] = { nx, ny } end
             end
+            for i = n + 1, #res do res[i] = nil end
         else
             local n = math_floor(#pts * 0.5)
             for i = 1, n do
@@ -1300,6 +1418,7 @@ do
                 res[2 * i - 1] = a * x + c * y + tx
                 res[2 * i]     = b * x + d * y + ty
             end
+            for i = 2 * n + 1, #res do res[i] = nil end
         end
         return res
     end
@@ -1800,6 +1919,7 @@ do
         local l2 = dx * dx + dy * dy
         if l2 <= 1e-24 then
             dx, dy = deriv2_2(t, x0, y0, x1, y1, x2, y2, x3, y3)
+            if t >= 0.5 then dx, dy = -dx, -dy end
             l2 = dx * dx + dy * dy
             if l2 <= 1e-24 then
                 local ex = (y3 == nil) and (x2 - x0) or (x3 - x0)
@@ -3105,14 +3225,15 @@ do
         local op = (opacity ~= nil) and saturate(safe_num(opacity, 1.0)) or 1.0
         local sa_e = saturate(sa) * op
         local da_e = saturate(da)
-        if sa_e <= 1e-9 then return dr, dg, db, da_e end
         local psr, psg, psb = sr * op, sg * op, sb * op
         if mode == nil or mode == "normal" or mode == "src_over" then
+            if sa_e <= 1e-9 then return dr, dg, db, da_e end
             return blend2d.src_over(psr, psg, psb, sa_e, dr, dg, db, da_e)
         end
         if PD_OPS[mode] then
             return PD_OPS[mode](psr, psg, psb, sa_e, dr, dg, db, da_e)
         end
+        if sa_e <= 1e-9 then return dr, dg, db, da_e end
         local usr, usg, usb = psr / sa_e, psg / sa_e, psb / sa_e
         local udr = (da_e > 1e-9) and (dr / da_e) or 0.0
         local udg = (da_e > 1e-9) and (dg / da_e) or 0.0
@@ -3155,6 +3276,10 @@ do
         return 0.0, 0.0, 0.0, 0.0
     end
 
+    local function pick_axis(cond, a, b)
+        if cond then return a else return b end
+    end
+
     -- 2D Flexbox Solver (row/col, justify, align, gap, grow/shrink, wrap)
     function layout2d.flex(container, items, opts)
         if raw_type(items) ~= "table" or #items == 0 then return {} end
@@ -3166,8 +3291,8 @@ do
         local align = opts.align or "start"
         local wrap = (opts.wrap == true)
         local gap = safe_num(opts.gap, 0.0)
-        local gap_m = safe_num(opts.gap_main or (is_row and opts.col_gap or opts.row_gap), gap)
-        local gap_c = safe_num(opts.gap_cross or (is_row and opts.row_gap or opts.col_gap), gap)
+        local gap_m = safe_num(opts.gap_main ~= nil and opts.gap_main or pick_axis(is_row, opts.col_gap, opts.row_gap), gap)
+        local gap_c = safe_num(opts.gap_cross ~= nil and opts.gap_cross or pick_axis(is_row, opts.row_gap, opts.col_gap), gap)
         local pt, pr, pb, pl = read_padding(opts.padding)
 
         local cx = safe_num(container and container.x, 0.0) + pl
@@ -3182,8 +3307,8 @@ do
         local cur_line, cur_len = {}, 0.0
         for i = 1, n do
             local it = items[i] or {}
-            local mw = max_safe(0.0, safe_num(it.basis or (is_row and it.w or it.h), 0.0))
-            local cw_i = max_safe(0.0, safe_num(is_row and it.h or it.w, 0.0))
+            local mw = max_safe(0.0, safe_num(it.basis ~= nil and it.basis or pick_axis(is_row, it.w, it.h), 0.0))
+            local cw_i = max_safe(0.0, safe_num(pick_axis(is_row, it.h, it.w), 0.0))
             local add_gap = (#cur_line > 0) and gap_m or 0.0
             if wrap and #cur_line > 0 and (cur_len + add_gap + mw > main_cap + 1e-6) then
                 lines[#lines + 1] = cur_line
@@ -3195,10 +3320,10 @@ do
                 idx = i, item = it, main = mw, cross = cw_i,
                 grow = max_safe(safe_num(it.grow, 0.0), 0.0),
                 shrink = max_safe(safe_num(it.shrink, 1.0), 0.0),
-                min_m = max_safe(safe_num(is_row and it.min_w or it.min_h, 0.0), 0.0),
-                max_m = safe_num(is_row and it.max_w or it.max_h, 1e12),
-                min_c = max_safe(safe_num(is_row and it.min_h or it.min_w, 0.0), 0.0),
-                max_c = safe_num(is_row and it.max_h or it.max_w, 1e12),
+                min_m = max_safe(safe_num(pick_axis(is_row, it.min_w, it.min_h), 0.0), 0.0),
+                max_m = safe_num(pick_axis(is_row, it.max_w, it.max_h), 1e12),
+                min_c = max_safe(safe_num(pick_axis(is_row, it.min_h, it.min_w), 0.0), 0.0),
+                max_c = safe_num(pick_axis(is_row, it.max_h, it.max_w), 1e12),
             }
             cur_len = cur_len + add_gap + mw
         end
@@ -4334,8 +4459,26 @@ do
         if nat and raw_type(nat.ik2d_two_bone) == "function" then
             local ok, mx, my, ex, ey, a1, a2 = pcall(nat.ik2d_two_bone, x0, y0, x2, y2, a, b, sgn)
             if ok and mx ~= nil then
-                if raw_type(mx) == "table" then return mx.mx or mx[1], mx.my or mx[2], mx.ex or mx[3], mx.ey or mx[4], mx.a1 or mx[5], mx.a2 or mx[6] end
-                return mx, my, ex, ey, a1, a2
+                if raw_type(mx) == "table" then
+                    local jx = mx.jx or mx.mx or mx[1]
+                    local jy = mx.jy or mx.my or mx[2]
+                    local ex_v = mx.ex or mx[3]
+                    local ey_v = mx.ey or mx[4]
+                    local a1_v = mx.ang1 or mx.a1 or mx[5]
+                    local a2_v
+                    if mx.ang2 ~= nil and a1_v ~= nil then
+                        local r = ((a1_v + mx.ang2) + PI) % TWO_PI
+                        if r < 0.0 then r = r + TWO_PI end
+                        a2_v = r - PI
+                    else
+                        a2_v = mx.a2 or mx[6]
+                    end
+                    if jx ~= nil and jy ~= nil and ex_v ~= nil and ey_v ~= nil and a1_v ~= nil and a2_v ~= nil then
+                        return jx, jy, ex_v, ey_v, a1_v, a2_v
+                    end
+                elseif my ~= nil and ex ~= nil and ey ~= nil and a1 ~= nil and a2 ~= nil then
+                    return mx, my, ex, ey, a1, a2
+                end
             end
         end
         local dx, dy = x2 - x0, y2 - y0
@@ -4358,9 +4501,27 @@ do
         local max_it = math_floor(clamp(safe_num(iters, 12), 1, 200))
         local eps = max_safe(safe_num(tol, 1e-3), 1e-9)
         local nat = B.core()
-        if nat and raw_type(nat.ik2d_fabrik_limited) == "function" then
-            local ok, res = pcall(nat.ik2d_fabrik_limited, joints, tx, ty, limits or {}, max_it, eps)
-            if ok and raw_type(res) == "table" then return res end
+        if nat and raw_type(nat.ik2d_fabrik_limited) == "function" and max_it <= 128 and eps <= 1e-3 then
+            local flat, min_a, max_a = {}, {}, {}
+            for i = 1, n do
+                flat[2 * i - 1] = safe_num(joints[i][1] or joints[i].x, 0.0)
+                flat[2 * i]     = safe_num(joints[i][2] or joints[i].y, 0.0)
+            end
+            for i = 1, n - 1 do
+                if i >= 2 and raw_type(limits) == "table" and limits[i] then
+                    min_a[i] = safe_num(limits[i][1] or limits[i].min, -PI)
+                    max_a[i] = safe_num(limits[i][2] or limits[i].max,  PI)
+                else
+                    min_a[i] = -PI
+                    max_a[i] =  PI
+                end
+            end
+            local ok, res = pcall(nat.ik2d_fabrik_limited, flat, tx, ty, min_a, max_a, max_it)
+            if ok and raw_type(res) == "table" and #res == n * 2 then
+                local out = {}
+                for i = 1, n do out[i] = { res[2 * i - 1], res[2 * i] } end
+                return out
+            end
         end
         local pts, lens = {}, {}
         for i = 1, n do pts[i] = { safe_num(joints[i][1] or joints[i].x, 0.0), safe_num(joints[i][2] or joints[i].y, 0.0) } end
@@ -4412,12 +4573,25 @@ do
         local x0, y0 = math_floor(safe_num(sx, 1)), math_floor(safe_num(sy, 1))
         local x1, y1 = math_floor(safe_num(gx, wi)), math_floor(safe_num(gy, hi))
         local diag = (allow_diag ~= false)
-        local nat = B.core()
-        if nat and raw_type(nat.path2d_astar) == "function" then
-            local ok, res = pcall(nat.path2d_astar, grid, wi, hi, x0, y0, x1, y1, diag)
-            if ok and raw_type(res) == "table" then return res end
-        end
         if x0 < 1 or x0 > wi or y0 < 1 or y0 > hi or x1 < 1 or x1 > wi or y1 < 1 or y1 > hi then return {} end
+        local nat = B.core()
+        if nat and raw_type(nat.path2d_astar) == "function" and wi <= 2048 and hi <= 2048 then
+            local ncells = wi * hi
+            local igrid = {}
+            for i = 1, ncells do
+                local v = grid[i]
+                igrid[i] = (v ~= nil and v ~= 0 and v ~= false) and 1 or 0
+            end
+            local ok, res = pcall(nat.path2d_astar, igrid, wi, hi, x0 - 1, y0 - 1, x1 - 1, y1 - 1, diag)
+            if ok and raw_type(res) == "table" then
+                local out = {}
+                local m = math_floor(#res / 2)
+                for i = 1, m do
+                    out[i] = { math_floor(res[2 * i - 1] + 0.5) + 1, math_floor(res[2 * i] + 0.5) + 1 }
+                end
+                return out
+            end
+        end
         local function idx(x, y) return (y - 1) * wi + x end
         local function blocked(x, y)
             local v = grid[idx(x, y)]
@@ -4505,12 +4679,39 @@ do
         local step_dt = max_safe(safe_num(dt, 1.0 / 60.0), 1e-4)
         local ndist = max_safe(safe_num(neighbor_dist, 64.0), 1.0)
         local tau = max_safe(safe_num(time_horizon, 1.5), 0.05)
+        local n = #agents
         local nat = B.core()
         if nat and raw_type(nat.crowd2d_orca_step) == "function" then
-            local ok, res = pcall(nat.crowd2d_orca_step, agents, step_dt, ndist, tau)
-            if ok and raw_type(res) == "table" then return res end
+            local r0 = max_safe(safe_num(agents[1].r, 10.0), 0.1)
+            local v0 = max_safe(safe_num(agents[1].max_speed, 200.0), 1e-3)
+            local uniform = true
+            local flat = {}
+            for i = 1, n do
+                local a = agents[i]
+                local ra = max_safe(safe_num(a.r, 10.0), 0.1)
+                local va = max_safe(safe_num(a.max_speed, 200.0), 1e-3)
+                if math_abs(ra - r0) > 1e-6 or math_abs(va - v0) > 1e-6 then
+                    uniform = false; break
+                end
+                local ax, ay = safe_num(a.x, 0.0), safe_num(a.y, 0.0)
+                local avx, avy = safe_num(a.vx, 0.0), safe_num(a.vy, 0.0)
+                local b = (i - 1) * 6
+                flat[b + 1], flat[b + 2] = ax, ay
+                flat[b + 3], flat[b + 4] = avx, avy
+                flat[b + 5], flat[b + 6] = safe_num(a.pref_vx, avx), safe_num(a.pref_vy, avy)
+            end
+            if uniform then
+                local ok, res = pcall(nat.crowd2d_orca_step, flat, step_dt, r0, v0, tau)
+                if ok and raw_type(res) == "table" and #res == n * 6 then
+                    local out = {}
+                    for i = 1, n do
+                        local b = (i - 1) * 6
+                        out[i] = { x = res[b + 1], y = res[b + 2], vx = res[b + 3], vy = res[b + 4] }
+                    end
+                    return out
+                end
+            end
         end
-        local n = #agents
         local inv_tau = 1.0 / tau
         local nd2 = ndist * ndist
         local out = {}
@@ -4564,16 +4765,28 @@ do
         return out
     end
 
-    -- 25.8 2D Blue Noise Point Distribution (native Void-and-Cluster; Mitchell Best-Candidate fallback)
+    -- 25.8 2D Blue Noise Threshold Mask (native Void-and-Cluster) & Point Distribution
+    function B.blue_noise_mask_2d(size, seed)
+        local sz = math_floor(clamp(safe_num(size, 32), 4, 128))
+        local sd = math_floor(safe_num(seed, 0))
+        local nat = B.core()
+        if nat and raw_type(nat.blue_noise_2d) == "function" then
+            local ok, res = pcall(nat.blue_noise_2d, sz, sd)
+            if ok and raw_type(res) == "table" and #res == sz * sz then return res end
+        end
+        -- Deterministic fallback threshold mask
+        local out, N = {}, sz * sz
+        for i = 0, N - 1 do
+            local x, y = i % sz, math_floor(i / sz)
+            out[i + 1] = ((x * 52.9829189 + y * 0.06711056 + sd * 0.381966) % 1.0)
+        end
+        return out
+    end
+
     function B.blue_noise_2d(w, h, n_pts, seed)
         local wi, hi = max_safe(safe_num(w, 1.0), 1e-3), max_safe(safe_num(h, 1.0), 1e-3)
         local N = math_floor(clamp(safe_num(n_pts, 64), 1, 4096))
         local sd = math_floor(safe_num(seed, 1337))
-        local nat = B.core()
-        if nat and raw_type(nat.blue_noise_2d) == "function" then
-            local ok, res = pcall(nat.blue_noise_2d, wi, hi, N, sd)
-            if ok and raw_type(res) == "table" then return res end
-        end
         local st = (sd % 2147483647); if st <= 0 then st = 1337 end
         local function rng()
             st = (st * 48271) % 2147483647
@@ -4607,8 +4820,8 @@ do
         local sd = math_floor(safe_num(seed, 42))
         local att = math_floor(clamp(safe_num(max_attempts, 16), 1, 100))
         local nat = B.core()
-        if nat and raw_type(nat.wfc_2d) == "function" then
-            local ok, res = pcall(nat.wfc_2d, wi, hi, rules, sd, att)
+        if (raw_type(rules) == "string" or raw_type(rules) == "number") and nat and raw_type(nat.wfc_2d) == "function" then
+            local ok, res = pcall(nat.wfc_2d, wi, hi, rules, sd)
             if ok and raw_type(res) == "table" then return res end
         end
         if raw_type(rules) ~= "table" or #rules == 0 then return nil end
@@ -4727,7 +4940,9 @@ do
     end
     function phys2d.add_polygon(h, ...)
         local c = B.core()
-        if not (c and h and raw_type(c.phys2d_add_polygon) == "function") then return nil end
+        if not (c and h and raw_type(c.phys2d_add_polygon) == "function") then
+            return nil, "unsupported: phys2d_add_polygon"
+        end
         local ok, id = pcall(c.phys2d_add_polygon, h, ...)
         return ok and id or nil
     end
@@ -4743,11 +4958,18 @@ do
         local ok, id = pcall(c.phys2d_add_joint, h, ...)
         return ok and id or nil
     end
-    function phys2d.raycast(h, x0, y0, x1, y1)
+    function phys2d.raycast(h, x0, y0, dx, dy, max_dist)
         local c = B.core()
         if not (c and h and raw_type(c.phys2d_raycast) == "function") then return nil end
-        local ok, res = pcall(c.phys2d_raycast, h, safe_num(x0, 0.0), safe_num(y0, 0.0), safe_num(x1, 0.0), safe_num(y1, 0.0))
-        return ok and res or nil
+        local ok, r1, r2, r3, r4, r5, r6, r7
+        if max_dist ~= nil then
+            ok, r1, r2, r3, r4, r5, r6, r7 = pcall(c.phys2d_raycast, h, safe_num(x0, 0.0), safe_num(y0, 0.0), safe_num(dx, 1.0), safe_num(dy, 0.0), safe_num(max_dist, 1e6))
+        else
+            ok, r1, r2, r3, r4, r5, r6, r7 = pcall(c.phys2d_raycast, h, safe_num(x0, 0.0), safe_num(y0, 0.0), safe_num(dx, 1.0), safe_num(dy, 0.0))
+        end
+        if not ok then return nil end
+        if r2 ~= nil then return r1, r2, r3, r4, r5, r6, r7 end
+        return r1
     end
     function phys2d.step(h, target_frame, fps, substeps)
         local c = B.core()

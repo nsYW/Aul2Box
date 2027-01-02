@@ -116,7 +116,7 @@ static inline void avx2_os2s_2d_vec(__m256 vx, __m256 vy, __m256i vseed,
 
     auto contrib = [&](__m256i ix, __m256i iy, __m256 dx, __m256 dy) noexcept {
         __m256 d2 = _mm256_fmadd_ps(dx, dx, _mm256_mul_ps(dy, dy));
-        __m256 a = _mm256_max_ps(ZERO, _mm256_sub_ps(R2, d2));
+        __m256 a = _mm256_max_ps(_mm256_sub_ps(R2, d2), ZERO);
         __m256 a2 = _mm256_mul_ps(a, a);
         __m256 a3 = _mm256_mul_ps(a2, a);
         __m256 a4 = _mm256_mul_ps(a2, a2);
@@ -143,12 +143,12 @@ static inline void avx2_os2s_2d_vec(__m256 vx, __m256 vy, __m256i vseed,
     __m256 sum_xy = _mm256_add_ps(xi, yi);
     __m256 gt1 = _mm256_cmp_ps(sum_xy, ONE, _CMP_GT_OQ);
     __m256 x_gt_y = _mm256_cmp_ps(xi, yi, _CMP_GT_OQ);
-    __m256i ox_lo = _mm256_blendv_epi8(IM1, I1, _mm256_castps_si256(x_gt_y));
-    __m256i oy_lo = _mm256_blendv_epi8(I1, IM1, _mm256_castps_si256(x_gt_y));
     __m256i I2 = _mm256_set1_epi32(2);
     __m256i I0 = _mm256_setzero_si256();
-    __m256i ox_hi = _mm256_blendv_epi8(I0, I2, _mm256_castps_si256(x_gt_y));
-    __m256i oy_hi = _mm256_blendv_epi8(I2, I0, _mm256_castps_si256(x_gt_y));
+    __m256i ox_lo = _mm256_blendv_epi8(IM1, I0, _mm256_castps_si256(x_gt_y));
+    __m256i oy_lo = _mm256_blendv_epi8(I0, IM1, _mm256_castps_si256(x_gt_y));
+    __m256i ox_hi = _mm256_blendv_epi8(I1, I2, _mm256_castps_si256(x_gt_y));
+    __m256i oy_hi = _mm256_blendv_epi8(I2, I1, _mm256_castps_si256(x_gt_y));
     __m256i ox = _mm256_blendv_epi8(ox_lo, ox_hi, _mm256_castps_si256(gt1));
     __m256i oy = _mm256_blendv_epi8(oy_lo, oy_hi, _mm256_castps_si256(gt1));
     __m256 fox = _mm256_cvtepi32_ps(ox);
@@ -490,9 +490,10 @@ static void avx2_oklab_to_rgba_batch(const float* in_L, const float* in_a, const
 }
 
 static inline __m256 avx2_agx_poly(__m256 v) noexcept {
-    const __m256 lo = _mm256_set1_ps(-12.473931188f);
-    const __m256 hi = _mm256_set1_ps(4.026068812f);
-    __m256 x = _mm256_mul_ps(_mm256_sub_ps(_mm256_min_ps(hi, _mm256_max_ps(lo, avx2_log2_pos(v))), lo), _mm256_set1_ps(1.0f / 16.5f));
+    const __m256 lo = _mm256_set1_ps(-12.47393f);
+    const __m256 hi = _mm256_set1_ps(4.026069f);
+    const __m256 inv_span = _mm256_set1_ps(1.0f / (4.026069f - (-12.47393f)));
+    __m256 x = _mm256_mul_ps(_mm256_sub_ps(_mm256_min_ps(hi, _mm256_max_ps(lo, avx2_log2_pos(v))), lo), inv_span);
     __m256 x2 = _mm256_mul_ps(x, x), x4 = _mm256_mul_ps(x2, x2);
     __m256 res = _mm256_fmadd_ps(_mm256_set1_ps(15.5f), _mm256_mul_ps(x4, x2), _mm256_set1_ps(-0.00232f));
     res = _mm256_fmadd_ps(_mm256_set1_ps(-40.14f), _mm256_mul_ps(x4, x), res);
@@ -510,29 +511,31 @@ static void avx2_agx_tonemap_rgba_batch(const float* lin_r, const float* lin_g, 
     const float exp_mul = std::pow(2.0f, exp_c);
     const __m256 vexp = _mm256_set1_ps(exp_mul);
     const __m256 ZERO = _mm256_setzero_ps(), ONE = _mm256_set1_ps(1.0f);
+    const __m256 MAX_HDR = _mm256_set1_ps(65000.0f);
     const __m256 C255 = _mm256_set1_ps(255.0f), HALF = _mm256_set1_ps(0.5f);
     int i = 0;
     alignas(32) float or_a[8], og_a[8], ob_a[8];
     if (punchy <= 1e-5f) {
         for (; i + 8 <= n; i += 8) {
-            __m256 r = _mm256_max_ps(ZERO, _mm256_mul_ps(_mm256_loadu_ps(lin_r + i), vexp));
-            __m256 g = _mm256_max_ps(ZERO, _mm256_mul_ps(_mm256_loadu_ps(lin_g + i), vexp));
-            __m256 b = _mm256_max_ps(ZERO, _mm256_mul_ps(_mm256_loadu_ps(lin_b + i), vexp));
-            __m256 ir = avx2_agx_poly(_mm256_fmadd_ps(_mm256_set1_ps(0.856627153315983f), r,
-                        _mm256_fmadd_ps(_mm256_set1_ps(0.137318972929847f), g, _mm256_mul_ps(_mm256_set1_ps(0.111898212999950f), b))));
-            __m256 ig = avx2_agx_poly(_mm256_fmadd_ps(_mm256_set1_ps(0.095121240538159f), r,
-                        _mm256_fmadd_ps(_mm256_set1_ps(0.761241990602591f), g, _mm256_mul_ps(_mm256_set1_ps(0.076799418603190f), b))));
-            __m256 ib = avx2_agx_poly(_mm256_fmadd_ps(_mm256_set1_ps(0.048251606145858f), r,
-                        _mm256_fmadd_ps(_mm256_set1_ps(0.101439036467562f), g, _mm256_mul_ps(_mm256_set1_ps(0.811302368396859f), b))));
-            __m256 tr = _mm256_fmadd_ps(_mm256_set1_ps( 1.196879005120170f), ir,
-                        _mm256_fmadd_ps(_mm256_set1_ps(-0.052896851757456f), ig, _mm256_mul_ps(_mm256_set1_ps(-0.052971635514444f), ib)));
-            __m256 tg = _mm256_fmadd_ps(_mm256_set1_ps(-0.098020881140137f), ir,
-                        _mm256_fmadd_ps(_mm256_set1_ps( 1.151903129904170f), ig, _mm256_mul_ps(_mm256_set1_ps(-0.098043450117124f), ib)));
-            __m256 tb = _mm256_fmadd_ps(_mm256_set1_ps(-0.099029744079721f), ir,
-                        _mm256_fmadd_ps(_mm256_set1_ps(-0.098961176844843f), ig, _mm256_mul_ps(_mm256_set1_ps( 1.151073672641160f), ib)));
-            _mm256_store_ps(or_a, _mm256_fmadd_ps(_mm256_min_ps(ONE, _mm256_max_ps(ZERO, tr)), C255, HALF));
-            _mm256_store_ps(og_a, _mm256_fmadd_ps(_mm256_min_ps(ONE, _mm256_max_ps(ZERO, tg)), C255, HALF));
-            _mm256_store_ps(ob_a, _mm256_fmadd_ps(_mm256_min_ps(ONE, _mm256_max_ps(ZERO, tb)), C255, HALF));
+            // Put ZERO second in max_ps so NaN sanitizes to 0, then clamp to 65000.0f matching HLSL.
+            __m256 r = _mm256_min_ps(_mm256_max_ps(_mm256_mul_ps(_mm256_loadu_ps(lin_r + i), vexp), ZERO), MAX_HDR);
+            __m256 g = _mm256_min_ps(_mm256_max_ps(_mm256_mul_ps(_mm256_loadu_ps(lin_g + i), vexp), ZERO), MAX_HDR);
+            __m256 b = _mm256_min_ps(_mm256_max_ps(_mm256_mul_ps(_mm256_loadu_ps(lin_b + i), vexp), ZERO), MAX_HDR);
+            __m256 ir = avx2_agx_poly(_mm256_fmadd_ps(_mm256_set1_ps(0.842479062253094f), r,
+                        _mm256_fmadd_ps(_mm256_set1_ps(0.0784335999999992f), g, _mm256_mul_ps(_mm256_set1_ps(0.0792237451477643f), b))));
+            __m256 ig = avx2_agx_poly(_mm256_fmadd_ps(_mm256_set1_ps(0.0423282422610123f), r,
+                        _mm256_fmadd_ps(_mm256_set1_ps(0.878468636469772f), g, _mm256_mul_ps(_mm256_set1_ps(0.0791661274605434f), b))));
+            __m256 ib = avx2_agx_poly(_mm256_fmadd_ps(_mm256_set1_ps(0.0423756549057051f), r,
+                        _mm256_fmadd_ps(_mm256_set1_ps(0.0784336f), g, _mm256_mul_ps(_mm256_set1_ps(0.879142973793104f), b))));
+            __m256 tr = _mm256_fmadd_ps(_mm256_set1_ps( 1.19687900512017f), ir,
+                        _mm256_fmadd_ps(_mm256_set1_ps(-0.0980208811401368f), ig, _mm256_mul_ps(_mm256_set1_ps(-0.0990297440797205f), ib)));
+            __m256 tg = _mm256_fmadd_ps(_mm256_set1_ps(-0.0528968517574562f), ir,
+                        _mm256_fmadd_ps(_mm256_set1_ps( 1.15190312990417f), ig, _mm256_mul_ps(_mm256_set1_ps(-0.0989611768448433f), ib)));
+            __m256 tb = _mm256_fmadd_ps(_mm256_set1_ps(-0.0529716355144438f), ir,
+                        _mm256_fmadd_ps(_mm256_set1_ps(-0.0980434501171241f), ig, _mm256_mul_ps(_mm256_set1_ps( 1.15107367264116f), ib)));
+            _mm256_store_ps(or_a, _mm256_fmadd_ps(_mm256_min_ps(ONE, _mm256_max_ps(tr, ZERO)), C255, HALF));
+            _mm256_store_ps(og_a, _mm256_fmadd_ps(_mm256_min_ps(ONE, _mm256_max_ps(tg, ZERO)), C255, HALF));
+            _mm256_store_ps(ob_a, _mm256_fmadd_ps(_mm256_min_ps(ONE, _mm256_max_ps(tb, ZERO)), C255, HALF));
             for (int k = 0; k < 8; ++k) {
                 dst[i + k].r = static_cast<uint8_t>(or_a[k]);
                 dst[i + k].g = static_cast<uint8_t>(og_a[k]);
@@ -543,30 +546,34 @@ static void avx2_agx_tonemap_rgba_batch(const float* lin_r, const float* lin_g, 
     }
     for (; i < n; ++i) {
         float lr = lin_r[i] * exp_mul, lg = lin_g[i] * exp_mul, lb = lin_b[i] * exp_mul;
-        lr = (lr == lr && lr > 0.0f) ? lr : 0.0f;
-        lg = (lg == lg && lg > 0.0f) ? lg : 0.0f;
-        lb = (lb == lb && lb > 0.0f) ? lb : 0.0f;
+        lr = (lr == lr && lr > 0.0f) ? avx_clamp_f(lr, 0.0f, 65000.0f) : 0.0f;
+        lg = (lg == lg && lg > 0.0f) ? avx_clamp_f(lg, 0.0f, 65000.0f) : 0.0f;
+        lb = (lb == lb && lb > 0.0f) ? avx_clamp_f(lb, 0.0f, 65000.0f) : 0.0f;
         auto poly1 = [](float v) noexcept {
-            float l = avx_clamp_f(std::log2(v > 1e-10f ? v : 1e-10f), -12.473931188f, 4.026068812f);
-            float t = (l + 12.473931188f) * (1.0f / 16.5f);
+            constexpr float min_ev = -12.47393f;
+            constexpr float max_ev =   4.026069f;
+            float l = avx_clamp_f(std::log2(v > 1e-10f ? v : 1e-10f), min_ev, max_ev);
+            float t = (l - min_ev) / (max_ev - min_ev);
             float t2 = t * t, t4 = t2 * t2;
             return 15.5f * t4 * t2 - 40.14f * t4 * t + 31.96f * t4 - 6.868f * t2 * t + 0.4298f * t2 + 0.1191f * t - 0.00232f;
         };
-        float vr = poly1(0.856627153315983f * lr + 0.137318972929847f * lg + 0.111898212999950f * lb);
-        float vg = poly1(0.095121240538159f * lr + 0.761241990602591f * lg + 0.076799418603190f * lb);
-        float vb = poly1(0.048251606145858f * lr + 0.101439036467562f * lg + 0.811302368396859f * lb);
+        float vr = poly1(0.842479062253094f  * lr + 0.0784335999999992f * lg + 0.0792237451477643f * lb);
+        float vg = poly1(0.0423282422610123f * lr + 0.878468636469772f  * lg + 0.0791661274605434f * lb);
+        float vb = poly1(0.0423756549057051f * lr + 0.0784336f          * lg + 0.879142973793104f  * lb);
         if (punchy > 0.0f) {
-            float luma = 0.2126f * vr + 0.7152f * vg + 0.0722f * vb;
+            float luma = 0.2126f * (vr > 0.0f ? vr : 0.0f) + 0.7152f * (vg > 0.0f ? vg : 0.0f) + 0.0722f * (vb > 0.0f ? vb : 0.0f);
             float ps = avx_clamp_f(punchy, 0.0f, 1.0f);
             auto pn = [&](float c) noexcept {
                 float p = std::pow(c > 0.0f ? c : 0.0f, 1.35f);
-                return c + ((luma + (p - luma) * 1.4f) - c) * ps;
+                float q = luma + 1.35f * (p - luma);
+                if (q < 0.0f) q = 0.0f;
+                return c + (q - c) * ps;
             };
             vr = pn(vr); vg = pn(vg); vb = pn(vb);
         }
-        dst[i].r = avx_f2u8( 1.196879005120170f * vr - 0.052896851757456f * vg - 0.052971635514444f * vb);
-        dst[i].g = avx_f2u8(-0.098020881140137f * vr + 1.151903129904170f * vg - 0.098043450117124f * vb);
-        dst[i].b = avx_f2u8(-0.099029744079721f * vr - 0.098961176844843f * vg + 1.151073672641160f * vb);
+        dst[i].r = avx_f2u8( 1.19687900512017f   * vr - 0.0980208811401368f * vg - 0.0990297440797205f * vb);
+        dst[i].g = avx_f2u8(-0.0528968517574562f * vr + 1.15190312990417f   * vg - 0.0989611768448433f * vb);
+        dst[i].b = avx_f2u8(-0.0529716355144438f * vr - 0.0980434501171241f * vg + 1.15107367264116f   * vb);
         dst[i].a = alpha ? avx_f2u8(alpha[i]) : 255;
     }
 }
@@ -657,11 +664,16 @@ static void avx2_raster_shade_span(int x_start, int count,
 static void avx2_pixel_sort_luma_mask(const uint8_t* rgba_bytes, size_t n,
                                       float lo_lum, float hi_lum, bool write_luma_key,
                                       uint8_t* mask_out, uint16_t* key_out) noexcept {
-    const __m256 cR = _mm256_set1_ps(0.2126f / 255.0f);
-    const __m256 cG = _mm256_set1_ps(0.7152f / 255.0f);
-    const __m256 cB = _mm256_set1_ps(0.0722f / 255.0f);
+    constexpr float kR = 0.2126f / 255.0f;
+    constexpr float kG = 0.7152f / 255.0f;
+    constexpr float kB = 0.0722f / 255.0f;
+    const __m256 cR = _mm256_set1_ps(kR);
+    const __m256 cG = _mm256_set1_ps(kG);
+    const __m256 cB = _mm256_set1_ps(kB);
     const __m256 vLo = _mm256_set1_ps(lo_lum), vHi = _mm256_set1_ps(hi_lum);
     const __m256 vScale = _mm256_set1_ps(65535.0f);
+    const __m256 vZero = _mm256_setzero_ps();
+    const __m256 vHalf = _mm256_set1_ps(0.5f);
     const __m256i mask8 = _mm256_set1_epi32(0xFF), zero_i = _mm256_setzero_si256();
     alignas(32) int32_t mtmp[8], ktmp[8];
     size_t i = 0;
@@ -671,25 +683,28 @@ static void avx2_pixel_sort_luma_mask(const uint8_t* rgba_bytes, size_t n,
         __m256 g = _mm256_cvtepi32_ps(_mm256_and_si256(_mm256_srli_epi32(px, 8), mask8));
         __m256 b = _mm256_cvtepi32_ps(_mm256_and_si256(_mm256_srli_epi32(px, 16), mask8));
         __m256i a = _mm256_srli_epi32(px, 24);
-        __m256 lum = _mm256_fmadd_ps(r, cR, _mm256_fmadd_ps(g, cG, _mm256_mul_ps(b, cB)));
+        // Exact non-FMA operation order matching SSE2 baseline and scalar tail: ((cR*r) + (cG*g)) + (cB*b)
+        __m256 lum = _mm256_add_ps(_mm256_add_ps(_mm256_mul_ps(r, cR), _mm256_mul_ps(g, cG)), _mm256_mul_ps(b, cB));
         __m256i in_m = _mm256_and_si256(
             _mm256_castps_si256(_mm256_and_ps(_mm256_cmp_ps(lum, vLo, _CMP_GE_OQ), _mm256_cmp_ps(lum, vHi, _CMP_LE_OQ))),
             _mm256_cmpgt_epi32(a, zero_i));
         _mm256_store_si256(reinterpret_cast<__m256i*>(mtmp), in_m);
         for (int j = 0; j < 8; ++j) mask_out[i + j] = mtmp[j] ? 1 : 0;
         if (write_luma_key) {
-            __m256i ki = _mm256_cvtps_epi32(_mm256_min_ps(_mm256_max_ps(_mm256_mul_ps(lum, vScale), _mm256_setzero_ps()), vScale));
+            // Exact +0.5 truncation matching SSE2 baseline and scalar tail (not round-to-nearest-even)
+            __m256 scaled = _mm256_min_ps(_mm256_max_ps(_mm256_mul_ps(lum, vScale), vZero), vScale);
+            __m256i ki = _mm256_cvttps_epi32(_mm256_add_ps(scaled, vHalf));
             _mm256_store_si256(reinterpret_cast<__m256i*>(ktmp), ki);
             for (int j = 0; j < 8; ++j) key_out[i + j] = static_cast<uint16_t>(ktmp[j]);
         }
     }
     for (; i < n; ++i) {
         const uint8_t* p = rgba_bytes + i * 4;
-        float lum = (0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2]) / 255.0f;
+        float lum = ((kR * static_cast<float>(p[0])) + (kG * static_cast<float>(p[1]))) + (kB * static_cast<float>(p[2]));
         mask_out[i] = (p[3] > 0 && lum >= lo_lum && lum <= hi_lum) ? 1 : 0;
         if (write_luma_key) {
-            int iv = static_cast<int>(lum * 65535.0f + 0.5f);
-            key_out[i] = static_cast<uint16_t>(iv < 0 ? 0 : (iv > 65535 ? 65535 : iv));
+            float scaled = avx_clamp_f(lum * 65535.0f, 0.0f, 65535.0f);
+            key_out[i] = static_cast<uint16_t>(static_cast<int>(scaled + 0.5f));
         }
     }
 }

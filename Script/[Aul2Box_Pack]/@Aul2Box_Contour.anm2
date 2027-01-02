@@ -1,0 +1,408 @@
+@液体マット
+--information:Aul2Box | Alpha choke, soft threshold and liquid bridges
+--label:Aul2Box\曲線パス
+--require:2012300
+--track@choke:チョークpx,-100,100,0,0.1
+--track@radius:融合半径px,0,160,24,0.1
+--track@cut:しきい値%,1,99,48,0.1
+--track@soft:輪郭ぼかしpx,0.2,40,1.2,0.1
+--check@pad:余白自動拡張,1
+--check@pair:対称に複製,0
+--track@dist:中心間隔,0,3000,180,0.1
+--hide@dist:pair==0
+--track@angle:方向,-360,360,0,0.1
+--hide@angle:pair==0
+--[[pixelshader@abxMattePass:
+Texture2D tex:register(t0);
+SamplerState samp:register(s0);
+cbuffer constant0:register(b0){
+ float2 invSize; float2 axis;
+ float2 offset; float sigma; float applyCut;
+ float threshold; float softness; float paired; float padding;
+};
+float4 read0(float2 uv){
+ return any(uv<0)||any(uv>1)?float4(0,0,0,0):tex.SampleLevel(samp,uv,0);
+}
+float4 sampleMatte(float2 uv){
+ float4 c=read0(uv-offset);
+ if(paired>.5){
+   float4 b=read0(uv+offset);
+   c=(c.a>=b.a)?c:b;
+ }
+ return c;
+}
+float4 abxMattePass(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target{
+ float4 s=sampleMatte(uv);
+ float total=1.;
+ int n=min(48,(int)ceil(3.*sigma));
+ [loop]for(int i=1;i<=n;i++){
+   float d=i*max(1.,sigma*3./max(1,n));
+   float wt=exp(-.5*d*d/max(.0001,sigma*sigma));
+   float2 stepUv=axis*invSize*d;
+   s+=wt*(sampleMatte(uv+stepUv)+sampleMatte(uv-stepUv));
+   total+=2.*wt;
+ }
+ s/=total;
+ if(applyCut<.5)return s;
+ float aa=max(.0001,softness*length(float2(ddx(s.a),ddy(s.a)))*.5);
+ aa=min(aa,min(threshold,1-threshold));
+ float a=smoothstep(threshold-aa,threshold+aa,s.a);
+ return float4(s.rgb*(a/max(s.a,.00001)),a);
+}
+]]
+local support=require("aul2_geometry_support")
+local r=support.load(obj,"aul2box").render
+local paired=pair==true or pair==1
+local dx,dy=0,0
+if paired then dx,dy=dist*.5*math.cos(math.rad(angle)),dist*.5*math.sin(math.rad(angle)) end
+-- Match a straight edge to the normal CDF. Positive choke moves the contour inward.
+local sigma=math.max(radius*.5,math.abs(choke)*.75)
+local z=choke/math.max(.0001,sigma)
+local th=math.max(.005,math.min(.995,cut*.01+1/(1+math.exp(-1.702*z))-.5))
+if pad==true or pad==1 then
+ local margin=(th<.5 and 3*sigma or 0)+soft+1
+ support.expand(obj,r,math.ceil(math.abs(dx)+margin),math.ceil(math.abs(dy)+margin))
+end
+local w,h=obj.w,obj.h
+if w<1 or h<1 then return end
+local tmp="cache:abx_liquid_h"
+obj.copybuffer(tmp,"object")
+r.pixel(obj,"abxMattePass",tmp,"object",{1/w,1/h,1,0,dx/w,dy/h,sigma,0,th,soft,paired and 1 or 0,0},"copy","clamp")
+r.final_pixel(obj,"abxMattePass","object",tmp,{1/w,1/h,0,1,0,0,sigma,1,th,soft,0,0},"copy","clamp")
+
+@輪郭モーフ
+--information:Aul2Box | PathBus closed contour morph, elastic stretch and path following
+--label:Aul2Box\曲線パス
+--require:2012300
+--select@mode:処理=0,閉じた輪郭の変形=0,パスを追従=1
+--track@source:開始スロット,1,32,1,1
+--hide@source:mode==1
+--track@target:終了スロット,1,32,2,1
+--hide@target:mode==1
+--track@result:出力スロット,0,32,3,1
+--track@progress:進行度%,0,100,0,0.1
+--track@shift:対応位置%,-50,50,0,0.01
+--hide@shift:mode==1
+--track@points:標本数,16,256,120,1
+--hide@points:mode==1
+--track@elastic:弾性伸縮%,-75,300,0,0.1
+--hide@elastic:mode==1
+--track@axis:伸縮方向,-180,180,0,0.5
+--hide@axis:mode==1
+--color@ink:塗り色,0x547bff
+--hide@ink:mode==1
+--track@fill:塗り不透明度,0,100,100,0.1
+--hide@fill:mode==1
+--track@width:線幅px,0,160,0,0.1
+--hide@width:mode==1
+--color@edge:線の色,0xffffff
+--hide@edge:mode==1
+--check@padding:余白自動拡張,1
+--hide@padding:mode==1
+--track@rounds:周回速度,-10,10,0,0.01
+--hide@rounds:mode==0
+local support=require("aul2_geometry_support")
+local p=support.load(obj,"aul2_path_cloner").PathBus
+local v=support.load(obj,"aul2_mask_vector").VectorShape
+local box=support.load(obj,"aul2box")
+local function current(slot)
+ if slot<1 then return end
+ local z=p.current(obj,slot)
+ if not z or not z.pts or #z.pts<2 or (z.total_len or 0)<.01 then return end
+ if z.scene and z.scene~=(obj.scene_id or 0) then return end
+ return z
+end
+local t=progress*.01
+if mode==1 then
+ local z=current(result)
+ if not z then obj.alpha=0 return end
+ t=t+rounds*(obj.frame or 0)/math.max(1,obj.framerate or 60)
+ if z.closed or rounds~=0 then t=t%1 end
+ local x,y,pz=p.sample(z,t)
+ obj.ox=(obj.ox or 0)+x
+ obj.oy=(obj.oy or 0)+y
+ if z.is3d and pz then obj.oz=(obj.oz or 0)+pz end
+ return
+end
+local function loop(z)
+ if not z or not z.closed then return end
+ local q,area={},0
+ local n=#z.pts
+ local a,b=z.pts[1],z.pts[n]
+ if (a.x-b.x)^2+(a.y-b.y)^2<1e-8 then n=n-1 end
+ if n<3 then return end
+ for i=1,n do
+  local x,y=z.pts[i],z.pts[i%n+1]
+  area=area+x.x*y.y-y.x*x.y
+  q[i]={x.x,x.y}
+ end
+ if math.abs(area)<1e-5 then return end
+ -- Reverse around the original seam, never change the first vertex.
+ if area<0 then for i=2,math.floor((n+1)/2) do local j=n+2-i q[i],q[j]=q[j],q[i] end end
+ return q
+end
+local a,b=loop(current(source)),loop(current(target))
+if not a or not b or result==source or result==target then
+ local raw_b=box.bus and box.bus.raw and box.bus.raw() or nil
+ if raw_b then
+  raw_b.contour_diag=raw_b.contour_diag or {}
+  raw_b.contour_diag[result]=(result==source or result==target) and "slot_collision" or "invalid_or_degenerate_contour"
+ end
+ obj.alpha=0
+ return
+end
+local n=math.floor(points+.5)
+if #a<=64 and math.ceil(n/#a)*#a<=256 then n=math.ceil(n/#a)*#a end
+local left,right=support.align(box.poly,a,b,n)
+if not left or not right or #left~=n or #right~=n then obj.alpha=0 return end
+local phase=n*shift*.01
+local off=math.floor(phase)
+local sub=phase-off
+local c,s=math.cos(math.rad(axis)),math.sin(math.rad(axis))
+local stretch=1+elastic*.01
+local out,bx,by={},0,0
+for i=1,n do
+ local j=(i+off-1)%n+1
+ local h,k=right[j],right[j%n+1]
+ local x=left[i][1]*(1-t)+(h[1]*(1-sub)+k[1]*sub)*t
+ local y=left[i][2]*(1-t)+(h[2]*(1-sub)+k[2]*sub)*t
+ local u,vv=(x*c+y*s)*stretch,(y*c-x*s)/stretch
+ x,y=u*c-vv*s,u*s+vv*c
+ out[i]={x=x,y=y,z=0}
+ bx,by=math.max(bx,math.abs(x)),math.max(by,math.abs(y))
+end
+if padding==true or padding==1 then
+ local x,y=math.max(0,bx+width*.5+2-obj.w*.5),math.max(0,by+width*.5+2-obj.h*.5)
+ if x+y>0 then support.expand(obj,box.render,math.ceil(x),math.ceil(y)) end
+end
+v.render_gpu(obj,out,{closed=true,fill_col=ink,fill_col2=ink,fill_opacity=fill*.01,
+ stroke_on=width>0,stroke_w=width,stroke_col=edge,stroke_col2=edge,path_slot=result})
+
+@頂点パッチ
+--information:Aul2Box | Animate 3 or 4 vertices, fill, outline and publish to PathBus
+--label:Aul2Box\曲線パス
+--require:2012300
+--select@nodes:頂点数=3,三角形=3,四角形=4
+--track@ax:AX,-8192,8192,-150,0.1
+--track@ay:AY,-8192,8192,120,0.1
+--trackgroup@ax,ay:頂点A
+--track@bx:BX,-8192,8192,0,0.1
+--track@by:BY,-8192,8192,-120,0.1
+--trackgroup@bx,by:頂点B
+--track@cx:CX,-8192,8192,150,0.1
+--track@cy:CY,-8192,8192,120,0.1
+--trackgroup@cx,cy:頂点C
+--track@dx:DX,-8192,8192,0,0.1
+--hide@dx:nodes==3
+--track@dy:DY,-8192,8192,180,0.1
+--hide@dy:nodes==3
+--trackgroup@dx,dy:頂点D
+--track@cutback:剥離進行%,0,200,0,0.01
+--hide@cutback:nodes~=3
+--check@share_face:面座標を共有,0
+--hide@share_face:nodes~=3
+--color@ink:塗り色,0x5be5df
+--color@ink2:終端色,0x5877fe
+--track@opacity:塗り不透明度,0,100,100,0.1
+--track@width:線幅px,0,100,0,0.1
+--color@edge:線の色,0xffffff
+--track@slot:出力スロット,0,32,0,1
+--check@pad:余白自動拡張,1
+local support=require("aul2_geometry_support")
+local v=support.load(obj,"aul2_mask_vector").VectorShape
+local pts={{x=ax,y=ay,z=0},{x=bx,y=by,z=0},{x=cx,y=cy,z=0}}
+if nodes==3 and (share_face==1 or share_face==true) then
+ support.publish_face(obj,global,pts,cutback or 0)
+end
+if nodes==4 then
+ pts[4]={x=dx,y=dy,z=0}
+elseif cutback and cutback>0 then
+ -- Clip the BC edge towards A. The discarded band is sampled by face particles.
+ if cutback>=100 then obj.alpha=0 return end
+ local fraction=1.-cutback*.01
+ for i=2,3 do
+  pts[i].x=ax+(pts[i].x-ax)*fraction
+  pts[i].y=ay+(pts[i].y-ay)*fraction
+ end
+ width=width*math.min(1,fraction*4)
+end
+if pad==true or pad==1 then
+ local mx,my=0,0
+ for _,q in ipairs(pts) do mx=math.max(mx,math.abs(q.x)) my=math.max(my,math.abs(q.y)) end
+ local px=math.max(0,math.ceil(mx+width*.5+2-obj.w*.5))
+ local py=math.max(0,math.ceil(my+width*.5+2-obj.h*.5))
+ if px+py>0 then support.expand(obj,support.load(obj,"aul2box").render,px,py) end
+end
+v.render_gpu(obj,pts,{closed=true,fill_col=ink,fill_col2=ink2,fill_opacity=opacity*.01,
+ stroke_on=width>0,stroke_w=width,stroke_col=edge,stroke_col2=edge,path_slot=slot})
+
+@ベジェ輪郭
+--information:Aul2Box | Cubic anchors, linked or independent handles and PathBus output
+--label:Aul2Box\曲線パス
+--require:2012300
+--track@count:節点数,2,16,4,1
+--check@closed:パスを閉じる,1
+--select@tangent:ハンドル=0,左右対称=0,個別調整=1,直線=2
+--track@gain:ハンドル倍率%,0,300,100,0.1
+--hide@gain:tangent==2
+--track@steps:区間分割数,2,32,16,1
+--check@edit:アンカー表示,1
+--value@knots:節点座標,{}
+--hide@knots
+--value@outs:出力ハンドル,{}
+--hide@outs
+--value@ins:入力ハンドル,{}
+--hide@ins
+--color@ink:塗り色,0x51dcd2
+--track@fill:塗り不透明度,0,100,100,0.1
+--track@width:線幅px,0,150,3,0.1
+--color@edge:線の色,0xffffff
+--track@slot:出力スロット,0,32,1,1
+--track@trim_start:トリム開始%,0,100,0,0.1
+--track@trim_end:トリム終了%,0,100,100,0.1
+--check@only:パス発行のみ,0
+--check@pad:余白自動拡張,1
+local geom=require("aul2_geometry_support")
+local v=geom.load(obj,"aul2_mask_vector").VectorShape
+local function on(f) return f==true or f==1 end
+local n=math.floor((count>=2 and count<=16 and count or 4)+.5)
+local resolution=(steps>=2 and steps<=32 and steps or 16)
+local length=(gain>=0 and gain<=300 and gain or 100)
+local loop=on(closed) and n>=3
+local nodes,fw,bw={},{},{}
+local radius=math.min(obj.w,obj.h)*.34
+local handle=radius*4/3*math.tan(math.pi/(2*n))
+for i=1,n do
+ local a=2*math.pi*(i-1)/n-math.pi*.5
+ local j=i*2
+ local x,y=radius*math.cos(a),radius*math.sin(a)
+ nodes[j-1],nodes[j]=x,y
+ fw[j-1],fw[j]=x-handle*math.sin(a),y+handle*math.cos(a)
+ bw[j-1],bw[j]=x+handle*math.sin(a),y-handle*math.cos(a)
+end
+if on(edit) and obj.setanchor and not obj.getinfo("saving") then
+ obj.setanchor("knots",n,loop and "loop" or "line","color",0x26efec,nodes)
+ if tangent~=2 then obj.setanchor("outs",n,"color",0xffcb51,fw) end
+ if tangent==1 then obj.setanchor("ins",n,"color",0xff709d,bw) end
+end
+local function coord(t,k,d) return type(t)=="table" and tonumber(t[k]) or d[k] end
+local keys={}
+for i=1,n do
+ local j=i*2
+ local x,y=coord(knots,j-1,nodes),coord(knots,j,nodes)
+ local dx,dy=coord(outs,j-1,fw)-x,coord(outs,j,fw)-y
+ local ix,iy=-dx,-dy
+ if tangent==1 then ix,iy=coord(ins,j-1,bw)-x,coord(ins,j,bw)-y end
+ keys[i]={x,y,dx,dy,ix,iy}
+end
+local pts=geom.cubic(keys,(tangent==2 or length==0) and 1 or math.floor(resolution+.5),loop,length*.01)
+local ts=math.max(0,math.min(100,tonumber(trim_start) or 0))*.01
+local te=math.max(0,math.min(100,tonumber(trim_end) or 100))*.01
+if ts>1e-5 or te<1-1e-5 then
+ if te<=ts+1e-6 or #pts<2 then
+  obj.alpha=0
+  return
+ end
+ local src=pts
+ if loop then src={}; for i=1,#pts do src[i]=pts[i] end; src[#src+1]=pts[1] end
+ local cum,tot={0},0
+ for i=2,#src do
+  local dx,dy=src[i].x-src[i-1].x,src[i].y-src[i-1].y
+  tot=tot+math.sqrt(dx*dx+dy*dy)
+  cum[i]=tot
+ end
+ if tot<=1e-6 then obj.alpha=0 return end
+ local d0,d1=ts*tot,te*tot
+ local function pt_at(d)
+  for i=2,#src do
+   if cum[i]>=d or i==#src then
+    local span=cum[i]-cum[i-1]
+    local f=span>1e-9 and math.max(0,math.min(1,(d-cum[i-1])/span)) or 0
+    return {x=src[i-1].x+(src[i].x-src[i-1].x)*f,y=src[i-1].y+(src[i].y-src[i-1].y)*f,z=0}
+   end
+  end
+ end
+ local trimmed={pt_at(d0)}
+ for i=2,#src-1 do
+  if cum[i]>d0+1e-6 and cum[i]<d1-1e-6 then trimmed[#trimmed+1]=src[i] end
+ end
+ trimmed[#trimmed+1]=pt_at(d1)
+ pts=trimmed
+ loop=false
+end
+if on(only) then
+ if slot>0 then v.publish_to_pathbus(obj,slot,pts,loop) end
+ obj.alpha=0
+ return
+end
+if on(pad) then geom.pad(obj,pts,width) end
+v.render_gpu(obj,pts,{closed=loop,fill_col=ink,fill_col2=ink,fill_opacity=fill*.01,
+ stroke_on=width>0,stroke_w=width,stroke_col=edge,stroke_col2=edge,path_slot=slot})
+
+@複合輪郭
+--information:Aul2Box | Ordered booleans on two to four closed PathBus contours
+--label:Aul2Box\曲線パス
+--require:2012300
+--track@base:輪郭A,1,32,1,1
+--track@second:輪郭B,1,32,2,1
+--select@op2:演算B=1,合体=0,型抜き=1,交差=2,中マド=3
+--track@third:輪郭C,0,32,0,1
+--select@op3:演算C=0,合体=0,型抜き=1,交差=2,中マド=3
+--track@fourth:輪郭D,0,32,0,1
+--select@op4:演算D=0,合体=0,型抜き=1,交差=2,中マド=3
+--select@paint:塗り方=0,単色=0,元画像を切り抜く=1
+--color@ink:塗り色,0x51dcd2
+--hide@ink:paint==1
+--track@mask:マスク発行槽,0,16,0,1
+--check@pad:余白自動拡張,1
+--[[pixelshader@abxBool:
+Texture2D a:register(t0);
+Texture2D b:register(t1);
+SamplerState smp:register(s0);
+cbuffer C:register(b0){float op;float3 rgb;};
+float4 abxBool(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target {
+ float4 x=a.SampleLevel(smp,uv,0);
+ float y=saturate(b.SampleLevel(smp,uv,0).a);
+ if(op>3.5)return x*y;
+ float t=saturate(x.a);
+ float s=op<.5?max(t,y):op<1.5?max(t-y,0):op<2.5?min(t,y):abs(t-y);
+ return float4(rgb,1)*s;
+}
+]]
+local geom=require("aul2_geometry_support")
+local bus=geom.load(obj,"aul2_path_cloner").PathBus
+local shapes=geom.load(obj,"aul2_mask_vector")
+local box=geom.load(obj,"aul2box")
+local rings,all={},{}
+for _,entry in ipairs({{base,0},{second,op2},{third,op3},{fourth,op4}}) do
+ if entry[1]>0 then
+  local p=bus.current(obj,entry[1])
+  if not p or not p.closed or #p.pts<3 then obj.alpha=0 return end
+  local ring={}
+  for i,q in ipairs(p.pts) do
+   if i==1 or i<#p.pts or math.abs(q.x-p.pts[1].x)+math.abs(q.y-p.pts[1].y)>.00001 then
+    ring[#ring+1]=q
+    all[#all+1]=q
+   end
+  end
+  if #ring<3 then obj.alpha=0 return end
+  rings[#rings+1]={pts=ring,op=entry[2]}
+ end
+end
+if pad==true or pad==1 then geom.pad(obj,all,0) end
+local source,prev,cur="cache:abx_cut_src","cache:abx_cut_prev","cache:abx_cut_cur"
+if paint==1 then obj.copybuffer(source,"object") end
+local r,g,b=box.hex_to_rgb(ink)
+for i,ring in ipairs(rings) do
+ if i>1 then obj.copybuffer(prev,"object") end
+ shapes.VectorShape.render_gpu(obj,ring.pts,{closed=true,fill_col=ink,fill_col2=ink,stroke_on=false})
+ if i>1 then
+  obj.copybuffer(cur,"object")
+  box.render.pixel(obj,"abxBool","object",{prev,cur},{ring.op,r,g,b},"copy","clamp")
+ end
+end
+if mask>0 then shapes.MaskBus.publish(obj,mask,{src_buf="object",extract_mode=0,w=obj.w,h=obj.h}) end
+if paint==1 then
+ obj.copybuffer(cur,"object")
+ box.render.final_pixel(obj,"abxBool","object",{source,cur},{4,0,0,0},"copy","clamp")
+end

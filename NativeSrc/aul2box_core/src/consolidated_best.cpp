@@ -23,11 +23,11 @@ static void sse2_pixel_sort_luma_mask(const uint8_t* rgba_bytes, size_t n,
     constexpr float cB = 0.0722f / 255.0f;
     for (size_t i = 0; i < n; ++i) {
         const uint8_t* p = rgba_bytes + i * 4;
-        float lum = cR * p[0] + cG * p[1] + cB * p[2];
+        float lum = ((cR * static_cast<float>(p[0])) + (cG * static_cast<float>(p[1]))) + (cB * static_cast<float>(p[2]));
         mask_out[i] = (p[3] > 0 && lum >= lo_lum && lum <= hi_lum) ? 1 : 0;
         if (write_luma_key) {
-            int iv = static_cast<int>(lum * 65535.0f + 0.5f);
-            key_out[i] = static_cast<uint16_t>(iv < 0 ? 0 : (iv > 65535 ? 65535 : iv));
+            float scaled = std::clamp(lum * 65535.0f, 0.0f, 65535.0f);
+            key_out[i] = static_cast<uint16_t>(static_cast<int>(scaled + 0.5f));
         }
     }
 }
@@ -439,7 +439,7 @@ static void sort_span_16(SortElem* data, size_t len, std::vector<SortElem>& scra
             data[j] = cur;
         }
     } else if (len <= 256) {
-        std::sort(data, data + len, [](const SortElem& a, const SortElem& b) { return a.key < b.key; });
+        std::stable_sort(data, data + len, [](const SortElem& a, const SortElem& b) { return a.key < b.key; });
     } else {
         if (scratch.size() < len) scratch.resize(len);
         uint32_t c0[256] = {}, c1[256] = {};
@@ -552,8 +552,12 @@ static void build_polyphase_table(int src_n, int dst_n, int interp,
 static void resize_rgba_polyphase(const PIXEL_RGBA* src, int sw, int sh,
                                   PIXEL_RGBA* dst, int dw, int dh, int interp) {
     std::vector<PIXEL_RGBA> copy_src;
-    if (src == dst) {
-        copy_src.assign(src, src + static_cast<size_t>(sw) * sh);
+    const uintptr_t s_lo = reinterpret_cast<uintptr_t>(src);
+    const uintptr_t s_hi = s_lo + static_cast<size_t>(sw) * static_cast<size_t>(sh) * sizeof(PIXEL_RGBA);
+    const uintptr_t d_lo = reinterpret_cast<uintptr_t>(dst);
+    const uintptr_t d_hi = d_lo + static_cast<size_t>(dw) * static_cast<size_t>(dh) * sizeof(PIXEL_RGBA);
+    if (s_lo < d_hi && d_lo < s_hi) {
+        copy_src.assign(src, src + static_cast<size_t>(sw) * static_cast<size_t>(sh));
         src = copy_src.data();
     }
 
@@ -577,55 +581,111 @@ static void resize_rgba_polyphase(const PIXEL_RGBA* src, int sw, int sh,
     build_polyphase_table(sw, dw, interp, h_taps, h_w);
     build_polyphase_table(sh, dh, interp, v_taps, v_w);
 
-    std::vector<float> tmp(static_cast<size_t>(sh) * dw * 4u, 0.0f);
-    g_pool.parallel_for(sh, 8, [&](int y0, int y1) {
-        for (int y = y0; y < y1; ++y) {
-            const PIXEL_RGBA* sr = src + static_cast<size_t>(y) * sw;
-            float* tr = tmp.data() + static_cast<size_t>(y) * dw * 4u;
-            for (int x = 0; x < dw; ++x) {
-                const auto& tp = h_taps[static_cast<size_t>(x)];
-                const float* w = h_w.data() + tp.offset;
-                float r = 0.0f, g = 0.0f, b = 0.0f, a = 0.0f;
-                for (int k = 0; k < tp.count; ++k) {
-                    const PIXEL_RGBA& px = sr[tp.start + k];
-                    float wk = w[k];
-                    float af = px.a * (1.0f / 255.0f);
-                    r += wk * (px.r * af);
-                    g += wk * (px.g * af);
-                    b += wk * (px.b * af);
-                    a += wk * af;
+    const bool horiz_first = (static_cast<uint64_t>(sh) * static_cast<uint64_t>(dw) <=
+                              static_cast<uint64_t>(sw) * static_cast<uint64_t>(dh));
+    if (horiz_first) {
+        std::vector<float> tmp(static_cast<size_t>(sh) * dw * 4u, 0.0f);
+        g_pool.parallel_for(sh, 8, [&](int y0, int y1) {
+            for (int y = y0; y < y1; ++y) {
+                const PIXEL_RGBA* sr = src + static_cast<size_t>(y) * sw;
+                float* tr = tmp.data() + static_cast<size_t>(y) * dw * 4u;
+                for (int x = 0; x < dw; ++x) {
+                    const auto& tp = h_taps[static_cast<size_t>(x)];
+                    const float* w = h_w.data() + tp.offset;
+                    float r = 0.0f, g = 0.0f, b = 0.0f, a = 0.0f;
+                    for (int k = 0; k < tp.count; ++k) {
+                        const PIXEL_RGBA& px = sr[tp.start + k];
+                        float wk = w[k];
+                        float af = px.a * (1.0f / 255.0f);
+                        r += wk * (px.r * af);
+                        g += wk * (px.g * af);
+                        b += wk * (px.b * af);
+                        a += wk * af;
+                    }
+                    tr[x * 4 + 0] = r; tr[x * 4 + 1] = g; tr[x * 4 + 2] = b; tr[x * 4 + 3] = a;
                 }
-                tr[x * 4 + 0] = r; tr[x * 4 + 1] = g; tr[x * 4 + 2] = b; tr[x * 4 + 3] = a;
             }
-        }
-    });
+        });
 
-    const auto accum_fn = active_simd().resize_vert_accum;
-    const int row_floats = dw * 4;
-    g_pool.parallel_for(dh, 8, [&](int y0, int y1) {
-        std::vector<float> acc(static_cast<size_t>(row_floats));
-        for (int y = y0; y < y1; ++y) {
-            std::fill(acc.begin(), acc.end(), 0.0f);
-            const auto& tp = v_taps[static_cast<size_t>(y)];
-            const float* w = v_w.data() + tp.offset;
-            for (int k = 0; k < tp.count; ++k) {
-                accum_fn(acc.data(), tmp.data() + static_cast<size_t>(tp.start + k) * row_floats, row_floats, w[k]);
-            }
-            PIXEL_RGBA* dr = dst + static_cast<size_t>(y) * dw;
-            for (int x = 0; x < dw; ++x) {
-                float a = std::clamp(acc[x * 4 + 3], 0.0f, 1.0f);
-                if (a <= 1e-4f) {
-                    dr[x] = {0, 0, 0, 0};
-                } else {
-                    float inv_a = 1.0f / a;
-                    dr[x].r = static_cast<uint8_t>(std::clamp(acc[x * 4 + 0] * inv_a + 0.5f, 0.0f, 255.0f));
-                    dr[x].g = static_cast<uint8_t>(std::clamp(acc[x * 4 + 1] * inv_a + 0.5f, 0.0f, 255.0f));
-                    dr[x].b = static_cast<uint8_t>(std::clamp(acc[x * 4 + 2] * inv_a + 0.5f, 0.0f, 255.0f));
-                    dr[x].a = static_cast<uint8_t>(std::clamp(a * 255.0f + 0.5f, 0.0f, 255.0f));
+        const auto accum_fn = active_simd().resize_vert_accum;
+        const int row_floats = dw * 4;
+        g_pool.parallel_for(dh, 8, [&](int y0, int y1) {
+            std::vector<float> acc(static_cast<size_t>(row_floats));
+            for (int y = y0; y < y1; ++y) {
+                std::fill(acc.begin(), acc.end(), 0.0f);
+                const auto& tp = v_taps[static_cast<size_t>(y)];
+                const float* w = v_w.data() + tp.offset;
+                for (int k = 0; k < tp.count; ++k) {
+                    accum_fn(acc.data(), tmp.data() + static_cast<size_t>(tp.start + k) * row_floats, row_floats, w[k]);
+                }
+                PIXEL_RGBA* dr = dst + static_cast<size_t>(y) * dw;
+                for (int x = 0; x < dw; ++x) {
+                    float a = std::clamp(acc[x * 4 + 3], 0.0f, 1.0f);
+                    if (a <= 1e-4f) {
+                        dr[x] = {0, 0, 0, 0};
+                    } else {
+                        float inv_a = 1.0f / a;
+                        dr[x].r = static_cast<uint8_t>(std::clamp(acc[x * 4 + 0] * inv_a + 0.5f, 0.0f, 255.0f));
+                        dr[x].g = static_cast<uint8_t>(std::clamp(acc[x * 4 + 1] * inv_a + 0.5f, 0.0f, 255.0f));
+                        dr[x].b = static_cast<uint8_t>(std::clamp(acc[x * 4 + 2] * inv_a + 0.5f, 0.0f, 255.0f));
+                        dr[x].a = static_cast<uint8_t>(std::clamp(a * 255.0f + 0.5f, 0.0f, 255.0f));
+                    }
                 }
             }
-        }
-    });
+        });
+    } else {
+        // Vertical-first when sw*dh < sh*dw so intermediate buffer never exceeds MAX_IMG_PIXELS
+        std::vector<float> tmp(static_cast<size_t>(dh) * sw * 4u, 0.0f);
+        g_pool.parallel_for(dh, 8, [&](int y0, int y1) {
+            for (int y = y0; y < y1; ++y) {
+                float* tr = tmp.data() + static_cast<size_t>(y) * sw * 4u;
+                const auto& tp = v_taps[static_cast<size_t>(y)];
+                const float* w = v_w.data() + tp.offset;
+                for (int k = 0; k < tp.count; ++k) {
+                    const PIXEL_RGBA* sr = src + static_cast<size_t>(tp.start + k) * sw;
+                    float wk = w[k];
+                    for (int x = 0; x < sw; ++x) {
+                        const PIXEL_RGBA& px = sr[x];
+                        float af = px.a * (1.0f / 255.0f);
+                        float wf = wk * af;
+                        tr[x * 4 + 0] += wf * px.r;
+                        tr[x * 4 + 1] += wf * px.g;
+                        tr[x * 4 + 2] += wf * px.b;
+                        tr[x * 4 + 3] += wf;
+                    }
+                }
+            }
+        });
+        g_pool.parallel_for(dh, 8, [&](int y0, int y1) {
+            for (int y = y0; y < y1; ++y) {
+                const float* tr = tmp.data() + static_cast<size_t>(y) * sw * 4u;
+                PIXEL_RGBA* dr = dst + static_cast<size_t>(y) * dw;
+                for (int x = 0; x < dw; ++x) {
+                    const auto& tp = h_taps[static_cast<size_t>(x)];
+                    const float* w = h_w.data() + tp.offset;
+                    float r = 0.0f, g = 0.0f, b = 0.0f, a = 0.0f;
+                    for (int k = 0; k < tp.count; ++k) {
+                        const float* sp = tr + static_cast<size_t>(tp.start + k) * 4u;
+                        float wk = w[k];
+                        r += wk * sp[0];
+                        g += wk * sp[1];
+                        b += wk * sp[2];
+                        a += wk * sp[3];
+                    }
+                    a = std::clamp(a, 0.0f, 1.0f);
+                    if (a <= 1e-4f) {
+                        dr[x] = {0, 0, 0, 0};
+                    } else {
+                        float inv_a = 1.0f / a;
+                        dr[x].r = static_cast<uint8_t>(std::clamp(r * inv_a + 0.5f, 0.0f, 255.0f));
+                        dr[x].g = static_cast<uint8_t>(std::clamp(g * inv_a + 0.5f, 0.0f, 255.0f));
+                        dr[x].b = static_cast<uint8_t>(std::clamp(b * inv_a + 0.5f, 0.0f, 255.0f));
+                        dr[x].a = static_cast<uint8_t>(std::clamp(a * 255.0f + 0.5f, 0.0f, 255.0f));
+                    }
+                }
+            }
+        });
+    }
 }
 
 // 5. Separable Van Herk-Gil-Werman 2D Morphology
@@ -746,25 +806,45 @@ static void morph_pass_rgba(const PIXEL_RGBA* src, PIXEL_RGBA* dst, int w, int h
 // 6. Puppet Deform (MLS Rigid/Similarity/Affine + Catmull-Rom Inverse Warp)
 
 static Vec2d eval_mls_2d(Vec2d v, const std::vector<Vec2d>& p, const std::vector<Vec2d>& q,
-                         int mode, double alpha) noexcept {
+                         int mode, double alpha, double* w) noexcept {
     const size_t k = std::min(p.size(), q.size());
     if (k == 0) return v;
     if (k == 1) return {v.x + (q[0].x - p[0].x), v.y + (q[0].y - p[0].y)};
 
-    std::vector<double> w(k);
-    double wsum = 0.0, px = 0.0, py = 0.0, qx = 0.0, qy = 0.0;
+    double min_d2 = std::numeric_limits<double>::infinity();
+    size_t min_i = 0;
     for (size_t i = 0; i < k; ++i) {
         double dx = v.x - p[i].x, dy = v.y - p[i].y;
         double d2 = dx * dx + dy * dy;
-        if (d2 < 1e-10) return q[i];
-        double wi = (std::fabs(alpha - 1.0) < 1e-6) ? (1.0 / d2) : std::pow(d2, -alpha);
+        w[i] = d2;
+        if (d2 < min_d2) { min_d2 = d2; min_i = i; }
+    }
+    if (!std::isfinite(min_d2)) return v;
+    if (min_d2 < 1e-10) return q[min_i];
+
+    // Scale-invariant normalized weights (1.0 <= wsum <= k, zero underflow at any alpha/canvas size)
+    double wsum = 0.0;
+    for (size_t i = 0; i < k; ++i) {
+        double d2 = w[i];
+        double wi = 0.0;
+        if (std::isfinite(d2) && d2 > 0.0) {
+            double ratio = min_d2 / d2;
+            wi = (std::fabs(alpha - 1.0) < 1e-6) ? ratio : std::pow(ratio, alpha);
+            if (!std::isfinite(wi)) wi = 0.0;
+        }
         w[i] = wi;
         wsum += wi;
-        px += wi * p[i].x; py += wi * p[i].y;
-        qx += wi * q[i].x; qy += wi * q[i].y;
     }
-    if (wsum <= 1e-15) return v;
-    px /= wsum; py /= wsum; qx /= wsum; qy /= wsum;
+    if (!(wsum > 0.0) || !std::isfinite(wsum)) return v;
+
+    double inv_wsum = 1.0 / wsum;
+    double px = 0.0, py = 0.0, qx = 0.0, qy = 0.0;
+    for (size_t i = 0; i < k; ++i) {
+        w[i] *= inv_wsum;
+        px += w[i] * p[i].x; py += w[i] * p[i].y;
+        qx += w[i] * q[i].x; qy += w[i] * q[i].y;
+    }
+    if (!std::isfinite(px) || !std::isfinite(py) || !std::isfinite(qx) || !std::isfinite(qy)) return v;
     double vx = v.x - px, vy = v.y - py;
 
     if (mode == 2 && k >= 3) {
@@ -776,7 +856,8 @@ static Vec2d eval_mls_2d(Vec2d v, const std::vector<Vec2d>& p, const std::vector
             m11 += w[i] * hpy * hpy;
         }
         double det = m00 * m11 - m01 * m01;
-        if (std::fabs(det) > 1e-10) {
+        double tr = m00 + m11;
+        if (std::isfinite(det) && std::fabs(det) > std::max(1e-12, 1e-12 * tr * tr)) {
             double inv00 = m11 / det, inv01 = -m01 / det, inv11 = m00 / det;
             double ax = vx * inv00 + vy * inv01;
             double ay = vx * inv01 + vy * inv11;
@@ -786,7 +867,7 @@ static Vec2d eval_mls_2d(Vec2d v, const std::vector<Vec2d>& p, const std::vector
                 rx += coeff * (q[i].x - qx);
                 ry += coeff * (q[i].y - qy);
             }
-            return {rx, ry};
+            if (std::isfinite(rx) && std::isfinite(ry)) return {rx, ry};
         }
     }
 
@@ -802,12 +883,12 @@ static Vec2d eval_mls_2d(Vec2d v, const std::vector<Vec2d>& p, const std::vector
         fry += w[i] * (hqx * a01 + hqy * a00);
     }
     if (mode == 1) {
-        if (mu_s <= 1e-12) return {qx, qy};
+        if (!(mu_s > 1e-12) || !std::isfinite(mu_s)) return {qx, qy};
         return {qx + frx / mu_s, qy + fry / mu_s};
     }
     double flen = std::hypot(frx, fry);
     double vlen = std::hypot(vx, vy);
-    if (flen <= 1e-12 || vlen <= 1e-12) return {qx, qy};
+    if (!(flen > 1e-12) || !(vlen > 1e-12) || !std::isfinite(flen) || !std::isfinite(vlen)) return {qx, qy};
     double s = vlen / flen;
     return {qx + frx * s, qy + fry * s};
 }
@@ -821,7 +902,7 @@ static inline void catmull_rom_w(float t, float w[4]) noexcept {
 }
 
 static PIXEL_RGBA sample_catmull_rom(const PIXEL_RGBA* src, int w, int h, float fx, float fy) noexcept {
-    if (fx < -0.5f || fy < -0.5f || fx > w - 0.5f || fy > h - 0.5f) return {0, 0, 0, 0};
+    if (!(fx >= -0.5f && fy >= -0.5f && fx <= w - 0.5f && fy <= h - 0.5f)) return {0, 0, 0, 0};
     int ix = static_cast<int>(std::floor(fx));
     int iy = static_cast<int>(std::floor(fy));
     float wx[4], wy[4];
@@ -1151,7 +1232,7 @@ void mod_glyph_extract(SCRIPT_MODULE_PARAM* p) {
         HFONT hfont = nullptr;
         HGDIOBJ old_font = nullptr;
         ~GdiGuard() noexcept {
-            if (hdc && old_font) SelectObject(hdc, old_font);
+            if (hdc && old_font && old_font != HGDI_ERROR) SelectObject(hdc, old_font);
             if (hfont) DeleteObject(hfont);
             if (hdc) DeleteDC(hdc);
         }
@@ -1185,6 +1266,8 @@ void mod_glyph_extract(SCRIPT_MODULE_PARAM* p) {
             continue;
         }
         if (cp == '\r') continue;
+        // GetGlyphOutlineW (without GGO_GLYPH_INDEX) only accepts 16-bit BMP scalar values.
+        if (cp > 0xFFFFu || (cp >= 0xD800u && cp <= 0xDFFFu)) continue;
 
         GLYPHMETRICS gm{};
         DWORD bytes = GetGlyphOutlineW(gdi.hdc, cp, GGO_NATIVE, &gm, 0, nullptr, &mat);
@@ -1306,20 +1389,35 @@ void mod_earcut_triangulate(SCRIPT_MODULE_PARAM* p) {
 
     std::vector<double> outer_xy;
     std::vector<std::vector<double>> holes_xy;
+    std::vector<int> local_to_global;
     if (cuts.empty()) {
         outer_xy = std::move(pts);
     } else {
+        if (cuts[0] < 3) {
+            p->push_result_array_int(nullptr, 0);
+            return;
+        }
         outer_xy.assign(pts.begin(), pts.begin() + static_cast<ptrdiff_t>(cuts[0]) * 2);
+        local_to_global.reserve(static_cast<size_t>(num_pts));
+        for (int k = 0; k < cuts[0]; ++k) local_to_global.push_back(k);
         for (size_t i = 0; i < cuts.size(); ++i) {
             int s = cuts[i];
             int e = (i + 1 < cuts.size()) ? cuts[i + 1] : num_pts;
             if (e - s >= 3) {
                 holes_xy.emplace_back(pts.begin() + static_cast<ptrdiff_t>(s) * 2,
                                       pts.begin() + static_cast<ptrdiff_t>(e) * 2);
+                for (int k = s; k < e; ++k) local_to_global.push_back(k);
             }
         }
     }
     auto tris = earcut_triangulate_2d(outer_xy, holes_xy);
+    if (!local_to_global.empty()) {
+        for (int& id : tris) {
+            if (id >= 0 && static_cast<size_t>(id) < local_to_global.size()) {
+                id = local_to_global[static_cast<size_t>(id)];
+            }
+        }
+    }
     p->push_result_array_int(tris.empty() ? nullptr : tris.data(), static_cast<int>(tris.size()));
     AU2_ABI_END(p)
 }
@@ -1379,7 +1477,8 @@ void mod_phys2d_add_plane(SCRIPT_MODULE_PARAM* p) {
 
     double inv_sc = 1.0 / w->scale;
     P2Plane pl{};
-    const char* dir_str = (host_has_param_type(p) && p->get_param_type(1) == PARAM_TYPE::STRING)
+    const char* dir_str = (p && p->get_param_num && p->get_param_num() > 1 &&
+                           host_has_param_type(p) && p->get_param_type(1) == PARAM_TYPE::STRING)
                         ? param_str(p, 1, "") : nullptr;
     if (dir_str && *dir_str) {
         double pos = safe_clamp(param_dbl(p, 2, 0.0), -1e6, 1e6, 0.0) * inv_sc;
@@ -1536,12 +1635,14 @@ void mod_pixel_sort(SCRIPT_MODULE_PARAM* p) {
         if (major_x) {
             double slope = dy / dx;
             bool rev = (dx < 0.0) ? !reverse : reverse;
+            std::vector<int> y_off(static_cast<size_t>(w));
+            for (int x = 0; x < w; ++x) y_off[static_cast<size_t>(x)] = static_cast<int>(std::floor(slope * x + 0.5));
             int min_b = -static_cast<int>(std::ceil(std::fabs(slope) * w)) - 2;
             int max_b = h + static_cast<int>(std::ceil(std::fabs(slope) * w)) + 2;
             for (int b = min_b; b <= max_b; ++b) {
                 coords.clear();
                 for (int x = 0; x < w; ++x) {
-                    int y = static_cast<int>(std::floor(b + slope * x + 0.5));
+                    int y = b + y_off[static_cast<size_t>(x)];
                     if (y >= 0 && y < h) coords.push_back(static_cast<size_t>(y) * w + x);
                 }
                 size_t i = 0, cn = coords.size();
@@ -1565,12 +1666,14 @@ void mod_pixel_sort(SCRIPT_MODULE_PARAM* p) {
         } else {
             double slope = dx / dy;
             bool rev = (dy < 0.0) ? !reverse : reverse;
+            std::vector<int> x_off(static_cast<size_t>(h));
+            for (int y = 0; y < h; ++y) x_off[static_cast<size_t>(y)] = static_cast<int>(std::floor(slope * y + 0.5));
             int min_b = -static_cast<int>(std::ceil(std::fabs(slope) * h)) - 2;
             int max_b = w + static_cast<int>(std::ceil(std::fabs(slope) * h)) + 2;
             for (int b = min_b; b <= max_b; ++b) {
                 coords.clear();
                 for (int y = 0; y < h; ++y) {
-                    int x = static_cast<int>(std::floor(b + slope * y + 0.5));
+                    int x = b + x_off[static_cast<size_t>(y)];
                     if (x >= 0 && x < w) coords.push_back(static_cast<size_t>(y) * w + x);
                 }
                 size_t i = 0, cn = coords.size();
@@ -1715,10 +1818,11 @@ void mod_puppet_deform(SCRIPT_MODULE_PARAM* p) {
 
     if (step == 1) {
         g_pool.parallel_for(h, 8, [&](int y0, int y1) {
+            std::vector<double> w_scratch(k);
             for (int y = y0; y < y1; ++y) {
                 PIXEL_RGBA* row = data + static_cast<size_t>(y) * w;
                 for (int x = 0; x < w; ++x) {
-                    Vec2d sp = eval_mls_2d({static_cast<double>(x), static_cast<double>(y)}, target, rest, mode, alpha);
+                    Vec2d sp = eval_mls_2d({static_cast<double>(x), static_cast<double>(y)}, target, rest, mode, alpha, w_scratch.data());
                     row[x] = sample_catmull_rom(src_copy.data(), w, h, static_cast<float>(sp.x), static_cast<float>(sp.y));
                 }
             }
@@ -1728,14 +1832,15 @@ void mod_puppet_deform(SCRIPT_MODULE_PARAM* p) {
         int gh = (h + step - 1) / step + 1;
         std::vector<float> mx(static_cast<size_t>(gw) * gh), my(static_cast<size_t>(gw) * gh);
         g_pool.parallel_for(gh, 4, [&](int gy0, int gy1) {
+            std::vector<double> w_scratch(k);
             for (int gy = gy0; gy < gy1; ++gy) {
                 int py = std::min(h, gy * step);
                 for (int gx = 0; gx < gw; ++gx) {
                     int px = std::min(w, gx * step);
-                    Vec2d sp = eval_mls_2d({static_cast<double>(px), static_cast<double>(py)}, target, rest, mode, alpha);
+                    Vec2d sp = eval_mls_2d({static_cast<double>(px), static_cast<double>(py)}, target, rest, mode, alpha, w_scratch.data());
                     size_t gi = static_cast<size_t>(gy) * gw + gx;
-                    mx[gi] = static_cast<float>(sp.x);
-                    my[gi] = static_cast<float>(sp.y);
+                    mx[gi] = static_cast<float>(safe_clamp(sp.x, -1e15, 1e15, static_cast<double>(px)));
+                    my[gi] = static_cast<float>(safe_clamp(sp.y, -1e15, 1e15, static_cast<double>(py)));
                 }
             }
         });
@@ -2033,13 +2138,13 @@ void mod_vmd_get_camera(SCRIPT_MODULE_PARAM* p) {
                         double tr = eval_vmd_bezier_horner(t, k1.bz[3][0], k1.bz[3][1], k1.bz[3][2], k1.bz[3][3]);
                         double td = eval_vmd_bezier_horner(t, k1.bz[4][0], k1.bz[4][1], k1.bz[4][2], k1.bz[4][3]);
                         double tf = eval_vmd_bezier_horner(t, k1.bz[5][0], k1.bz[5][1], k1.bz[5][2], k1.bz[5][3]);
-                        px = k0.pos[0] + (k1.pos[0] - k0.pos[0]) * tx;
-                        py = k0.pos[1] + (k1.pos[1] - k0.pos[1]) * ty;
-                        pz = k0.pos[2] + (k1.pos[2] - k0.pos[2]) * tz;
-                        rx = k0.rot[0] + (k1.rot[0] - k0.rot[0]) * tr;
-                        ry = k0.rot[1] + (k1.rot[1] - k0.rot[1]) * tr;
-                        rz = k0.rot[2] + (k1.rot[2] - k0.rot[2]) * tr;
-                        dist = k0.distance + (k1.distance - k0.distance) * td;
+                        px = double(k0.pos[0]) + (double(k1.pos[0]) - double(k0.pos[0])) * tx;
+                        py = double(k0.pos[1]) + (double(k1.pos[1]) - double(k0.pos[1])) * ty;
+                        pz = double(k0.pos[2]) + (double(k1.pos[2]) - double(k0.pos[2])) * tz;
+                        rx = double(k0.rot[0]) + (double(k1.rot[0]) - double(k0.rot[0])) * tr;
+                        ry = double(k0.rot[1]) + (double(k1.rot[1]) - double(k0.rot[1])) * tr;
+                        rz = double(k0.rot[2]) + (double(k1.rot[2]) - double(k0.rot[2])) * tr;
+                        dist = double(k0.distance) + (double(k1.distance) - double(k0.distance)) * td;
                         fov = double(k0.view_angle) + (double(k1.view_angle) - double(k0.view_angle)) * tf;
                     }
                 }

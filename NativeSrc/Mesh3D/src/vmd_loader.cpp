@@ -17,7 +17,11 @@ bool vmd_read(const std::vector<uint8_t>& buf, size_t& off, T& out) noexcept {
 } // namespace
 
 float eval_vmd_bezier(float x, float x1, float y1, float x2, float y2) noexcept {
-    x = clamp_f(x, 0.0f, 1.0f);
+    x  = clamp_f(x,  0.0f, 1.0f);
+    x1 = clamp_f(x1, 0.0f, 1.0f);
+    y1 = clamp_f(y1, 0.0f, 1.0f);
+    x2 = clamp_f(x2, 0.0f, 1.0f);
+    y2 = clamp_f(y2, 0.0f, 1.0f);
     if (x <= 0.0f) return 0.0f;
     if (x >= 1.0f) return 1.0f;
     // Fast linear check
@@ -106,10 +110,10 @@ bool load_vmd_motion(const std::wstring& path, VmdMotionData& out) {
         // Standard VMD 64-byte interpolation table:
         // interp[0..3] = X/Y/Z/R x1, interp[4..7] = X/Y/Z/R y1, interp[8..11] = X/Y/Z/R x2, interp[12..15] = X/Y/Z/R y2
         for (int ch = 0; ch < 4; ++ch) {
-            key.bez[ch][0] = static_cast<float>(interp[0 + ch]) / 127.0f;
-            key.bez[ch][1] = static_cast<float>(interp[4 + ch]) / 127.0f;
-            key.bez[ch][2] = static_cast<float>(interp[8 + ch]) / 127.0f;
-            key.bez[ch][3] = static_cast<float>(interp[12 + ch]) / 127.0f;
+            key.bez[ch][0] = clamp_f(static_cast<float>(interp[0 + ch]) / 127.0f, 0.0f, 1.0f);
+            key.bez[ch][1] = clamp_f(static_cast<float>(interp[4 + ch]) / 127.0f, 0.0f, 1.0f);
+            key.bez[ch][2] = clamp_f(static_cast<float>(interp[8 + ch]) / 127.0f, 0.0f, 1.0f);
+            key.bez[ch][3] = clamp_f(static_cast<float>(interp[12 + ch]) / 127.0f, 0.0f, 1.0f);
         }
 
         out.bone_tracks[wname].push_back(key);
@@ -117,7 +121,7 @@ bool load_vmd_motion(const std::wstring& path, VmdMotionData& out) {
     }
 
     for (auto& kv : out.bone_tracks) {
-        std::sort(kv.second.begin(), kv.second.end(), [](const VmdBoneKey& a, const VmdBoneKey& b) {
+        std::stable_sort(kv.second.begin(), kv.second.end(), [](const VmdBoneKey& a, const VmdBoneKey& b) {
             return a.frame < b.frame;
         });
     }
@@ -144,7 +148,7 @@ bool load_vmd_motion(const std::wstring& path, VmdMotionData& out) {
                 if (frame > out.max_frame) out.max_frame = frame;
             }
             for (auto& kv : out.morph_tracks) {
-                std::sort(kv.second.begin(), kv.second.end(), [](const VmdMorphKey& a, const VmdMorphKey& b) {
+                std::stable_sort(kv.second.begin(), kv.second.end(), [](const VmdMorphKey& a, const VmdMorphKey& b) {
                     return a.frame < b.frame;
                 });
             }

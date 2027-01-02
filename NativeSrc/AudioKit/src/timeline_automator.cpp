@@ -10,6 +10,7 @@ namespace {
 constexpr wchar_t kMsgWindowClass[] = L"AudioKitMsgMarshalerWndClass";
 
 struct SoundRegisterReq {
+    uint64_t     id     = 0;
     std::wstring wpath;
     int          layer  = -1;
     int          frame  = -1;
@@ -18,8 +19,10 @@ struct SoundRegisterReq {
 
 std::mutex                   g_sr_mtx;
 std::deque<SoundRegisterReq> g_sr_queue;
+uint64_t                     g_sr_next_id = 0;
 HWND                         g_msg_hwnd = nullptr;
 ATOM                         g_msg_atom = 0;
+std::atomic<PostMessageFn>   g_post_msg_fn{ &PostMessageW };
 
 void apply_soundregister_edit_cb(void* param, EDIT_SECTION* edit) {
     try {
@@ -274,16 +277,23 @@ void set_grid(EDIT_SECTION* edit, const FoundAudioSource& src, double fps, doubl
     if (!std::isfinite(offset)) return;
     BPM_INFO entry{static_cast<float>(tempo), 4, src.lf.start / fps, static_cast<float>(offset)};
     if (g_host_ver.load(std::memory_order_relaxed) >= kVerBpmAndParamType && edit->set_grid_bpm_list) {
+        if (!edit->get_grid_bpm_list) {
+            // M18: Without a paired getter, calling set_grid_bpm_list would overwrite the project's
+            // existing tempo map with a single entry. Preserve the existing map cleanly!
+            log_warn(L"AudioKit: Host provides set_grid_bpm_list without get_grid_bpm_list; existing tempo map preserved");
+            return;
+        }
         std::vector<BPM_INFO> grid;
         constexpr int bytes = static_cast<int>(sizeof(BPM_INFO));
-        if (edit->get_grid_bpm_list) {
-            const int count = edit->get_grid_bpm_list(nullptr, 0, bytes);
-            if (count < 0) return;
-            grid.resize(static_cast<size_t>(count));
-            if (count && edit->get_grid_bpm_list(grid.data(), count, bytes) != count) {
-                log_warn(L"AudioKit: Cannot read the existing tempo map. Grid unchanged");
-                return;
-            }
+        const int count = edit->get_grid_bpm_list(nullptr, 0, bytes);
+        if (count < 0) {
+            log_warn(L"AudioKit: Cannot read the existing tempo map. Grid unchanged");
+            return;
+        }
+        grid.resize(static_cast<size_t>(count));
+        if (count && edit->get_grid_bpm_list(grid.data(), count, bytes) != count) {
+            log_warn(L"AudioKit: Cannot read the existing tempo map. Grid unchanged");
+            return;
         }
         // Replace only the tempo entry at this clip's start, preserving
         // earlier/later changes and the current time signature.
@@ -461,48 +471,58 @@ bool init_ui_marshaler() noexcept {
 
 void shutdown_ui_marshaler() noexcept {
     try {
-        if (g_msg_hwnd) {
-            if (IsWindow(g_msg_hwnd)) {
-                if (GetWindowThreadProcessId(g_msg_hwnd, nullptr) == GetCurrentThreadId()) {
-                    DestroyWindow(g_msg_hwnd);
-                } else {
-                    SendMessageW(g_msg_hwnd, WM_APP + 2, 0, 0);
-                }
-            }
+        HWND hwnd_to_destroy = nullptr;
+        {
+            std::lock_guard<std::mutex> lk(g_sr_mtx);
+            hwnd_to_destroy = g_msg_hwnd;
             g_msg_hwnd = nullptr;
+            g_sr_queue.clear();
+        }
+        if (hwnd_to_destroy && IsWindow(hwnd_to_destroy)) {
+            if (GetWindowThreadProcessId(hwnd_to_destroy, nullptr) == GetCurrentThreadId()) {
+                DestroyWindow(hwnd_to_destroy);
+            } else {
+                SendMessageW(hwnd_to_destroy, WM_APP + 2, 0, 0);
+            }
         }
         if (g_msg_atom != 0) {
             HINSTANCE hinst = g_dll_module ? g_dll_module : GetModuleHandleW(nullptr);
             UnregisterClassW(kMsgWindowClass, hinst);
             g_msg_atom = 0;
         }
-        std::lock_guard<std::mutex> lk(g_sr_mtx);
-        g_sr_queue.clear();
     } catch (...) {
     }
 }
 
 bool is_ui_marshaler_ready() noexcept {
+    std::lock_guard<std::mutex> lk(g_sr_mtx);
     return (g_msg_hwnd != nullptr) && (IsWindow(g_msg_hwnd) != FALSE);
+}
+
+void set_post_message_fn_for_test(PostMessageFn fn) noexcept {
+    g_post_msg_fn.store(fn ? fn : &PostMessageW, std::memory_order_release);
 }
 
 bool enqueue_soundregister_request(const std::wstring& wpath, int layer, int frame, int length) noexcept {
     try {
-        if (wpath.empty() || !g_msg_hwnd || !IsWindow(g_msg_hwnd)) {
+        if (wpath.empty()) {
             return false;
         }
-        {
-            std::lock_guard<std::mutex> lk(g_sr_mtx);
-            if (g_sr_queue.size() >= 256u) {
-                return false;
-            }
-            g_sr_queue.push_back(SoundRegisterReq{ wpath, layer, frame, length });
-        }
-        if (!PostMessageW(g_msg_hwnd, WM_AUDIOKIT_SOUNDREGISTER, 0, 0)) {
-            std::lock_guard<std::mutex> lk(g_sr_mtx);
-            if (!g_sr_queue.empty()) g_sr_queue.pop_back();
+        // M17: Keep queue commit + PostMessageW atomic under g_sr_mtx so a failed PostMessageW
+        // NEVER drops another thread's request (no pop_back race) and NEVER leaks an unnotified
+        // request to an earlier queued WM_AUDIOKIT_SOUNDREGISTER drain!
+        std::lock_guard<std::mutex> lk(g_sr_mtx);
+        if (!g_msg_hwnd || !IsWindow(g_msg_hwnd)) {
             return false;
         }
+        if (g_sr_queue.size() >= 256u) {
+            return false;
+        }
+        PostMessageFn post_fn = g_post_msg_fn.load(std::memory_order_acquire);
+        if (!post_fn || !post_fn(g_msg_hwnd, WM_AUDIOKIT_SOUNDREGISTER, 0, 0)) {
+            return false;
+        }
+        g_sr_queue.push_back(SoundRegisterReq{ ++g_sr_next_id, wpath, layer, frame, length });
         g_soundreg_queued.fetch_add(1, std::memory_order_relaxed);
         return true;
     } catch (...) {

@@ -77,6 +77,16 @@ local bench_backend = "none"
 local bench_label   = "OFF"
 
 if hud_mode == 2 then
+    -- Both backends use the same enlarged object. Do not pad the HUD.
+    if not (is_flt==true or is_flt==1) then
+        local radius=opt.clamp(bench_radius,0,200)
+        local spread=bench_op==0 and 1.5 or (bench_op==1 and 2 or 1)
+        if radius>0 and (bench_op==0 or bench_intensity>0) then
+            local pad=math.ceil(radius*spread)+2
+            require("aul2box").render.expand_object(obj,pad,pad)
+            w,h=obj.w,obj.h
+        end
+    end
     local _pp = opt.shader_pack.pingpong("cache:aul2_hud_pp0", "cache:aul2_hud_pp1")
     opt.profile_begin("PerfOpt_Bench")
     local used_native = false
@@ -85,7 +95,7 @@ if hud_mode == 2 then
     if bench_op == 0 then
         bench_label = "Fast Blur"
         if bench_use_perfopt then
-            local ok_n, tag = opt.gpu_fast("blur", { radius = bench_radius })
+            local ok_n, tag = opt.gpu_fast("blur", { radius = bench_radius, keep_alpha = false })
             if ok_n then used_native = true; bench_backend = tag end
         end
         if not used_native then
@@ -131,11 +141,6 @@ if hud_mode == 2 then
         end
         if not used_native then
             bench_backend = "HLSL Ping-Pong"
-            if not is_flt then
-                local pad = math_floor(opt.clamp(bench_radius, 1.0, 64.0) + 2.0)
-                obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
-                w, h = obj.w, obj.h
-            end
             local invW, invH = 1.0 / w, 1.0 / h
             _pp:begin("object")
             _pp:pixelshader(

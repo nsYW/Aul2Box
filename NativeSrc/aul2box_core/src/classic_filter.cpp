@@ -746,24 +746,26 @@ void cluster_legacy(Image &pixels, PIXEL_RGBA *dst, int k, int lo, int hi, uint6
         }
     }
     struct Accum {
-        float r, g, b;
+        double r, g, b;
         size_t count;
     };
     Accum sums[32]{};
     for (size_t i = 0; i < n; ++i) {
         auto &s = sums[label[i]];
         const auto p = pixels[i];
-        s.r += p.r * step;
-        s.g += p.g * step;
-        s.b += p.b * step;
+        s.r += static_cast<double>(p.r * step);
+        s.g += static_cast<double>(p.g * step);
+        s.b += static_cast<double>(p.b * step);
         s.count++;
     }
     PIXEL_RGBA palette[32]{};
     for (int j = 0; j < k; ++j) {
         const auto s = sums[j];
         if (s.count) {
-            const float inv = 1.f / static_cast<float>(s.count);
-            palette[j] = {even_byte(s.r * inv * 255.f), even_byte(s.g * inv * 255.f), even_byte(s.b * inv * 255.f),
+            const double inv = 1.0 / static_cast<double>(s.count);
+            palette[j] = {even_byte(static_cast<float>(s.r * inv * 255.0)),
+                          even_byte(static_cast<float>(s.g * inv * 255.0)),
+                          even_byte(static_cast<float>(s.b * inv * 255.0)),
                           255};
         }
     }

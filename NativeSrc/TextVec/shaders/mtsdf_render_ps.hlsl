@@ -30,16 +30,19 @@ struct GlyphVSOut {
 
 float4 psmain(GlyphVSOut pin) : SV_Target {
     float4 mtsdf = g_atlas.Sample(g_samp, pin.uv);
+    if (!all(sv_isfinite4(mtsdf))) discard;
 
-    float2 unit_range = float2(g_screen_info.w, g_screen_info.w) / max(g_screen_info.z, 64.0);
-    float2 screen_tex_size = 1.0 / max(fwidth(pin.uv), float2(1e-6, 1e-6));
-    float  screen_px_range = max(0.5 * dot(unit_range, screen_tex_size), 1.0);
+    float2 unit_range = float2(max(g_screen_info.w, 1.0), max(g_screen_info.w, 1.0)) / max(g_screen_info.z, 64.0);
+    float2 fw = fwidth(pin.uv);
+    fw = sv_isfinite2(fw) ? max(fw, float2(1e-6, 1e-6)) : float2(1e-3, 1e-3);
+    float2 screen_tex_size = 1.0 / fw;
+    float  screen_px_range = clamp(0.5 * dot(unit_range, screen_tex_size), 1.0, 2048.0);
 
     float bias    = g_style_params.w;
     float sd_med  = sv_median3(mtsdf.r, mtsdf.g, mtsdf.b) - 0.5 + bias;
     float sd_true = mtsdf.a - 0.5 + bias;
 
-    uint pass_mode = (uint)(g_pass_params.x + 0.5);
+    uint pass_mode = (uint)(max(g_pass_params.x, 0.0) + 0.5);
     float char_alpha = saturate(pin.tint.a);
     if (char_alpha < 1e-4) discard;
 
@@ -80,7 +83,7 @@ float4 psmain(GlyphVSOut pin) : SV_Target {
             float2 n2 = grad / gl;
             float lit = dot(n2, normalize(float2(-0.6, -0.8)));
             float rim = smoothstep(0.18, 0.0, abs(sd_true));
-            base_rgb *= (1.0 + bevel_str * 0.45 * lit * rim);
+            base_rgb *= max(1.0 + bevel_str * 0.45 * lit * rim, 0.0);
         }
     }
 

@@ -18,22 +18,41 @@ namespace sai {
 
 namespace {
 
+// Exact IEEE-754 binary32 -> binary16 Round-to-Nearest-Even (bit-identical to F16C _MM_FROUND_TO_NEAREST_INT)
 inline uint16_t scalar_fp32_to_fp16(float f) noexcept {
     uint32_t x = 0;
     std::memcpy(&x, &f, sizeof(x));
-    uint32_t sign = (x >> 16) & 0x8000u;
-    uint32_t exp  = (x >> 23) & 0xFFu;
-    uint32_t mant = x & 0x7FFFFFu;
-    if (exp == 0xFFu) return static_cast<uint16_t>(sign | 0x7C00u | (mant ? 0x0200u : 0u));
-    int new_exp = static_cast<int>(exp) - 127 + 15;
-    if (new_exp >= 31) return static_cast<uint16_t>(sign | 0x7BFFu);
+    const uint32_t sign = (x >> 16) & 0x8000u;
+    const uint32_t exp  = (x >> 23) & 0xFFu;
+    const uint32_t mant = x & 0x7FFFFFu;
+    if (exp == 0xFFu) {
+        if (mant == 0u) return static_cast<uint16_t>(sign | 0x7C00u);
+        return static_cast<uint16_t>(sign | 0x7E00u | (mant >> 13));
+    }
+    const int new_exp = static_cast<int>(exp) - 127 + 15;
+    if (new_exp >= 31) {
+        return static_cast<uint16_t>(sign | 0x7C00u);
+    }
     if (new_exp <= 0) {
         if (new_exp < -10) return static_cast<uint16_t>(sign);
-        mant |= 0x800000u;
-        uint32_t shift = static_cast<uint32_t>(14 - new_exp);
-        return static_cast<uint16_t>(sign | (mant >> shift));
+        const uint32_t full_mant = mant | 0x800000u;
+        const uint32_t shift     = static_cast<uint32_t>(14 - new_exp); // [14..24]
+        uint32_t h_mant          = full_mant >> shift;
+        const uint32_t half_bit  = 1u << (shift - 1u);
+        const uint32_t rem_mask  = (1u << shift) - 1u;
+        const uint32_t rem       = full_mant & rem_mask;
+        if (rem > half_bit || (rem == half_bit && (h_mant & 1u) != 0u)) {
+            ++h_mant;
+        }
+        return static_cast<uint16_t>(sign | h_mant);
     }
-    return static_cast<uint16_t>(sign | (static_cast<uint32_t>(new_exp) << 10) | (mant >> 13));
+    const uint32_t h_mant = mant >> 13;
+    const uint32_t rem    = mant & 0x1FFFu;
+    uint32_t h_bits       = (static_cast<uint32_t>(new_exp) << 10) + h_mant;
+    if (rem > 0x1000u || (rem == 0x1000u && (h_mant & 1u) != 0u)) {
+        ++h_bits;
+    }
+    return static_cast<uint16_t>(sign | h_bits);
 }
 
 inline float scalar_fp16_to_fp32(uint16_t h) noexcept {
@@ -67,6 +86,14 @@ inline float scalar_sanitize(float v) noexcept {
     return std::isfinite(v) ? std::clamp(v, -65000.0f, 65000.0f) : 0.0f;
 }
 
+// Map BOTH NaN and +/-Inf to 0.0f, then clamp finite values to [-65000, 65000] (exact parity with scalar_sanitize)
+inline __m256 avx2_sanitize_ps(__m256 f, __m256 v_sign_mask, __m256 v_inf, __m256 v_lo, __m256 v_hi, __m256 v_zero) noexcept {
+    __m256 abs_f       = _mm256_andnot_ps(v_sign_mask, f);
+    __m256 finite_mask = _mm256_cmp_ps(abs_f, v_inf, _CMP_LT_OQ);
+    f = _mm256_blendv_ps(v_zero, f, finite_mask);
+    return _mm256_min_ps(_mm256_max_ps(f, v_lo), v_hi);
+}
+
 bool probe_cpu_avx2_f16c() noexcept {
     int regs[4] = {};
     __cpuid(regs, 0);
@@ -98,21 +125,27 @@ bool cpu_supports_avx2_f16c() noexcept {
     return v == 1;
 }
 
+void convert_fp32_to_fp16_scalar(const float* src, uint16_t* dst, size_t count) noexcept {
+    if (!src || !dst || count == 0) return;
+    for (size_t i = 0; i < count; ++i) {
+        dst[i] = scalar_fp32_to_fp16(scalar_sanitize(src[i]));
+    }
+}
+
 void convert_fp32_to_fp16_simd(const float* src, uint16_t* dst, size_t count) noexcept {
     if (!src || !dst || count == 0) return;
 
     size_t i = 0;
     if (cpu_supports_avx2_f16c()) {
-        const __m256 v_lo = _mm256_set1_ps(-65000.0f);
-        const __m256 v_hi = _mm256_set1_ps(65000.0f);
-        const __m256 v_zero = _mm256_setzero_ps();
+        const __m256 v_sign_mask = _mm256_set1_ps(-0.0f);
+        const __m256 v_inf       = _mm256_set1_ps(std::numeric_limits<float>::infinity());
+        const __m256 v_lo        = _mm256_set1_ps(-65000.0f);
+        const __m256 v_hi        = _mm256_set1_ps(65000.0f);
+        const __m256 v_zero      = _mm256_setzero_ps();
 
         for (; i + 8 <= count; i += 8) {
             __m256 f = _mm256_loadu_ps(src + i);
-            // Replace NaN with 0.0f and clamp to FP16 finite range
-            __m256 finite_mask = _mm256_cmp_ps(f, f, _CMP_ORD_Q);
-            f = _mm256_blendv_ps(v_zero, f, finite_mask);
-            f = _mm256_min_ps(_mm256_max_ps(f, v_lo), v_hi);
+            f = avx2_sanitize_ps(f, v_sign_mask, v_inf, v_lo, v_hi, v_zero);
             __m128i h = _mm256_cvtps_ph(f, _MM_FROUND_TO_NEAREST_INT);
             _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i), h);
         }
@@ -121,6 +154,31 @@ void convert_fp32_to_fp16_simd(const float* src, uint16_t* dst, size_t count) no
     for (; i < count; ++i) {
         dst[i] = scalar_fp32_to_fp16(scalar_sanitize(src[i]));
     }
+}
+
+void convert_fp16_to_fp32_sanitize_scalar(
+    const uint16_t* src,
+    float* dst,
+    size_t count,
+    float& out_min,
+    float& out_max) noexcept {
+    if (!src || !dst || count == 0) {
+        out_min = 0.0f;
+        out_max = 1.0f;
+        return;
+    }
+
+    float vmin = (std::numeric_limits<float>::max)();
+    float vmax = -(std::numeric_limits<float>::max)();
+    for (size_t i = 0; i < count; ++i) {
+        const float v = scalar_sanitize(scalar_fp16_to_fp32(src[i]));
+        dst[i] = v;
+        vmin = (std::min)(vmin, v);
+        vmax = (std::max)(vmax, v);
+    }
+
+    out_min = (vmin <= vmax) ? vmin : 0.0f;
+    out_max = (vmin <= vmax) ? vmax : 1.0f;
 }
 
 void convert_fp16_to_fp32_sanitize_simd(
@@ -140,18 +198,18 @@ void convert_fp16_to_fp32_sanitize_simd(
     size_t i = 0;
 
     if (cpu_supports_avx2_f16c() && count >= 8) {
-        const __m256 v_lo   = _mm256_set1_ps(-65000.0f);
-        const __m256 v_hi   = _mm256_set1_ps(65000.0f);
-        const __m256 v_zero = _mm256_setzero_ps();
+        const __m256 v_sign_mask = _mm256_set1_ps(-0.0f);
+        const __m256 v_inf       = _mm256_set1_ps(std::numeric_limits<float>::infinity());
+        const __m256 v_lo        = _mm256_set1_ps(-65000.0f);
+        const __m256 v_hi        = _mm256_set1_ps(65000.0f);
+        const __m256 v_zero      = _mm256_setzero_ps();
         __m256 acc_min = _mm256_set1_ps(65000.0f);
         __m256 acc_max = _mm256_set1_ps(-65000.0f);
 
         for (; i + 8 <= count; i += 8) {
             __m128i h = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + i));
             __m256  f = _mm256_cvtph_ps(h);
-            __m256 ord = _mm256_cmp_ps(f, f, _CMP_ORD_Q);
-            f = _mm256_blendv_ps(v_zero, f, ord);
-            f = _mm256_min_ps(_mm256_max_ps(f, v_lo), v_hi);
+            f = avx2_sanitize_ps(f, v_sign_mask, v_inf, v_lo, v_hi, v_zero);
             _mm256_storeu_ps(dst + i, f);
             acc_min = _mm256_min_ps(acc_min, f);
             acc_max = _mm256_max_ps(acc_max, f);
@@ -178,6 +236,31 @@ void convert_fp16_to_fp32_sanitize_simd(
     out_max = (vmin <= vmax) ? vmax : 1.0f;
 }
 
+void sanitize_fp32_minmax_scalar(
+    const float* src,
+    float* dst,
+    size_t count,
+    float& out_min,
+    float& out_max) noexcept {
+    if (!src || !dst || count == 0) {
+        out_min = 0.0f;
+        out_max = 1.0f;
+        return;
+    }
+
+    float vmin = (std::numeric_limits<float>::max)();
+    float vmax = -(std::numeric_limits<float>::max)();
+    for (size_t i = 0; i < count; ++i) {
+        const float v = scalar_sanitize(src[i]);
+        dst[i] = v;
+        vmin = (std::min)(vmin, v);
+        vmax = (std::max)(vmax, v);
+    }
+
+    out_min = (vmin <= vmax) ? vmin : 0.0f;
+    out_max = (vmin <= vmax) ? vmax : 1.0f;
+}
+
 void sanitize_fp32_minmax_simd(
     const float* src,
     float* dst,
@@ -195,17 +278,17 @@ void sanitize_fp32_minmax_simd(
     size_t i = 0;
 
     if (cpu_supports_avx2_f16c() && count >= 8) {
-        const __m256 v_lo   = _mm256_set1_ps(-65000.0f);
-        const __m256 v_hi   = _mm256_set1_ps(65000.0f);
-        const __m256 v_zero = _mm256_setzero_ps();
+        const __m256 v_sign_mask = _mm256_set1_ps(-0.0f);
+        const __m256 v_inf       = _mm256_set1_ps(std::numeric_limits<float>::infinity());
+        const __m256 v_lo        = _mm256_set1_ps(-65000.0f);
+        const __m256 v_hi        = _mm256_set1_ps(65000.0f);
+        const __m256 v_zero      = _mm256_setzero_ps();
         __m256 acc_min = _mm256_set1_ps(65000.0f);
         __m256 acc_max = _mm256_set1_ps(-65000.0f);
 
         for (; i + 8 <= count; i += 8) {
             __m256 f = _mm256_loadu_ps(src + i);
-            __m256 ord = _mm256_cmp_ps(f, f, _CMP_ORD_Q);
-            f = _mm256_blendv_ps(v_zero, f, ord);
-            f = _mm256_min_ps(_mm256_max_ps(f, v_lo), v_hi);
+            f = avx2_sanitize_ps(f, v_sign_mask, v_inf, v_lo, v_hi, v_zero);
             _mm256_storeu_ps(dst + i, f);
             acc_min = _mm256_min_ps(acc_min, f);
             acc_max = _mm256_max_ps(acc_max, f);
@@ -248,14 +331,24 @@ void compute_robust_percentiles_fp32(
     std::array<uint32_t, 256> hist{};
     const float span = raw_max - raw_min;
     const float scale = 255.0f / span;
-    const size_t stride = (count > 8192) ? (count / 4096) : 1;
     uint32_t sampled = 0;
 
-    for (size_t i = 0; i < count; i += stride) {
-        float v = data[i];
-        int bin = static_cast<int>(std::clamp((v - raw_min) * scale, 0.0f, 255.0f));
-        ++hist[static_cast<size_t>(bin)];
-        ++sampled;
+    if (count <= 8192) {
+        for (size_t i = 0; i < count; ++i) {
+            const float v = data[i];
+            const int bin = static_cast<int>(std::clamp((v - raw_min) * scale, 0.0f, 255.0f));
+            ++hist[static_cast<size_t>(bin)];
+            ++sampled;
+        }
+    } else {
+        // Golden-ratio Weyl sampling avoids power-of-two column/row striping aliasing (V15)
+        for (uint64_t k = 1; k <= 4096ULL; ++k) {
+            const size_t idx = static_cast<size_t>(((k * 0x9E3779B97F4A7C15ULL) >> 32) % count);
+            const float v = data[idx];
+            const int bin = static_cast<int>(std::clamp((v - raw_min) * scale, 0.0f, 255.0f));
+            ++hist[static_cast<size_t>(bin)];
+            ++sampled;
+        }
     }
 
     if (sampled == 0) {
@@ -297,17 +390,26 @@ void compute_robust_percentiles_fp16(
         return;
     }
 
-    const size_t stride = (count > 8192) ? (count / 4096) : 1;
     std::array<float, 4096> samples{};
     size_t n = 0;
     float vmin = (std::numeric_limits<float>::max)();
     float vmax = -(std::numeric_limits<float>::max)();
 
-    for (size_t i = 0; i < count && n < samples.size(); i += stride) {
-        float v = scalar_sanitize(scalar_fp16_to_fp32(data[i]));
-        samples[n++] = v;
-        vmin = (std::min)(vmin, v);
-        vmax = (std::max)(vmax, v);
+    if (count <= samples.size()) {
+        for (size_t i = 0; i < count; ++i) {
+            const float v = scalar_sanitize(scalar_fp16_to_fp32(data[i]));
+            samples[n++] = v;
+            vmin = (std::min)(vmin, v);
+            vmax = (std::max)(vmax, v);
+        }
+    } else {
+        for (uint64_t k = 1; k <= samples.size(); ++k) {
+            const size_t idx = static_cast<size_t>(((k * 0x9E3779B97F4A7C15ULL) >> 32) % count);
+            const float v = scalar_sanitize(scalar_fp16_to_fp32(data[idx]));
+            samples[n++] = v;
+            vmin = (std::min)(vmin, v);
+            vmax = (std::max)(vmax, v);
+        }
     }
 
     compute_robust_percentiles_fp32(samples.data(), n, vmin, vmax, out_p02, out_p98);

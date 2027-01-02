@@ -25,9 +25,10 @@ cbuffer CBVolFireSmoke : register(b0) {
     uint  composite_src;
     float frame_index;
     uint  has_stbn;
-    uint source_mode;
-    uint depth_kind;
-    uint2 reserved;
+    uint  source_mode;
+    uint  depth_kind;
+    float depth_near;
+    float depth_far;
 };
 #include "volume_input.hlsli"
 
@@ -104,7 +105,7 @@ void csmain(uint3 dtid : SV_DispatchThreadID) {
     float  transmittance = 1.0;
 
     if (source_mode!=0u) disc=1.0;
-    float scene_z=volume_depth(g_scene_depth,depth_kind,uv);
+    float scene_z = volume_depth(g_scene_depth, depth_kind, uv, depth_near, depth_far);
     float3 tint=1.0;
     if (disc > 0.0) {
         float sq = sqrt(disc);

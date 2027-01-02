@@ -80,9 +80,10 @@ private:
     HBRUSH    m_br_card    = nullptr;
     HBRUSH    m_br_edit    = nullptr;
 
-    int       m_selected   = aul2box_ctrl::kPluginOverview;
-    int       m_hover_tab  = -2;
-    int       m_hover_card = -1;
+    int       m_selected       = aul2box_ctrl::kPluginOverview;
+    int       m_hover_tab      = -2;
+    int       m_hover_card     = -1;
+    bool      m_tracking_mouse = false;
 
     struct PluginLiveState {
         bool         loaded  = false;

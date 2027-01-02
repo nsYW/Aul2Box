@@ -83,8 +83,9 @@ public:
                TexturePass pass = TexturePass::Filter, bool read_result = false) noexcept
         : target_(target), ctx_(ctx), host_(dev,target,desc,fmt,pass),
           input(host_.input.Get()), output(read_result ? nullptr : host_.output.Get()) {
-        if (pass!=TexturePass::WriteOnly && !input && source_.acquire(dev,desc.Width,desc.Height,fmt)) {
-            ctx_->CopySubresourceRegion(source_->texture,0,0,0,0,target,0,nullptr);
+        if (pass!=TexturePass::WriteOnly && !input && ctx_ && target_ &&
+            source_.acquire(dev,desc.Width,desc.Height,fmt)) {
+            ctx_->CopySubresourceRegion(source_->texture,0,0,0,0,target_,0,nullptr);
             input = source_->srv;
         }
         if (!output && pass!=TexturePass::ReadOnly && result_.acquire(dev,desc.Width,desc.Height,fmt))
@@ -98,7 +99,7 @@ public:
     template<class Guard>
     void commit(Guard& guard, ID3D11Texture2D* local) const noexcept {
         auto* completed = result_->texture ? result_->texture : local;
-        if (!completed) return;
+        if (!completed || !ctx_ || !target_) return;
         guard.unbind_compute_io();
         ctx_->CopySubresourceRegion(target_,0,0,0,0,completed,0,nullptr);
     }

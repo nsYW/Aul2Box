@@ -499,7 +499,7 @@ float4 ps_ta_std_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
     local ef_rec = nil
     if C.ef_mode == 1 and C.ef_str > 1e-6 then
         ef_rec = B and B.bus and B.bus.effect_field(o, C.ef_slot)
-        if raw_type(ef_rec) ~= "table" then ef_rec = nil end
+        if raw_type(ef_rec) == "function" then ef_rec={sample=ef_rec} end
     end
 
     -- Deterministic permutation table cache for random order
@@ -565,37 +565,12 @@ float4 ps_ta_std_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
         if raw_type(ef_rec) ~= "table" then
             return 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
         end
-        local wx = finite(tgt.x, 0.0) + lx
-        local wy = finite(tgt.y, 0.0) + ly
-        local wz = finite(tgt.z, 0.0) + lz
-        if raw_type(ef_rec.eval) == "function" then
-            local ok_ev, wv, ex, ey, ez = pcall(ef_rec.eval, tgt, wx, wy, wz, ci + 1, total_n)
-            local wf = (ok_ev and raw_type(wv) == "number") and (finite(wv, 0.0) * C.ef_str) or 0.0
-            local dx_e = finite(ex, 0.0) * 64.0 * wf
-            local dy_e = finite(ey, -1.0) * 64.0 * wf
-            local dz_e = finite(ez, 0.0) * 64.0 * wf
-            return wf, dx_e, dy_e, dz_e, finite(ef_rec.rz, 0.0) * wf, finite(ef_rec.scale, 0.25) * wf, 0.20 * wf
-        end
-        local use_loc = (ef_rec.local_space == true or ef_rec.local_space == 1)
-        local qx = use_loc and lx or wx
-        local qy = use_loc and ly or wy
-        local qz = use_loc and lz or wz
-        local fx = finite(ef_rec.x ~= nil and ef_rec.x or ef_rec.cx, 0.0)
-        local fy = finite(ef_rec.y ~= nil and ef_rec.y or ef_rec.cy, 0.0)
-        local fz = finite(ef_rec.z ~= nil and ef_rec.z or ef_rec.cz, 0.0)
-        local rad = math_max(1.0, finite(ef_rec.radius or ef_rec.rad or ef_rec.r, C.ef_rad))
-        local fall = math_max(1.0, finite(ef_rec.falloff or ef_rec.fade, rad * 0.55))
-        local rx_d, ry_d, rz_d = qx - fx, qy - fy, qz - fz
-        local dist = math_sqrt(rx_d * rx_d + ry_d * ry_d + rz_d * rz_d)
-        local w0 = smooth01((rad - dist) / fall)
-        if ef_rec.invert == true or ef_rec.invert == 1 or ef_rec.inv == true or ef_rec.inv == 1 then
-            w0 = 1.0 - w0
-        end
-        local fstr = finite(ef_rec.strength ~= nil and ef_rec.strength or ef_rec.str, 1.0)
-        local wf = w0 * fstr * C.ef_str
-        local f_ox = finite(ef_rec.ox or ef_rec.dx, (dist > 1e-4) and (rx_d / dist * 56.0) or 0.0)
-        local f_oy = finite(ef_rec.oy or ef_rec.dy, (dist > 1e-4) and (ry_d / dist * 56.0) or -56.0)
-        local f_oz = finite(ef_rec.oz or ef_rec.dz, 36.0)
+        local w, nx, ny, nz = B.bus.field_weight(tgt,ef_rec,lx,ly,lz,ci+1,total_n)
+        if not w then return 0,0,0,0,0,0,0 end
+        local wf = w * C.ef_str
+        local f_ox = finite(ef_rec.ox or ef_rec.dx, finite(nx,0)*56)
+        local f_oy = finite(ef_rec.oy or ef_rec.dy, finite(ny,-1)*56)
+        local f_oz = finite(ef_rec.oz or ef_rec.dz, finite(nz,0)*56)
         local f_rz = finite(ef_rec.rz or ef_rec.rot, 0.0)
         local f_sc = finite(ef_rec.scl or ef_rec.scale, 0.25)
         local f_dl = finite(ef_rec.delay, 0.20)
@@ -920,6 +895,11 @@ float4 ps_ta_std_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
             pox = pox + ctx.ef_dx
             poy = poy + ctx.ef_dy
             poz = poz + ctx.ef_dz
+            if ef_rec then
+                prx = prx + finite(ef_rec.rx,0) * ctx.wf
+                pry = pry + finite(ef_rec.ry,0) * ctx.wf
+                pal = pal * sat01(1 + finite(ef_rec.alpha,0) * math_abs(ctx.wf))
+            end
             prz = prz + ctx.ef_rz
             local ef_s = math_max(0.05, 1.0 + ctx.ef_sc)
             psx, psy = psx * ef_s, psy * ef_s
@@ -940,7 +920,9 @@ float4 ps_ta_std_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
 
         local alt_par = (C.step_n >= 2) and ((raw_ci % C.step_n) % 2) or (raw_ci % 2)
         local r6 = hash01(raw_ci, C.seed_v, 107)
-        local wf, ef_dx, ef_dy, ef_dz, ef_rz, ef_sc, ef_dl = eval_field_at(tgt, u_cx, u_cy, base_oz, raw_ci, raw_total)
+        local fx,fy=base_ox,base_oy
+        if C.ef_mode==2 then fx,fy=u_cx,u_cy end
+        local wf, ef_dx, ef_dy, ef_dz, ef_rz, ef_sc, ef_dl = eval_field_at(tgt, fx, fy, base_oz, raw_ci, raw_total)
 
         local ctx = {
             raw_ci   = raw_ci,
@@ -1005,9 +987,15 @@ float4 ps_ta_std_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
 
         if need_ps then
             local glow_pad = (pglow_amt > 0.005) and math_min(48.0, 6.0 + pblur_px * 0.65 + pglow_amt * 12.0) or 0.0
-            local pad_px = math_floor(math_min(112, math_max(blur_px, rgb_px, pblur_px, glow_pad) + 1.0))
+            local major = math.sqrt(blur_px*blur_px + pblur_px*pblur_px)
+            local reach = math_max(major + rgb_px, glow_pad)
+            local pad_px = reach>0 and math.ceil(reach+1) or 0
             if pad_px >= 2 and raw_type(tgt.effect) == "function" then
-                pcall(tgt.effect, "領域拡張", "左", pad_px, "上", pad_px, "右", pad_px, "下", pad_px)
+                if B and B.render and B.render.expand_object then
+                    B.render.expand_object(tgt,pad_px,pad_px)
+                else
+                    pcall(tgt.effect, "領域拡張", "左", pad_px, "上", pad_px, "右", pad_px, "下", pad_px)
+                end
             end
             local cur_w = math_max(1.0, finite(tgt.w, uw))
             local cur_h = math_max(1.0, finite(tgt.h, uh))
@@ -1717,15 +1705,21 @@ end)(obj)
 --hide@grp_field93:ta_cat>3
 --select@tf_enable:影響場モード=0,オフ（時序のみ）=0,時序×影響場（乗算）=1,時序＋影響場（加算）=2,影響場のみ=3
 --hide@tf_enable:ta_cat>3
---select@tf_shape:場形状=0,球面波紋=0,点・線・平面=1,3Dカールノイズ=2,円環焦点=3,カメラ焦点=4,音声ビート=5
+--select@tf_shape:場形状=0,球面波紋=0,点・線・平面=1,3Dカールノイズ=2,円環焦点=3,カメラ焦点=4,音声ビート=5,TA空間場スロット=6
 --hide@tf_shape:ta_cat>3
 --hide@tf_shape:tf_enable==0
+--track@tf_ta_slot:空間場スロット,1,8,1,1
+--hide@tf_ta_slot:ta_cat>3
+--hide@tf_ta_slot:tf_enable==0
+--hide@tf_ta_slot:tf_shape~=6
 --track@tf_rad:場半径,10,4000,280,1
 --hide@tf_rad:ta_cat>3
 --hide@tf_rad:tf_enable==0
+--hide@tf_rad:tf_shape==6
 --track@tf_fade:減衰幅,1,2000,140,1
 --hide@tf_fade:ta_cat>3
 --hide@tf_fade:tf_enable==0
+--hide@tf_fade:tf_shape==6
 --track@tf_str:場強度,-300,300,100,1
 --hide@tf_str:ta_cat>3
 --hide@tf_str:tf_enable==0
@@ -2225,6 +2219,7 @@ if animation or (tf_enable ~= 0 and ta_cat <= 3) then
             return nil
         end
 
+        local ta_field = f and f.shape==6 and B.bus and B.bus.effect_field(o,f.slot or 1)
         local function apply_field(target, ov_idx, ov_num)
             if not f then return end
             local G = B
@@ -2295,7 +2290,7 @@ if animation or (tf_enable ~= 0 and ta_cat <= 3) then
             local totalt = math_max(clamp(target.totaltime, 0.01, 1e6, 1.0), 0.01)
 
             local mode = math_floor(clamp(f.enable, 0, 3, 0))
-            local shape = math_floor(clamp(f.shape, 0, 5, 0))
+            local shape = math_floor(clamp(f.shape, 0, 6, 0))
             local rad = clamp(f.rad, 10.0, 4000.0, 280.0)
             local fade = clamp(f.fade, 1.0, 2000.0, 140.0)
             local str_v = clamp(f.str, -300.0, 300.0, 100.0) * 0.01
@@ -2379,6 +2374,12 @@ if animation or (tf_enable ~= 0 and ta_cat <= 3) then
                 else
                     w_field = 0.0
                 end
+            elseif shape==6 then
+                if not ta_field then return end
+                local w=B.bus.field_weight(target,ta_field,gx,gy,gz,idx+1,num)
+                if w==nil then return end
+                w_field=sat01(math_abs(w))
+                if w<0 then str_v=-str_v end
             else
                 local beat_v = 0.0
                 if type(G.media_audio) == "function" then
@@ -2749,7 +2750,7 @@ if animation or (tf_enable ~= 0 and ta_cat <= 3) then
         end
         eval_unit(o, u_idx, u_num)
     end)(obj, animation, ta_gran, ta_alt_flip, ta_step_n, (tf_enable ~= 0 and ta_cat <= 3) and {
-        enable = tf_enable, shape = tf_shape, rad = tf_rad, fade = tf_fade, str = tf_str,
+        enable = tf_enable, shape = tf_shape, slot = tf_ta_slot, rad = tf_rad, fade = tf_fade, str = tf_str,
         pos = tf_shape <= 1 and tf_pos or nil, ease_id = tf_ease,
         ox = tf_ox, oy = tf_oy, oz = tf_oz, rot = tf_rot, scl = tf_scl, alp = tf_alp,
         col_on = tf_col_on, col = tf_col_on ~= 0 and tf_col or 0x38bdf8, inv = tf_inv,
@@ -3241,7 +3242,11 @@ if mode == 0 then
         local e2r, e2g, e2b = G.hex_to_rgb(math_floor(safe_clamp(kr_edge2, 0, 16777215, 0x0284c7)))
         if ew_px > 0.1 then
             local ep_k = math_floor(math_min(40, ew_px + 3))
-            obj.effect("領域拡張", "左", ep_k, "上", ep_k, "右", ep_k, "下", ep_k)
+            if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+                _abgpu.render.expand_object(obj,ep_k,ep_k)
+            else
+                obj.effect("領域拡張", "左", ep_k, "上", ep_k, "右", ep_k, "下", ep_k)
+            end
             ow, oh = obj.w or ow, obj.h or oh
         end
         _ablast(obj,"ps_karaoke_sweep", "object", "object", {
@@ -3274,7 +3279,11 @@ elseif mode == 1 then
 elseif mode == 2 then
     if has_ps then
         local ep = math_floor(math_max(4, math_min(160, epad)))
-        obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
+        if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+            _abgpu.render.expand_object(obj,ep,ep)
+        else
+            obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
+        end
         ow, oh = obj.w or ow, obj.h or oh
         _ablast(obj,"ps_text_layout_fx", "object", "object", {
             ow, oh, 2.0, motion and motion(u_local) or G.smootherstep(0.0, 1.0, u_local), 0.0, c1r, c1g, c1b, c2r, c2g, c2b, bg_a
@@ -3366,11 +3375,11 @@ end
 --label:Aul2Box\文字演出
 --require:2003500
 --group@grp_mod:文字グリッチ,true
---select@gl_mode:演出種別=0,暗号復号=0,文字化け=1,変換風=2
+--select@gl_mode:演出種別=0,暗号復号=0,文字化け=1,変換風=2,Shift JIS変換=3
 --string@gl_code_text:変換文字列,
---hide@gl_code_text
+--hide@gl_code_text:gl_mode~=3
 --check@gl_hex:16進入力,0
---hide@gl_hex
+--hide@gl_hex:gl_mode~=3
 --select@charset:文字群=0,英数記号=0,カタカナ=1,漢字行列=2,二進数=3,記号群=4
 --font@gl_font:乱数フォント,Meiryo
 --check@use_time_prog:時間進行,1
@@ -3880,10 +3889,17 @@ end
             end
             return
         end
-        local pad_x = (eff_rgb > 0.5 or scramble_amt > 0.05) and math_min(36, math_floor(eff_rgb + 2.0)) or 0
+        -- Tear is proportional to the *padded* width. Solve p >= t*(w+2p)+RGB.
+        local amount=math_max(0,math_min(1,scramble_amt))
+        local tear=(cset_mode<-.5 and .07 or .12)*amount
+        local pad_x=amount>0 and math.ceil((tear*uw+eff_rgb*amount+1)/(1-2*tear)) or 0
         local pad_y = (line_pack > 0.5) and math_max(6, math_floor(uh * 0.14)) or 0
         if (pad_x >= 2 or pad_y >= 2) and raw_type(tgt.effect) == "function" then
-            pcall(tgt.effect, "領域拡張", "左", pad_x, "上", pad_y, "右", pad_x, "下", pad_y)
+            if B and B.render and B.render.expand_object then
+                B.render.expand_object(tgt,pad_x,pad_y)
+            else
+                pcall(tgt.effect, "領域拡張", "左", pad_x, "上", pad_y, "右", pad_x, "下", pad_y)
+            end
         end
         local sw = math_max(1.0, finite(tgt.w, uw))
         local sh = math_max(1.0, finite(tgt.h, uh))
@@ -4166,24 +4182,48 @@ local result = B.text_beat(obj, {
 if B and B.render and B.render.present then B.render.present(obj) end
 return result
 @TA空間場
---information:Aul2Box TA空間効果場 (C4D風グラデ減衰ギズモ・3D空間場5種・スロット配信・文字別Oklab着色)
+--information:Aul2Box TA空間効果場 (C4D風グラデ減衰ギズモ・3D空間場8種・スロット配信・文字別Oklab着色)
 --label:Aul2Box\文字演出
 --require:2003500
 --select@tas_cat:カテゴリ=0,3D空間場=0,文字別着色・グラデ=1,空間＋着色複合=2,カメラ焦点=3
 --group@grp_tf_base:基本場,true
 --hide@grp_tf_base:tas_cat==3
 --hide@grp_tf_base:tas_cat==1
---select@tf_mode:場種別=0,球面波紋=0,点線平面=1,3Dノイズ=2,円環焦点=3,放射影=4
+--select@tf_mode:場種別=0,球面波紋=0,点線平面=1,3Dノイズ=2,円環焦点=3,放射影=4,直方体=5,円柱=6,トーラス=7
 --hide@tf_mode:tas_cat==3
 --hide@tf_mode:tas_cat==1
 --track@tf_rad:影響範囲,10,4000,260,2
 --hide@tf_rad:tas_cat==3
 --hide@tf_rad:tas_cat==1
 --hide@tf_rad:tf_mode==2
+--hide@tf_rad:tf_mode==5
+--track@tf_hx:半幅,1,4000,220,1
+--hide@tf_hx:tas_cat==3
+--hide@tf_hx:tas_cat==1
+--hide@tf_hx:tf_mode~=5
+--track@tf_hy:半高さ,1,4000,100,1
+--hide@tf_hy:tas_cat==3
+--hide@tf_hy:tas_cat==1
+--hide@tf_hy:tf_mode~=5
+--track@tf_hz:半奥行き,1,4000,120,1
+--hide@tf_hz:tas_cat==3
+--hide@tf_hz:tas_cat==1
+--hide@tf_hz:tf_mode<5
+--hide@tf_hz:tf_mode==7
+--track@tf_tube:管半径,1,2000,60,1
+--hide@tf_tube:tas_cat==3
+--hide@tf_tube:tas_cat==1
+--hide@tf_tube:tf_mode~=7
+--check@tf_vol_inv:立体場を反転,0
+--hide@tf_vol_inv:tas_cat==3
+--hide@tf_vol_inv:tas_cat==1
+--hide@tf_vol_inv:tf_mode<5
 --track@tf_fade:フェード,1,3000,120,2
 --hide@tf_fade:tas_cat==3
 --hide@tf_fade:tas_cat==1
---hide@tf_fade:tf_mode>1
+--hide@tf_fade:tf_mode==2
+--hide@tf_fade:tf_mode==3
+--hide@tf_fade:tf_mode==4
 --track@tf_str:影響強度,-500,500,100,1
 --hide@tf_str:tas_cat==3
 --hide@tf_str:tas_cat==1
@@ -4195,6 +4235,12 @@ return result
 --track@ef_slot:配信スロットID,1,8,1,1
 --hide@ef_slot:tas_cat==3
 --hide@ef_slot:tas_cat==1
+--track@tf_delay:連動遅延秒,-2,2,0.2,0.01
+--hide@tf_delay:tas_cat==3
+--hide@tf_delay:tas_cat==1
+--check@ef_publish_only:場の配信のみ,0
+--hide@ef_publish_only:tas_cat==3
+--hide@ef_publish_only:tas_cat==1
 --check@ef_preview:プレビュー表示,1
 --hide@ef_preview:tas_cat==3
 --hide@ef_preview:tas_cat==1
@@ -4354,6 +4400,7 @@ return result
 --hide@tf_c2:tf_mode==0
 --hide@tf_c2:tf_mode==2
 --hide@tf_c2:tf_mode==3
+--hide@tf_c2:tf_mode>4
 --check@tf_use_opp:逆側色有効,0
 --hide@tf_use_opp:tas_cat==3
 --hide@tf_use_opp:tas_cat==1
@@ -4801,6 +4848,7 @@ cbuffer constant0 : register(b0) {
     float colG;
     float colB;
     float strSign;
+    float4 volumeDims;
 };
 
 float san_fg(float x, float lo, float hi) {
@@ -4858,7 +4906,7 @@ float4 ps_ta_field_gizmo(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
     float R = max(san_fg(rad, 4.0f, 4000.0f), 4.0f);
     float FW = max(san_fg(fadeW, 1.0f, 3000.0f), 1.0f);
     float R_in = max(0.0f, R - FW);
-    float m = san_fg(mode, 0.0f, 4.0f);
+    float m = san_fg(mode, 0.0f, 7.0f);
     float g = san_fg(geom, 0.0f, 3.0f);
     float tVal = san_fg(timeVal, -1e5f, 1e5f);
     float invFlag = (invOn > 0.5f) ? 1.0f : 0.0f;
@@ -4975,7 +5023,7 @@ float4 ps_ta_field_gizmo(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
         float fRad = (cAng - 90.0f) * 0.01745329f;
         arrStart = A;
         arrDir = float2(cos(fRad), sin(fRad));
-    } else {
+    } else if (m < 4.5f) {
         // 4: Radial Drop Shadow Emitter
         float2 dA = p - A;
         float dist = length(dA);
@@ -4985,6 +5033,23 @@ float4 ps_ta_field_gizmo(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
         innerStroke = 1.0f - smoothstep(1.0f, 2.3f, abs(dist - R * 0.35f));
         outerStroke = (1.0f - smoothstep(0.9f, 2.1f, abs(dist - R))) * dash_fg((ang + 3.14159265f) * R);
         arrStart = A;
+    } else {
+        // XY section through the volume centre. Use the same signed
+        // distances and interior feather as the world-space evaluator.
+        float2 q = p - A;
+        float r = length(q);
+        float dist;
+        if (m < 5.5f) {
+            float2 b = abs(q) - volumeDims.xy;
+            dist = max(b.x, b.y);
+        } else if (m < 6.5f) {
+            dist = r - R;
+        } else {
+            dist = abs(r - R) - volumeDims.w;
+        }
+        w = smoothstep(0.0f, FW, -dist);
+        outerStroke = 1.0f - smoothstep(0.8f, 1.8f, abs(dist));
+        innerStroke = (1.0f - smoothstep(0.8f, 1.8f, abs(dist + FW))) * dash_fg(q.x + q.y);
     }
 
     if (invFlag > 0.5f) {
@@ -5167,13 +5232,67 @@ end
 
 local draw_field
 local field_viz
+-- A smooth falloff measured from the surface, not from a bounding sphere.
+-- For points inside the box or finite cylinder, the closest face gives
+-- the signed distance and normal. Outside, use the closest edge/corner.
+local function volume_sign(a) return a<0 and -1 or 1 end
+local function volume_sample(v, x, y, z)
+    local d, nx, ny, nz
+    if v.mode==5 then
+        local a,b,c=math.abs(x)-v.hx,math.abs(y)-v.hy,math.abs(z)-v.hz
+        d=math.max(a,b,c)
+        if d>0 then
+            a,b,c=math.max(a,0),math.max(b,0),math.max(c,0)
+            d=math.sqrt(a*a+b*b+c*c)
+            nx,ny,nz=volume_sign(x)*a/d,volume_sign(y)*b/d,volume_sign(z)*c/d
+        elseif d==a then nx,ny,nz=volume_sign(x),0,0
+        elseif d==b then nx,ny,nz=0,volume_sign(y),0
+        else nx,ny,nz=0,0,volume_sign(z) end
+    else
+        local r=math.sqrt(x*x+y*y)
+        local ax,ay=r>1e-6 and x/r or 1,r>1e-6 and y/r or 0
+        local a=r-v.rad
+        if v.mode==6 then
+            local b=math.abs(z)-v.hz
+            d=math.max(a,b)
+            if a>0 and b>0 then
+                d=math.sqrt(a*a+b*b)
+                nx,ny,nz=ax*a/d,ay*a/d,volume_sign(z)*b/d
+            elseif a>=b then nx,ny,nz=ax,ay,0
+            else nx,ny,nz=0,0,volume_sign(z) end
+        else
+            local len=math.sqrt(a*a+z*z)
+            d=len-v.tube
+            if len>1e-6 then nx,ny,nz=ax*a/len,ay*a/len,z/len
+            else nx,ny,nz=ax,ay,0 end
+        end
+    end
+    local u=sat01(-d/v.fade)
+    local weight=u*u*(3-2*u)
+    if v.invert then weight=1-weight end
+    return weight*v.strength,nx,ny,nz
+end
+
+local function field_settings(mode,rad,str_v)
+    return {mode=mode,rad=rad,strength=str_v,
+        publish_only=ef_publish_only==1 or ef_publish_only==true,
+        delay=safe_clamp(tf_delay,-2,2,.20),invert=tf_vol_inv==1 or tf_vol_inv==true,
+        hx=safe_clamp(tf_hx,1,4000,220),hy=safe_clamp(tf_hy,1,4000,100),
+        hz=safe_clamp(tf_hz,1,4000,120),tube=safe_clamp(tf_tube,1,2000,60)}
+end
+
 local function eval_spatial_field()
     -- Keep the field evaluator below LuaJIT's upvalue limit.
     local math_floor,math_min,math_max,math_sqrt=math.floor,math.min,math.max,math.sqrt
-    local mode = math_floor(safe_clamp(tf_mode, 0, 4, 0))
+    local mode = math_floor(safe_clamp(tf_mode, 0, 7, 0))
     local rad = safe_clamp(tf_rad, 10.0, 4000.0, 260.0)
     local fade_w = safe_clamp(tf_fade, 1.0, 3000.0, 120.0)
     local str_v = safe_clamp(tf_str, -500.0, 500.0, 100.0) * 0.01
+    local vol=field_settings(mode,rad,str_v)
+    if mode==5 then fade_w=math_min(fade_w,vol.hx,vol.hy,vol.hz)
+    elseif mode==6 then fade_w=math_min(fade_w,rad,vol.hz)
+    elseif mode==7 then fade_w=math_min(fade_w,vol.tube) end
+    vol.fade=fade_w
     local wave_n = safe_clamp(tf_wave, 0.0, 20.0, 2.0)
     local wspd = safe_clamp(tf_wspd, -10.0, 10.0, 2.0)
     local geom_id = math_floor(safe_clamp(tf_geom, 0, 3, 0))
@@ -5254,7 +5373,7 @@ local function eval_spatial_field()
         local oz_w = safe_clamp(obj.z, -1e6, 1e6, 0.0)
         local w_ax, w_ay, w_az = ox_w + ax, oy_w + ay, oz_w + az
         local w_bx, w_by, w_bz = ox_w + bx, oy_w + by, oz_w + bz
-        local inv_b = (tf_inv == 1 or tf_inv == true)
+        local inv_b = (mode==1 and (tf_inv==1 or tf_inv==true)) or (mode>=5 and vol.invert)
         local cur_mode, cur_geom, cur_rad, cur_fade, cur_str = mode, geom_id, rad, fade_w, str_v
         local cur_wave, cur_wspd, cur_t, cur_nfrq, cur_nspd = wave_n, wspd, t, nfrq, nspd
         local cur_cang, cur_cwid, cur_opp, cur_sd = cang, cwid, opp_on, sd
@@ -5272,7 +5391,9 @@ local function eval_spatial_field()
             end
             local wv = 0.0
             local ex, ey, ez = 0.0, -1.0, 0.0
-            if cur_mode == 0 then
+            if cur_mode>=5 then
+                return volume_sample(vol,qx-w_ax,qy-w_ay,qz-w_az)
+            elseif cur_mode == 0 then
                 local vx, vy, vz = qx - w_ax, qy - w_ay, qz - w_az
                 local d = math_sqrt(vx * vx + vy * vy + vz * vz)
                 local fl = sat01(1.0 - math_max(0.0, d - (cur_rad - cur_fade)) / math_max(cur_fade, 1.0))
@@ -5352,7 +5473,8 @@ local function eval_spatial_field()
             scl = zm_v, scale = zm_v, alpha = al_v,
             invert = inv_b, inv = inv_b,
             is_world = true, space = "world", local_space = false,
-            delay = 0.20, ease = 0, pow = 2.0,
+            ta_descriptor=1,hx=vol.hx,hy=vol.hy,hz=vol.hz,tube=vol.tube,seed=sd,time=t,
+            delay = vol.delay, ease = 0, pow = 2.0,
             eval_takes_obj = true,
             eval = eval_world_field,
         }
@@ -5372,6 +5494,7 @@ local function eval_spatial_field()
             end
         end
         field_viz = {
+            volume = vol,
             ax = ax, ay = ay, az = az, bx = bx, by = by,
             rad = rad, fade_w = fade_w, mode = mode, geom = geom_id,
             wave_n = wave_n, wspd = wspd, t = t, nfrq = nfrq,
@@ -5383,12 +5506,15 @@ local function eval_spatial_field()
             idx = idx, num = num, ow = ow, oh = oh,
         }
     end
+    if vol.publish_only then return end
     local px, py, pz = obj.ox, obj.oy, obj.oz
     local w_eff = 0.0
     local side_sgn = 1.0
     local push_x, push_y, push_z = 0.0, 0.0, 0.0
 
-    if mode == 0 then
+    if mode>=5 then
+        w_eff=volume_sample(vol,px-ax,py-ay,pz-az)
+    elseif mode == 0 then
         -- Spherical Wave field
         local vx, vy, vz = px - ax, py - ay, pz - az
         local d = math_sqrt(vx * vx + vy * vy + vz * vz)
@@ -5503,9 +5629,9 @@ local function eval_spatial_field()
         w_eff = (fall * fall * (3.0 - 2.0 * fall)) * str_v
     elseif mode == 2 then
         -- 3D Simplex Noise Field
-        local nx = px * nfrq + t * nspd
-        local ny = py * nfrq
-        local nz = pz * nfrq + sd * 0.13
+        local nx = (safe_clamp(obj.x,-1e6,1e6,0)+px) * nfrq + t * nspd
+        local ny = (safe_clamp(obj.y,-1e6,1e6,0)+py) * nfrq
+        local nz = (safe_clamp(obj.z,-1e6,1e6,0)+pz) * nfrq + sd * 0.13
         local n0, n1, n2
         if G and type(G.simplex3) == "function" then
             n0 = G.simplex3(nx, ny, nz)
@@ -5818,68 +5944,81 @@ local function eval_char_color()
     return tr, tg, tb, eff_str, bld_m, eff_dim
 end
 
-local function run_cat_0()
+-- Both TA shaders use five taps per axis. The extreme offsets are
+-- 2 * .45 * radius for the shadow and 2 * .4 * radius for the text.
+local function reserve_field_pixels(w,h,blur,dx,dy)
+    local reach=dx and .9*math_min(40,blur) or .8*math_min(48,blur)
+    local x,y=math.ceil(math_abs(dx or 0)+reach),math.ceil(math_abs(dy or 0)+reach)
+    if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+        _abgpu.render.expand_object(obj,x,y)
+    elseif (x>0 or y>0) and obj.effect and not (obj.getinfo and obj.getinfo("filter")==true) then
+        pcall(obj.effect,"領域拡張","左",x,"上",y,"右",x,"下",y)
+    end
+    return obj.w or w,obj.h or h
+end
+
+local function run_cat_0(emit_ps)
     local is_shadow, use_blur, use_tint, fr, fg, fb, sh_a, sh_x, sh_y, ow, oh, has_ps = eval_spatial_field()
     if not has_ps then return end
+    local call_ps = emit_ps or _ablast
     if is_shadow then
-        local ep = math_floor(math_min(160, math_max(8, math_abs(sh_x) + math_abs(sh_y) + use_blur * 1.5)))
-        obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
-        ow, oh = obj.w or ow, obj.h or oh
-        _ablast(obj,"ps_ta_field_fx", "object", "object", {
+        ow,oh=reserve_field_pixels(ow,oh,use_blur,sh_x,sh_y)
+        call_ps(obj,"ps_ta_field_fx", "object", "object", {
             ow, oh, 1.0, use_blur, 0.0, sh_a, sh_x, sh_y, fr, fg, fb, 0.0
         }, "copy", "clip")
     elseif use_blur > 0.35 or use_tint > 0.01 then
-        if use_blur > 0.5 then
-            local ep = math_floor(math_min(96, math_max(2, use_blur)))
-            obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
-            ow, oh = obj.w or ow, obj.h or oh
+        if use_blur > 0.4 then
+            ow,oh=reserve_field_pixels(ow,oh,use_blur)
         end
-        _ablast(obj,"ps_ta_field_fx", "object", "object", {
+        call_ps(obj,"ps_ta_field_fx", "object", "object", {
             ow, oh, 0.0, use_blur, use_tint, 0.0, 0.0, 0.0, fr, fg, fb, 0.0
         }, "copy", "clip")
     end
 end
 
-local function run_cat_1()
+local function run_cat_1(emit_ps)
     local ow = safe_clamp(obj.w, 0.0, 16384.0, 0.0)
     local oh = safe_clamp(obj.h, 0.0, 16384.0, 0.0)
     if ow <= 0 or oh <= 0 or type(obj.pixelshader) ~= "function" then return end
     local tr, tg, tb, eff_str, bld_m, eff_dim = eval_char_color()
     if eff_str > 1e-4 or eff_dim > 1e-4 then
-        _ablast(obj,"ps_ta_color_fx", "object", "object", {
+        (emit_ps or _ablast)(obj,"ps_ta_color_fx", "object", "object", {
             tr, tg, tb, eff_str, bld_m, eff_dim, 0.0, 0.0
         }, "copy", "clamp")
     end
 end
 
-local function run_cat_2()
+local function run_cat_2(emit_ps)
     local is_shadow, use_blur, use_tint, fr, fg, fb, sh_a, sh_x, sh_y, ow, oh, has_ps = eval_spatial_field()
     if not has_ps then return end
     local cr, cg, cb, eff_str, bld_m, eff_dim = eval_char_color()
+    local call_ps = emit_ps or _ablast
     if is_shadow then
-        local ep = math_floor(math_min(160, math_max(8, math_abs(sh_x) + math_abs(sh_y) + use_blur * 1.5)))
-        obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
-        ow, oh = obj.w or ow, obj.h or oh
-        _ablast(obj,"ps_ta_combo_fx", "object", "object", {
+        ow,oh=reserve_field_pixels(ow,oh,use_blur,sh_x,sh_y)
+        call_ps(obj,"ps_ta_combo_fx", "object", "object", {
             ow, oh, 1.0, use_blur, 0.0, sh_a, sh_x, sh_y, fr, fg, fb, eff_str, cr, cg, cb, bld_m, eff_dim, 0.0, 0.0, 0.0
         }, "copy", "clip")
     elseif use_blur > 0.35 or use_tint > 0.01 or eff_str > 1e-4 or eff_dim > 1e-4 then
         local addr_mode = "clamp"
-        if use_blur > 0.5 then
-            local ep = math_floor(math_min(96, math_max(2, use_blur)))
-            obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
-            ow, oh = obj.w or ow, obj.h or oh
+        if use_blur > 0.4 then
+            ow,oh=reserve_field_pixels(ow,oh,use_blur)
             addr_mode = "clip"
         elseif use_blur > 0.35 then
             addr_mode = "clip"
         end
-        _ablast(obj,"ps_ta_combo_fx", "object", "object", {
+        call_ps(obj,"ps_ta_combo_fx", "object", "object", {
             ow, oh, 0.0, use_blur, use_tint, 0.0, 0.0, 0.0, fr, fg, fb, eff_str, cr, cg, cb, bld_m, eff_dim, 0.0, 0.0, 0.0
         }, "copy", addr_mode)
     end
 end
 
 local cat = math_floor(safe_clamp(tas_cat, 0, 3, 0))
+local _ta_saving = (type(obj.getinfo) == "function") and (obj.getinfo("saving") == true)
+local _ta_in_temp = (type(obj.getoption) == "function") and (obj.getoption("drawtarget") == "tempbuffer")
+local _ta_last_char = (safe_clamp(obj.index, 0, 1e6, 0) >= safe_clamp(obj.num, 1, 1e6, 1) - 1)
+local _ta_gizmo_on = ((cat == 0 or cat == 2) and (ef_preview == 1 or ef_preview == true) and not _ta_saving and not _ta_in_temp and _ta_last_char)
+local _ta_info_on = ((cat == 1 or cat == 2) and tc_mode == 2 and (tc_info == 1 or tc_info == true) and not _ta_saving and not _ta_in_temp and _ta_last_char)
+local _ta_emit_ps = (_ta_gizmo_on or _ta_info_on or draw_field) and _abpx or _ablast
 if cat==3 then
     if not G or not G.focus_plane then return end
     local distance,t=G.focus_plane(obj,tf_lock,tf_offset,tf_near,tf_nfade,tf_far,tf_ffade)()
@@ -5891,7 +6030,7 @@ if cat==3 then
     local radius=t*safe_clamp(tf_radius,0,64,10)
     if tint>0 and type(obj.pixelshader)=="function" then
         local r,g,b=hex_rgb01(distance<0 and tf_ncol or tf_fcol,0xffffff)
-        local write = radius < .5 and _ablast or _abpx
+        local write = (radius < .5 and not draw_field) and _ablast or _abpx
         write(obj,"ps_ta_field_fx","object","object",{
             obj.w,obj.h,0,0,tint,0,0,0,r,g,b,0
         },"copy","clip")
@@ -5906,11 +6045,11 @@ if cat==3 then
         end
     end
 elseif cat == 0 then
-    run_cat_0()
+    run_cat_0(_ta_emit_ps)
 elseif cat == 1 then
-    run_cat_1()
+    run_cat_1(_ta_emit_ps)
 else
-    run_cat_2()
+    run_cat_2(_ta_emit_ps)
 end
 if draw_field then draw_field() end
 if (cat == 0 or cat == 2) and field_viz then
@@ -5951,6 +6090,7 @@ if (cat == 0 or cat == 2) and field_viz then
                 field_viz.dx, field_viz.dy,
                 field_viz.c1r, field_viz.c1g, field_viz.c1b,
                 field_viz.str_sgn,
+                field_viz.volume.hx,field_viz.volume.hy,field_viz.volume.hz,field_viz.volume.tube,
             }, "copy", "clamp")
             obj.copybuffer("object", "tempbuffer")
             if type(obj.setoption) == "function" then obj.setoption("blend", "none") end
@@ -6253,7 +6393,11 @@ if mode == 0 then
     obj.sy = (obj.sy or 1.0) * sc
     obj.oy = obj.oy + (r2 - 0.5) * 14.0
     if has_ps then
-        obj.effect("領域拡張", "左", pad, "上", pad, "右", pad, "下", pad)
+        if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+            _abgpu.render.expand_object(obj,pad,pad)
+        else
+            obj.effect("領域拡張", "左", pad, "上", pad, "右", pad, "下", pad)
+        end
         ow, oh = obj.w or ow, obj.h or oh
         local pr, pg, pb = c1r, c1g, c1b
         if col_rand_m == 1 then
@@ -6287,7 +6431,11 @@ elseif mode == 1 then
         obj.oy = cy
     end
     if has_ps then
-        obj.effect("領域拡張", "左", pad, "上", pad, "右", pad, "下", pad)
+        if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+            _abgpu.render.expand_object(obj,pad,pad)
+        else
+            obj.effect("領域拡張", "左", pad, "上", pad, "右", pad, "下", pad)
+        end
         ow, oh = obj.w or ow, obj.h or oh
         _ablast(obj,"ps_ta_frame_fx", "object", "object", {
             ow, oh, 1.0, shape, tone, bw, 0.0, bg_a, c1r, c1g, c1b, c2r, c2g, c2b, sd + idx * 13, 0.0
@@ -6382,7 +6530,11 @@ elseif mode == 3 then
         obj.oy = 0.0
     end
     if has_ps then
-        obj.effect("領域拡張", "左", pad, "上", pad, "右", pad, "下", pad)
+        if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+            _abgpu.render.expand_object(obj,pad,pad)
+        else
+            obj.effect("領域拡張", "左", pad, "上", pad, "右", pad, "下", pad)
+        end
         ow, oh = obj.w or ow, obj.h or oh
         local is_hi = (hi_i >= 0 and idx == hi_i)
         local br, bg, bb = is_hi and c2r or c1r, is_hi and c2g or c1g, is_hi and c2b or c1b
@@ -6395,7 +6547,11 @@ else
     -- Continuous marquee ticker loop
     if has_ps then
         local ex_x = math_floor(math_min(1600, math_max(pad, ow * (bw_w - 1.0) * 0.5)))
-        obj.effect("領域拡張", "左", ex_x, "右", ex_x, "上", pad, "下", pad)
+        if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+            _abgpu.render.expand_object(obj,ex_x,pad)
+        else
+            obj.effect("領域拡張", "左", ex_x, "右", ex_x, "上", pad, "下", pad)
+        end
         ow, oh = obj.w or ow, obj.h or oh
         local scroll_u = (t * lspd) / math_max(ow, 1.0)
         _ablast(obj,"ps_ta_frame_fx", "object", "object", {

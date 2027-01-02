@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common_audio.hpp"
+#include "live_bus.hpp"
 
 namespace saudio {
 
@@ -45,6 +46,9 @@ private:
     HFONT     m_font_mono  = nullptr;
     float     m_cached_dpi = 1.0f;
     bool      m_class_reg  = false;
+    Aul2AudioLiveBus m_last_bus       = make_idle_live_bus();
+    uint64_t         m_last_reset_gen = 0;
+    bool             m_has_valid_bus  = false;
 };
 
 }

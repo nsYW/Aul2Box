@@ -794,8 +794,7 @@ function M.run_pixel_3d(obj, P, sync)
                 local ok_pd, data, pw, ph = pcall(obj.getpixeldata, "object", "rgba")
                 if ok_pd and data and raw_type(pw) == "number" and raw_type(ph) == "number" and pw >= 1 and ph >= 1 then
                     _G._AUL2_PIX_PIN = data
-                    local bev_px = bev_amt * math_min(depth * 0.5, 24.0)
-                    local ok_e, r1, r2, r3, r4, r5 = pcall(nat.extrude_3d, data, pw, ph, depth, 128.0, bev_px, light_amt * 100.0, 0.75, 45.0, 0.0, 0.0, -1024.0)
+                    local ok_e, r1, r2, r3, r4, r5 = pcall(nat.extrude_3d, data, pw, ph, depth, 128.0, 0.0, 100.0, 0.75, 45.0, 0.0, 0.0, -1024.0)
                     _G._AUL2_PIX_PIN = nil
                     data = nil
                     if ok_e and r1 then
@@ -2098,7 +2097,7 @@ function M.run_get_color(obj, P, ps_name, sync)
         cbuf[31] = k_use
         cbuf[32] = 0.0
         if has_ps then
-            _ablast(obj, ps_name or "ps_pc_recolor_bus", "object", "object", cbuf, "copy", "clamp")
+            _ablast(obj, ps_name or "ps_pc_recolor_bus@CinematicPost@Aul2Box_Shader", "object", "object", cbuf, "copy", "clamp")
         end
         return
     end
@@ -2627,7 +2626,7 @@ function M.run_mosaic_art(obj, P, ps_name)
     end
 
     if raw_type(obj.pixelshader) == "function" then
-        _ablast(obj, ps_name or "ps_pc_mosaic_art", "object", "object", {
+        _ablast(obj, ps_name or "ps_pc_mosaic_art@CinematicPost@Aul2Box_Shader", "object", "object", {
             w, h, t_size, t_mode,
             gap_r, safe_clamp(P.ma_bevel, 0.0, 1.0, 0.45),
             math_floor(safe_clamp(P.ma_quant, 0, 16, 0)), orig_m,
@@ -2876,6 +2875,428 @@ function M.run_bone_ik(obj, P, sync)
         obj.copybuffer("object", "tempbuffer")
         obj.setoption("drawtarget", "framebuffer")
     end
+end
+
+-- Shared bar/3D-wave/CQT/chromagram/spectrogram spectrum renderer (D01 dedup for @棒スペクトル & @音声ビジュアライザー)
+function M.render_spectrum_bars(obj, G, P)
+    local math_abs, math_cos, math_floor = math.abs, math.cos, math.floor
+    local math_max, math_min, math_pi, math_sin, math_sqrt = math.max, math.min, math.pi, math.sin, math.sqrt
+    local TWO_PI = 2.0 * math_pi
+    local DEG2RAD = math_pi / 180.0
+    local safe_clamp = P.safe_clamp
+    local w, h, mode = P.w, P.h, P.mode
+    local vst, pulse, pulse_sc = P.vst, P.pulse, P.pulse_sc
+    local eval_palette, sample_bin, rotate_vec = P.eval_palette, P.sample_bin, P.rotate_vec
+    local chroma12 = P.chroma12
+    local m0_bars, m0_span_w, m0_gap, m0_max_h = P.m0_bars, P.m0_span_w, P.m0_gap, P.m0_max_h
+    local m0_led_segs, m0_led_gap = P.m0_led_segs, P.m0_led_gap
+    local vis_mirror, vis_peaks, vis_pk_only = P.vis_mirror, P.vis_peaks, P.vis_pk_only
+    local m4_cols, m4_rows, m4_height, m4_pitch, m4_yaw = P.m4_cols, P.m4_rows, P.m4_height, P.m4_pitch, P.m4_yaw
+    local mir_lay, show_chr, s_cols, s_dir = P.mir_lay, P.show_chr, P.s_cols, P.s_dir
+    obj.setoption("drawtarget", "tempbuffer", w, h)
+    obj.clearbuffer("tempbuffer", w, h)
+    local batch = G.render.color_batch()
+    local add_quad = batch.quad
+    if mode == 0 then
+        local nb = math_floor(safe_clamp(m0_bars, 12, 84, 84))
+        local span_w = w * (safe_clamp(m0_span_w, 20, 100, 88) * 0.01)
+        local step_x = span_w / nb
+        local bar_w  = step_x * (1.0 - safe_clamp(m0_gap, 0, 80, 25) * 0.01)
+        local max_h  = h * (safe_clamp(m0_max_h, 10, 90, 42) * 0.01) * pulse_sc
+        local base_y = (vis_mirror ~= 0) and 0.0 or (h * 0.25)
+        local led_segs = math_floor(safe_clamp(m0_led_segs, 0, 64, 0))
+        local led_gap_r = safe_clamp(m0_led_gap, 0.0, 80.0, 22.0) * 0.01
+        local pk_only = (vis_peaks ~= 0 and vis_pk_only ~= 0)
+        local cell_step = (led_segs > 0) and (max_h / led_segs) or 0.0
+        local cell_h = (led_segs > 0) and math_max(1.2, cell_step * (1.0 - led_gap_r)) or 0.0
+        for i = 1, nb do
+            local u = (i - 1) / math_max(nb - 1, 1)
+            local v, pk = sample_bin(vst.smooth84, i, nb), sample_bin(vst.peak84, i, nb)
+            local bh, cx = math_max(3.0, v * max_h), -span_w * 0.5 + (i - 0.5) * step_x
+            local cr, cg, cb = eval_palette(u)
+            local boost, x0, x1 = 1.0 + pulse * 0.45, cx - bar_w * 0.5, cx + bar_w * 0.5
+            if not pk_only then
+                if led_segs > 0 then
+                    local n_lit = math_max(1, math_min(led_segs, math_floor((v * max_h) / math_max(cell_step, 1e-4) + 0.5)))
+                    for s = 0, n_lit - 1 do
+                        local su = s / math_max(led_segs - 1, 1)
+                        local lb = boost * (0.80 + 0.35 * su)
+                        local cy1 = base_y - s * cell_step
+                        local cy0 = cy1 - cell_h
+                        add_quad(x0, cy0, 0, x1, cy0, 0, x1, cy1, 0, x0, cy1, 0, cr * lb, cg * lb, cb * lb, 0.95)
+                    end
+                    if vis_mirror ~= 0 then
+                        local m_step = cell_step * 0.65
+                        local m_ch = math_max(1.0, m_step * (1.0 - led_gap_r))
+                        for s = 0, n_lit - 1 do
+                            local my0 = base_y + 2.0 + s * m_step
+                            local my1 = my0 + m_ch
+                            add_quad(x0, my0, 0, x1, my0, 0, x1, my1, 0, x0, my1, 0, cr * 0.55, cg * 0.55, cb * 0.55, 0.62)
+                        end
+                    end
+                else
+                    add_quad(x0, base_y-bh, 0, x1, base_y-bh, 0, x1, base_y, 0, x0, base_y, 0, cr*boost, cg*boost, cb*boost, 0.95)
+                    if vis_mirror ~= 0 then
+                        add_quad(x0, base_y+2, 0, x1, base_y+2, 0, x1, base_y+2+bh*0.65, 0, x0, base_y+2+bh*0.65, 0, cr*0.55, cg*0.55, cb*0.55, 0.65)
+                    end
+                end
+            end
+            if vis_peaks ~= 0 then
+                if led_segs > 0 then
+                    local pk_cell = math_max(1, math_min(led_segs, math_floor((pk * max_h) / math_max(cell_step, 1e-4) + 0.5)))
+                    local py1 = base_y - pk_cell * cell_step
+                    local py0 = py1 - cell_h
+                    add_quad(x0, py0, 0, x1, py0, 0, x1, py1, 0, x0, py1, 0, 1, 1, 1, 0.96)
+                    if vis_mirror ~= 0 and pk_only then
+                        local m_step = cell_step * 0.65
+                        local m_ch = math_max(1.0, m_step * (1.0 - led_gap_r))
+                        local my0 = base_y + 2.0 + pk_cell * m_step
+                        add_quad(x0, my0, 0, x1, my0, 0, x1, my0 + m_ch, 0, x0, my0 + m_ch, 0, cr * 0.75, cg * 0.75, cb * 0.75, 0.65)
+                    end
+                else
+                    local py_raw = pk_only and (pk * max_h + 4.0) or math_max(bh + 4.0, pk * max_h + 4.0)
+                    local py, ch = base_y - py_raw, math_max(3.0, bar_w * 0.45)
+                    add_quad(x0, py-ch, 0, x1, py-ch, 0, x1, py, 0, x0, py, 0, 1, 1, 1, 0.95)
+                    if vis_mirror ~= 0 and pk_only then
+                        local my = base_y + 2.0 + py_raw * 0.65
+                        add_quad(x0, my, 0, x1, my, 0, x1, my + ch, 0, x0, my + ch, 0, cr * 0.75, cg * 0.75, cb * 0.75, 0.65)
+                    end
+                end
+            end
+        end
+    elseif mode == 1 then
+        local cols = math_floor(safe_clamp(m4_cols, 8, 64, 32))
+        local rows = math_floor(safe_clamp(m4_rows, 4, 32, 16))
+        local grid_w, grid_d = w * 0.72, h * 0.75
+        local q_cam = G.Quat.from_euler(-safe_clamp(m4_pitch, 5, 75, 32)*DEG2RAD, safe_clamp(m4_yaw, -180, 180, 22)*DEG2RAD, 0.0)
+        local focal, m4h = math_max(w, h) * 1.15, safe_clamp(m4_height, 20, 500, 180)
+        local cam_z = focal * 1.15
+        local function proj3(x, y, z)
+            local rx, ry, rz = q_cam:rotate_vec(x, y, z)
+            local p = focal / math_max(cam_z + rz, 120.0)
+            return rx * p, ry * p + h * 0.08, rz
+        end
+        for r = rows, 1, -1 do
+            local hist = vst.history[r] or vst.smooth84
+            local vz = ((r-1)/math_max(rows-1, 1) - 0.5) * grid_d
+            local df = 1.0 - ((r-1)/math_max(rows, 1)) * 0.68
+            local step_x, bar_w, bar_d = grid_w/cols, (grid_w/cols)*0.72, (grid_d/rows)*0.62
+            for c = 1, cols do
+                local u = (c-1)/math_max(cols-1, 1)
+                local u_m = (vis_mirror ~= 0) and (1.0 - math_abs(u*2 - 1)) or u
+                local bh = math_max(3.0, sample_bin(hist, math_floor(u_m*(cols-1))+1, cols) * m4h * pulse_sc)
+                local vx, cr, cg, cb = -grid_w*0.5 + (c-0.5)*step_x, eval_palette(u_m)
+                local a = G.clamp(0.92 * df, 0.15, 0.95)
+                local x0, x1, z0, z1 = vx-bar_w*0.5, vx+bar_w*0.5, vz-bar_d*0.5, vz+bar_d*0.5
+                local ftlx,ftly,ftlz = proj3(x0,-bh,z0); local ftrx,ftry,ftrz = proj3(x1,-bh,z0)
+                local fbrx,fbry,fbrz = proj3(x1,0,z0);   local fblx,fbly,fblz = proj3(x0,0,z0)
+                local btlx,btly,btlz = proj3(x0,-bh,z1); local btrx,btry,btrz = proj3(x1,-bh,z1)
+                add_quad(ftlx,ftly,ftlz, ftrx,ftry,ftrz, fbrx,fbry,fbrz, fblx,fbly,fblz, cr*0.85, cg*0.85, cb*0.85, a)
+                add_quad(btlx,btly,btlz, btrx,btry,btrz, ftrx,ftry,ftrz, ftlx,ftly,ftlz, cr*1.25, cg*1.25, cb*1.25, a)
+            end
+        end
+    elseif mode == 2 then
+        local cols = math_floor(safe_clamp(m4_cols, 8, 64, 32))
+        local rows = math_floor(safe_clamp(m4_rows, 4, 32, 16))
+        local span_w, span_h = w * 0.86, h * 0.70
+        local m4h = safe_clamp(m4_height, 20, 500, 180) * 0.72 * pulse_sc
+        local yaw_sh = safe_clamp(m4_yaw, -180, 180, 22) * 0.45
+        local thick_base = math_max(2.0, h * 0.0055)
+        for r = rows, 1, -1 do
+            local hist = vst.history[r] or vst.smooth84
+            local ru = (r - 1) / math_max(rows - 1, 1)
+            local df = 1.0 - ru * 0.74
+            local base_y = (0.5 - ru) * span_h * 0.92 + h * 0.08
+            local row_scale = 1.0 - ru * 0.22
+            local x_off = ru * yaw_sh
+            local a_line = G.clamp(0.95 * df, 0.14, 0.96)
+            local th_r = math_max(1.2, thick_base * (1.0 - ru * 0.45))
+            local px_prev, py_prev = nil, nil
+            for c = 1, cols do
+                local u = (c - 1) / math_max(cols - 1, 1)
+                local u_m = (vis_mirror ~= 0) and (1.0 - math_abs(u * 2.0 - 1.0)) or u
+                local amp = sample_bin(hist, math_floor(u_m * (cols - 1)) + 1, cols) * m4h * row_scale
+                local px = (u - 0.5) * span_w * row_scale + x_off
+                local py = base_y - amp
+                if px_prev ~= nil then
+                    local cr, cg, cb = eval_palette(u_m)
+                    add_quad(px_prev, py_prev, 0, px, py, 0, px, base_y, 0, px_prev, base_y, 0, cr * 0.45, cg * 0.45, cb * 0.45, a_line * 0.28)
+                    local dx, dy = px - px_prev, py - py_prev
+                    local dl = math_sqrt(dx * dx + dy * dy)
+                    if dl > 1e-4 then
+                        local nx, ny = (-dy / dl) * th_r, (dx / dl) * th_r
+                        local boost = (r == 1) and (1.35 + pulse * 0.4) or (0.95 * df + 0.25)
+                        add_quad(px_prev - nx, py_prev - ny, 0, px_prev + nx, py_prev + ny, 0, px + nx, py + ny, 0, px - nx, py - ny, 0, cr * boost, cg * boost, cb * boost, a_line)
+                    end
+                end
+                px_prev, py_prev = px, py
+            end
+        end
+    elseif mode == 3 then
+        local cols = math_floor(safe_clamp(m4_cols, 8, 64, 32))
+        local rows = math_floor(safe_clamp(m4_rows, 4, 32, 16))
+        local grid_w, grid_d = w * 0.78, h * 0.85
+        local q_cam = G.Quat.from_euler(-safe_clamp(m4_pitch, 5, 75, 32)*DEG2RAD, safe_clamp(m4_yaw, -180, 180, 22)*DEG2RAD, 0.0)
+        local focal, m4h = math_max(w, h) * 1.15, safe_clamp(m4_height, 20, 500, 180) * pulse_sc
+        local cam_z = focal * 1.15
+        local function proj3(x, y, z)
+            local rx, ry, rz = q_cam:rotate_vec(x, y, z)
+            local p = focal / math_max(cam_z + rz, 120.0)
+            return rx * p, ry * p + h * 0.08, rz
+        end
+        local px_g, py_g, pz_g = {}, {}, {}
+        for r = 1, rows do
+            local hist = vst.history[r] or vst.smooth84
+            local vz = ((r - 1) / math_max(rows - 1, 1) - 0.5) * grid_d
+            for c = 1, cols do
+                local u = (c - 1) / math_max(cols - 1, 1)
+                local u_m = (vis_mirror ~= 0) and (1.0 - math_abs(u * 2.0 - 1.0)) or u
+                local bh = sample_bin(hist, math_floor(u_m * (cols - 1)) + 1, cols) * m4h
+                local vx = (u - 0.5) * grid_w
+                local idx_g = (r - 1) * cols + c
+                px_g[idx_g], py_g[idx_g], pz_g[idx_g] = proj3(vx, -bh, vz)
+            end
+        end
+        local rib_hw = math_max(1.2, h * 0.0028)
+        for r = rows - 1, 1, -1 do
+            local df = 1.0 - ((r - 1) / math_max(rows, 1)) * 0.65
+            local fa = G.clamp(0.42 * df, 0.08, 0.48)
+            local la = G.clamp(0.92 * df, 0.16, 0.96)
+            for c = 1, cols - 1 do
+                local i00 = (r - 1) * cols + c
+                local i10 = i00 + 1
+                local i01 = r * cols + c
+                local i11 = i01 + 1
+                local u = (c - 0.5) / math_max(cols - 1, 1)
+                local u_m = (vis_mirror ~= 0) and (1.0 - math_abs(u * 2.0 - 1.0)) or u
+                local cr, cg, cb = eval_palette(u_m)
+                add_quad(px_g[i00], py_g[i00], pz_g[i00], px_g[i10], py_g[i10], pz_g[i10], px_g[i11], py_g[i11], pz_g[i11], px_g[i01], py_g[i01], pz_g[i01], cr * 0.78, cg * 0.78, cb * 0.78, fa)
+                local dx, dy = px_g[i10] - px_g[i00], py_g[i10] - py_g[i00]
+                local dl = math_sqrt(dx * dx + dy * dy)
+                if dl > 1e-4 then
+                    local nx, ny = (-dy / dl) * rib_hw, (dx / dl) * rib_hw
+                    add_quad(px_g[i00] - nx, py_g[i00] - ny, 0, px_g[i00] + nx, py_g[i00] + ny, 0, px_g[i10] + nx, py_g[i10] + ny, 0, px_g[i10] - nx, py_g[i10] - ny, 0, cr * 1.35, cg * 1.35, cb * 1.35, la)
+                end
+            end
+        end
+    elseif mode == 4 then
+        local bins84 = vst.smooth84
+        if mir_lay == 0 then
+            local span_w = w * 0.88
+            local step_x = span_w / 84.0
+            local bar_w  = step_x * 0.72
+            local max_h  = h * 0.36
+            local base_y = h * 0.14
+            for i = 1, 84 do
+                local v = bins84[i] or 0.0
+                local bh = math_max(3.0, v * max_h * (1.0 + pulse * 0.25) * pulse_sc)
+                local cx = -span_w * 0.5 + (i - 0.5) * step_x
+                local cr, cg, cb = eval_palette((i - 1) / 83.0)
+                local boost = 1.0 + pulse * 0.55
+                add_quad(cx - bar_w * 0.5, base_y - bh, 0, cx + bar_w * 0.5, base_y - bh, 0,
+                         cx + bar_w * 0.5, base_y,      0, cx - bar_w * 0.5, base_y,      0,
+                         cr * boost, cg * boost, cb * boost, 0.95)
+                if vis_mirror ~= 0 then
+                    add_quad(cx - bar_w * 0.5, base_y + 3, 0, cx + bar_w * 0.5, base_y + 3, 0,
+                             cx + bar_w * 0.5, base_y + 3 + bh * 0.35, 0, cx - bar_w * 0.5, base_y + 3 + bh * 0.35, 0,
+                             cr * 0.45, cg * 0.45, cb * 0.45, 0.55)
+                end
+            end
+        elseif mir_lay == 1 then
+            local r_in = math_min(w, h) * (0.18 + pulse * 0.04) * pulse_sc
+            local r_max = math_min(w, h) * 0.24
+            local da = TWO_PI / 84.0
+            for i = 1, 84 do
+                local a0 = (i - 1) * da - math_pi * 0.5
+                local a1 = a0 + da * 0.76
+                local r_out = r_in + math_max(4.0, (bins84[i] or 0.0) * r_max)
+                local cr, cg, cb = eval_palette((i - 1) / 83.0)
+                local boost = 1.0 + pulse * 0.6
+                add_quad(
+                    math_cos(a0) * r_in,  math_sin(a0) * r_in,  0,
+                    math_cos(a1) * r_in,  math_sin(a1) * r_in,  0,
+                    math_cos(a1) * r_out, math_sin(a1) * r_out, 0,
+                    math_cos(a0) * r_out, math_sin(a0) * r_out, 0,
+                    cr * boost, cg * boost, cb * boost, 0.95
+                )
+                if vis_mirror ~= 0 then
+                    local r_neg = math_max(12.0, r_in - math_max(3.0, (bins84[i] or 0.0) * r_max * 0.35))
+                    add_quad(
+                        math_cos(a0) * r_neg, math_sin(a0) * r_neg, 0,
+                        math_cos(a1) * r_neg, math_sin(a1) * r_neg, 0,
+                        math_cos(a1) * r_in,  math_sin(a1) * r_in,  0,
+                        math_cos(a0) * r_in,  math_sin(a0) * r_in,  0,
+                        cr * 0.55, cg * 0.55, cb * 0.55, 0.55
+                    )
+                end
+            end
+        else
+            local r_base = math_min(w, h) * 0.08 * pulse_sc
+            local r_step = math_min(w, h) * 0.052
+            for i = 1, 84 do
+                local oct = math_floor((i - 1) / 12)
+                local pc  = (i - 1) % 12
+                local ang = (pc / 12.0) * TWO_PI - math_pi * 0.5 + oct * 0.04
+                local rr  = r_base + oct * r_step + pc * (r_step / 12.0)
+                local bv  = bins84[i] or 0.0
+                local thick = 4.0 + bv * r_step * 1.15
+                local a0, a1 = ang - 0.19, ang + 0.19
+                local cr, cg, cb = eval_palette((i - 1) / 83.0)
+                local boost = 1.0 + bv * 0.9 + pulse * 0.4
+                add_quad(
+                    math_cos(a0) * (rr - thick * 0.5), math_sin(a0) * (rr - thick * 0.5), 0,
+                    math_cos(a1) * (rr - thick * 0.5), math_sin(a1) * (rr - thick * 0.5), 0,
+                    math_cos(a1) * (rr + thick * 0.5), math_sin(a1) * (rr + thick * 0.5), 0,
+                    math_cos(a0) * (rr + thick * 0.5), math_sin(a0) * (rr + thick * 0.5), 0,
+                    cr * boost, cg * boost, cb * boost, 0.95
+                )
+                if vis_mirror ~= 0 then
+                    local ma0, ma1 = a0 + math_pi, a1 + math_pi
+                    add_quad(
+                        math_cos(ma0) * (rr - thick * 0.4), math_sin(ma0) * (rr - thick * 0.4), 0,
+                        math_cos(ma1) * (rr - thick * 0.4), math_sin(ma1) * (rr - thick * 0.4), 0,
+                        math_cos(ma1) * (rr + thick * 0.4), math_sin(ma1) * (rr + thick * 0.4), 0,
+                        math_cos(ma0) * (rr + thick * 0.4), math_sin(ma0) * (rr + thick * 0.4), 0,
+                        cr * 0.55, cg * 0.55, cb * 0.55, 0.52
+                    )
+                end
+            end
+        end
+        if show_chr then
+            local cy = (mir_lay == 0) and (-h * 0.24) or 0.0
+            local r0 = math_min(w, h) * ((mir_lay == 0) and 0.09 or 0.11) * (1.0 + pulse * 0.18)
+            local da = TWO_PI / 12.0
+            for c = 1, 12 do
+                local v = chroma12[c] or 0.0
+                local a0 = (c - 1) * da - math_pi * 0.5
+                local a1 = a0 + da * 0.82
+                local r1_ = r0 + 6.0 + v * math_min(w, h) * 0.08
+                local cr, cg, cb = eval_palette((c - 1) / 11.0)
+                local boost = 1.1 + pulse * 0.5
+                add_quad(
+                    math_cos(a0) * r0,  cy + math_sin(a0) * r0,  0,
+                    math_cos(a1) * r0,  cy + math_sin(a1) * r0,  0,
+                    math_cos(a1) * r1_, cy + math_sin(a1) * r1_, 0,
+                    math_cos(a0) * r1_, cy + math_sin(a0) * r1_, 0,
+                    cr * boost, cg * boost, cb * boost, 0.90
+                )
+            end
+        end
+    elseif mode == 5 then
+        local bins84 = vst.smooth84
+        if vis_mirror ~= 0 then
+            local r_in = math_min(w, h) * 0.13 * (1.0 + pulse * 0.16) * pulse_sc
+            local r_ch = math_min(w, h) * 0.14
+            local da = TWO_PI / 12.0
+            for c = 1, 12 do
+                local v = chroma12[c] or 0.0
+                local a0 = (c - 1) * da - math_pi * 0.5
+                local a1 = a0 + da * 0.84
+                local cr, cg, cb = eval_palette((c - 1) / 11.0)
+                local boost = 1.1 + pulse * 0.5
+                local r_out = r_in + 8.0 + v * r_ch
+                for ss = 0, 3 do
+                    local sa0 = a0 + (a1 - a0) * (ss * 0.25)
+                    local sa1 = a0 + (a1 - a0) * ((ss + 1) * 0.25)
+                    add_quad(
+                        math_cos(sa0) * r_in,  math_sin(sa0) * r_in,  0,
+                        math_cos(sa1) * r_in,  math_sin(sa1) * r_in,  0,
+                        math_cos(sa1) * r_out, math_sin(sa1) * r_out, 0,
+                        math_cos(sa0) * r_out, math_sin(sa0) * r_out, 0,
+                        cr * boost, cg * boost, cb * boost, 0.94
+                    )
+                end
+                local oct_base = r_in + r_ch + 14.0
+                local oct_step = math_min(w, h) * 0.025
+                for oct = 0, 6 do
+                    local bv = bins84[oct * 12 + c] or 0.0
+                    local ri = oct_base + oct * oct_step
+                    local ro = ri + math_max(2.5, (oct_step - 3.0) * G.clamp(0.2 + bv * 0.95, 0.15, 1.15))
+                    local av = G.clamp(0.18 + bv * 0.82, 0.12, 0.95)
+                    for ss = 0, 2 do
+                        local sa0 = a0 + (a1 - a0) * (ss / 3.0)
+                        local sa1 = a0 + (a1 - a0) * ((ss + 1) / 3.0)
+                        add_quad(
+                            math_cos(sa0) * ri, math_sin(sa0) * ri, 0,
+                            math_cos(sa1) * ri, math_sin(sa1) * ri, 0,
+                            math_cos(sa1) * ro, math_sin(sa1) * ro, 0,
+                            math_cos(sa0) * ro, math_sin(sa0) * ro, 0,
+                            cr * (0.85 + bv * 0.8), cg * (0.85 + bv * 0.8), cb * (0.85 + bv * 0.8), av
+                        )
+                    end
+                end
+            end
+        else
+            local span_w = w * 0.82
+            local step_x = span_w / 12.0
+            local bar_w  = step_x * 0.72
+            local max_h  = h * 0.56 * pulse_sc
+            local base_y = h * 0.30
+            for c = 1, 12 do
+                local v = chroma12[c] or 0.0
+                local bh = math_max(6.0, v * max_h * (1.0 + pulse * 0.22))
+                local cx = -span_w * 0.5 + (c - 0.5) * step_x
+                local cr, cg, cb = eval_palette((c - 1) / 11.0)
+                local boost = 1.05 + pulse * 0.5
+                local x0, x1 = cx - bar_w * 0.5, cx + bar_w * 0.5
+                add_quad(x0, base_y - bh, 0, x1, base_y - bh, 0, x1, base_y, 0, x0, base_y, 0, cr * boost, cg * boost, cb * boost, 0.94)
+                add_quad(x0, base_y + 4, 0, x1, base_y + 4, 0, x1, base_y + 4 + bh * 0.25, 0, x0, base_y + 4 + bh * 0.25, 0, cr * 0.45, cg * 0.45, cb * 0.45, 0.52)
+            end
+        end
+    else
+        local ncols = s_cols
+        local span_w, span_h = w * 0.90, h * 0.84
+        if s_dir == 0 then
+            local cw = span_w / ncols
+            local bh = span_h / 84.0
+            for tc = 1, ncols do
+                local snap = vst.history[tc]
+                if snap then
+                    local x1 = span_w * 0.5 - (tc - 1) * cw
+                    local x0 = x1 - cw * 0.94
+                    local age_f = 1.0 - ((tc - 1) / math_max(ncols, 1)) * 0.45
+                    local lead_boost = (tc == 1) and (1.25 + pulse * 0.45) or 1.0
+                    for b = 1, 84 do
+                        local amp = snap[b] or 0.0
+                        if amp > 0.025 then
+                            local u = (b - 1) / 83.0
+                            local y1 = span_h * 0.5 - (b - 1) * bh
+                            local y0 = y1 - bh * 0.92
+                            local cr, cg, cb = eval_palette(u)
+                            local inten = G.clamp(amp * 1.15, 0.0, 1.8) * lead_boost
+                            local a = G.clamp(amp * 1.1 * age_f, 0.06, 0.96)
+                            add_quad(x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y1, 0, cr * inten, cg * inten, cb * inten, a)
+                        end
+                    end
+                end
+            end
+        else
+            local ch = span_h / ncols
+            local bw = span_w / 84.0
+            for tr = 1, ncols do
+                local snap = vst.history[tr]
+                if snap then
+                    local y1 = span_h * 0.5 - (tr - 1) * ch
+                    local y0 = y1 - ch * 0.94
+                    local age_f = 1.0 - ((tr - 1) / math_max(ncols, 1)) * 0.45
+                    local lead_boost = (tr == 1) and (1.25 + pulse * 0.45) or 1.0
+                    for b = 1, 84 do
+                        local amp = snap[b] or 0.0
+                        if amp > 0.025 then
+                            local u = (b - 1) / 83.0
+                            local x0 = -span_w * 0.5 + (b - 1) * bw
+                            local x1 = x0 + bw * 0.92
+                            local cr, cg, cb = eval_palette(u)
+                            local inten = G.clamp(amp * 1.15, 0.0, 1.8) * lead_boost
+                            local a = G.clamp(amp * 1.1 * age_f, 0.06, 0.96)
+                            add_quad(x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y1, 0, cr * inten, cg * inten, cb * inten, a)
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return batch
 end
 
 return M

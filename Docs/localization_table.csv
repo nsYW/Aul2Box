@@ -20,7 +20,7 @@
 0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\曲線パス,Aul2Box\曲線パス,Aul2Box\曲线路径,Aul2Box\Splines,Aul2Box\곡선 패스,Menu Category
 0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\物理生成,Aul2Box\物理生成,Aul2Box\物理模拟,Aul2Box\Physics Sim,Aul2Box\물리 시뮬,Menu Category
 0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\破壊分割,Aul2Box\破壊分割,Aul2Box\破碎与切割,Aul2Box\Fracture,Aul2Box\파괴·분할,Menu Category
-0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\粒子,Aul2Box\粒子システム,Aul2Box\粒子系统,Aul2Box\Particle System,Aul2Box\파티클 시스템,Menu Category
+0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\粒子,Aul2Box\パーティクル,Aul2Box\粒子系统,Aul2Box\Particle System,Aul2Box\파티클 시스템,Menu Category
 0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\色調補正,Aul2Box\色調補正,Aul2Box\色彩校正,Aul2Box\Color Grade,Aul2Box\색조 보정,Menu Category
 0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\音図形,Aul2Box\音図形,Aul2Box\音频图形,Aul2Box\Audio Vis,Aul2Box\오디오 도형,Menu Category
 0_Category_Folder,Aul2Box_Pack,Effect,Aul2Box\音連動,Aul2Box\音連動,Aul2Box\音频联动,Aul2Box\Audio React,Aul2Box\오디오 연동,Menu Category
@@ -33,6 +33,28 @@
 1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,3D貼付立体@Aul2Box_Layout3D,3D貼付立体,3D 立体贴图,3D Mapped Solid,3D맵핑입체,@Aul2Box_Layout3D.anm2
 1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,統一クローン配列@Aul2Box_Layout3D,クローン・パス配列,克隆与路径阵列,Cloner & Path Array,클론 & 패스 배열,@Aul2Box_Layout3D.anm2
 1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,追従目標点@Aul2Box_Layout3D,追従目標点,追踪目标点,Track Target,추적 목표점,@Aul2Box_Layout3D.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,三角網面@Aul2Box_Projection,三角網面,三角网格,Triangular mesh,삼각망,@Aul2Box_Projection.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,双極子場@Aul2Box_Projection,双極子場,双极场,Dipole field,쌍극자장,@Aul2Box_Projection.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,楕円弧@Aul2Box_Projection,楕円弧,椭圆弧,Elliptical arc,타원호,@Aul2Box_Projection.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,焦点光粒@Aul2Box_Projection,焦点光粒,散焦光斑,Defocused lights,초점 흐림 빛,@Aul2Box_Projection.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,超楕円@Aul2Box_Projection,超楕円,超椭圆,Superellipse,초타원,@Aul2Box_Projection.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,集光線束@Aul2Box_Projection,集光線束,汇聚光束,Converging rays,수렴 광선,@Aul2Box_Projection.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,光点分布@Aul2Box_Projection,光点分布,光点分布,Light field,빛점 분포,@Aul2Box_Projection.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,回転粒子殻@Aul2Box_Projection,回転粒子殻,旋转粒子壳,Rotating dust shell,회전 입자 껍질,@Aul2Box_Projection.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,奥行きリンク@Aul2Box_Projection,奥行きリンク,景深与遮挡,Depth Link,심도 및 가림,@Aul2Box_Projection.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,帯図形@Aul2Box_Projection,帯図形,带状图形,Strip shape,띠 도형,@Aul2Box_Projection.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,放射図案@Aul2Box_Projection,放射図案,放射图案,Radial pattern,방사 무늬,@Aul2Box_Projection.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,斜版印刷@Aul2Box_Projection,斜版印刷,斜切印刷,Skew print,사선 인쇄,@Aul2Box_Projection.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,曲面投影@Aul2Box_Projection,曲面投影,曲面投影,Surface Projection,곡면 투영,@Aul2Box_Projection.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,水中散乱@Aul2Box_Projection,水中散乱,水下散射,Underwater scattering,수중 산란,@Aul2Box_Projection.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,法線反射@Aul2Box_Projection,法線反射,法线反射,Normal reflections,법선 반사,@Aul2Box_Projection.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,波面グリッド@Aul2Box_Projection,波面グリッド,波面网格,Wave grid,물결 격자,@Aul2Box_Projection.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,濃度順描画@Aul2Box_Projection,濃度順描画,按通道渐显,Channel Reveal,채널 순서 그리기,@Aul2Box_Projection.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,球面材質@Aul2Box_Projection,球面材質,球面材质,Sphere material,구면 재질,@Aul2Box_Projection.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,街区投影@Aul2Box_Projection,街区投影,街区投影,City blocks,도시 구획,@Aul2Box_Projection.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,運動リンク@Aul2Box_Projection,運動リンク,运动联动,Motion Link,동작 연동,@Aul2Box_Projection.anm2
+1_Animation_Filter / Aul2Box\3D排布,Aul2Box_Pack,Effect,階調平面@Aul2Box_Projection,階調平面,渐变平面,Gradient plane,그라데이션 평면,@Aul2Box_Projection.anm2
+1_Animation_Filter / Aul2Box\万象粒子,Aul2Box_Pack,Effect,面粒子モーフ@Aul2Box_Particle,面粒子モーフ,面粒子形变,Surface particle morph,표면 입자 모핑,@Aul2Box_Particle.anm2
 1_Animation_Filter / Aul2Box\光效与全局光照,Aul2Box_Pack,Effect,2D間接光@Aul2Box_Light,2D間接光,2D 全局光照,2D Global Illum,2D간접광,@Aul2Box_Light.anm2
 1_Animation_Filter / Aul2Box\光效与全局光照,Aul2Box_Pack,Effect,3D光源@Aul2Box_Light,3D空間光源 (レイヤ),3D空间光源,3D Light (Layer),3D 공간 광원 (레이어),@Aul2Box_Light.anm2
 1_Animation_Filter / Aul2Box\光效与全局光照,Aul2Box_Pack,Effect,3D材質光@Aul2Box_Light,3D材質光・再照明,3D材质光照,3D Material & Relight,3D 재질 조명,@Aul2Box_Light.anm2
@@ -65,6 +87,11 @@
 1_Animation_Filter / Aul2Box\文字动效,Aul2Box_Pack,Effect,文字グリッチ@Aul2Box_Text,文字グリッチ,文字故障,Text Glitch,텍스트 글리치,@Aul2Box_Text.anm2
 1_Animation_Filter / Aul2Box\文字动效,Aul2Box_Pack,Effect,文字ビート@Aul2Box_Text,文字ビート,文字节拍,Text Beat Sync,문자비트,@Aul2Box_Text.anm2
 1_Animation_Filter / Aul2Box\文字动效,Aul2Box_Pack,Effect,文字標準アニメ@Aul2Box_Text,文字標準アニメ,标准文字动画,Standard Text Animator,표준 텍스트 애니메이션,@Aul2Box_Text.anm2
+1_Animation_Filter / Aul2Box\曲线路径,Aul2Box_Pack,Effect,ベジェ輪郭@Aul2Box_Contour,ベジェ輪郭,贝塞尔轮廓,Bézier Contour,베지어 윤곽,@Aul2Box_Contour.anm2
+1_Animation_Filter / Aul2Box\曲线路径,Aul2Box_Pack,Effect,液体マット@Aul2Box_Contour,液体マット,液体遮罩,Liquid Matte,액체 매트,@Aul2Box_Contour.anm2
+1_Animation_Filter / Aul2Box\曲线路径,Aul2Box_Pack,Effect,複合輪郭@Aul2Box_Contour,複合輪郭,复合轮廓,Compound Contour,복합 윤곽,@Aul2Box_Contour.anm2
+1_Animation_Filter / Aul2Box\曲线路径,Aul2Box_Pack,Effect,輪郭モーフ@Aul2Box_Contour,輪郭モーフ,轮廓形变,Contour Morph,윤곽 변형,@Aul2Box_Contour.anm2
+1_Animation_Filter / Aul2Box\曲线路径,Aul2Box_Pack,Effect,頂点パッチ@Aul2Box_Contour,頂点パッチ,顶点面片,Vertex Patch,꼭짓점 패치,@Aul2Box_Contour.anm2
 1_Animation_Filter / Aul2Box\模糊与发光,Aul2Box_Pack,Effect,CAS鮮鋭化@Aul2Box_Blur,CAS鮮鋭化,智能锐化,Contrast Adaptive Sharpen,스마트 샤픈,@Aul2Box_Blur.anm2
 1_Animation_Filter / Aul2Box\模糊与发光,Aul2Box_Pack,Effect,エッジ保持@Aul2Box_Blur,表面・エッジ保持ぼかし,表面模糊 / 磨皮去噪,Surface & Edge-Preserve Blur,표면 & 엣지 보존 블러,@Aul2Box_Blur.anm2
 1_Animation_Filter / Aul2Box\模糊与发光,Aul2Box_Pack,Effect,レンズボケ@Aul2Box_Blur,ガウス＆レンズボケ,高斯与镜头模糊,Gaussian & Lens Blur,가우시안 & 렌즈 보케,@Aul2Box_Blur.anm2
@@ -73,6 +100,7 @@
 1_Animation_Filter / Aul2Box\模糊与发光,Aul2Box_Pack,Effect,抗閃光発光@Aul2Box_Blur,抗閃光発光,高级发光,Anti-Flicker Bloom,안티플리커 블룸,@Aul2Box_Blur.anm2
 1_Animation_Filter / Aul2Box\模糊与发光,Aul2Box_Pack,Effect,畳み込み核@Aul2Box_Blur,ボックスぼかし＆畳み込み核,方框模糊与卷积,Box Blur & Convolution,박스 블러 & 컨볼루션,@Aul2Box_Blur.anm2
 1_Animation_Filter / Aul2Box\模糊与发光,Aul2Box_Pack,Effect,領域内処理@Aul2Box_Blur,領域内処理,区域内滤波,Region Blur/Mos,영역 내 처리,@Aul2Box_Blur.anm2
+1_Animation_Filter / Aul2Box\歪み変形,Aul2Box_Pack,Effect,脈動変形@Aul2Box_Projection,脈動変形,脉动形变,Pulse deformation,맥동 변형,@Aul2Box_Projection.anm2
 1_Animation_Filter / Aul2Box\物理与变形,Aul2Box_Pack,Effect,燃焼と溶解@Aul2Box_Fracture,燃焼と溶解,燃烧与溶解,Burn & Melt,연소·용해,@Aul2Box_Fracture.anm2
 1_Animation_Filter / Aul2Box\物理与变形,Aul2Box_Pack,Effect,破片と崩壊@Aul2Box_Fracture,破片と崩壊,碎片与破坏,Shatter and Collapse,파편과 붕괴,@Aul2Box_Fracture.anm2
 1_Animation_Filter / Aul2Box\物理与变形,Aul2Box_Pack,Effect,パペット@Aul2Box_Lens,パペット,木偶变形,Puppet Pin,퍼펫 핀 변형,@Aul2Box_Lens.anm2
@@ -88,8 +116,10 @@
 1_Animation_Filter / Aul2Box\物理与变形,Aul2Box_Pack,Effect,風揺れ布@Aul2Box_Lens,風揺れ布,风吹布料,Wind & Flag 3D,바람결 천,@Aul2Box_Lens.anm2
 1_Animation_Filter / Aul2Box\物理与变形,Aul2Box_Pack,Effect,引き延ばし@Aul2Box_Stylize,引き延ばし,像素拉伸,Pixel Stretch,픽셀 늘이기,@Aul2Box_Stylize.anm2
 1_Animation_Filter / Aul2Box\物理模拟,Aul2Box_Pack,Effect,2D剛体@Aul2Box_Physics2D,2D剛体,2D刚体,2D Rigid Body,2D강체,@Aul2Box_Physics2D.anm2
+1_Animation_Filter / Aul2Box\物理模拟,Aul2Box_Pack,Effect,支点連鎖@Aul2Box_Physics2D,支点連鎖,支点连锁,Pivot chain,축 연쇄,@Aul2Box_Physics2D.anm2
+1_Animation_Filter / Aul2Box\粒子系统,Aul2Box_Pack,Effect,万象粒子の寿命@Aul2Box_Particle,万象パーティクルの寿命と力,万象粒子 · 生命周期与作用力,Wanxiang Particle Lifetime and Forces,만상 입자 수명과 힘,@Aul2Box_Particle.anm2
 1_Animation_Filter / Aul2Box\粒子系统,Aul2Box_Pack,Effect,粒子化崩解@Aul2Box_Particle,粒子化崩壊,粒子化崩解,Particle Shatter,파티클 붕괴,@Aul2Box_Particle.anm2
-1_Animation_Filter / Aul2Box\粒子系统,Aul2Box_Pack,Effect,粒子本体@Aul2Box_Particle,総合パーティクル,混元粒子,Hunyuan Particles,혼원 입자,@Aul2Box_Particle.anm2
+1_Animation_Filter / Aul2Box\粒子系统,Aul2Box_Pack,Effect,粒子本体@Aul2Box_Particle,万象パーティクル,万象粒子,Wanxiang Particles,만상 입자,@Aul2Box_Particle.anm2
 1_Animation_Filter / Aul2Box\色彩校正,Aul2Box_Pack,Effect,3DLUT@Aul2Box_Color,3DLUT,3D LUT 调色,3D LUT & Match,3DLUT보정,@Aul2Box_Color.anm2
 1_Animation_Filter / Aul2Box\色彩校正,Aul2Box_Pack,Effect,グラデ地図@Aul2Box_Color,グラデ地図,渐变映射,Gradient Map,그라데이션 맵,@Aul2Box_Color.anm2
 1_Animation_Filter / Aul2Box\色彩校正,Aul2Box_Pack,Effect,シネマ調色@Aul2Box_Color,シネマ調色,电影调色,Cinema Grade,시네마 색보정,@Aul2Box_Color.anm2
@@ -141,6 +171,7 @@
 2_Custom_Object / Aul2Box\曲线路径,Aul2Box_Pack,Effect,ベジェ曲線エディタ@Aul2Box_Spline,ベジェ曲線エディタ,贝塞尔曲线图,Bézier Curve Editor,베지어 곡선 편집기,@Aul2Box_Spline.obj2
 2_Custom_Object / Aul2Box\物理模拟,Aul2Box_Pack,Effect,2D物理場@Aul2Box_PhysicsWorld,2D物理場,2D物理场,2D Physics World,2D물리장,@Aul2Box_PhysicsWorld.obj2
 2_Custom_Object / Aul2Box\音频图形,Aul2Box_Pack,Effect,音声ビジュアライザー@Aul2Box_Spectrum,音声ビジュアライザー,音频可视化,Audio Visualizer,오디오 시각화,@Aul2Box_Spectrum.obj2
+3_Camera / Aul2Box\摄像机,Aul2Box_Pack,かんたんカメラ@Aul2Box_Camera,かんたんカメラ@Aul2Box_Camera,かんたんカメラ,快捷运镜,Quick Camera,간편 카메라,@Aul2Box_Camera.cam2
 3_Camera / Aul2Box\摄像机,Aul2Box_Pack,Effect,カメラ揺れ@Aul2Box_Camera,カメラ揺れ,镜头震动,Camera Shake,카메라 흔들림,@Aul2Box_Camera.cam2
 3_Camera / Aul2Box\摄像机,Aul2Box_Pack,Effect,基準点カメラ逆算@Aul2Box_Camera,基準点カメラ逆算,参考点反求摄像机,3D Landmark Camera Solve,기준점 카메라 역산,@Aul2Box_Camera.cam2
 3_Camera / Aul2Box\摄像机,Aul2Box_Pack,Effect,平行カメラ@Aul2Box_Camera,平行カメラ,平行摄像机,Ortho Camera,평행 카메라,@Aul2Box_Camera.cam2
@@ -150,6 +181,7 @@
 4_Transition / Aul2Box\转场效果,Aul2Box_Pack,Effect,複合トランジション@Aul2Box_Transition,複合トランジション,高级转场,Advanced Transitions,고급 전환,@Aul2Box_Transition.scn2
 5_Trackbar_Easing / Aul2Box\缓动曲线,Aul2Box_Pack,Effect,かんたん緩急@Aul2Box_Ease,かんたん緩急,常用缓动,Quick easing,간편 완급,@Aul2Box_Ease.tra2
 5_Trackbar_Easing / Aul2Box\缓动曲线,Aul2Box_Pack,Effect,スマート補間@Aul2Box_Ease,スマート補間,智能跨段缓动,Smart Midpoint Interp,스마트 구간 보간,@Aul2Box_Ease.tra2
+5_Trackbar_Easing / Aul2Box\缓动曲线,Aul2Box_Pack,連続ベジェ@Aul2Box_Ease,連続ベジェ@Aul2Box_Ease,連続ベジェ,多段贝塞尔,Multi-segment Bézier,다중 베지어,@Aul2Box_Ease.tra2
 5_Trackbar_Easing / Aul2Box\缓动曲线,Aul2Box_Pack,Effect,間引と音連動@Aul2Box_Ease,間引と音連動,定格抽帧与音频联动,Step & Audio,스텝음연동,@Aul2Box_Ease.tra2
 6_Native_Plugin,Aul2Box_Plugins,Effect,GfxCore,GfxCore,GfxCore,GfxCore,GfxCore,Aul2Box_Plugins.aul2
 6_Native_Plugin,Aul2Box_Plugins,Effect,AudioKit,AudioKit,音频处理,AudioKit,AudioKit,Aul2Box_Plugins.aul2

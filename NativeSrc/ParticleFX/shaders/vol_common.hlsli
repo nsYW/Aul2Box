@@ -311,13 +311,17 @@ float3 sv_lerp_oklab(float3 rgb_a, float3 rgb_b, float t) {
     return sv_oklab_to_linrgb(lerp(la, lb, saturate(t)));
 }
 
+// 3-wavelength (650/532/460 nm) Planckian spectral radiance approximation normalized at 3200 K.
+// Includes the physical lambda^-5 factor so 6500 K has neutral/bluish B/R (~1.34).
 float3 sv_blackbody_hdr(float tempK) {
     float T = clamp(tempK, 800.0, 7500.0);
-    float3 lambda_m = float3(6.50e-7, 5.32e-7, 4.60e-7);
-    float3 x = 0.0143877688 / (lambda_m * T);
-    float3 rad = 1.0 / (exp(min(x, 40.0)) - 1.0);
-    float3 ref_x = 0.0143877688 / (lambda_m * 3200.0);
-    float3 ref_rad = 1.0 / (exp(ref_x) - 1.0);
+    float3 lambda_um = float3(0.650, 0.532, 0.460);
+    float3 l2 = lambda_um * lambda_um;
+    float3 inv_l5 = 1.0 / (l2 * l2 * lambda_um);
+    float3 x = 14387.7688 / (lambda_um * T);
+    float3 rad = inv_l5 / (exp(min(x, 40.0)) - 1.0);
+    float3 ref_x = 14387.7688 / (lambda_um * 3200.0);
+    float3 ref_rad = inv_l5 / (exp(ref_x) - 1.0);
     float ref_max = max(ref_rad.r, max(ref_rad.g, ref_rad.b));
     float3 col = rad / max(ref_max, 1e-6);
     float ember_gate = smoothstep(900.0, 1450.0, tempK);

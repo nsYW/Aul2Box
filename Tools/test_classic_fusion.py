@@ -9,7 +9,7 @@ import csv
 import re
 from pathlib import Path
 
-from audit_classic_routes import LANGS, describe, preset
+from audit_classic_routes import COMPAT_SUCCESSORS, LANGS, describe, preset
 from audit_controls import Header
 from check_legacy_workflows import ROUTES, SCRIPT, controls, literal
 from group_families import translations
@@ -45,7 +45,13 @@ def scripts(root=SCRIPT.parent, installed=False):
             title = row["current_section"]
             code = files[path][title]
             name = title + path.stem
-            assert "--hidemenu" not in code.splitlines(), (key, name)
+            if "--hidemenu" in code.splitlines():
+                succ = COMPAT_SUCCESSORS.get((path.name, title))
+                assert succ is not None, (key, name)
+                sp = root / "Script" / succ[0]
+                if sp not in files:
+                    files[sp] = dict(split_bundle(sp.read_text("utf-8-sig"), sp.stem))
+                assert "--hidemenu" not in files[sp][succ[1]].splitlines(), (key, name, succ)
             assert re.search(r"(?m)^--label:Aul2Box", code), (key, name)
             if installed:
                 kind = "Movement" if path.suffix == ".tra2" else "Effect"
@@ -269,7 +275,7 @@ do
             count=count+1
         end
         apply(586,o,{ab_chroma=35,ab_ctype=split})
-        local cb=calls.ps_auto_vel_blur
+        local cb=calls.ps_auto_vel_blur_path
         near(cb[3],0)
         near(cb[4],20)
         near(cb[8],7)
@@ -287,9 +293,9 @@ do
             reference(586,prev,{div=5,iro=35,iro_ty=split,hojo=1,hh=100,string={format=string.format}})
             assert(legacy_count==count)
         end
-        calls.ps_auto_vel_blur=nil
+        calls.ps_auto_vel_blur_path=nil
         apply(586,sample(),{mb_gate=2000,mb_preview=0})
-        assert(calls.ps_auto_vel_blur==nil)
+        assert(calls.ps_auto_vel_blur_path==nil)
     end
     local glass=sample()
     local draws=0

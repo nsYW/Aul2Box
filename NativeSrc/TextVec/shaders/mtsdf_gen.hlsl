@@ -108,7 +108,9 @@ uint sv_solve_cubic(float a, float b, float c, float d, out float3 roots) {
         float disc = q2 + p3;
         float offset = -bn / 3.0;
 
-        if (disc > 0.0) {
+        if (!sv_isfinite1(disc)) {
+            count = 0u;
+        } else if (disc > 0.0) {
             float sq = sqrt(disc);
             float u = sv_cbrt_signed(-0.5 * q + sq);
             float v = sv_cbrt_signed(-0.5 * q - sq);
@@ -228,8 +230,9 @@ EdgeEval sv_eval_cubic(float2 p, float2 p0, float2 p1, float2 p2, float2 p3, flo
             float2 diff = q - p;
             float f  = dot(diff, d1);
             float df = dot(d1, d1) + dot(diff, d2);
-            if (abs(df) > 1e-8) {
-                t = saturate(t - f / df);
+            if (abs(df) > 1e-8 && sv_isfinite1(f) && sv_isfinite1(df)) {
+                float nt = t - f / df;
+                if (sv_isfinite1(nt)) t = saturate(nt);
             }
         }
         float2 q = sv_cubic_pos(p0, p1, p2, p3, t);
@@ -264,7 +267,7 @@ EdgeEval sv_eval_cubic(float2 p, float2 p0, float2 p1, float2 p2, float2 p3, flo
 
 [numthreads(8, 8, 1)]
 void csmain(uint3 tid : SV_DispatchThreadID) {
-    uint tile_sz = (uint)(g_mtsdf_params.y + 0.5);
+    uint tile_sz = (uint)(max(g_mtsdf_params.y, 0.0) + 0.5);
     if (tid.x >= tile_sz || tid.y >= tile_sz) return;
 
     float2 p = float2(
@@ -272,7 +275,7 @@ void csmain(uint3 tid : SV_DispatchThreadID) {
         g_glyph_bounds.y + (float(tid.y) + 0.5) * g_glyph_bounds.w
     );
 
-    uint seg_count  = (uint)(g_mtsdf_params.z + 0.5);
+    uint seg_count  = (uint)(max(g_mtsdf_params.z, 0.0) + 0.5);
     uint seg_offset = g_tile_info.x;
     float winding_sign = (g_mtsdf_params.w >= 0.0) ? 1.0 : -1.0;
 

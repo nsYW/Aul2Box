@@ -123,16 +123,15 @@ float sample_linear_scene_depth(float2 uv) {
     float d_raw = au2_sanitize_scalar(g_depth_tex.SampleLevel(g_samp_linear, uv, 0.0f));
     if (depth_source_type == 1u) {
         // Mesh3D linear view-space depth in meters
-        return (d_raw > 1e-4f && d_raw < 1000.0f) ? d_raw : 1.0e5f;
+        return (d_raw > 1e-4f && d_raw < 1000.0f) ? d_raw : 1.0e6f;
     } else if (depth_source_type == 2u) {
-        // SmartFX normalized inverse depth (near = 1.0 .. far = 0.0)
-        float d_n = saturate(d_raw);
-        if (d_n <= 0.015f) return 1.0e5f;
-        float z_near = max(cam_right_near.w, 0.25f);
-        float z_far  = max(cam_up_far.w, z_near + 1.0f);
-        return lerp(z_far, z_near, d_n);
+        // SmartFX normalized inverse depth (near = 1.0 .. far = 0.0), <= 1e-4 = invalid/background
+        if (d_raw <= 1e-4f) return 1.0e6f;
+        float z_near = max(cam_right_near.w, 1e-3f);
+        float z_far  = max(cam_up_far.w, z_near + 1e-3f);
+        return lerp(z_far, z_near, saturate(d_raw));
     }
-    return 1.0e5f;
+    return 1.0e6f;
 }
 
 void respawn_particle(uint idx, inout GpuParticle pt) {
@@ -168,6 +167,7 @@ void respawn_particle(uint idx, inout GpuParticle pt) {
         vel = (float3(-sa, 0.0f, ca) * 0.85f + rnd_dir * 0.3f) * init_speed;
     } else {
         uint active_cnt = min(g_emit_counter.Load(0u), kMaxEmitSamples);
+        bool has_layer = (depth_params.y > 0.5f && depth_params.z > 0.5f);
         float2 chosen_uv = float2(r0.x, r0.y);
         if (active_cnt > 0u) {
             uint pick = bits0.x % active_cnt;
@@ -180,6 +180,10 @@ void respawn_particle(uint idx, inout GpuParticle pt) {
             rgb = max(float3(rg.x, rg.y, ba.x), 0.0f);
             awt = saturate(ba.y);
             fl  = 2.0f;
+        } else if (has_layer) {
+            rgb = float3(0.0f, 0.0f, 0.0f);
+            awt = 0.0f;
+            fl  = 0.0f;
         }
         float2 ndc = float2(chosen_uv.x * 2.0f - 1.0f, 1.0f - chosen_uv.y * 2.0f);
         float  tan_hf  = max(cam_fwd_fov.w, 0.1f);
@@ -214,7 +218,7 @@ void csmain(uint3 dtid : SV_DispatchThreadID) {
         pt.age += h;
         if (pt.age >= pt.life || !sv_isfinite1(pt.pos.x) || !sv_isfinite1(pt.pos.y) || !sv_isfinite1(pt.pos.z)) {
             respawn_particle(idx, pt);
-        } else {
+        } else if (pt.flags >= 0.5f) {
             // Symplectic Velocity Verlet step
             float3 a0 = compute_accel(pt.pos, pt.mass);
             float3 p_next = pt.pos + pt.vel * h + (0.5f * h * h) * a0;
@@ -298,7 +302,17 @@ void csmain(uint3 dtid : SV_DispatchThreadID) {
                             float a_u = au2_sanitize_hdr(g_obstacle_tex.SampleLevel(g_samp_linear, uv - float2(0.0f, duv.y), 0.0f)).a;
                             float2 grad = float2(a_r - a_l, -(a_d - a_u));
                             float gl = length(grad);
-                            float3 nrm = (gl > 1e-3f) ? float3(-grad.x / gl, -grad.y / gl, 0.0f) : float3(0.0f, 1.0f, 0.0f);
+                            float3 nrm;
+                            if (gl > 1e-3f) {
+                                float2 n2 = -grad / gl;
+                                nrm = cam_right_near.xyz * n2.x + cam_up_far.xyz * n2.y;
+                                float nlen = length(nrm);
+                                nrm = (nlen > 1e-5f) ? (nrm / nlen) : cam_up_far.xyz;
+                            } else {
+                                float3 v_plane = v_next - cam_fwd_fov.xyz * dot(v_next, cam_fwd_fov.xyz);
+                                float vplen = length(v_plane);
+                                nrm = (vplen > 1e-4f) ? (-v_plane / vplen) : cam_up_far.xyz;
+                            }
                             float vn = dot(v_next, nrm);
                             if (vn < 0.0f) {
                                 v_next -= (1.0f + saturate(restitution)) * vn * nrm;

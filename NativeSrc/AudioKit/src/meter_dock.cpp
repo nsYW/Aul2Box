@@ -217,6 +217,8 @@ LRESULT AudioMeterDock::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_COMMAND:
             if (LOWORD(wp) == kBtnResetId) {
                 get_live_bus_hub().reset_peak_hold();
+                m_last_bus = make_idle_live_bus();
+                m_last_reset_gen = get_live_bus_hub().reset_generation();
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
@@ -256,8 +258,20 @@ void AudioMeterDock::paint(HWND hwnd) {
     fill_solid(mem_dc, cr, kColBg);
     SetBkMode(mem_dc, TRANSPARENT);
 
-    Aul2AudioLiveBus bus{};
-    get_live_bus_hub().read_snapshot(bus);
+    Aul2AudioLiveBus tmp{};
+    const uint64_t cur_gen = get_live_bus_hub().reset_generation();
+    if (cur_gen != m_last_reset_gen) {
+        m_last_bus       = make_idle_live_bus();
+        m_last_reset_gen = cur_gen;
+    }
+    if (get_live_bus_hub().read_snapshot(tmp)) {
+        m_last_bus      = tmp;
+        m_has_valid_bus = true;
+    } else if (!is_audiokit_enabled()) {
+        m_last_bus      = tmp;
+        m_has_valid_bus = false;
+    }
+    const Aul2AudioLiveBus& bus = m_last_bus;
 
     const int pad = sc(10);
     int y = sc(10);

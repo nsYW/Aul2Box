@@ -1,4 +1,5 @@
 #include "common_gfxcore.hpp"
+#include "../../PublicSDK/rgb_item.hpp"
 #include "../../PublicSDK/aul2_dispatch.hpp"
 #include "../../PublicSDK/automatic_output.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
@@ -229,7 +230,7 @@ FILTER_ITEM_TRACK g_rc_cascades       = { L"Cascades",       6.0,  2.0, 8.0,  1.
 FILTER_ITEM_TRACK g_rc_interval       = { L"Interval Base",  2.5,  0.5, 16.0, 0.1  };
 FILTER_ITEM_TRACK g_rc_absorption     = { L"Absorption",     1.0,  0.0, 4.0,  0.05 };
 FILTER_ITEM_TRACK g_rc_threshold      = { L"Threshold",      0.20, 0.0, 8.0,  0.01 };
-FILTER_ITEM_COLOR g_rc_sky_color      = { L"Sky Ambient",    0x0A101C };
+aul2box::RgbItem g_rc_sky_color      = { L"Sky Ambient",    0x0A101C };
 FILTER_ITEM_TRACK g_rc_sky_strength   = { L"Sky Strength",   0.15, 0.0, 4.0,  0.01 };
 
 void* g_rc_items[] = {
@@ -292,7 +293,7 @@ FILTER_ITEM_TRACK  g_post_bloom_radius  = { L"Bloom Radius",       1.00,  0.25, 
 FILTER_ITEM_TRACK  g_post_hal_strength  = { L"Halation Strength",  0.15,  0.0,  2.0,  0.01  };
 FILTER_ITEM_TRACK  g_post_hal_thresh    = { L"Halation Threshold", 0.85,  0.0,  16.0, 0.05  };
 FILTER_ITEM_TRACK  g_post_hal_radius    = { L"Halation Radius",    1.20,  0.25, 4.0,  0.05  };
-FILTER_ITEM_COLOR  g_post_hal_tint      = { L"Halation Tint",      0xFF5C08                 };
+aul2box::RgbItem  g_post_hal_tint      = { L"Halation Tint",      0xFF5C08                 };
 FILTER_ITEM_SELECT g_post_film_stock    = { L"Film Stock",         1,     g_post_film_stock_opts };
 FILTER_ITEM_TRACK  g_post_gate_weave    = { L"Gate Weave",         0.04,  0.0,  1.0,  0.01  };
 FILTER_ITEM_TRACK  g_post_dispersion    = { L"Dispersion",         0.008, 0.0,  0.1,  0.001 };

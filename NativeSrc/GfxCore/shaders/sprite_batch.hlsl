@@ -61,7 +61,7 @@ float4 sprite_ps(Varying i) : SV_Target {
     // Select X and Y sample counts independently. The projected U and V
     // spans change across a tilted quad, even within the same triangle.
     [branch] if (any(span>1.05)) {
-        int2 grid=min(16,1+(int2)((span+1)*.5));
+        int2 grid=clamp(1+(int2)((min(span,64.0)+1.0)*.5),int2(1,1),int2(16,16));
         p=0;
         float2 step=rcp(float2(grid));
         [loop] for(int y=0;y<grid.y;++y) {

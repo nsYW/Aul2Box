@@ -243,6 +243,7 @@ inline void emit_fixed_match(BitWriter& bw, uint32_t length, uint32_t dist) {
 } // namespace detail
 
 inline bool zlib_inflate(const uint8_t* in, size_t in_len, uint8_t* out, size_t out_cap, size_t* out_written = nullptr) {
+    if (out_written) *out_written = 0;
     if (!in || in_len < 6 || (!out && out_cap > 0)) return false;
 
     const uint8_t cmf = in[0];
@@ -282,7 +283,7 @@ inline bool zlib_inflate(const uint8_t* in, size_t in_len, uint8_t* out, size_t 
             const uint16_t len  = static_cast<uint16_t>(hdr[0] | (static_cast<uint16_t>(hdr[1]) << 8u));
             const uint16_t nlen = static_cast<uint16_t>(hdr[2] | (static_cast<uint16_t>(hdr[3]) << 8u));
             if (static_cast<uint16_t>(len ^ 0xFFFFu) != nlen) return false;
-            if (dst_pos + len > out_cap) return false;
+            if (static_cast<size_t>(len) > out_cap - dst_pos) return false;
             if (len > 0 && !br.read_aligned_bytes(out + dst_pos, len)) return false;
             dst_pos += len;
         } else if (btype == 1u || btype == 2u) {
@@ -372,7 +373,7 @@ inline bool zlib_inflate(const uint8_t* in, size_t in_len, uint8_t* out, size_t 
                     if (!br.read_bits(detail::kDistExtra[dsym], dextra)) return false;
                     const size_t dist = static_cast<size_t>(detail::kDistBase[dsym]) + dextra;
 
-                    if (dist == 0 || dist > dst_pos || dst_pos + match_len > out_cap) return false;
+                    if (dist == 0 || dist > dst_pos || match_len > out_cap - dst_pos) return false;
                     for (size_t k = 0; k < match_len; ++k) {
                         out[dst_pos] = out[dst_pos - dist];
                         ++dst_pos;
@@ -401,7 +402,7 @@ inline bool zlib_inflate(const uint8_t* in, size_t in_len, uint8_t* out, size_t 
 
 inline bool zlib_deflate(const uint8_t* in, size_t in_len, std::vector<uint8_t>& out) {
     out.clear();
-    if (!in && in_len > 0) return false;
+    if ((!in && in_len > 0) || in_len > 0x7FFFFFFFu) return false;
 
     const uint32_t csum = adler32(in, in_len);
 

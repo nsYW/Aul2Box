@@ -657,18 +657,20 @@ void mod_persistence_filter_2d(SCRIPT_MODULE_PARAM* p) {
     }
     ++kept_peaks; // Global maximum
 
-    // Propagate topological saddle clamp to every pixel belonging to a pruned peak
+    // Propagate topological saddle clamp in descending order (merge_parent always precedes child)
     std::vector<float> out_lum = field;
-    for (size_t oi = N; oi-- > 0;) {
+    for (size_t oi = 0; oi < N; ++oi) {
         int32_t idx = static_cast<int32_t>(order[oi]);
+        int32_t mp = merge_parent[static_cast<size_t>(idx)];
         if (pruned_root[static_cast<size_t>(idx)]) {
-            clamp_cap[static_cast<size_t>(idx)] = death_val[static_cast<size_t>(idx)];
-        } else {
-            int32_t mp = merge_parent[static_cast<size_t>(idx)];
+            float cap = death_val[static_cast<size_t>(idx)];
             if (mp >= 0 && pruned_root[static_cast<size_t>(mp)]) {
-                pruned_root[static_cast<size_t>(idx)] = 1;
-                clamp_cap[static_cast<size_t>(idx)] = clamp_cap[static_cast<size_t>(mp)];
+                cap = std::min(cap, clamp_cap[static_cast<size_t>(mp)]);
             }
+            clamp_cap[static_cast<size_t>(idx)] = cap;
+        } else if (mp >= 0 && pruned_root[static_cast<size_t>(mp)]) {
+            pruned_root[static_cast<size_t>(idx)] = 1;
+            clamp_cap[static_cast<size_t>(idx)] = clamp_cap[static_cast<size_t>(mp)];
         }
         if (pruned_root[static_cast<size_t>(idx)] && out_lum[static_cast<size_t>(idx)] > clamp_cap[static_cast<size_t>(idx)]) {
             out_lum[static_cast<size_t>(idx)] = clamp_cap[static_cast<size_t>(idx)];

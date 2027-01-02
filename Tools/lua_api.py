@@ -24,7 +24,7 @@ def native_functions():
             for method in re.findall(r'\{\s*L"(\w+)"\s*,', body):
                 assert (key, method) not in exports, (key, method)
                 exports[key, method] = cls
-    assert len(exports) == 339, f"Review native API changes ({len(exports)} registrations)"
+    assert len(exports) == 340, f"Review native API changes ({len(exports)} registrations)"
     return exports
 
 
@@ -62,7 +62,10 @@ def catalog():
 
 def metadata():
     common, shortcuts, groups, exports = catalog()
+    core_count = sum(1 for key, _ in exports if key == "core")
     base = META.read_text(encoding="utf-8").split(MARKER)[0].removesuffix("return B\n").rstrip()
+    base = re.sub(r"(?<=all )\d+(?= native exports of)", str(core_count), base)
+    base = re.sub(r"(?<=Core module with )\d+(?= registered functions\.)", str(core_count), base)
     source = LIBRARY.read_text(encoding="utf-8")
     all_lua = source + "\n" + "\n".join(
         p.read_text(encoding="utf-8") for p in sorted((ROOT / "Script/aul2_lib").glob("*.lua"))
@@ -87,16 +90,18 @@ def metadata():
         "vm_nurbs_arclen": "xyzw, degree, segments",
         "prepare_builtin": "kind, a, b, ...",
         "prepare_shader": "name, target, sources, constants, sampler, x, y, z",
-        "open_grade_window": "slot", "close_grade_window": "", "toggle_grade_window": "slot",
+        "open_grade_window": "...", "close_grade_window": "", "toggle_grade_window": "...",
         "is_grade_window_visible": "", "get_grade_slot": "slot", "get_grade_version": "slot",
-        "get_grade_lut_rgba": "slot", "set_grade_wheels": "slot, params",
-        "reset_grade_slot": "slot", "export_grade_cube": "slot, path",
-        "history_has": "key, frame", "prepare_history_fetch": "key, frame",
-        "prepare_history_push": "key, frame", "prepare_param_cache_fetch": "key, hash",
-        "prepare_param_cache_store": "key, hash",
-        "get_depth_camera": "scene_id", "get_scene_light": "slot, scene_id, frame",
-        "publish_scene_light": "opts", "render_light_3d": "opts",
-        "render_stroke_units": "opts", "split_text_strokes": "opts",
+        "get_grade_lut_rgba": "slot, ...", "set_grade_wheels": "slot, ...",
+        "reset_grade_slot": "slot", "export_grade_cube": "slot, path, ...",
+        "history_has": "key, frame, ...", "prepare_history_fetch": "key, frame",
+        "prepare_history_push": "key, frame, ...", "prepare_param_cache_fetch": "shader_hash, input_hash, ...",
+        "prepare_param_cache_store": "shader_hash, input_hash, ...",
+        "get_depth_camera": "scene_id, origin_frame, rendering_id, reference",
+        "get_scene_light": "layer, scene_id, origin_frame, rendering_id, reference",
+        "publish_scene_light": "slot, ...", "render_light_3d": "dst, w, h, ...",
+        "render_stroke_units": "dst, w, h, ...", "split_text_strokes": "text, ...",
+        "xpbd_get_rigid_poly": "handle, id",
     }
     out = [base, "", MARKER]
     for (_, method), cls in sorted(exports.items()):
@@ -228,4 +233,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true")
     check(parser.parse_args().write)
-    print("24 common functions, 48 groups, 318 native methods covered exactly once")
+    common, _, groups, exports = catalog()
+    core_count = sum(1 for key, _ in exports if key == "core")
+    routed_native = sum(
+        1 for group in groups.values() for owner, _ in group.values()
+        if owner not in ("lua", "input", "fx", "shader", "admin")
+    )
+    print(
+        f"{len(common)} common functions, {len(groups)} groups, "
+        f"{routed_native} routed native methods ({len(exports)} total native exports, {core_count} core exports) covered exactly once"
+    )

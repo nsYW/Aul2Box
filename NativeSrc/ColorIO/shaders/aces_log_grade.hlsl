@@ -521,7 +521,7 @@ float3 xyz_d60_to_jmh(float3 xyz_d60) {
     float A = 2.0f * rgb_a.r + rgb_a.g + 0.05f * rgb_a.b;
 
     float J = 100.0f * pow(max(A / SC_CAM16_AW, 0.0f), SC_CAM16_CZ);
-    float h = atan2(b, a);
+    float h = (abs(a) > 1e-7f || abs(b) > 1e-7f) ? atan2(b, a) : 0.0f;
     if (h < 0.0f) h += SC_TWO_PI;
     float et = 0.25f * (cos(h + 2.0f) + 3.8f);
     float M  = SC_CAM16_M_K * et * sqrt(a * a + b * b);
@@ -767,7 +767,7 @@ float3 apply_odt_from_ap1(float3 ap1, uint mode, float peak_nits, bool auto_hdr_
     }
     if (mode == 7u) {
         // Rec.2100 HLG: ACES 2.0 JMh HDR DRT targeting Rec.2020 -> HLG OETF
-        float hdr_peak = peak_nits;
+        float hdr_peak = max(peak_nits, 100.0f);
         float3 r2020 = odt_aces2_jmh(ap1, 2u, hdr_peak, auto_hdr_rolloff, legacy_peak) * (100.0f / hdr_peak);
         return float3(odt_hlg_ch(r2020.r), odt_hlg_ch(r2020.g), odt_hlg_ch(r2020.b));
     }
@@ -826,11 +826,15 @@ void cs_aces_log_grade(uint3 tid : SV_DispatchThreadID) {
 
     float4 src_px = au2_sanitize_hdr_color(g_src.Load(int3(tid.xy, 0)));
     float  alpha  = src_px.a;
+    if (alpha <= 1e-5f) {
+        g_dst[tid.xy] = float4(0.0f, 0.0f, 0.0f, 0.0f);
+        return;
+    }
     float3 orig_straight = au2_unpremul(src_px);
     [branch] if (g_lut_flags.w != 0u) {
         float3 look = direct_look(orig_straight, g_lut_flags.w);
         float3 graded = lerp(orig_straight, look, saturate(g_lut_domain_min.w));
-        g_dst[tid.xy] = au2_sanitize_hdr_color(float4(graded*alpha, alpha));
+        g_dst[tid.xy] = au2_sanitize_hdr_color(float4(au2_sanitize_rgb(graded) * alpha, alpha));
         return;
     }
 
@@ -849,7 +853,7 @@ void cs_aces_log_grade(uint3 tid : SV_DispatchThreadID) {
 
     // 2. Exposure in active working space
     if (abs(g_exposure_ev) > 1e-5f) {
-        c *= exp2(clamp(g_exposure_ev, -12.0f, 12.0f));
+        c = clamp(c * exp2(clamp(g_exposure_ev, -12.0f, 12.0f)), -65000.0f, 65000.0f);
     }
 
     // 3. Bradford Chromatic Adaptation (Temperature & Tint)
@@ -862,10 +866,11 @@ void cs_aces_log_grade(uint3 tid : SV_DispatchThreadID) {
     float3 offset_v = g_offset.xyz + float3(g_offset.w, g_offset.w, g_offset.w);
 
     if (any(abs(gain_v - 1.0f) > 1e-5f) || any(abs(lift_v) > 1e-5f) || any(abs(offset_v) > 1e-5f)) {
-        c = c * gain_v + lift_v * (1.0f - saturate(c)) + offset_v;
+        c = clamp(c * gain_v + lift_v * (1.0f - saturate(c)) + offset_v, -65000.0f, 65000.0f);
     }
     if (any(abs(gamma_v - 1.0f) > 1e-5f)) {
-        c = sc_signed_pow3(c, 1.0f / gamma_v);
+        float3 gp = sc_signed_pow3(c, 1.0f / gamma_v);
+        c = au2_isfinite3(gp) ? clamp(gp, -65000.0f, 65000.0f) : ((c < 0.0f) ? float3(-65000.0f, -65000.0f, -65000.0f) : float3(65000.0f, 65000.0f, 65000.0f));
     }
 
     // 5. Shadows / Midtones / Highlights + 18% Gray Contrast
@@ -875,11 +880,12 @@ void cs_aces_log_grade(uint3 tid : SV_DispatchThreadID) {
         float w_hi  = smoothstep(0.35f, 1.50f, y);
         float w_mid = max(1.0f - w_sh - w_hi, 0.0f);
         float zone_ev = clamp(g_shadow_bal * w_sh + g_midtone_bal * w_mid + g_highlight_bal * w_hi, -6.0f, 6.0f);
-        c *= exp2(zone_ev);
+        c = clamp(c * exp2(zone_ev), -65000.0f, 65000.0f);
     }
     if (abs(g_contrast - 1.0f) > 1e-5f) {
         float ctr = clamp(g_contrast, 0.05f, 4.0f);
-        c = 0.18f * sc_signed_pow3(c / 0.18f, float3(ctr, ctr, ctr));
+        float3 cp = 0.18f * sc_signed_pow3(c / 0.18f, float3(ctr, ctr, ctr));
+        c = au2_isfinite3(cp) ? clamp(cp, -65000.0f, 65000.0f) : ((c < 0.0f) ? float3(-65000.0f, -65000.0f, -65000.0f) : float3(65000.0f, 65000.0f, 65000.0f));
     }
 
     // 6. 6-Sector Hue & Sat-vs-Lum Grading

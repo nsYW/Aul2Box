@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
+#include <limits>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -1355,6 +1356,153 @@ int wmain(int argc, wchar_t** argv) {
         fn_caps(&mp);
         CHECK(g_call.res_table_int["cached_stroke_splits"] >= 3,
               "Stroke split LRU cache holds >= 3 decompositions before clear_cache()");
+
+        // Regression: empty text, whitespace-only text, and extreme/NaN transforms in render_stroke_units
+        {
+            int cnt_empty = -1, cnt_ws = -1;
+            double tw_e = 0.0, th_e = 0.0;
+            bool v_e = false, v_ws = false;
+            call_split("", "Microsoft YaHei", 96.0, 400.0, false, 0, cnt_empty, tw_e, th_e, v_e);
+            call_split("   ", "Microsoft YaHei", 96.0, 400.0, false, 0, cnt_ws, tw_e, th_e, v_ws);
+            CHECK(cnt_empty == 0 && cnt_ws == 0,
+                  "split_text_strokes handles empty and whitespace-only strings cleanly (0 units)");
+
+            std::vector<uint8_t> rgba_bad(static_cast<size_t>(rw) * rh * 4, 0x77);
+            const double qnan = std::numeric_limits<double>::quiet_NaN();
+            std::vector<double> bad_xforms = {
+                1.0e12, -1.0e12, qnan, qnan, 1.0e9, 1.0, 0.0, 0.0, 0.0
+            };
+            CHECK(call_render(rgba_bad, s_sanmingshi, 0, bad_xforms),
+                  "render_stroke_units survives extreme/NaN unit transforms without overflow or crash");
+        }
+    }
+
+    // [V4] Audit Regressions: Explicit Pure-Black (0x000000), Empty Text, Malformed SVG/Lottie, Nested Masks & Repeaters
+    {
+        // 1. Explicit pure-black fill_hex=0 + has_fill_hex=1 in prepare_mtsdf_text
+        g_call = MockModCall{};
+        g_call.arg0_is_table = true;
+        g_call.tbl_num["width"]        = kW;
+        g_call.tbl_num["height"]       = kH;
+        g_call.tbl_str["text"]         = "BLACK";
+        g_call.tbl_str["font"]         = "Segoe UI";
+        g_call.tbl_num["font_size"]    = 96.0;
+        g_call.tbl_num["fill_hex"]     = 0.0;
+        g_call.tbl_num["has_fill_hex"] = 1.0;
+        g_call.tbl_num["outline_width"]  = 0.0;
+        g_call.tbl_num["glow_radius"]    = 0.0;
+        g_call.tbl_num["glow_intensity"] = 0.0;
+        g_call.tbl_num["shadow_opacity"] = 0.0;
+        fn_prep_text(&mp);
+        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 0.0, tex_hdr.Get()),
+              "Rendered explicit pure-black MTSDF text (fill_hex=0, has_fill_hex=1)");
+        auto img_blk_txt = readback_fp16(raw_ctx, tex_hdr.Get(), stg_hdr.Get(), kW, kH);
+        auto st_blk_txt  = analyze_frame(img_blk_txt);
+        CHECK(st_blk_txt.non_finite == 0 && st_blk_txt.opaque_px > 1000 && st_blk_txt.max_rgb < 0.01f,
+              "Pure-black MTSDF text preserved RGB==0 instead of falling back to white");
+
+        // 2. Explicit pure-black fill_hex1=0 + has_fill_hex1=1 in prepare_shape
+        g_call = MockModCall{};
+        g_call.arg0_is_table = true;
+        g_call.tbl_num["width"]         = kW;
+        g_call.tbl_num["height"]        = kH;
+        g_call.tbl_num["shape_type"]    = 0.0;
+        g_call.tbl_num["fill_mode"]     = 0.0;
+        g_call.tbl_num["fill_hex1"]     = 0.0;
+        g_call.tbl_num["has_fill_hex1"] = 1.0;
+        g_call.tbl_num["stroke_width"]  = 0.0;
+        fn_prep_shape(&mp);
+        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 0.0, tex_hdr.Get()),
+              "Rendered explicit pure-black Shape Layer (fill_hex1=0, has_fill_hex1=1)");
+        auto img_blk_sh = readback_fp16(raw_ctx, tex_hdr.Get(), stg_hdr.Get(), kW, kH);
+        auto st_blk_sh  = analyze_frame(img_blk_sh);
+        CHECK(st_blk_sh.non_finite == 0 && st_blk_sh.lit_pixels > 5000 && st_blk_sh.max_rgb < 0.01f,
+              "Pure-black Shape Layer preserved RGB==0 instead of default blue");
+
+        // 3. Explicit empty text="" in prepare_mtsdf_text must render 0 lit pixels (not default placeholder)
+        g_call = MockModCall{};
+        g_call.arg0_is_table = true;
+        g_call.tbl_num["width"]  = kW;
+        g_call.tbl_num["height"] = kH;
+        g_call.tbl_str["text"]   = "";
+        fn_prep_text(&mp);
+        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 0.0, tex_hdr.Get()),
+              "Rendered explicit empty string text=\"\" cleanly");
+        auto st_empty_txt = analyze_frame(readback_fp16(raw_ctx, tex_hdr.Get(), stg_hdr.Get(), kW, kH));
+        CHECK(st_empty_txt.non_finite == 0 && st_empty_txt.lit_pixels == 0,
+              "Explicit empty text=\"\" produced 0 lit pixels (did not render default placeholder)");
+
+        // 4. SVG edge cases: rgb(r g b / 50%), large-radius arc, skewX(90), malformed entities, >4 nested masks
+        const std::string svg_edge =
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 400\">"
+            "<defs>"
+            "  <mask id=\"m1\"><rect width=\"400\" height=\"400\" fill=\"white\"/></mask>"
+            "  <mask id=\"m2\"><rect width=\"400\" height=\"400\" fill=\"white\"/></mask>"
+            "  <mask id=\"m3\"><rect width=\"400\" height=\"400\" fill=\"white\"/></mask>"
+            "  <mask id=\"m4\"><rect width=\"400\" height=\"400\" fill=\"white\"/></mask>"
+            "  <mask id=\"m5\"><rect width=\"400\" height=\"400\" fill=\"white\"/></mask>"
+            "</defs>"
+            "<g mask=\"url(#m1)\"><g mask=\"url(#m2)\"><g mask=\"url(#m3)\"><g mask=\"url(#m4)\"><g mask=\"url(#m5)\">"
+            "  <rect x=\"40\" y=\"40\" width=\"200\" height=\"200\" fill=\"rgb(255 0 0 / 50%)\"/>"
+            "  <path d=\"M 50,50 A 1000000,1000000 0 0,1 350,350 L 50,350 Z\" fill=\"#22aa44\"/>"
+            "  <rect x=\"10\" y=\"10\" width=\"20\" height=\"20\" transform=\"skewX(90)\" fill=\"#ffffff\"/>"
+            "  <text x=\"100\" y=\"200\" font-size=\"24\">&#xD800;&#x100000001;&#x12ZZ;OK</text>"
+            "</g></g></g></g></g>"
+            "</svg>";
+        g_call = MockModCall{};
+        g_call.arg0_is_table = true;
+        g_call.tbl_num["width"]    = kW;
+        g_call.tbl_num["height"]   = kH;
+        g_call.tbl_str["svg_text"] = svg_edge;
+        fn_prep_svg(&mp);
+        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 0.0, tex_hdr.Get()),
+              "Rendered SVG with 5x nested masks, huge arc radius, skewX(90), alpha %, and malformed entities");
+        auto st_svg_edge = analyze_frame(readback_fp16(raw_ctx, tex_hdr.Get(), stg_hdr.Get(), kW, kH));
+        CHECK(st_svg_edge.non_finite == 0 && st_svg_edge.lit_pixels > 5000,
+              "Edge-case SVG produced valid finite pixels without exceeding GPU mask depth");
+
+        // 5. Malformed Lottie JSON (trailing garbage / -nan) must be rejected; nested repeaters must be bounded
+        std::wstring bad_lottie_1 = asset_dir + L"\\bad_trailing.json";
+        std::wstring bad_lottie_2 = asset_dir + L"\\bad_nan.json";
+        std::wstring rep_lottie   = asset_dir + L"\\nested_repeater.json";
+        write_text_w(bad_lottie_1, "{\"layers\":[]} trailing_garbage");
+        write_text_w(bad_lottie_2, "{\"w\":-nan,\"layers\":[{\"ind\":1,\"ty\":4,\"ip\":0,\"op\":10,\"shapes\":[]}]}");
+        write_text_w(rep_lottie,
+            "{\"fr\":30,\"ip\":0,\"op\":60,\"w\":512,\"h\":512,\"layers\":[{\"ind\":1,\"ty\":4,\"ip\":0,\"op\":60,"
+            "\"ks\":{\"a\":{\"a\":0,\"k\":[0,0]},\"p\":{\"a\":0,\"k\":[256,256]},\"s\":{\"a\":0,\"k\":[100,100]},\"r\":{\"a\":0,\"k\":0},\"o\":{\"a\":0,\"k\":100}},"
+            "\"shapes\":[{\"ty\":\"gr\",\"it\":["
+            "  {\"ty\":\"rc\",\"p\":{\"a\":0,\"k\":[0,0]},\"s\":{\"a\":0,\"k\":[40,40]},\"r\":{\"a\":0,\"k\":4}},"
+            "  {\"ty\":\"rp\",\"c\":{\"a\":0,\"k\":100},\"o\":{\"a\":0,\"k\":0},\"m\":1,\"tr\":{\"p\":{\"a\":0,\"k\":[1,0]},\"s\":{\"a\":0,\"k\":[100,100]},\"r\":{\"a\":0,\"k\":0},\"so\":{\"a\":0,\"k\":100},\"eo\":{\"a\":0,\"k\":100}}},"
+            "  {\"ty\":\"rp\",\"c\":{\"a\":0,\"k\":100},\"o\":{\"a\":0,\"k\":0},\"m\":1,\"tr\":{\"p\":{\"a\":0,\"k\":[0,1]},\"s\":{\"a\":0,\"k\":[100,100]},\"r\":{\"a\":0,\"k\":0},\"so\":{\"a\":0,\"k\":100},\"eo\":{\"a\":0,\"k\":100}}},"
+            "  {\"ty\":\"fl\",\"c\":{\"a\":0,\"k\":[0.2,0.8,1.0,1.0]},\"o\":{\"a\":0,\"k\":100}},"
+            "  {\"ty\":\"tr\",\"a\":{\"a\":0,\"k\":[0,0]},\"p\":{\"a\":0,\"k\":[0,0]},\"s\":{\"a\":0,\"k\":[100,100]},\"r\":{\"a\":0,\"k\":0},\"o\":{\"a\":0,\"k\":100}}"
+            "]}]}]}");
+
+        g_call = MockModCall{};
+        g_call.str_arg0 = wide_to_utf8(bad_lottie_1);
+        fn_file_info(&mp);
+        CHECK(g_call.res_table_int["valid"] == 0, "Malformed Lottie with trailing garbage rejected (valid == 0)");
+
+        g_call = MockModCall{};
+        g_call.str_arg0 = wide_to_utf8(bad_lottie_2);
+        fn_file_info(&mp);
+        CHECK(g_call.res_table_int["valid"] == 0, "Malformed Lottie with -nan token rejected (valid == 0)");
+
+        g_call = MockModCall{};
+        g_call.arg0_is_table = true;
+        g_call.tbl_num["width"]     = kW;
+        g_call.tbl_num["height"]    = kH;
+        g_call.tbl_str["file_path"] = wide_to_utf8(rep_lottie);
+        fn_prep_svg(&mp);
+        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 0.0, tex_hdr.Get()),
+              "Lottie nested 100x100 repeaters capped cleanly without OOM");
+        auto st_rep = analyze_frame(readback_fp16(raw_ctx, tex_hdr.Get(), stg_hdr.Get(), kW, kH));
+        CHECK(st_rep.non_finite == 0 && st_rep.lit_pixels > 1000,
+              "Bounded nested-repeater Lottie rendered finite pixels");
+
+        DeleteFileW(bad_lottie_1.c_str());
+        DeleteFileW(bad_lottie_2.c_str());
+        DeleteFileW(rep_lottie.c_str());
     }
 
     // Control Center Runtime Settings Wiring (enabled, glyph_cache_max, stroke_precision, mtsdf_size 32/48/64px)

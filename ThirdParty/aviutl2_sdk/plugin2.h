@@ -735,6 +735,28 @@ struct EDIT_SECTION {
 	// 戻り値	: 取得出来た場合はtrue
 	bool (*get_effect_type_flag)(EFFECT_HANDLE effect, int* type, int* flag);
 
+	// 指定エフェクトを保持しているオブジェクトのハンドルを取得します
+	// effect	: エフェクトのハンドル
+	// 戻り値	: オブジェクトのハンドル (取得出来ない場合はnullptrを返却)
+	OBJECT_HANDLE (*get_object_handle)(EFFECT_HANDLE effect);
+
+	// エフェクトの設定項目の現在の初期値を文字列で取得します
+	// effect	: エフェクトのハンドル
+	// item		: 対象の設定項目の名称 (エイリアスファイルのキーの名称)
+	// 戻り値	: 取得した初期値(UTF8)へのポインタ (取得出来ない場合はnullptrを返却)
+	//			  エイリアスファイルの設定値と同じフォーマットになります
+	//			  ※次に同一スレッドで文字列返却の関数を使うかコールバック処理の終了まで有効
+	LPCSTR (*get_effect_item_default)(EFFECT_HANDLE effect, LPCWSTR item);
+
+	// エフェクトの汎用データ項目の現在の初期値を取得します
+	// effect	: エフェクトのハンドル
+	// item		: 対象の設定項目の名称 (エイリアスファイルのキーの名称)
+	// data		: 汎用データの初期値の格納先へのポインタ
+	// size		: 汎用データの初期値の格納先のサイズ ※実際のサイズと異なる場合はサイズ分のみ取得されます
+	// 戻り値	: 取得出来た汎用データの初期値のサイズ (取得出来ない場合は0を返却)
+	//			  dataがnullptrの場合は汎用データの初期値のサイズを返却します
+	int (*get_effect_data_default)(EFFECT_HANDLE effect, LPCWSTR item, void *data, int size);
+
 };
 
 // 編集ハンドル構造体
@@ -773,10 +795,10 @@ struct EDIT_HANDLE {
 	static constexpr int EFFECT_TYPE_CONTROL	= 4;	// オブジェクト制御
 	static constexpr int EFFECT_TYPE_OUTPUT		= 5;	// メディア出力
 	// エフェクトフラグ ※今後追加される可能性があります
-	static constexpr int EFFECT_FLAG_VIDEO		= 1;	// 画像をサポート
-	static constexpr int EFFECT_FLAG_AUDIO		= 2;	// 音声をサポート
+	static constexpr int EFFECT_FLAG_VIDEO		= 1;	// 画像フィルタの適用をサポート
+	static constexpr int EFFECT_FLAG_AUDIO		= 2;	// 音声フィルタの適用をサポート
 	static constexpr int EFFECT_FLAG_FILTER		= 4;	// フィルタオブジェクトをサポート
-	static constexpr int EFFECT_FLAG_CAMERA		= 8;	// カメラ効果をサポート
+	static constexpr int EFFECT_FLAG_CAMERA		= 8;	// カメラ効果の適用をサポート
 
 	// モジュール情報の一覧をコールバック関数(func_proc_enum_module)で取得します
 	// param					: 任意のユーザーデータのポインタ
@@ -984,6 +1006,12 @@ struct EDIT_HANDLE {
 	// func_proc_enum_transition	: ワイプ名の取得処理のコールバック関数
 	void (*enum_transition_name)(void* param, void (*func_proc_enum_transition)(void* param, LPCWSTR name));
 	
+	// ショートカットキーの処理を実行します ※メインスレッドで実行されます
+	// shortcut_name	: ショートカットの名称 (keyboard.iniのnameの値)
+	//					  ※ショートカットキーの設定の操作の名称(Default言語)
+	// 戻り値			: ショートカットが存在しない場合はfalse
+	bool (*execute_shortcut)(LPCWSTR shortcut_name);
+
 };
 
 //----------------------------------------------------------------------------------

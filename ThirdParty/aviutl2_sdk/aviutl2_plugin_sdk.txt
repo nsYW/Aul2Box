@@ -501,3 +501,24 @@
     [auf2] ANCHOR_SECTIONにset_filter_item_track_value()を追加
     [auf2] ANCHOR_HANDLEのset_anchor_move_point(),set_anchor_line()の引数を変更して幾つかの関数を追加
     [auf2] サンプルフィルタプラグインを更新
+
+    [2026/12/6]
+    [auf2] FILTER_ITEM_COLOR_LISTの定義を修正
+    [aux2] enum_effect_name()のエフェクトフラグの内容を調整
+    [aux2] EDIT_SECTIONにget_object_handle()を追加
+    [auf2] ANCHOR_HANDLEにset_anchor_target(),FLAG_SNAPを追加
+    [auf2] FILTER_ITEM_FONT,FILTER_ITEM_FIGUREを追加
+    [auf2] FILTER_PROC_VIDEOにexec_multi_object()を追加
+    [auf2] サンプルフィルタプラグインを更新
+
+    [2026/12/12]
+    [auf2] FILTER_ITEM_COLOR_LISTのメンバをスネークケースに修正
+    [auf2] FILTER_ITEM_COLORで未指定等のフラグ設定が出来るように修正
+    [auf2] set_anchor_target()の引数の型を変更
+    [auf2] FILTER_PROC_VIDEOにget_camera_param()を追加
+
+    [2027/1/2]
+    [auf2] exec_effect()でエフェクト名を指定して空のオブジェクトを対象とした場合に落ちるのを修正
+    [aux2] ウィンドウクライアントが個別ウィンドウの場合に言語設定が正しく反映されないのを修正 ※即時反映はしないです
+    [aux2] EDIT_SECTIONにget_effect_item_default(),get_effect_data_default()を追加
+    [aux2] EDIT_HANDLEにexecute_shortcut()を追加

@@ -214,7 +214,7 @@ private:
         Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView>& out_uav);
 
     bool upload_cb_locked(ID3D11DeviceContext* ctx, const void* data, size_t size_bytes);
-    void dispatch_cs_locked(
+    bool dispatch_cs_locked(
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
         ID3D11ComputeShader* cs,
         const void* cb_data, size_t cb_size,

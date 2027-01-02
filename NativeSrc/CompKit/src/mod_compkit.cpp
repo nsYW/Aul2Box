@@ -54,6 +54,45 @@ void unpack_hex(int hex, float& r, float& g, float& b) noexcept {
     b = static_cast<float>( hex        & 0xFF) / 255.0f;
 }
 
+bool tbl_has_zero_flag(SCRIPT_MODULE_PARAM* p, const char* key) noexcept {
+    if (!p || !key) return false;
+    char flag[96] = "has_";
+    const size_t n = std::strlen(key);
+    if (n >= sizeof(flag) - 4) return false;
+    std::memcpy(flag + 4, key, n + 1);
+    if (p->get_param_table_double && p->get_param_table_double(0, flag) == 1.0) return true;
+    if (p->get_param_table_int && p->get_param_table_int(0, flag) != 0) return true;
+    if (p->get_param_table_boolean && p->get_param_table_boolean(0, flag)) return true;
+    return false;
+}
+
+void tbl_color(SCRIPT_MODULE_PARAM* p,
+               const char* hex_key,
+               const char* r_key, const char* g_key, const char* b_key,
+               float& out_r, float& out_g, float& out_b) noexcept {
+    if (!p) return;
+    if (hex_key) {
+        const int hex = tbl_i_any(p, hex_key, 0);
+        if (hex > 0 || (hex == 0 && tbl_has_zero_flag(p, hex_key))) {
+            unpack_hex(hex, out_r, out_g, out_b);
+            return;
+        }
+    }
+    if (r_key && g_key && b_key) {
+        const float r = tbl_f_any(p, r_key, 0.0f);
+        const float g = tbl_f_any(p, g_key, 0.0f);
+        const float b = tbl_f_any(p, b_key, 0.0f);
+        const bool has_r = (r != 0.0f) || tbl_has_zero_flag(p, r_key);
+        const bool has_g = (g != 0.0f) || tbl_has_zero_flag(p, g_key);
+        const bool has_b = (b != 0.0f) || tbl_has_zero_flag(p, b_key);
+        if (has_r || has_g || has_b) {
+            out_r = has_r ? r : 0.0f;
+            out_g = has_g ? g : 0.0f;
+            out_b = has_b ? b : 0.0f;
+        }
+    }
+}
+
 void push_token(SCRIPT_MODULE_PARAM* p, const CompGpuCommand& cmd) {
     if (!g_cmd_queue) {
         if (p && p->set_error) p->set_error("CompKit: plugin not initialized");
@@ -178,17 +217,8 @@ void mod_prepare_ibk_key(SCRIPT_MODULE_PARAM* p) {
     cmd.op = CompOp::IbkKeyer;
     if (is_arg0_table(p)) {
         cmd.ibk.screen_type    = tbl_i_any(p, "screen_type", 0);
-        int shex = tbl_i_any(p, "screen_hex", 0);
-        if (shex > 0) {
-            unpack_hex(shex, cmd.ibk.screen_r, cmd.ibk.screen_g, cmd.ibk.screen_b);
-        } else {
-            float sr = tbl_f_any(p, "screen_r", 0.0f);
-            float sg = tbl_f_any(p, "screen_g", 0.0f);
-            float sb = tbl_f_any(p, "screen_b", 0.0f);
-            if (sr > 0.0f || sg > 0.0f || sb > 0.0f) {
-                cmd.ibk.screen_r = sr; cmd.ibk.screen_g = sg; cmd.ibk.screen_b = sb;
-            }
-        }
+        tbl_color(p, "screen_hex", "screen_r", "screen_g", "screen_b",
+                  cmd.ibk.screen_r, cmd.ibk.screen_g, cmd.ibk.screen_b);
         cmd.ibk.screen_balance = tbl_f_default(p, "screen_balance", 0.50f);
         cmd.ibk.screen_gain    = tbl_f_default(p, "screen_gain", 1.25f);
         cmd.ibk.clean_plate    = tbl_f_default(p, "clean_plate", 0.85f);
@@ -200,8 +230,8 @@ void mod_prepare_ibk_key(SCRIPT_MODULE_PARAM* p) {
         cmd.ibk.choke          = tbl_f_any(p, "choke", 0.0f);
         cmd.ibk.light_wrap     = tbl_f_any(p, "light_wrap", 0.25f);
         cmd.ibk.wrap_radius    = tbl_f_default(p, "wrap_radius", 6.0f);
-        int whex = tbl_i_any(p, "wrap_hex", 0);
-        if (whex > 0) unpack_hex(whex, cmd.ibk.wrap_r, cmd.ibk.wrap_g, cmd.ibk.wrap_b);
+        tbl_color(p, "wrap_hex", "wrap_r", "wrap_g", "wrap_b",
+                  cmd.ibk.wrap_r, cmd.ibk.wrap_g, cmd.ibk.wrap_b);
         cmd.ibk.capture_bg     = tbl_b_any(p, "capture_bg", false);
         cmd.ibk.view_mode      = tbl_i_any(p, "view_mode", 0);
         int inst = tbl_i_any(p, "instance_id", 0);
@@ -236,6 +266,11 @@ void mod_prepare_bezier_roto(SCRIPT_MODULE_PARAM* p) {
         cmd.roto.invert            = tbl_b_any(p, "invert", false);
         cmd.roto.view_mode         = tbl_i_any(p, "view_mode", 0);
         cmd.roto.link_planar_track = tbl_b_any(p, "link_planar_track", false);
+        int pt_src = tbl_i_any(p, "planar_source_id", 0);
+        if (pt_src <= 0) pt_src = tbl_i_any(p, "track_source_id", 0);
+        if (pt_src > 0) cmd.roto.planar_source_id = static_cast<uint64_t>(pt_src);
+        int inst = tbl_i_any(p, "instance_id", 0);
+        if (inst > 0) cmd.instance_override = static_cast<uint64_t>(inst);
 
         int sc = clamp_i(tbl_i_any(p, "shape_count", 1), 1, BezierRotoData::kMaxShapes);
         rd.shape_count = sc;
@@ -258,11 +293,14 @@ void mod_prepare_bezier_roto(SCRIPT_MODULE_PARAM* p) {
             init_default_roto_shape(rd.shapes[s], nc, cx, cy, rad, op);
 
             std::snprintf(key, sizeof(key), "s%d_fi", s);
-            float fi = tbl_f_any(p, key, cmd.roto.feather_inner);
+            float fi = tbl_f_default(p, key, cmd.roto.feather_inner);
             std::snprintf(key, sizeof(key), "s%d_fo", s);
-            float fo = tbl_f_any(p, key, cmd.roto.feather_outer);
+            float fo = tbl_f_default(p, key, cmd.roto.feather_outer);
+            std::snprintf(key, sizeof(key), "s%d_exp", s);
+            float exp_s = tbl_f_default(p, key, cmd.roto.expansion);
             rd.shapes[s].feather_inner = (fi >= 0.0f) ? fi : cmd.roto.feather_inner;
             rd.shapes[s].feather_outer = (fo >= 0.0f) ? fo : cmd.roto.feather_outer;
+            rd.shapes[s].expansion     = exp_s;
 
             std::snprintf(key, sizeof(key), "s%d_ef0", s);
             float ef0 = tbl_f_default(p, key, 1.0f);
@@ -286,10 +324,14 @@ void mod_prepare_planar_track(SCRIPT_MODULE_PARAM* p) {
         cmd.planar.border_mode = clamp_i(tbl_i_any(p, "border_mode", 0), 0, 2);
         cmd.planar.reset_track = tbl_b_any(p, "reset_track", false);
         float qrad = tbl_f_default(p, "quad_radius", 0.25f);
-        cmd.planar.quad.corners[0][0] = -qrad; cmd.planar.quad.corners[0][1] = -qrad;
-        cmd.planar.quad.corners[1][0] =  qrad; cmd.planar.quad.corners[1][1] = -qrad;
-        cmd.planar.quad.corners[2][0] =  qrad; cmd.planar.quad.corners[2][1] =  qrad;
-        cmd.planar.quad.corners[3][0] = -qrad; cmd.planar.quad.corners[3][1] =  qrad;
+        cmd.planar.quad.corners[0][0] = tbl_f_default(p, "c0_x", -qrad);
+        cmd.planar.quad.corners[0][1] = tbl_f_default(p, "c0_y", -qrad);
+        cmd.planar.quad.corners[1][0] = tbl_f_default(p, "c1_x",  qrad);
+        cmd.planar.quad.corners[1][1] = tbl_f_default(p, "c1_y", -qrad);
+        cmd.planar.quad.corners[2][0] = tbl_f_default(p, "c2_x",  qrad);
+        cmd.planar.quad.corners[2][1] = tbl_f_default(p, "c2_y",  qrad);
+        cmd.planar.quad.corners[3][0] = tbl_f_default(p, "c3_x", -qrad);
+        cmd.planar.quad.corners[3][1] = tbl_f_default(p, "c3_y",  qrad);
         int inst = tbl_i_any(p, "instance_id", 0);
         if (inst > 0) cmd.instance_override = static_cast<uint64_t>(inst);
     } else {
@@ -321,8 +363,8 @@ void mod_prepare_optical_flares(SCRIPT_MODULE_PARAM* p) {
         cmd.flare.ghost_str   = tbl_f_any(p, "ghost_str", 1.0f);
         cmd.flare.hoop_str    = tbl_f_any(p, "hoop_str", 0.65f);
         cmd.flare.dirt_str    = tbl_f_any(p, "dirt_str", 0.55f);
-        int thex = tbl_i_any(p, "tint_hex", 0);
-        if (thex > 0) unpack_hex(thex, cmd.flare.tint_r, cmd.flare.tint_g, cmd.flare.tint_b);
+        tbl_color(p, "tint_hex", "tint_r", "tint_g", "tint_b",
+                  cmd.flare.tint_r, cmd.flare.tint_g, cmd.flare.tint_b);
         cmd.flare.flare_only  = tbl_b_any(p, "flare_only", false);
     } else {
         cmd.flare.light_x     = arg_f(p, 0, 0.25f);
@@ -443,17 +485,8 @@ void mod_prepare_laplacian_blend(SCRIPT_MODULE_PARAM* p) {
         cmd.laplacian.param1      = tbl_f_any(p, "param1", 0.50f);
         cmd.laplacian.param2      = tbl_f_default(p, "param2", 0.30f);
         cmd.laplacian.param3      = tbl_f_default(p, "param3", 0.08f);
-        int bhex = tbl_i_any(p, "bg_hex", 0);
-        if (bhex > 0) {
-            unpack_hex(bhex, cmd.laplacian.bg_r, cmd.laplacian.bg_g, cmd.laplacian.bg_b);
-        } else {
-            float br = tbl_f_any(p, "bg_r", 0.0f);
-            float bg = tbl_f_any(p, "bg_g", 0.0f);
-            float bb = tbl_f_any(p, "bg_b", 0.0f);
-            if (br > 0.0f || bg > 0.0f || bb > 0.0f) {
-                cmd.laplacian.bg_r = br; cmd.laplacian.bg_g = bg; cmd.laplacian.bg_b = bb;
-            }
-        }
+        tbl_color(p, "bg_hex", "bg_r", "bg_g", "bg_b",
+                  cmd.laplacian.bg_r, cmd.laplacian.bg_g, cmd.laplacian.bg_b);
         cmd.laplacian.invert_mask = tbl_b_any(p, "invert_mask", false);
         cmd.laplacian.capture_b   = tbl_b_any(p, "capture_b", false);
         int inst = tbl_i_any(p, "instance_id", 0);
@@ -488,12 +521,18 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
     const bool has_s3d = (GetModuleHandleW(L"Mesh3D.aux2") != nullptr);
     const bool has_sai = (GetModuleHandleW(L"SmartFX.aux2") != nullptr);
     const uint64_t used_kb = g_gpu_engine ? (g_gpu_engine->vram_used_bytes() / 1024ULL) : 0ULL;
+    const uint64_t active_budget_mb = g_gpu_engine
+        ? (g_gpu_engine->vram_budget_bytes() / (1024ULL * 1024ULL))
+        : static_cast<uint64_t>(std::clamp(g_compkit_flow_cache_mb.load(std::memory_order_relaxed), 32, 512));
+    const int last_rb = g_gpu_engine ? g_gpu_engine->last_frame_readbacks() : 0;
 
-    LPCSTR keys[20] = {
+    LPCSTR keys[22] = {
         "api_version",
         "shader_count",
         "vram_budget_mb",
+        "vram_budget_max_mb",
         "vram_used_kb",
+        "last_readbacks",
         "has_hidemenu",
         "has_anchor_handle",
         "has_optical_flow",
@@ -511,11 +550,13 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         "has_depth_peel_bokeh",
         "has_async_6dof_stab"
     };
-    int vals[20] = {
+    int vals[22] = {
         static_cast<int>(kApiVersion),
         static_cast<int>(kShaderCount),
-        static_cast<int>(kVramBudgetBytes / (1024ULL * 1024ULL)),
+        static_cast<int>(active_budget_mb),
+        512,
         static_cast<int>((std::min)(used_kb, static_cast<uint64_t>(0x7FFFFFFFu))),
+        last_rb,
         (ver >= kVerHideMenu)     ? 1 : 0,
         (ver >= kVerAnchorHandle) ? 1 : 0,
         1,
@@ -534,7 +575,7 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         1
     };
     if (p && p->push_result_table_int) {
-        p->push_result_table_int(keys, vals, 20);
+        p->push_result_table_int(keys, vals, 22);
     }
     SCOMP_MOD_CATCH(p)
 }

@@ -8,9 +8,9 @@
 // presence bit preserves sparse legacy requests without inventing defaults.
 namespace aul2_params {
 inline float number(SCRIPT_MODULE_PARAM* p, int index, const char* key, float fallback) noexcept {
-    if (!p || !p->get_param_table_double) return fallback;
+    if (!p || !key || !p->get_param_table_double) return fallback;
     const double x = p->get_param_table_double(index, key);
-    if (!std::isfinite(x) || std::abs(x) > std::numeric_limits<float>::max()) return fallback;
+    if (!std::isfinite(x) || std::abs(x) > (std::numeric_limits<float>::max)()) return fallback;
     if (x != 0 || fallback == 0) return static_cast<float>(x);
     char flag[96] = "has_";
     const size_t n = std::strlen(key);
@@ -28,7 +28,7 @@ struct Arguments {
         return p && p->get_param_num && i>=0 && i<p->get_param_num();
     }
     static bool typed(SCRIPT_MODULE_PARAM* p) noexcept {
-        return Version.load(std::memory_order_relaxed)>=TypedSince && p->get_param_type;
+        return p && Version.load(std::memory_order_relaxed)>=TypedSince && p->get_param_type;
     }
     static bool table(SCRIPT_MODULE_PARAM* p, int i, bool legacy=false) noexcept {
         if (!present(p,i)) return false;
@@ -55,17 +55,18 @@ struct Arguments {
 };
 
 inline float table_float(SCRIPT_MODULE_PARAM* p, int idx, const char* key, float fallback) noexcept {
-    if (!p || !p->get_param_table_double) return fallback;
+    if (!p || !key || !p->get_param_table_double) return fallback;
     const double x=p->get_param_table_double(idx,key);
     return std::isfinite(x) && std::abs(x)<=(std::numeric_limits<float>::max)() ? static_cast<float>(x) : fallback;
 }
 
 inline int table_int(SCRIPT_MODULE_PARAM* p, int idx, const char* key, int fallback) noexcept {
-    return p && p->get_param_table_int ? p->get_param_table_int(idx,key) : fallback;
+    return p && key && p->get_param_table_int ? p->get_param_table_int(idx,key) : fallback;
 }
 
 inline bool table_bool(SCRIPT_MODULE_PARAM* p, int idx, const char* key, bool fallback) noexcept {
-    if (p && p->get_param_table_boolean) return p->get_param_table_boolean(idx,key);
+    if (!p || !key) return fallback;
+    if (p->get_param_table_boolean) return p->get_param_table_boolean(idx,key);
     return table_int(p,idx,key,fallback?1:0)!=0;
 }
 }

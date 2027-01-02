@@ -49,9 +49,16 @@ def must(s):
     return msg
 
 
+preload_entries = [(m.stem, m) for m in sorted(root.glob("*.lua"))]
+pack_dir = root / "[Aul2Box_Pack]"
+if pack_dir.is_dir():
+    preload_entries.extend((m.stem, m) for m in sorted(pack_dir.glob("*.lua")))
+lib_dir = root / "aul2_lib"
+if lib_dir.is_dir():
+    preload_entries.extend((f"aul2_lib.{m.stem}", m) for m in sorted(lib_dir.glob("*.lua")))
 preload_mods = "\n".join(
-    f'package.preload["{m.stem}"]=assert(loadstring(' + quote(read(m)) + f', "@{m.name}"))'
-    for m in sorted(root.rglob("aul2*.lua"))
+    f'package.preload["{mod_key}"]=assert(loadstring(' + quote(read(m)) + f', "@{m.relative_to(root).as_posix()}"))'
+    for mod_key, m in preload_entries
 )
 must(_build_mock_host_lua(root) + "\n" + preload_mods + '\nreturn "ok"')
 must(r"""
@@ -93,6 +100,7 @@ function testcase(key,val,extra,profile)
     local gv=obj.getvalue
     obj.getvalue=function(k,t,...)
       if k=="x" then return (t or .5)*350 end
+      if type(k)=="string" and k:sub(-5)==".zoom" then return 100 end
       return gv(k,t,...)
     end
     local fixture={}
@@ -137,6 +145,18 @@ function testcase(key,val,extra,profile)
         for r=1,4 do cells[r]={}; for c=1,4 do cells[r][c]={x=(c-2.5)*50,y=(r-2.5)*50,w=50,h=50} end end
         local trec=B.bus.stamp_render({rows=4,cols=4,x=0,y=0,w=200,h=200,widths={50,50,50,50},heights={50,50,50,50},cells=cells,xs={-100,-50,0,50,100},ys={-100,-50,0,50,100}},obj)
         _G._AUL2_BUS.table_cells={[B.bus.render_key(obj,1)]=trec}
+      end
+      local ok_pc,pc=pcall(require,"aul2_path_cloner")
+      if ok_pc and type(pc)=="table" and pc.PathBus then
+        local sq1={{-40,-40,0},{40,-40,0},{40,40,0},{-40,40,0}}
+        local sq2={{-25,-25,0},{55,-25,0},{55,55,0},{-25,55,0}}
+        pc.PathBus.publish(obj,1,sq1,{closed=true,curve_type="polyline",samples=16,global=_G.global})
+        pc.PathBus.publish(obj,2,sq2,{closed=true,curve_type="polyline",samples=16,global=_G.global})
+      end
+      local ok_sl,sl=pcall(require,"aul2_lib.shot_link")
+      if ok_sl and type(sl)=="table" and sl.publish_point then
+        sl.publish_point(obj,_G.global,1,{x=-60,y=-20,z=0,rz=0})
+        sl.publish_point(obj,_G.global,2,{x=60,y=20,z=0,rz=15})
       end
     end
     if profile=="audio_filter" then
@@ -238,8 +258,10 @@ PROFILES = {
     "ParticleFX_GPU": {"*": "vol_mode=0", "fs_submode": "vol_mode=2"},
     "TextVec_Motion": {"*": "vec_mode=2"},
     "粒子素材": {"pm_cut_shape": "pm_type=2", "pm_solid": "pm_type=3", "pm_vkey": "pm_type=5"},
+    "独立遅延": {"id_field_mode": "id_field=1"},
+    "複合輪郭": {"paint": ""},
 }
-PARTICLE = {n for p, n, _, _ in N.values() if p.name == "@Aul2Box_Particle.anm2" and n != "粒子本体"}
+PARTICLE = {n for p, n, _, _ in N.values() if p.name == "@Aul2Box_Particle.anm2" and n not in {"粒子本体", "万象粒子の寿命"}}
 controls_with_fixture = {
     "filter_bpm_source",
     "adc_shape",
@@ -298,11 +320,17 @@ controls_with_fixture = {
     "pt_shape",
     "shp_cap",
     "shp_join",
+    "id_field_mode",
+    "paint",
 }
 CHECK_PROFILES = {
     "音声パネル": ("filter_pub_on=1,filter_beat_bpm_sync=1", "audio_filter"),
+    "空間曲線カメラ": ("sc_body_path=1", "fixture"),
     "螺旋カメラ": ("cam_mode=4,tr_link=1,tr_layer=2", "fixture"),
-    "レンズフレア光源": ("lf_src=1,lf_slot=1", "fixture"),
+    "輪郭モーフ": ("mode=0", "fixture"),
+    "複合輪郭": ("", "fixture"),
+    "レンズフレア光源": ("lf_src=1,lf_slot=1,lf_occ=1,lf_mask=2", "fixture"),
+    "複合トランジション": ("family_mode=9,mt_kind=5,mt_from=1,mt_next=2", "fixture"),
     "光学波紋": ("ow_mode=9,uv_sub=3,uv_mesh_dots=12", "fixture"),
     "枠と輪郭": ("ol_type=2,ol_pixel=1,ol_w=8", "fixture"),
     "画素3D展開": ("p3_preset=4,gc_faces=1", "fixture"),

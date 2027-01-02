@@ -222,20 +222,36 @@ inline std::string wide_to_utf8_str(const wchar_t* wstr) {
 
 inline bool read_file_utf8_path(const char* path_utf8, std::string& out_text,
                                 size_t max_bytes = 64ULL * 1024ULL * 1024ULL) {
+    out_text.clear();
     std::wstring wpath = utf8_to_wide_path(path_utf8);
     if (wpath.empty()) return false;
-    FILE* fp = nullptr;
-    if (_wfopen_s(&fp, wpath.c_str(), L"rb") != 0 || !fp) return false;
-    if (_fseeki64(fp, 0, SEEK_END) != 0) { std::fclose(fp); return false; }
-    int64_t sz = _ftelli64(fp);
-    if (sz < 0 || static_cast<uint64_t>(sz) > max_bytes) { std::fclose(fp); return false; }
-    if (_fseeki64(fp, 0, SEEK_SET) != 0) { std::fclose(fp); return false; }
-    out_text.resize(static_cast<size_t>(sz));
-    if (sz > 0) {
-        size_t nread = std::fread(out_text.data(), 1, static_cast<size_t>(sz), fp);
-        out_text.resize(nread);
+    FILE* raw_fp = nullptr;
+    if (_wfopen_s(&raw_fp, wpath.c_str(), L"rb") != 0 || !raw_fp) return false;
+    struct FileCloser {
+        void operator()(FILE* f) const noexcept {
+            if (f) std::fclose(f);
+        }
+    };
+    std::unique_ptr<FILE, FileCloser> fp(raw_fp);
+    if (_fseeki64(fp.get(), 0, SEEK_END) != 0) return false;
+    int64_t sz = _ftelli64(fp.get());
+    if (sz < 0 || static_cast<uint64_t>(sz) > max_bytes) return false;
+    if (_fseeki64(fp.get(), 0, SEEK_SET) != 0) return false;
+    const size_t total = static_cast<size_t>(sz);
+    out_text.resize(total);
+    size_t offset = 0;
+    while (offset < total) {
+        size_t got = std::fread(out_text.data() + offset, 1, total - offset, fp.get());
+        if (got == 0) {
+            out_text.clear();
+            return false;
+        }
+        offset += got;
     }
-    std::fclose(fp);
+    if (std::ferror(fp.get())) {
+        out_text.clear();
+        return false;
+    }
     return true;
 }
 
@@ -458,6 +474,7 @@ public:
 
     struct Slot {
         uint32_t gen = 1;
+        uint32_t wrap_refs = 0;
         HandleKind kind = HandleKind::Invalid;
         size_t bytes = 0;
         std::shared_ptr<IManagedResource> obj;
@@ -482,6 +499,14 @@ public:
         if (bytes > 0 && !ram_try_reserve(bytes)) {
             throw std::bad_alloc();
         }
+        struct BudgetGuard {
+            size_t reserved = 0;
+            ~BudgetGuard() noexcept {
+                if (reserved > 0) ram_release(reserved);
+            }
+            void commit() noexcept { reserved = 0; }
+        } budget_guard{bytes};
+
         uint32_t shard_idx = rr_cursor_.fetch_add(1, std::memory_order_relaxed) & (NUM_SHARDS - 1);
         Shard& sh = shards_[shard_idx];
         std::unique_lock lk(sh.mtx);
@@ -492,17 +517,23 @@ public:
             sh.free_list.pop_back();
         } else {
             if (sh.slots.size() >= MAX_SLOTS_PER_SHARD) {
-                if (bytes > 0) ram_release(bytes);
                 throw std::runtime_error("aul2box_core: handle pool shard capacity exceeded");
+            }
+            // Pre-reserve free_list capacity to >= slots.size() + 1 so destroy()/purge()
+            // never allocate or throw inside noexcept paths.
+            if (sh.free_list.capacity() < sh.slots.size() + 1) {
+                sh.free_list.reserve(sh.slots.size() + 1);
             }
             local_idx = static_cast<uint32_t>(sh.slots.size());
             sh.slots.push_back(Slot{});
         }
         Slot& s = sh.slots[local_idx];
         if (s.gen == 0) s.gen = 1;
+        s.wrap_refs = 0;
         s.kind = kind;
         s.bytes = bytes;
         s.obj = std::move(res);
+        budget_guard.commit();
         uint32_t global_slot = (local_idx << 4) | shard_idx;
         return OpaqueHandle::pack(global_slot, s.gen, kind);
     }
@@ -535,6 +566,58 @@ public:
         return s.obj != nullptr && s.gen == gen && s.kind == k;
     }
 
+    bool add_wrap_ref(double lua_num) noexcept {
+        uint32_t gslot = 0, gen = 0;
+        if (!OpaqueHandle::unpack_double(lua_num, HandleKind::Invalid, gslot, gen)) return false;
+        HandleKind k = HandleKind::Invalid;
+        OpaqueHandle::unpack_raw(static_cast<uint64_t>(lua_num), k, gslot, gen);
+        uint32_t shard_idx = gslot & (NUM_SHARDS - 1);
+        uint32_t local_idx = gslot >> 4;
+        Shard& sh = shards_[shard_idx];
+        std::unique_lock lk(sh.mtx);
+        if (local_idx >= sh.slots.size()) return false;
+        Slot& s = sh.slots[local_idx];
+        if (!s.obj || s.gen != gen || s.kind != k) return false;
+        if (s.wrap_refs == (std::numeric_limits<uint32_t>::max)()) return false;
+        ++s.wrap_refs;
+        return true;
+    }
+
+    bool release_wrap_ref(double lua_num) noexcept {
+        uint32_t gslot = 0, gen = 0;
+        if (!OpaqueHandle::unpack_double(lua_num, HandleKind::Invalid, gslot, gen)) return false;
+        HandleKind k = HandleKind::Invalid;
+        OpaqueHandle::unpack_raw(static_cast<uint64_t>(lua_num), k, gslot, gen);
+        uint32_t shard_idx = gslot & (NUM_SHARDS - 1);
+        uint32_t local_idx = gslot >> 4;
+        Shard& sh = shards_[shard_idx];
+        std::shared_ptr<IManagedResource> to_drop;
+        size_t freed = 0;
+        {
+            std::unique_lock lk(sh.mtx);
+            if (local_idx >= sh.slots.size()) return false;
+            Slot& s = sh.slots[local_idx];
+            if (!s.obj || s.gen != gen || s.kind != k) return false;
+            if (s.wrap_refs > 1u) {
+                --s.wrap_refs;
+                return false;
+            }
+            s.wrap_refs = 0;
+            to_drop = std::move(s.obj);
+            freed = s.bytes;
+            s.bytes = 0;
+            s.kind = HandleKind::Invalid;
+            s.gen = (s.gen + 1u) & 0xFFFFFu;
+            if (s.gen == 0) s.gen = 1;
+            if (sh.free_list.size() < sh.free_list.capacity()) {
+                sh.free_list.push_back(local_idx);
+            }
+        }
+        to_drop.reset();
+        if (freed) ram_release(freed);
+        return true;
+    }
+
     bool destroy(double lua_num) noexcept {
         uint32_t gslot = 0, gen = 0;
         if (!OpaqueHandle::unpack_double(lua_num, HandleKind::Invalid, gslot, gen)) return false;
@@ -553,41 +636,70 @@ public:
             to_drop = std::move(s.obj);
             freed = s.bytes;
             s.bytes = 0;
+            s.wrap_refs = 0;
             s.kind = HandleKind::Invalid;
             s.gen = (s.gen + 1u) & 0xFFFFFu;
             if (s.gen == 0) s.gen = 1;
-            sh.free_list.push_back(local_idx);
+            if (sh.free_list.size() < sh.free_list.capacity()) {
+                sh.free_list.push_back(local_idx);
+            }
         }
         to_drop.reset();
         if (freed) ram_release(freed);
         return true;
     }
 
-    size_t purge(HandleKind filter_kind = HandleKind::Invalid) noexcept {
+    size_t purge() noexcept {
+        return purge_impl(HandleKind::Invalid, true);
+    }
+
+    size_t purge(HandleKind filter_kind) noexcept {
+        const uint8_t raw_k = static_cast<uint8_t>(filter_kind);
+        if (raw_k == 0 || raw_k > static_cast<uint8_t>(HandleKind::MAX_KIND)) {
+            return 0;
+        }
+        return purge_impl(filter_kind, false);
+    }
+
+private:
+    size_t purge_impl(HandleKind filter_kind, bool purge_all) noexcept {
         size_t total_freed = 0;
         for (size_t i = 0; i < NUM_SHARDS; ++i) {
             Shard& sh = shards_[i];
-            std::vector<std::shared_ptr<IManagedResource>> drops;
-            {
-                std::unique_lock lk(sh.mtx);
-                for (uint32_t j = 0; j < static_cast<uint32_t>(sh.slots.size()); ++j) {
-                    Slot& s = sh.slots[j];
-                    if (s.obj && (filter_kind == HandleKind::Invalid || s.kind == filter_kind)) {
-                        drops.push_back(std::move(s.obj));
-                        total_freed += s.bytes;
-                        s.bytes = 0;
-                        s.kind = HandleKind::Invalid;
-                        s.gen = (s.gen + 1u) & 0xFFFFFu;
-                        if (s.gen == 0) s.gen = 1;
-                        sh.free_list.push_back(j);
+            std::array<std::shared_ptr<IManagedResource>, 64> batch;
+            uint32_t cursor = 0;
+            while (true) {
+                size_t batch_cnt = 0;
+                {
+                    std::unique_lock lk(sh.mtx);
+                    const uint32_t sz = static_cast<uint32_t>(sh.slots.size());
+                    for (; cursor < sz && batch_cnt < batch.size(); ++cursor) {
+                        Slot& s = sh.slots[cursor];
+                        if (s.obj && (purge_all || s.kind == filter_kind)) {
+                            batch[batch_cnt++] = std::move(s.obj);
+                            total_freed += s.bytes;
+                            s.bytes = 0;
+                            s.wrap_refs = 0;
+                            s.kind = HandleKind::Invalid;
+                            s.gen = (s.gen + 1u) & 0xFFFFFu;
+                            if (s.gen == 0) s.gen = 1;
+                            if (sh.free_list.size() < sh.free_list.capacity()) {
+                                sh.free_list.push_back(cursor);
+                            }
+                        }
                     }
                 }
+                for (size_t b = 0; b < batch_cnt; ++b) {
+                    batch[b].reset();
+                }
+                if (batch_cnt < batch.size()) break;
             }
-            drops.clear();
         }
         if (total_freed) ram_release(total_freed);
         return total_freed;
     }
+
+public:
 
     size_t live_count() const noexcept {
         size_t cnt = 0;
@@ -605,10 +717,11 @@ extern ShardedHandleManager g_handles;
 
 class ThreadPool {
 public:
+    ~ThreadPool() noexcept { stop(); }
     void start(uint32_t num_threads);
     void stop() noexcept;
     void parallel_for(int count, int grain, const std::function<void(int, int)>& fn);
-    uint32_t worker_count() const noexcept { return static_cast<uint32_t>(workers_.size()); }
+    uint32_t worker_count() const noexcept { return worker_count_.load(std::memory_order_acquire); }
 
 private:
     struct Job {
@@ -622,10 +735,13 @@ private:
         std::exception_ptr err;
     };
 
+    void stop_locked() noexcept;
     Job* pick_job_locked() noexcept;
     void run_job(Job* job) noexcept;
 
+    std::mutex lifecycle_mtx_;
     std::vector<std::thread> workers_;
+    std::atomic<uint32_t> worker_count_{0};
     std::mutex mtx_;
     std::condition_variable cv_work_;
     std::condition_variable cv_done_;
@@ -900,34 +1016,37 @@ inline uint8_t float_to_u8(float v) noexcept {
 }
 
 inline Vec3 agx_tonemap_vec3(Vec3 lin, float punchy_sat = 0.0f, bool output_linear = false) noexcept {
-    lin.x = std::max(0.0f, safe_finite_f(lin.x, 0.0f));
-    lin.y = std::max(0.0f, safe_finite_f(lin.y, 0.0f));
-    lin.z = std::max(0.0f, safe_finite_f(lin.z, 0.0f));
-    float vr = 0.856627153315983f * lin.x + 0.137318972929847f * lin.y + 0.111898212999950f * lin.z;
-    float vg = 0.095121240538159f * lin.x + 0.761241990602591f * lin.y + 0.076799418603190f * lin.z;
-    float vb = 0.048251606145858f * lin.x + 0.101439036467562f * lin.y + 0.811302368396859f * lin.z;
+    lin.x = std::clamp(safe_finite_f(lin.x, 0.0f), 0.0f, 65000.0f);
+    lin.y = std::clamp(safe_finite_f(lin.y, 0.0f), 0.0f, 65000.0f);
+    lin.z = std::clamp(safe_finite_f(lin.z, 0.0f), 0.0f, 65000.0f);
+    // Exact non-transposed AgX matrices matching NativeSrc/PublicSDK/aul2_frontier_common.hlsli
+    float vr = 0.842479062253094f  * lin.x + 0.0784335999999992f * lin.y + 0.0792237451477643f * lin.z;
+    float vg = 0.0423282422610123f * lin.x + 0.878468636469772f  * lin.y + 0.0791661274605434f * lin.z;
+    float vb = 0.0423756549057051f * lin.x + 0.0784336f          * lin.y + 0.879142973793104f  * lin.z;
     auto log_norm = [](float x) noexcept {
+        constexpr float min_ev = -12.47393f;
+        constexpr float max_ev =   4.026069f;
         float l = std::log2(std::max(x, 1e-10f));
-        l = std::clamp(l, -12.473931188f, 4.026068812f);
-        float t = (l + 12.473931188f) * (1.0f / 16.5f);
+        l = std::clamp(l, min_ev, max_ev);
+        float t = (l - min_ev) / (max_ev - min_ev);
         float t2 = t * t;
         float t4 = t2 * t2;
         return 15.5f * t4 * t2 - 40.14f * t4 * t + 31.96f * t4 - 6.868f * t2 * t + 0.4298f * t2 + 0.1191f * t - 0.00232f;
     };
     vr = log_norm(vr); vg = log_norm(vg); vb = log_norm(vb);
     if (punchy_sat > 0.0f) {
-        float luma = 0.2126f * vr + 0.7152f * vg + 0.0722f * vb;
+        float luma = 0.2126f * std::max(vr, 0.0f) + 0.7152f * std::max(vg, 0.0f) + 0.0722f * std::max(vb, 0.0f);
         float ps = std::clamp(punchy_sat, 0.0f, 1.0f);
         auto punch = [&](float c) noexcept {
             float p = std::pow(std::max(c, 0.0f), 1.35f);
-            p = luma + (p - luma) * 1.4f;
+            p = std::max(luma + 1.35f * (p - luma), 0.0f);
             return c + (p - c) * ps;
         };
         vr = punch(vr); vg = punch(vg); vb = punch(vb);
     }
-    float or_ = std::clamp( 1.196879005120170f * vr - 0.052896851757456f * vg - 0.052971635514444f * vb, 0.0f, 1.0f);
-    float og_ = std::clamp(-0.098020881140137f * vr + 1.151903129904170f * vg - 0.098043450117124f * vb, 0.0f, 1.0f);
-    float ob_ = std::clamp(-0.099029744079721f * vr - 0.098961176844843f * vg + 1.151073672641160f * vb, 0.0f, 1.0f);
+    float or_ = std::clamp( 1.19687900512017f   * vr - 0.0980208811401368f * vg - 0.0990297440797205f * vb, 0.0f, 1.0f);
+    float og_ = std::clamp(-0.0528968517574562f * vr + 1.15190312990417f   * vg - 0.0989611768448433f * vb, 0.0f, 1.0f);
+    float ob_ = std::clamp(-0.0529716355144438f * vr - 0.0980434501171241f * vg + 1.15107367264116f   * vb, 0.0f, 1.0f);
     if (output_linear) {
         or_ = std::pow(or_, 2.2f);
         og_ = std::pow(og_, 2.2f);
@@ -1023,6 +1142,7 @@ void mod_xpbd_add_softbody(SCRIPT_MODULE_PARAM* p);
 void mod_xpbd_fracture_voronoi(SCRIPT_MODULE_PARAM* p);
 void mod_xpbd_step_frame(SCRIPT_MODULE_PARAM* p);
 void mod_xpbd_get_rigid(SCRIPT_MODULE_PARAM* p);
+void mod_xpbd_get_rigid_poly(SCRIPT_MODULE_PARAM* p);
 void mod_xpbd_get_cloth_verts(SCRIPT_MODULE_PARAM* p);
 void mod_xpbd_state_hash(SCRIPT_MODULE_PARAM* p);
 

@@ -59,6 +59,10 @@ obj.w, obj.h = 320, 180
 obj.scene_id, obj.frame, obj.frame_s = 0, 12, 0
 obj.effect = function(name, ...)
     _effects[#_effects + 1] = name
+    if name=="領域拡張" then
+        local p={...}
+        obj.w,obj.h=obj.w+p[6]+p[8],obj.h+p[2]+p[4]
+    end
 end
 obj.drawpoly = function(verts, stride, alpha)
     assert(type(verts) == "table" and stride == 4 and #verts >= 4)
@@ -96,6 +100,7 @@ global = { Aul2Box_flare_1 = "0:12:7:0|0,100,-50,200,0,1,0,1,0.9,0.8,1.5,60,0,0,
                 if sdk_present:
                     harness += r"""
 local B = require("aul2box")
+B.opt.native = function(host) assert(host==obj); return {} end
 B.opt.gpu_fast = function(op, params)
     _gpu_ops[#_gpu_ops + 1] = op
     return true, "perfopt_native"
@@ -238,14 +243,33 @@ assert(math.abs(sx - 200) < 1e-6 and math.abs(sy) < 1e-6 and math.abs(depth_m - 
 
 -- Verify native PerfOpt delegation hook
 local seen_op = nil
+local before_w,before_h=o.w,o.h
+-- The SDK checks that the caller's host can expand the object before dispatch.
+B.opt.native=function(host) assert(host==o); return {} end
+o.effect=function(name,...)
+    if name=="領域拡張" then
+        local p={...}
+        o.w,o.h=o.w+p[6]+p[8],o.h+p[2]+p[4]
+    end
+end
 B.opt.gpu_fast = function(op, params)
     seen_op = op
     if op == "stats" then return true, "perfopt_native", {mean = 0.5} end
     return true, "perfopt_native"
 end
 assert(aul2.fx.blur(o, 32) == true and seen_op == "blur")
+assert(o.w==before_w+128 and o.h==before_h+128)
 assert(aul2.fx.blur(o, 4) == false) -- below 16px threshold skips native overhead
 assert(aul2.fx.blur(o, 4, {force = true}) == true)
+local padded_w,padded_h=o.w,o.h
+o.copybuffer=function(dst,src)
+    if dst=="object" and src=="cache:__aul2_sdk_prepad" then o.w,o.h=padded_w,padded_h end
+end
+local old_fast=B.opt.gpu_fast
+B.opt.gpu_fast=function() return false end
+assert(not aul2.fx.blur(o, 28))
+assert(o.w==padded_w and o.h==padded_h, "failed dispatch must restore the input")
+B.opt.gpu_fast=old_fast
 local st = aul2.fx.stats(o, 0.05)
 assert(st and st.mean == 0.5)
 
@@ -254,7 +278,183 @@ return "aul2_sdk installed mode passed"
     ])
     run_case(installed, "aul2_sdk_installed")
 
-    # 3. Runnable third-party SDK sample scripts (both SDK-present & SDK-absent fallback + NaN/Inf fuzz)
+    # 3. aul2.wrap(obj[, opts]) SDK Fusion tests (both standalone fallback & installed accelerated modes)
+    wrap_standalone = "\n".join([
+        mock_host,
+        'package.preload["aul2box"] = function() error("not installed") end',
+        f'package.preload["aul2_sdk"] = assert(loadstring([====[{sdk_src}]====]))',
+        r"""
+local aul2 = require("aul2_sdk")
+local effects, polys, copies, shaders = {}, 0, {}, {}
+local raw_o = __aul2_make_obj(5, 60, 0.2, 1.0, false)
+raw_o.w, raw_o.h = 320, 180
+raw_o.ox, raw_o.oy = 1, 2
+raw_o.effect = function(name, ...) effects[#effects + 1] = { name, ... } end
+raw_o.drawpoly = function(verts, stride, alpha)
+    assert(stride == 4 and #verts == 4 and alpha == 0.5)
+    polys = polys + 1
+end
+raw_o.copybuffer = function(dst, src)
+    copies[#copies + 1] = { dst = dst, src = src }
+    return true
+end
+raw_o.pixelshader = function(name, dst, src)
+    shaders[#shaders + 1] = { name = name, dst = dst, src = src }
+    return true
+end
+raw_o.getoption = function(k)
+    if k == "camera_mode" then return 1 end
+    if k == "camera_param" then
+        return { x = 0, y = 0, z = -1024, tx = 0, ty = 0, tz = 0, ux = 0, uy = -1, uz = 0, rz = 0, d = 1024 }
+    end
+    return 0
+end
+
+-- Property read/write transparency & unwrap
+local w = aul2.wrap(raw_o)
+assert(aul2.unwrap(w) == raw_o)
+assert(aul2.unwrap(aul2.wrap(w)) == raw_o)
+assert(w.w == 320 and w.h == 180 and w.ox == 1 and w.oy == 2)
+w.ox = 42
+w.oy = -15
+assert(raw_o.ox == 42 and raw_o.oy == -15 and w.ox == 42 and w.oy == -15)
+w.ox = 99
+assert(raw_o.ox == 99 and w.ox == 99)
+
+-- Direct vanilla method passthrough
+w.effect("単色化", "色", 0xff0000)
+assert(#effects == 1 and effects[1][1] == "単色化")
+
+-- Bound SDK convenience methods (standalone fallback)
+assert(w:blur(32) == false and effects[2][1] == "ぼかし")
+assert(w:glow({ intensity = 1.0, radius = 12 }) == false and effects[3][1] == "発光")
+assert(w:outline({ width = 4, color = 0x112233 }) == false and effects[4][1] == "縁取り")
+assert(w:chromakey({ key_color = 0x00ff00 }) == false and effects[5][1] == "クロマキー")
+assert(w:noise({ strength = 0.2 }) == false and effects[6][1] == "ノイズ")
+assert(w:resize({ scale = 2.0 }) == false)
+assert(w:stats(0.05) == nil)
+assert(w:audio_level(2) == 0.0 and w:bpm() == nil)
+assert(w:publish("wrap_s") == true and copies[#copies].dst == "cache:aul2_sdk_wrap_s")
+assert(w:read("wrap_s") == true and copies[#copies].src == "cache:aul2_sdk_wrap_s")
+
+local pp = w:pingpong("cache:wa", "cache:wb")
+pp:begin("object")
+pp:pixelshader("ps_demo", { 1 })
+pp:finish("object")
+assert(#shaders == 1 and shaders[1].name == "ps_demo")
+
+local q = w:quads(4)
+q:add_rect(0, 0, 0, 20, 10, 0)
+assert(q:flush(0.5) == false and polys == 1)
+
+local cam = w:camera()
+assert(cam and cam.d == 1024 and cam.mode == 1)
+local sx, sy, dm = w:project(100, -50, 0, cam)
+assert(math.abs(sx - 100) < 1e-6 and math.abs(sy + 50) < 1e-6 and dm > 0)
+
+-- Passing wrapped proxy back into functional aul2.fx.* API unwraps cleanly
+assert(aul2.fx.blur(w, 24) == false and effects[#effects][1] == "ぼかし")
+
+-- Accelerate=true in standalone mode cleanly falls back to vanilla effect() with exact original args
+local wa = aul2.wrap(raw_o, { accelerate = true })
+local before_n = #effects
+wa.effect("ぼかし", "範囲", 40, "サイズ固定", 1)
+assert(#effects == before_n + 1 and effects[#effects][1] == "ぼかし" and effects[#effects][3] == 40)
+return "aul2.wrap standalone fallback passed"
+""",
+    ])
+    run_case(wrap_standalone, "aul2_wrap_standalone")
+
+    wrap_accel = "\n".join([
+        mock_host,
+        f'package.preload["aul2box"] = assert(loadstring([====[{core_src}]====]))',
+        f'package.preload["aul2_sdk"] = assert(loadstring([====[{sdk_src}]====]))',
+        r"""
+local aul2 = require("aul2_sdk")
+local B = require("aul2box")
+
+local raw_o = __aul2_make_obj(4, 60, 0.1, 1.0, false)
+raw_o.w, raw_o.h = 320, 180
+raw_o.scene_id, raw_o.frame, raw_o.frame_s = 0, 4, 0
+local vanilla_calls, gpu_ops = {}, {}
+raw_o.effect = function(name, ...)
+    if name == "領域拡張" then
+        local p = { ... }
+        raw_o.w, raw_o.h = raw_o.w + p[6] + p[8], raw_o.h + p[2] + p[4]
+        return
+    end
+    vanilla_calls[#vanilla_calls + 1] = { name, ... }
+end
+raw_o.copybuffer = function() return true end
+raw_o.getinfo = function(k) return k == "rendering_id" and 99 or false end
+raw_o.getoption = function(k)
+    if k == "camera_mode" then return 2 end
+    if k == "camera_param" then return { x = 0, y = 0, z = -1000, tx = 0, ty = 0, tz = 0, d = 1000 } end
+    return 0
+end
+raw_o.module = function(name)
+    if name == "Mesh3D" then
+        return {
+            get_depth_camera = function(sid, of, rid, ref)
+                assert(sid == 0 and of == 4 and rid == 99 and ref == 0)
+                return { x = 500, y = 0, z = -800, tx = 0, ty = 0, tz = 0, ux = 0, uy = -1, uz = 0, rz = 0, d = 1000, editing = 1 }
+            end
+        }
+    end
+end
+global = { Aul2Box_flare_1 = "0:4:99:0|0,0,0,100,0,1,0,1,0.5,0.25,2,60,0,0,0" }
+
+B.opt.native = function(host) assert(host == raw_o); return {} end
+B.opt.gpu_fast = function(op, params)
+    gpu_ops[#gpu_ops + 1] = { op = op, params = params }
+    if op == "stats" then return true, "perfopt_native", { mean = 0.42 } end
+    return true, "perfopt_native"
+end
+B.frame_audio_level = function(o, band) assert(o == raw_o); return 0.75 end
+B.media_tempo = function(o) assert(o == raw_o); return 0, 140 end
+
+local w = aul2.wrap(raw_o, { accelerate = true })
+
+-- Transparent acceleration of compatible vanilla effects
+w.effect("ぼかし", "範囲", 32, "サイズ固定", 1)
+w.effect("発光", "強さ", 100, "拡散", 64, "しきい値", 80, "サイズ固定", 1)
+w.effect("縁取り", "サイズ", 5, "ぼかし", 0, "縁色の設定", 0x224466)
+w.effect("クロマキー", "色相範囲", 30, "彩度範囲", 30, "色の設定", 0x00ff00)
+w.effect("ノイズ", "強さ", 25)
+assert(#gpu_ops == 5)
+assert(gpu_ops[1].op == "blur" and gpu_ops[1].params.radius == 32)
+assert(gpu_ops[2].op == "glow" and gpu_ops[2].params.radius == 16)
+assert(gpu_ops[3].op == "outline" and gpu_ops[3].params.width == 5)
+assert(gpu_ops[4].op == "chromakey" and gpu_ops[4].params.key_color == 0x00ff00)
+assert(gpu_ops[5].op == "noise" and math.abs(gpu_ops[5].params.strength - 0.25) < 1e-9)
+assert(#vanilla_calls == 0)
+
+-- Incompatible options & other effects pass straight through to vanilla raw_o.effect
+w.effect("ぼかし", "範囲", 8, "サイズ固定", 1) -- below 16px threshold
+w.effect("縁取り", "サイズ", 5, "ぼかし", 10) -- non-zero blur
+w.effect("ノイズ", "強さ", 25, "速度X", 50) -- extra option
+w.effect("単色化", "色", 0xffffff) -- unrelated effect
+assert(#vanilla_calls == 4 and #gpu_ops == 5)
+assert(vanilla_calls[1][1] == "ぼかし" and vanilla_calls[2][1] == "縁取り")
+assert(vanilla_calls[3][1] == "ノイズ" and vanilla_calls[4][1] == "単色化")
+
+-- Transparent camera_param enrichment when camera_mode == 2
+local cp = w.getoption("camera_param")
+assert(cp and cp.editing == 1 and cp.x == 500 and cp.mode == 2)
+assert(w.getoption("camera_mode") == 2)
+
+-- Bound methods on accelerated proxy
+assert(w:audio_level(1) == 0.75 and w:bpm() == 140)
+local lt = w:light(1)
+assert(lt and lt.z == 100 and lt.power == 2)
+local st = w:stats(0.02)
+assert(st and st.mean == 0.42)
+return "aul2.wrap accelerated mode passed"
+""",
+    ])
+    run_case(wrap_accel, "aul2_wrap_accel")
+
+    # 4. Runnable third-party SDK sample scripts (both SDK-present & SDK-absent fallback + NaN/Inf fuzz)
     _test_sdk_samples(mock_host, sdk_src, core_src)
 
 

@@ -7,6 +7,8 @@
 > Practical developer handbook for authoring high-performance, crash-free, zero-GC Script2 effects on **AviUtl ExEdit2 (AviUtl2, LuaJIT 2.1 / D3D11 FP16)** and **Aul2Box (`aul2box.lua` / `aul2box_core.mod2` / `@Aul2Box_Shader.anm2`)**.
 > Every rule is verified against live AviUtl2 and automated CI checks (`Tools/verify_all.py`), and all **6 runnable templates pass live `luaJIT.dll` syntax checks and Windows SDK `fxc.exe /WX /Ges /O3` strict compilation** out of the box.
 
+> **Recommended Zero-Lock-In Quick Start for Third-Party Scripts**: Start with `local ok, aul2 = pcall(require, "aul2_sdk"); local obj = ok and aul2.wrap(obj) or obj` (optionally `{ accelerate = true }`) to gain `obj:blur/glow/outline/quads/camera/light/audio_level/publish`, `aul2.math`, and `aul2.engine` while staying 100% compatible with vanilla `obj.*` when Aul2Box is absent. See the [API Reference](API_REFERENCE.md).
+
 ---
 
 ## Table of Contents

@@ -29,6 +29,7 @@ struct MemorySnapshot {
 class MemoryGovernor {
 public:
     static constexpr uint64_t kPollMinMs          = 250ULL;
+    static constexpr uint64_t kAutoPollIntervalMs = 500ULL;
     static constexpr uint64_t kWarnCooldownMs     = 3000ULL;
     static constexpr uint64_t kCritCooldownMs     = 2000ULL;
     static constexpr uint64_t kMeaningfulTrimMin  = 4ULL * 1024ULL * 1024ULL;
@@ -42,6 +43,12 @@ public:
     void bind_d3d_device(ID3D11Device* dev);
 
     MemorySnapshot poll(bool force = false);
+
+    // Lightweight rate-limited periodic check driven from filter dispatch / telemetry
+    // so auto-eviction works without any dock window or explicit get_metrics() polling.
+    void maybe_poll() noexcept;
+
+    void reset_poll_throttle() noexcept;
 
     MemorySnapshot latest() const;
 
@@ -87,7 +94,9 @@ private:
     uint64_t       m_last_warn_trim_ms = 0;
     uint64_t       m_last_crit_trim_ms = 0;
 
-    std::atomic<int> m_pressure{ 0 };
+    std::atomic<int>      m_pressure{ 0 };
+    std::atomic<uint64_t> m_next_auto_poll_ms{ 0 };
+    std::atomic<bool>     m_in_auto_poll{ false };
 };
 
 }

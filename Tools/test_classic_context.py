@@ -226,7 +226,7 @@ do
     near(select(2,media(612,2,{vm_start=3.5},speed)),.5)
 end
 
--- 1135: only partially resolved characters dispatch the visual glitch.
+-- 1135: the route uses continuous mojibake. The decode wave is a separate mode.
 do
     local function glyph(i,n,opts)
         local o=layer(1)
@@ -239,14 +239,19 @@ do
         apply(1135,1,o,opts)
         return call,o
     end
-    local cb,o=glyph(0,1)
-    assert(cb and cb[1]==32 and cb[2]==48 and cb[3]>0)
+    local clean,still=glyph(0,1,{progress=0})
+    assert(not clean and still.alpha==1)
+    local broken,flash=glyph(0,1,{progress=100})
+    assert(broken and broken[3]>0 and flash.alpha==1)
+    -- The shader must see the post-replacement, padded object dimensions.
+    local cb,o=glyph(0,1,{gl_mode=0})
+    assert(cb and cb[1]==o.w and cb[2]==o.h and cb[1]>=32 and cb[2]>=48 and cb[3]>0)
     assert(o.ox~=0 or o.oy~=0)
-    local _,hidden=glyph(4,5)
+    local _,hidden=glyph(4,5,{gl_mode=0})
     assert(hidden.alpha==0)
-    local shown,done=glyph(4,5,{progress=100})
+    local shown,done=glyph(4,5,{gl_mode=0,progress=100})
     assert(not shown and done.alpha==1)
-    local middle=glyph(2,5,{progress=45})
+    local middle=glyph(2,5,{gl_mode=0,progress=45})
     assert(middle and middle[7]==cb[7]+62)
 end
 return "V1 108,169,348+349,419,529,530,612,1135 context checks passed"

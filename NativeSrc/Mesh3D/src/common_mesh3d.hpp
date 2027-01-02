@@ -155,6 +155,9 @@ inline float srgb_to_linear_scalar(float c) noexcept {
 // Strict UTF-8 <-> UTF-16 & CP932 -> UTF-16 conversion helpers (Win32 kernel32)
 inline std::wstring utf8_to_wide(const char* s, size_t len = static_cast<size_t>(-1)) {
     if (!s) return {};
+    if (len != static_cast<size_t>(-1) && len > static_cast<size_t>((std::numeric_limits<int>::max)())) {
+        return {};
+    }
     int slen = (len == static_cast<size_t>(-1)) ? -1 : static_cast<int>(len);
     if (slen == 0) return {};
     int need = MultiByteToWideChar(CP_UTF8, 0, s, slen, nullptr, 0);
@@ -173,7 +176,7 @@ inline std::wstring utf8_to_wide(const std::string& s) {
 }
 
 inline std::wstring cp932_to_wide(const char* s, size_t len) {
-    if (!s || len == 0) return {};
+    if (!s || len == 0 || len > static_cast<size_t>((std::numeric_limits<int>::max)())) return {};
     size_t actual = 0;
     while (actual < len && s[actual] != '\0') ++actual;
     if (actual == 0) return {};

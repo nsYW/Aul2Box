@@ -67,8 +67,10 @@ float cameraVisibility(Varyings i,out float4 front,out float4 back) {
         float3 q=float3(i.position.xy-float2(gatherU.w,gatherV.w),1);
         float3 coeff=dot(gatherU.xyz+gatherV.xyz,q)<0 ? gatherZ2.xyz : gatherZ.xyz;
         precise float invZ=dot(coeff,q);
-        precise float pz=1.0/invZ;
-        z=pz;
+        if (abs(invZ)>1e-12) {
+            precise float pz=1.0/invZ;
+            if (isfinite(pz)) z=pz;
+        }
     }
     [loop] for (uint k=0; id && k<uint(maskX.w); ++k) {
         Node f=cameraNodes[id-1];
@@ -108,8 +110,10 @@ float4 script_layer(float4 p, float4 dst, float2 pos, float z, uint mode) {
     if (blendMode&0x08000000u) {
         float3 q=float3(pos-float2(gatherU.w,gatherV.w),1);
         precise float invZ=dot(dot(gatherU.xyz+gatherV.xyz,q)<0 ? gatherZ2.xyz : gatherZ.xyz,q);
-        precise float pz=1.0/invZ;
-        z=pz;
+        if (abs(invZ)>1e-12) {
+            precise float pz=1.0/invZ;
+            if (isfinite(pz)) z=pz;
+        }
     }
     [loop] for (uint k=0; id && k<uint(maskX.w); ++k) {
         Node f=cameraNodes[id-1];
@@ -157,7 +161,7 @@ float4 layer_ps(Varyings i) : SV_Target {
             float4 front,back;
             p*=cameraVisibility(i,front,back);
             float visible=1-front.a;
-            if (visible<=0) return dst;
+            if (visible<=1e-6) return dst;
             float4 behind=(dst-front)/visible;
             float4 base=(behind-back)/max(1-back.a,1e-6);
             float4 color=host_layer_blend(p,base,mode);

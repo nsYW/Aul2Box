@@ -1,5 +1,7 @@
 #include "cube_lut.hpp"
 
+#include <charconv>
+
 namespace scio {
 
 namespace {
@@ -8,6 +10,21 @@ constexpr uint64_t kMaxCubeFileBytes = 64ULL * 1024ULL * 1024ULL;
 constexpr uint32_t kMinLut3DSize     = 2u;
 constexpr uint32_t kMaxLut3DSize     = 65u;
 constexpr uint32_t kMaxLut1DSize     = 65536u;
+constexpr size_t   kMaxCubeEntries   = static_cast<size_t>(kMaxLut1DSize) +
+                                       static_cast<size_t>(kMaxLut3DSize) * kMaxLut3DSize * kMaxLut3DSize;
+
+struct ScopedWinHandle {
+    HANDLE h = INVALID_HANDLE_VALUE;
+    explicit ScopedWinHandle(HANDLE handle) noexcept : h(handle) {}
+    ~ScopedWinHandle() {
+        if (h != INVALID_HANDLE_VALUE && h != nullptr) {
+            CloseHandle(h);
+        }
+    }
+    ScopedWinHandle(const ScopedWinHandle&) = delete;
+    ScopedWinHandle& operator=(const ScopedWinHandle&) = delete;
+    bool valid() const noexcept { return h != INVALID_HANDLE_VALUE && h != nullptr; }
+};
 
 inline bool is_ws(char c) noexcept {
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
@@ -101,29 +118,53 @@ inline void sample_3d_tetrahedral_cpu(
     }
 }
 
-bool parse_3_floats(const char* p, const char* end, float out[3]) noexcept {
-    std::string line(p, static_cast<size_t>(end - p));
-    char* cur = line.data();
-    for (int i = 0; i < 3; ++i) {
-        char* next = nullptr;
-        float v = std::strtof(cur, &next);
-        if (next == cur || !std::isfinite(v)) return false;
-        out[i] = v;
-        cur = next;
+bool parse_float_token(const char*& cur, const char* end, float& out_v) noexcept {
+    while (cur < end && is_ws(*cur)) ++cur;
+    if (cur >= end) return false;
+    // C++20 std::from_chars rejects leading '+' on the mantissa (though it accepts '+' in exponents like 1e+0).
+    if (*cur == '+') {
+        if (cur + 1 >= end) return false;
+        const char next_c = cur[1];
+        if (!((next_c >= '0' && next_c <= '9') || next_c == '.')) return false;
+        ++cur;
     }
+    float v = 0.0f;
+    const auto res = std::from_chars(cur, end, v);
+    if (res.ec != std::errc{} || res.ptr == cur || !std::isfinite(v)) return false;
+    if (res.ptr < end && !is_ws(*res.ptr)) return false;
+    out_v = v;
+    cur = res.ptr;
     return true;
 }
 
-bool parse_2_floats(const char* p, const char* end, float out[2]) noexcept {
-    std::string line(p, static_cast<size_t>(end - p));
-    char* cur = line.data();
-    for (int i = 0; i < 2; ++i) {
-        char* next = nullptr;
-        float v = std::strtof(cur, &next);
-        if (next == cur || !std::isfinite(v)) return false;
-        out[i] = v;
-        cur = next;
+bool parse_exact_floats(const char* p, const char* end, float* out, int count) noexcept {
+    const char* cur = p;
+    for (int i = 0; i < count; ++i) {
+        if (!parse_float_token(cur, end, out[i])) return false;
     }
+    while (cur < end && is_ws(*cur)) ++cur;
+    return cur == end;
+}
+
+bool parse_3_floats(const char* p, const char* end, float out[3]) noexcept {
+    return parse_exact_floats(p, end, out, 3);
+}
+
+bool parse_2_floats(const char* p, const char* end, float out[2]) noexcept {
+    return parse_exact_floats(p, end, out, 2);
+}
+
+bool parse_exact_u32(const char* p, const char* end, uint32_t& out_v) noexcept {
+    const char* cur = p;
+    while (cur < end && is_ws(*cur)) ++cur;
+    if (cur >= end) return false;
+    uint32_t v = 0;
+    const auto res = std::from_chars(cur, end, v, 10);
+    if (res.ec != std::errc{} || res.ptr == cur) return false;
+    cur = res.ptr;
+    while (cur < end && is_ws(*cur)) ++cur;
+    if (cur != end) return false;
+    out_v = v;
     return true;
 }
 
@@ -182,17 +223,15 @@ bool parse_cube_lut_memory(const uint8_t* data, size_t size, CubeLutData& out, u
             continue;
         }
         if (starts_with_ci(lstart, len, "LUT_3D_SIZE")) {
-            std::string arg(lstart + 11, static_cast<size_t>(lend - (lstart + 11)));
-            long n = std::strtol(arg.c_str(), nullptr, 10);
-            if (n < static_cast<long>(kMinLut3DSize) || n > static_cast<long>(kMaxLut3DSize)) return false;
-            size_3d = static_cast<uint32_t>(n);
+            uint32_t n = 0;
+            if (!parse_exact_u32(lstart + 11, lend, n) || n < kMinLut3DSize || n > kMaxLut3DSize) return false;
+            size_3d = n;
             continue;
         }
         if (starts_with_ci(lstart, len, "LUT_1D_SIZE")) {
-            std::string arg(lstart + 11, static_cast<size_t>(lend - (lstart + 11)));
-            long n = std::strtol(arg.c_str(), nullptr, 10);
-            if (n < 2 || n > static_cast<long>(kMaxLut1DSize)) return false;
-            size_1d = static_cast<uint32_t>(n);
+            uint32_t n = 0;
+            if (!parse_exact_u32(lstart + 11, lend, n) || n < 2u || n > kMaxLut1DSize) return false;
+            size_1d = n;
             continue;
         }
         if (starts_with_ci(lstart, len, "DOMAIN_MIN")) {
@@ -209,25 +248,30 @@ bool parse_cube_lut_memory(const uint8_t* data, size_t size, CubeLutData& out, u
         }
         if (starts_with_ci(lstart, len, "LUT_1D_INPUT_RANGE")) {
             float v[2]{};
-            if (parse_2_floats(lstart + 18, lend, v) && v[1] > v[0]) {
-                shaper_min = v[0];
-                shaper_max = v[1];
-                has_shaper_range = true;
-            }
+            if (!parse_2_floats(lstart + 18, lend, v) || !(v[1] > v[0])) return false;
+            shaper_min = v[0];
+            shaper_max = v[1];
+            has_shaper_range = true;
             continue;
         }
         if (starts_with_ci(lstart, len, "LUT_3D_INPUT_RANGE")) {
             float v[2]{};
-            if (parse_2_floats(lstart + 18, lend, v) && v[1] > v[0]) {
-                dom_min[0] = dom_min[1] = dom_min[2] = v[0];
-                dom_max[0] = dom_max[1] = dom_max[2] = v[1];
-            }
+            if (!parse_2_floats(lstart + 18, lend, v) || !(v[1] > v[0])) return false;
+            dom_min[0] = dom_min[1] = dom_min[2] = v[0];
+            dom_max[0] = dom_max[1] = dom_max[2] = v[1];
             continue;
+        }
+
+        // Explicitly reject non-finite data rows starting with NaN/Inf tokens
+        if (starts_with_ci(lstart, len, "NAN") || starts_with_ci(lstart, len, "INF") ||
+            starts_with_ci(lstart, len, "INFINITY")) {
+            return false;
         }
 
         // Parse RGB float triplet line (skip unknown metadata directives cleanly)
         char c0 = *lstart;
         if ((c0 >= '0' && c0 <= '9') || c0 == '-' || c0 == '+' || c0 == '.') {
+            if (raw_triplets.size() / 3u >= kMaxCubeEntries) return false;
             float rgb[3]{};
             if (!parse_3_floats(lstart, lend, rgb)) return false;
             raw_triplets.push_back(rgb[0]);
@@ -237,9 +281,8 @@ bool parse_cube_lut_memory(const uint8_t* data, size_t size, CubeLutData& out, u
     }
 
     for (int i = 0; i < 3; ++i) {
-        if (!(dom_max[i] > dom_min[i])) {
-            dom_min[i] = 0.0f;
-            dom_max[i] = 1.0f;
+        if (!std::isfinite(dom_min[i]) || !std::isfinite(dom_max[i]) || !(dom_max[i] > dom_min[i])) {
+            return false;
         }
     }
 
@@ -291,12 +334,17 @@ bool parse_cube_lut_memory(const uint8_t* data, size_t size, CubeLutData& out, u
     if (!lut1d.empty() && size_1d >= 2u) {
         std::vector<float> composed(lut3d.size());
         const float inv = 1.0f / static_cast<float>(size_3d - 1u);
+        const float inv_dom[3] = {
+            1.0f / (dom_max[0] - dom_min[0]),
+            1.0f / (dom_max[1] - dom_min[1]),
+            1.0f / (dom_max[2] - dom_min[2])
+        };
         for (uint32_t b = 0; b < size_3d; ++b) {
-            const float ub = sample_1d_table(lut1d, size_1d, 2, static_cast<float>(b) * inv);
+            const float ub = (sample_1d_table(lut1d, size_1d, 2, static_cast<float>(b) * inv) - dom_min[2]) * inv_dom[2];
             for (uint32_t g = 0; g < size_3d; ++g) {
-                const float ug = sample_1d_table(lut1d, size_1d, 1, static_cast<float>(g) * inv);
+                const float ug = (sample_1d_table(lut1d, size_1d, 1, static_cast<float>(g) * inv) - dom_min[1]) * inv_dom[1];
                 for (uint32_t r = 0; r < size_3d; ++r) {
-                    const float ur = sample_1d_table(lut1d, size_1d, 0, static_cast<float>(r) * inv);
+                    const float ur = (sample_1d_table(lut1d, size_1d, 0, static_cast<float>(r) * inv) - dom_min[0]) * inv_dom[0];
                     float res[3]{};
                     sample_3d_tetrahedral_cpu(lut3d, size_3d, ur, ug, ub, res);
                     const size_t idx = (static_cast<size_t>(b) * size_3d * size_3d +
@@ -362,12 +410,11 @@ bool parse_cube_lut_memory(const uint8_t* data, size_t size, CubeLutData& out, u
 bool load_cube_lut_file(LPCWSTR path, CubeLutData& out, uint32_t target_grid_size) {
     out = CubeLutData{};
     if (!path || path[0] == L'\0') return false;
-    HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
+    ScopedWinHandle file(CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (!file.valid()) return false;
 
     LARGE_INTEGER sz{};
-    if (!GetFileSizeEx(h, &sz) || sz.QuadPart <= 0 || static_cast<uint64_t>(sz.QuadPart) > kMaxCubeFileBytes) {
-        CloseHandle(h);
+    if (!GetFileSizeEx(file.h, &sz) || sz.QuadPart <= 0 || static_cast<uint64_t>(sz.QuadPart) > kMaxCubeFileBytes) {
         return false;
     }
 
@@ -377,13 +424,11 @@ bool load_cube_lut_file(LPCWSTR path, CubeLutData& out, uint32_t target_grid_siz
     while (pos < total) {
         const DWORD chunk = static_cast<DWORD>((std::min)(total - pos, static_cast<size_t>(0x40000000u)));
         DWORD got = 0;
-        if (!ReadFile(h, buf.data() + pos, chunk, &got, nullptr) || got == 0) {
-            CloseHandle(h);
+        if (!ReadFile(file.h, buf.data() + pos, chunk, &got, nullptr) || got == 0) {
             return false;
         }
         pos += got;
     }
-    CloseHandle(h);
     return parse_cube_lut_memory(buf.data(), buf.size(), out, target_grid_size);
 }
 

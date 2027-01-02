@@ -51,6 +51,11 @@ private:
     size_t ola_ready_     = 0;
     double resamp_phase_  = 0.0;
     bool   wsola_primed_  = false;
+    bool   wsola_active_  = false;
+    double last_wsola_ratio_ = 1.0;
+    int    wsola_xfade_rem_  = 0;
+    int    wsola_xfade_tot_  = 1;
+    bool   wsola_xfade_to_wet_ = false;
 
     Lr4ThreeBand voc_xover_[2];
     double  mid_pow_      = 0.0;
@@ -61,6 +66,9 @@ private:
     BiquadD sub_lpf_[2];
 
     void init_wsola_window(int sample_rate);
+    void clear_wsola_output_state() noexcept;
+    void process_wsola_sample(float in_l_s, float in_r_s, double ratio, bool stereo,
+                              float& out_l_s, float& out_r_s) noexcept;
     void process_wsola(float* l, float* r, int n, double ratio, bool stereo);
 };
 

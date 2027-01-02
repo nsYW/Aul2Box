@@ -162,9 +162,13 @@ double eval_comb_tempo(const std::vector<float>& osf, const std::vector<float>& 
 
 }
 
-bool load_wav_mono_pcm(const std::wstring& path, std::vector<float>& out_mono, int& out_sample_rate) {
+namespace {
+
+bool load_wav_mono_pcm_ex(const std::wstring& path, std::vector<float>& out_mono, int& out_sample_rate,
+                          double* out_true_duration_sec) {
     out_mono.clear();
     out_sample_rate = 0;
+    if (out_true_duration_sec) *out_true_duration_sec = 0.0;
     if (path.empty()) return false;
 
     HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
@@ -242,7 +246,8 @@ bool load_wav_mono_pcm(const std::wstring& path, std::vector<float>& out_mono, i
 
     const size_t frame_bytes = bytes_per_sample * channels;
     constexpr size_t kMaxSamples = 48000u * 60u * 15u;
-    const size_t n_frames = std::min(data_size / frame_bytes, kMaxSamples);
+    const size_t true_frames = data_size / frame_bytes;
+    const size_t n_frames = std::min(true_frames, kMaxSamples);
     if (n_frames == 0) return false;
 
     out_mono.resize(n_frames);
@@ -285,13 +290,18 @@ bool load_wav_mono_pcm(const std::wstring& path, std::vector<float>& out_mono, i
     }
 
     out_sample_rate = static_cast<int>(sr);
+    if (out_true_duration_sec) {
+        *out_true_duration_sec = static_cast<double>(true_frames) / static_cast<double>(sr);
+    }
     return true;
 }
 
-bool decode_audio_media_mono(const std::wstring& path, int track, CACHE_HANDLE* cache,
-                             std::vector<float>& out_mono, int& out_sample_rate) {
+bool decode_audio_media_mono_ex(const std::wstring& path, int track, CACHE_HANDLE* cache,
+                                std::vector<float>& out_mono, int& out_sample_rate,
+                                double* out_true_duration_sec) {
     out_mono.clear();
     out_sample_rate = 0;
+    if (out_true_duration_sec) *out_true_duration_sec = 0.0;
     if (path.empty()) return false;
 
     if (g_host_ver.load(std::memory_order_relaxed) >= kVerCacheAudioFile
@@ -312,7 +322,12 @@ bool decode_audio_media_mono(const std::wstring& path, int track, CACHE_HANDLE* 
             while (pos < total) {
                 const int want = static_cast<int>(std::min<int64_t>(kChunk, total - pos));
                 const int got  = cache->get_audio_file_data(path.c_str(), safe_track, pos, want, b0.data(), b1.data());
-                if (got <= 0) break;
+                if (got <= 0) {
+                    // M20: Mid-stream read failure before declared length -> do NOT treat partial prefix as complete!
+                    out_mono.clear();
+                    out_sample_rate = 0;
+                    return false;
+                }
                 const int use = std::min(got, want);
                 for (int i = 0; i < use; ++i) {
                     float l = sanitize_sample(b0[static_cast<size_t>(i)]);
@@ -321,15 +336,34 @@ bool decode_audio_media_mono(const std::wstring& path, int track, CACHE_HANDLE* 
                 }
                 pos += use;
             }
-            if (pos > 0) {
-                out_mono.resize(static_cast<size_t>(pos));
+            if (pos == total) {
                 out_sample_rate = ai.rate;
+                if (out_true_duration_sec) {
+                    const double sample_dur = static_cast<double>(ai.sample_num) / static_cast<double>(ai.rate);
+                    *out_true_duration_sec = (ai.total_time > 0.0 && std::isfinite(ai.total_time))
+                                                 ? std::max(ai.total_time, sample_dur)
+                                                 : sample_dur;
+                }
                 return true;
             }
+            out_mono.clear();
+            out_sample_rate = 0;
+            return false;
         }
     }
 
-    return load_wav_mono_pcm(path, out_mono, out_sample_rate);
+    return load_wav_mono_pcm_ex(path, out_mono, out_sample_rate, out_true_duration_sec);
+}
+
+} // namespace
+
+bool load_wav_mono_pcm(const std::wstring& path, std::vector<float>& out_mono, int& out_sample_rate) {
+    return load_wav_mono_pcm_ex(path, out_mono, out_sample_rate, nullptr);
+}
+
+bool decode_audio_media_mono(const std::wstring& path, int track, CACHE_HANDLE* cache,
+                             std::vector<float>& out_mono, int& out_sample_rate) {
+    return decode_audio_media_mono_ex(path, track, cache, out_mono, out_sample_rate, nullptr);
 }
 
 namespace {
@@ -343,6 +377,7 @@ struct MediaAnalysis {
     BeatAnalysisResult events;
     std::vector<BandPower> power;
     double hops_per_sec = 0;
+    double analyzed_duration_sec = 0;
 };
 
 using Chroma = std::array<double, 12>;
@@ -439,14 +474,20 @@ void project_frames(BeatAnalysisResult& r, double fps) {
 
 TempoSummary summarize_tempo(const BeatAnalysisResult& source);
 
-MediaAnalysis analyze_media_samples(const float* mono, size_t count, int sample_rate) {
+MediaAnalysis analyze_media_samples(const float* mono, size_t count, int sample_rate,
+                                    double true_duration_override = 0.0) {
     MediaAnalysis media{};
     auto& res = media.events;
     if (!mono || count < 1024) return media;
 
     const int sr = clamp_sr(sample_rate);
-    res.sample_rate  = sr;
-    res.duration_sec = static_cast<double>(count) / static_cast<double>(sr);
+    res.sample_rate           = sr;
+    const double analyzed_dur = static_cast<double>(count) / static_cast<double>(sr);
+    media.analyzed_duration_sec = analyzed_dur;
+    res.analyzed_duration_sec   = analyzed_dur;
+    res.duration_sec            = (true_duration_override > analyzed_dur && std::isfinite(true_duration_override))
+                                      ? true_duration_override
+                                      : analyzed_dur;
 
     int fft_size = 256;
     while (fft_size < sr / 30) fft_size *= 2;
@@ -606,7 +647,7 @@ MediaAnalysis analyze_media_samples(const float* mono, size_t count, int sample_
                         fine_t += shift;
                     }
                 }
-                const double sec = t == 0 ? 0. : std::min(res.duration_sec, (fine_t + 1.) / f_hop);
+                const double sec = t == 0 ? 0. : std::min(analyzed_dur, (fine_t + 1.) / f_hop);
                 res.onset_times.push_back(sec);
                 classify_attack(media, t, sec);
                 last_peak = t;
@@ -788,7 +829,7 @@ MediaAnalysis analyze_media_samples(const float* mono, size_t count, int sample_
         }
         res.phase_sec = phase_sec;
 
-        for (double t = res.phase_sec; t < res.duration_sec - 0.005; t += beat_period_sec) {
+        for (double t = res.phase_sec; t < analyzed_dur - 0.005; t += beat_period_sec) {
             res.beat_times.push_back(t);
         }
         res.ok = !res.beat_times.empty();
@@ -879,9 +920,10 @@ std::shared_ptr<const MediaAnalysis> cached_media(const std::wstring& path, int 
     // No mutex across host decoder callbacks or signal processing.
     std::vector<float> mono;
     int sr = 0;
-    if (!decode_audio_media_mono(path, track, cache, mono, sr)) return {};
+    double true_dur = 0.0;
+    if (!decode_audio_media_mono_ex(path, track, cache, mono, sr, &true_dur)) return {};
     g_last_peak_decode_bytes.store(mono.capacity() * sizeof(float), std::memory_order_relaxed);
-    auto data = std::make_shared<MediaAnalysis>(analyze_media_samples(mono.data(), mono.size(), sr));
+    auto data = std::make_shared<MediaAnalysis>(analyze_media_samples(mono.data(), mono.size(), sr, true_dur));
     const size_t entry_bytes = estimate_entry_bytes(*data, path);
     std::lock_guard<std::mutex> lock(tempo_mutex);
     if (cacheable && revision == tempo_revision) {
@@ -1002,11 +1044,13 @@ MediaAudioPoint media_audio_at(const std::wstring& path, double sec, int track, 
     point.key_minor = r.key_minor;
     point.key_confidence = r.key_confidence;
     point.tempo.duration = r.duration_sec;
-    const auto& b = media->power[std::min(media->power.size()-1, static_cast<size_t>(std::llround(sec * media->hops_per_sec)))];
-    point.rms = std::sqrt(std::min(1.f, b.low+b.mid+b.high));
-    point.bass = std::sqrt(std::min(1.f, b.low));
-    point.mid = std::sqrt(std::min(1.f, b.mid));
-    point.treble = std::sqrt(std::min(1.f, b.high));
+    if (sec < media->analyzed_duration_sec) {
+        const auto& b = media->power[std::min(media->power.size() - 1, static_cast<size_t>(std::llround(sec * media->hops_per_sec)))];
+        point.rms    = std::sqrt(std::min(1.f, b.low + b.mid + b.high));
+        point.bass   = std::sqrt(std::min(1.f, b.low));
+        point.mid    = std::sqrt(std::min(1.f, b.mid));
+        point.treble = std::sqrt(std::min(1.f, b.high));
+    }
     // Stateless lookup also works for non-sequential renders and reverse clips.
     const bool reverse = speed < 0.;
     const double width = .16 * std::max(.001, std::abs(speed));

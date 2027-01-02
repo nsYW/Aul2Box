@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -69,13 +70,13 @@ struct Fields {
     std::array<std::string_view,128> values{};
     std::string texture;
     float get(int k,float fallback=0,size_t offset=0) const {
-        if(values[k].empty()) return fallback;
+        if(k<0||k>=128||values[k].size()<offset+4) return fallback;
         float x;
         std::memcpy(&x,values[k].data()+offset,4);
         return x;
     }
     unsigned byte(int k,size_t offset=0) const {
-        return values[k].empty()?0:static_cast<unsigned char>(values[k][offset]);
+        return (k<0||k>=128||values[k].size()<=offset)?0:static_cast<unsigned char>(values[k][offset]);
     }
     float channel(int k,size_t offset) const {
         return values[k].empty()?1.f:float(byte(k,offset))/255.f;
@@ -114,8 +115,14 @@ struct Fields {
             const float dScl=get(76);
             const float dRot=get(78);
             const float borderOff=get(72);
-            const float innerRad=std::max(0.f,get(73,25));
-            const float outerBand=std::max(0.f,get(80,25));
+            const float rawInner=get(73,25);
+            const float rawOuter=get(80,25);
+            if(!std::isfinite(borderOff)||!std::isfinite(rawInner)||!std::isfinite(rawOuter)) {
+                r[31]=std::numeric_limits<float>::quiet_NaN();
+                return r;
+            }
+            const float innerRad=std::max(0.f,rawInner);
+            const float outerBand=std::max(0.f,rawOuter);
             if(byte(81)) flags|=4u;
             if(byte(74)==2) flags|=8u;
             const int qOff=int(std::round(std::clamp(borderOff,-60.f,60.f)));
@@ -214,7 +221,8 @@ inline const Stack& read(std::wstring path) {
     thread_local Cache cache;
     static const Stack empty;
     std::replace(path.begin(),path.end(),L'/',L'\\');
-    if(path.size()<8||path[1]!=L':'||path[2]!=L'\\'||path.find_first_of(L":*?<>|\"",3)!=path.npos) return empty;
+    if(path.size()<8||!((path[0]>=L'A'&&path[0]<=L'Z')||(path[0]>=L'a'&&path[0]<=L'z'))||
+       path[1]!=L':'||path[2]!=L'\\'||path.find_first_of(L":*?<>|\"",3)!=path.npos) return empty;
     auto dot=path.rfind(L'.');
     if(dot==path.npos) return empty;
     const bool of=_wcsicmp(path.c_str()+dot,L".ofp")==0;

@@ -513,7 +513,7 @@ struct Phys2DWorldResource : IManagedResource {
                     // Compliant spring-damper (semi-implicit XPBD-stabilized)
                     double k_stiff = (j.stiffness > 0.0) ? j.stiffness : 25.0;
                     double c_damp = std::max(0.0, j.damping);
-                    double gamma = 1.0 / (k_stiff * dt + c_damp);
+                    double gamma = 1.0 / std::max(k_stiff * dt + c_damp, 1e-12);
                     double denom = K + gamma * inv_dt;
                     jn = -(vrel + (k_stiff * gamma) * C * inv_dt) / std::max(denom, 1e-12);
                 } else {
@@ -553,9 +553,8 @@ struct Phys2DWorldResource : IManagedResource {
                     if (K_ang > 1e-12) {
                         double angB = B ? B->angle : 0.0;
                         double angvelB = B ? B->angvel : 0.0;
-                        double C_ang = (angB - A.angle) - j.rest_angle;
-                        while (C_ang >  PI_D) C_ang -= TAU_D;
-                        while (C_ang < -PI_D) C_ang += TAU_D;
+                        double C_ang = std::remainder((angB - A.angle) - j.rest_angle, TAU_D);
+                        if (!std::isfinite(C_ang)) C_ang = 0.0;
                         double w_rel = angvelB - A.angvel;
                         double j_ang = -(w_rel + 0.3 * inv_dt * C_ang) / K_ang;
                         if (iiA > 0.0) A.angvel -= j_ang * iiA;
@@ -619,9 +618,8 @@ struct Phys2DWorldResource : IManagedResource {
                     }
                     if (j.type == 3 && (iiA + iiB) > 1e-12) {
                         double angB = B ? B->angle : 0.0;
-                        double C_ang = (angB - A.angle) - j.rest_angle;
-                        while (C_ang >  PI_D) C_ang -= TAU_D;
-                        while (C_ang < -PI_D) C_ang += TAU_D;
+                        double C_ang = std::remainder((angB - A.angle) - j.rest_angle, TAU_D);
+                        if (!std::isfinite(C_ang)) C_ang = 0.0;
                         double da = -0.5 * C_ang / (iiA + iiB);
                         if (iiA > 0.0) A.angle -= da * iiA;
                         if (B && iiB > 0.0) B->angle += da * iiB;
@@ -738,6 +736,8 @@ struct Phys2DWorldResource : IManagedResource {
 
         for (auto& b : bodies) {
             if (b.body_type != 1) continue;
+            if (!std::isfinite(b.vel.x) || !std::isfinite(b.vel.y)) b.vel = {};
+            if (!std::isfinite(b.angvel)) b.angvel = 0.0;
             b.pos += b.vel * dt;
             b.angle += b.angvel * dt;
             if (!std::isfinite(b.pos.x) || !std::isfinite(b.pos.y)) { b.pos = {}; b.vel = {}; }

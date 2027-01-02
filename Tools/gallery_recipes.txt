@@ -6,11 +6,11 @@
 影とリム光 Fan ls_proj=1 ls_len=670 ls_angle=55 ls_soft=4 ls_fade=1.25 ls_col1=4268df
 影とリム光 Horizon-4K ls_len=4096 ls_angle=6 ls_grad=0 ls_col1=156e80
 滑らか縁取 Double-enamel so_w1=5 so_w2=11 so_col1=233b64 so_col2=6bf6d9
-2D間接光 Mint-glow rc_cascades=4 rc_intensity=1.65
+2D間接光 Mint-glow rc_cascades=4 rc_intensity=0.52 rc_sun_boost=0.80 rc_range=6 rc_agx=0 rc_tint=78ffdf rc_sky_str=0 rc_ambient=0
 体積光線 Moving-sun gr_lx=-380>340 gr_ly=-130 gr_len=1.3
 光刃 Electric-border en_style=7 en_shape=1 en_bolts=2 en_gap=30
-3D光源 Amber-key l3_slot=2 l3_int=180 l3_col=ff9944
-3D材質光 Chrome m3_mode=1 m3_bump=5 m3_metal=80 m3_spec=145
+3D光源 Amber-key l3_slot=2 l3_int=215 l3_col=ff993e l3_rad=92 l3_fall=720
+3D材質光 Chrome m3_mode=1 m3_bump=2.6 m3_metal=80 m3_spec=185 m3_rough=39 m3_amb=28 m3_flx=-296>296 m3_fly=-62 m3_flz=-232 m3_flint=195 m3_flcol=aaddff
 影とリム光 Sunburst ls_len=200>1600 ls_proj=1 ls_angle=245>300 ls_col1=ff792a ls_col2=8d3264 ls_ao=40
 影とリム光 Paper-cut ls_len=40>160 ls_angle=20>65 ls_ao=70 ls_grad=0 ls_soft=5 ls_col1=4461ad
 影とリム光 Light-stencil ls_mask=1 ls_len=470 ls_angle=25 ls_col1=4edae8 ls_shadow_only=1 ls_fade=1.5
@@ -41,7 +41,7 @@ TA空間場 Type-ripple tf_mode=0 tf_rad=190 tf_str=120 tf_zm=60
 文字標準アニメ Land ta_unit=1 ta_style=11 ta_delay=0.035 ta_in_dur=1.1
 [06_Lens_and_Shapes]
 レンズ歪み Wide-lens ln_mode=1 strength=0.1>1.4 fov=126
-四点透視 Poster-tilt dlt_pts={-235,-105,210,-63,215,63,-235,105} dlt_mix=90
+四点透視 Poster-tilt qp_mode=0 dlt_tilt=32>58 dlt_mix=100
 タイル配置 Mirror mt_tw=34 mt_th=34
 液化ブラシ Pull lq_pts={-88,-48,110,75} lq_radius=115 lq_power=65
 パペット Pin pp_layout=1 pp_src={-155,-50,155,-50,-155,50,155,50} pp_dst={-155,-50,155,-50,-155,50,199,122} pp_show=0
@@ -75,7 +75,7 @@ CAS鮮鋭化 Crisp cas_sharp=86
 畳み込み核 Kernel kb_strength=72 kb_radius=1.6
 領域内処理 Window rg_mode=3 rg_size=28 rg_feather=12
 シネマ調色 Vivid exposure_ev=0.26 contrast=1.15 oklab_sat=1.28
-グラデ地図 Gradient grad_repeat=2 grad_steps=5
+グラデ地図 Gradient g_mode=4 gr2_angle=-18>18 gr2_scale=95 gr2_c0=50ffe1 gr2_c1=ffca61 gr2_c2=458bff gr2_c3=ff477c gr2_keep_alpha=1
 3DLUT Silver lut_submode=2 lut_strength=74
 ディザ二値 Print dith_px_scale=3
 ハレーション Amber hal_thresh=0.54 hal_int=1.2
@@ -101,7 +101,7 @@ CAS鮮鋭化 Crisp cas_sharp=86
 レンズフレア光源 Anamorphic lf_src=0 lf_x=-350>290 lf_y=-90 lf_style=1
 集中線 Speed-lines sl_mode=2 sl_rx=210 sl_ry=124
 スマート矢印 Spline-arrow ar_sub=5 ar_curve=1 ar_trim=5>100 pts={-420,80,-160,-85,75,120,390,-110}
-分岐稲妻 Arc lt_use_pts=0 lt_sx=-385 lt_ey=90
+分岐稲妻 Arc lt_use_pts=0 lt_sx=-410 lt_sy=-145 lt_ex=410 lt_ey=128 lt_jag=140 lt_dep=6 lt_br=8 lt_th=3.4 lt_fps=10 lt_glow=2.1 lt_c1=76ccff lt_c2=6954ef
 3D空間光源 Key-light l3o_slot=2 l3o_vis=1 l3o_int=194 l3o_col=ffc684
 魔法陣HUD Compass mh_pts=8 mh_rings=4 mh_rad=208 mh_spd=1.2
 時計と図表 Dial wg_toff=36604 wg_stepsec=1
@@ -136,7 +136,7 @@ XY微調整 Stretch xy_sx=148 xy_sy=78
 スロット切替 Slot-roll sl_spins=7 sl_prog=0>100
 4対3端埋め Soft-sides pb_scale=154 pb_blur=28
 [10_Cameras]
-空間曲線カメラ Dolly sc_path_mode=2 sc_smooth=80 sc_rig_yaw=-8>8
+空間曲線カメラ Dolly sc_path_mode=2 sc_tension=-14 sc_smooth=100 sc_smooth_tgt=1 sc_sep_on=1 sc_ex_id=1 sc_ey_id=20 sc_ez_id=43 sc_et_id=42 sc_dy_t=8 sc_dz_t=-6 sc_bank=2 sc_rig_yaw=-8>-5>2>9>14>7>-6>-10>0 sc_rig_pit=3>0>-5>-4>1>6>2>-2>0 sc_rig_roll=-4>-2>4>6>1>-5>-6>-2>0 sc_rig_dolly=6>0>-4>0>6>-3>0>3>0 sc_rig_fov=5>1>-3>0>4>-2>1>3>0
 螺旋カメラ Helix cam_mode=0 pg_auto_time=1 pg_dx=210 pg_dy=-104
 カメラ揺れ Handheld shk_mode=1 cph_drift=23 cph_jitter=4.1 cph_dutch=2.8
 平行カメラ Axonometric ort_iso=1 ort_zoom=90
@@ -197,8 +197,12 @@ BPM同期MAD Open bm_src=1 bm_bpm=120 bm_preset=19 bm_div=2 bm_pstr=90
 音声ビジュアライザー Spectrum family_mode=0 vis_gain=2.2
 BPM同期MAD Double-tap bm_src=1 bm_bpm=120 bm_div=3 bm_preset=0 bm_pattern=8 bm_zoom=12 bm_rgb=6 bm_curve=1
 BPM同期MAD Triplet bm_src=1 bm_bpm=120 bm_div=5 bm_preset=0 bm_pattern=5 bm_rot=6 bm_curve=2
+BPM同期MAD Window-relay bm_src=1 bm_bpm=120 bm_div=2 bm_preset=20 bm_pstr=100
+BPM同期MAD Offbeat-corners bm_src=1 bm_bpm=120 bm_div=2 bm_preset=21 bm_pstr=100 bm_zoom=8
+BPM同期MAD Column-punch bm_src=1 bm_bpm=120 bm_div=2 bm_preset=22 bm_pstr=100
+BPM同期MAD Duotone-cycle bm_src=1 bm_bpm=120 bm_div=2 bm_preset=23 bm_pstr=100
 [14_GfxCore]
-GfxCore_Render Film pipeline=2
+GfxCore_Render Film pipeline=2 g_rc_gi_intensity=0.68 g_rc_emission_boost=1.15 g_rc_cascades=5 g_rc_sky_strength=0 g_post_bloom_int=0.48 g_post_bloom_radius=1.25 g_post_hal_strength=0.12
 PerfOpt_ProfilerHUD HUD hud_mode=0 hud_scale=75
 Mesh3D_HardwarePBR PBR model_type=3 auto_spin=36
 ParticleFX_GPU Curl vol_mode=0 pt_count=32768

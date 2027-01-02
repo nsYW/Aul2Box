@@ -7,16 +7,26 @@ namespace sgfx {
 
 namespace {
 
-static void edt_1d_sq(const float* f, float* d, int n, std::vector<int>& v, std::vector<float>& z) noexcept {
-    int k = 0;
-    v[0] = 0;
-    z[0] = -1e20f;
-    z[1] =  1e20f;
-    for (int q = 1; q < n; ++q) {
-        float s = 0.0f;
+static constexpr double EDT_INF_SQ = 1e18;
+
+static void edt_1d_sq(const double* f, double* d, int n, std::vector<int>& v, std::vector<double>& z) noexcept {
+    int k = -1;
+    for (int q = 0; q < n; ++q) {
+        const double fq = f[q];
+        if (!(fq < EDT_INF_SQ)) continue;
+        if (k < 0) {
+            k = 0;
+            v[0] = q;
+            z[0] = -std::numeric_limits<double>::infinity();
+            z[1] =  std::numeric_limits<double>::infinity();
+            continue;
+        }
+        const double dq = static_cast<double>(q);
+        double s = 0.0;
         while (true) {
-            int vk = v[k];
-            s = ((f[q] + float(q * q)) - (f[vk] + float(vk * vk))) / (2.0f * (q - vk));
+            const int vk = v[k];
+            const double dvk = static_cast<double>(vk);
+            s = ((fq + dq * dq) - (f[vk] + dvk * dvk)) / (2.0 * (dq - dvk));
             if (s <= z[k]) {
                 if (k == 0) break;
                 --k;
@@ -27,21 +37,26 @@ static void edt_1d_sq(const float* f, float* d, int n, std::vector<int>& v, std:
         ++k;
         v[k] = q;
         z[k] = s;
-        z[k + 1] = 1e20f;
+        z[k + 1] = std::numeric_limits<double>::infinity();
     }
-    k = 0;
+    if (k < 0) {
+        for (int q = 0; q < n; ++q) d[q] = EDT_INF_SQ;
+        return;
+    }
+    int cur = 0;
     for (int q = 0; q < n; ++q) {
-        while (z[k + 1] < float(q)) ++k;
-        float diff = float(q - v[k]);
-        d[q] = diff * diff + f[v[k]];
+        const double dq = static_cast<double>(q);
+        while (z[cur + 1] < dq) ++cur;
+        const double diff = dq - static_cast<double>(v[cur]);
+        d[q] = diff * diff + f[v[cur]];
     }
 }
 
-static void edt_2d_sq(std::vector<float>& grid, int w, int h) {
+static void edt_2d_sq(std::vector<double>& grid, int w, int h) {
     g_pool.parallel_for(w, 16, [&](int x0, int x1) {
-        std::vector<float> f(static_cast<size_t>(h)), d(static_cast<size_t>(h));
+        std::vector<double> f(static_cast<size_t>(h)), d(static_cast<size_t>(h));
         std::vector<int> v(static_cast<size_t>(h));
-        std::vector<float> z(static_cast<size_t>(h + 1));
+        std::vector<double> z(static_cast<size_t>(h + 1));
         for (int x = x0; x < x1; ++x) {
             for (int y = 0; y < h; ++y) f[y] = grid[static_cast<size_t>(y) * w + x];
             edt_1d_sq(f.data(), d.data(), h, v, z);
@@ -49,34 +64,45 @@ static void edt_2d_sq(std::vector<float>& grid, int w, int h) {
         }
     });
     g_pool.parallel_for(h, 16, [&](int y0, int y1) {
-        std::vector<float> f(static_cast<size_t>(w)), d(static_cast<size_t>(w));
+        std::vector<double> f(static_cast<size_t>(w)), d(static_cast<size_t>(w));
         std::vector<int> v(static_cast<size_t>(w));
-        std::vector<float> z(static_cast<size_t>(w + 1));
+        std::vector<double> z(static_cast<size_t>(w + 1));
         for (int y = y0; y < y1; ++y) {
-            float* row = grid.data() + static_cast<size_t>(y) * w;
-            std::memcpy(f.data(), row, static_cast<size_t>(w) * sizeof(float));
+            double* row = grid.data() + static_cast<size_t>(y) * w;
+            std::memcpy(f.data(), row, static_cast<size_t>(w) * sizeof(double));
             edt_1d_sq(f.data(), d.data(), w, v, z);
-            std::memcpy(row, d.data(), static_cast<size_t>(w) * sizeof(float));
+            std::memcpy(row, d.data(), static_cast<size_t>(w) * sizeof(double));
         }
     });
+}
+
+static inline bool buffers_overlap(const void* a, size_t a_bytes, const void* b, size_t b_bytes) noexcept {
+    if (!a || !b || a_bytes == 0 || b_bytes == 0) return false;
+    const auto pa = reinterpret_cast<uintptr_t>(a);
+    const auto pb = reinterpret_cast<uintptr_t>(b);
+    return (pa <= pb) ? ((pb - pa) < a_bytes) : ((pa - pb) < b_bytes);
 }
 
 }
 
 void EDTFieldResource::sample(float x, float y, float& out_d, float& out_nx, float& out_ny) const noexcept {
-    if (width < 2 || height < 2 || sdf.empty() || !std::isfinite(x) || !std::isfinite(y)) {
+    if (width < 1 || height < 1 || sdf.size() < static_cast<size_t>(width) * static_cast<size_t>(height)
+        || !std::isfinite(x) || !std::isfinite(y)) {
         out_d = 1e6f; out_nx = 0.0f; out_ny = 1.0f; return;
     }
     auto at = [&](float px, float py) noexcept -> float {
         px = std::clamp(px, 0.0f, static_cast<float>(width - 1));
         py = std::clamp(py, 0.0f, static_cast<float>(height - 1));
-        int x0 = std::min(width - 2, static_cast<int>(px));
-        int y0 = std::min(height - 2, static_cast<int>(py));
-        float fx = px - x0, fy = py - y0;
+        int x0 = std::clamp(static_cast<int>(px), 0, width - 1);
+        int y0 = std::clamp(static_cast<int>(py), 0, height - 1);
+        int x1 = std::min(x0 + 1, width - 1);
+        int y1 = std::min(y0 + 1, height - 1);
+        float fx = px - static_cast<float>(x0);
+        float fy = py - static_cast<float>(y0);
         float v00 = sdf[static_cast<size_t>(y0) * width + x0];
-        float v10 = sdf[static_cast<size_t>(y0) * width + x0 + 1];
-        float v01 = sdf[static_cast<size_t>(y0 + 1) * width + x0];
-        float v11 = sdf[static_cast<size_t>(y0 + 1) * width + x0 + 1];
+        float v10 = sdf[static_cast<size_t>(y0) * width + x1];
+        float v01 = sdf[static_cast<size_t>(y1) * width + x0];
+        float v11 = sdf[static_cast<size_t>(y1) * width + x1];
         return (v00 * (1.0f - fx) + v10 * fx) * (1.0f - fy) + (v01 * (1.0f - fx) + v11 * fx) * fy;
     };
     out_d = at(x, y);
@@ -368,13 +394,15 @@ struct OpticalFlowResource : IManagedResource {
                 fv.assign(cn, 0.0f);
             } else {
                 int ow = pw[l + 1], oh = ph[l + 1];
+                const float scale_x = static_cast<float>(cw) / static_cast<float>(ow);
+                const float scale_y = static_cast<float>(ch) / static_cast<float>(oh);
                 std::vector<float> nfu(cn), nfv(cn);
                 for (int y = 0; y < ch; ++y) {
                     float sy = (y + 0.5f) * oh / ch - 0.5f;
                     for (int x = 0; x < cw; ++x) {
                         float sx = (x + 0.5f) * ow / cw - 0.5f;
-                        nfu[static_cast<size_t>(y) * cw + x] = 2.0f * sample_bilerp_img(fu, ow, oh, sx, sy);
-                        nfv[static_cast<size_t>(y) * cw + x] = 2.0f * sample_bilerp_img(fv, ow, oh, sx, sy);
+                        nfu[static_cast<size_t>(y) * cw + x] = scale_x * sample_bilerp_img(fu, ow, oh, sx, sy);
+                        nfv[static_cast<size_t>(y) * cw + x] = scale_y * sample_bilerp_img(fv, ow, oh, sx, sy);
                     }
                 }
                 fu = std::move(nfu);
@@ -382,25 +410,43 @@ struct OpticalFlowResource : IManagedResource {
             }
 
             std::vector<float> gx(cn, 0.0f), gy(cn, 0.0f);
-            for (int y = 1; y < ch - 1; ++y) {
-                for (int x = 1; x < cw - 1; ++x) {
+            for (int y = 0; y < ch; ++y) {
+                for (int x = 0; x < cw; ++x) {
                     size_t id = static_cast<size_t>(y) * cw + x;
-                    gx[id] = 0.5f * (p1[l][id + 1] - p1[l][id - 1]);
-                    gy[id] = 0.5f * (p1[l][id + cw] - p1[l][id - cw]);
+                    if (cw > 1) {
+                        if (x == 0) gx[id] = p1[l][id + 1] - p1[l][id];
+                        else if (x == cw - 1) gx[id] = p1[l][id] - p1[l][id - 1];
+                        else gx[id] = 0.5f * (p1[l][id + 1] - p1[l][id - 1]);
+                    }
+                    if (ch > 1) {
+                        if (y == 0) gy[id] = p1[l][id + cw] - p1[l][id];
+                        else if (y == ch - 1) gy[id] = p1[l][id] - p1[l][id - cw];
+                        else gy[id] = 0.5f * (p1[l][id + cw] - p1[l][id - cw]);
+                    }
                 }
             }
 
-            // Overlapping 8x8 Patch Inverse-Compositional Gauss-Newton (DIS Core)
-            constexpr int PSIZE = 8;
-            constexpr int STRIDE = 4;
+            // Overlapping Inverse-Compositional Gauss-Newton (DIS Core)
+            // Shrink patch size for small images (< 8 px) and add boundary-aligned strips so every pixel is covered.
+            const int pw_patch = std::min(8, cw);
+            const int ph_patch = std::min(8, ch);
+            const int sx_stride = std::max(1, pw_patch / 2);
+            const int sy_stride = std::max(1, ph_patch / 2);
+            const float patch_area = static_cast<float>(pw_patch * ph_patch);
+            std::vector<int> xs, ys;
+            for (int px = 0; px + pw_patch <= cw; px += sx_stride) xs.push_back(px);
+            if (xs.empty() || xs.back() + pw_patch < cw) xs.push_back(cw - pw_patch);
+            for (int py = 0; py + ph_patch <= ch; py += sy_stride) ys.push_back(py);
+            if (ys.empty() || ys.back() + ph_patch < ch) ys.push_back(ch - ph_patch);
+
             std::vector<float> acc_u(cn, 0.0f), acc_v(cn, 0.0f), acc_w(cn, 0.0f);
 
-            for (int py = 0; py + PSIZE <= ch; py += STRIDE) {
-                for (int px = 0; px + PSIZE <= cw; px += STRIDE) {
+            for (int py : ys) {
+                for (int px : xs) {
                     float hxx = 1e-4f, hxy = 0.0f, hyy = 1e-4f;
                     float init_u = 0.0f, init_v = 0.0f;
-                    for (int j = 0; j < PSIZE; ++j) {
-                        for (int i = 0; i < PSIZE; ++i) {
+                    for (int j = 0; j < ph_patch; ++j) {
+                        for (int i = 0; i < pw_patch; ++i) {
                             size_t id = static_cast<size_t>(py + j) * cw + (px + i);
                             float ix = gx[id], iy = gy[id];
                             hxx += ix * ix; hxy += ix * iy; hyy += iy * iy;
@@ -408,8 +454,8 @@ struct OpticalFlowResource : IManagedResource {
                         }
                     }
                     float det = hxx * hyy - hxy * hxy;
-                    float wu = init_u * (1.0f / (PSIZE * PSIZE));
-                    float wv = init_v * (1.0f / (PSIZE * PSIZE));
+                    float wu = init_u / patch_area;
+                    float wv = init_v / patch_area;
                     float ssd = 1e-3f;
 
                     if (det > 1e-6f) {
@@ -417,8 +463,8 @@ struct OpticalFlowResource : IManagedResource {
                         for (int it = 0; it < 12; ++it) {
                             float bx = 0.0f, by = 0.0f;
                             ssd = 0.0f;
-                            for (int j = 0; j < PSIZE; ++j) {
-                                for (int i = 0; i < PSIZE; ++i) {
+                            for (int j = 0; j < ph_patch; ++j) {
+                                for (int i = 0; i < pw_patch; ++i) {
                                     int x = px + i, y = py + j;
                                     size_t id = static_cast<size_t>(y) * cw + x;
                                     float i2 = sample_bilerp_img(p2[l], cw, ch, x + wu, y + wv);
@@ -437,9 +483,9 @@ struct OpticalFlowResource : IManagedResource {
                         }
                     }
 
-                    float weight = 1.0f / (std::sqrt(ssd / (PSIZE * PSIZE)) + 0.02f);
-                    for (int j = 0; j < PSIZE; ++j) {
-                        for (int i = 0; i < PSIZE; ++i) {
+                    float weight = 1.0f / (std::sqrt(ssd / patch_area) + 0.02f);
+                    for (int j = 0; j < ph_patch; ++j) {
+                        for (int i = 0; i < pw_patch; ++i) {
                             size_t id = static_cast<size_t>(py + j) * cw + (px + i);
                             acc_u[id] += wu * weight;
                             acc_v[id] += wv * weight;
@@ -458,11 +504,17 @@ struct OpticalFlowResource : IManagedResource {
 
             std::vector<float> tmp_u = fu, tmp_v = fv;
             for (int it = 0; it < 3; ++it) {
-                for (int y = 1; y < ch - 1; ++y) {
-                    for (int x = 1; x < cw - 1; ++x) {
+                for (int y = 0; y < ch; ++y) {
+                    int yu = std::max(0, y - 1);
+                    int yd = std::min(ch - 1, y + 1);
+                    for (int x = 0; x < cw; ++x) {
+                        int xl = std::max(0, x - 1);
+                        int xr = std::min(cw - 1, x + 1);
                         size_t id = static_cast<size_t>(y) * cw + x;
-                        float avg_u = 0.25f * (fu[id - 1] + fu[id + 1] + fu[id - cw] + fu[id + cw]);
-                        float avg_v = 0.25f * (fv[id - 1] + fv[id + 1] + fv[id - cw] + fv[id + cw]);
+                        float avg_u = 0.25f * (fu[static_cast<size_t>(y) * cw + xl] + fu[static_cast<size_t>(y) * cw + xr] +
+                                               fu[static_cast<size_t>(yu) * cw + x] + fu[static_cast<size_t>(yd) * cw + x]);
+                        float avg_v = 0.25f * (fv[static_cast<size_t>(y) * cw + xl] + fv[static_cast<size_t>(y) * cw + xr] +
+                                               fv[static_cast<size_t>(yu) * cw + x] + fv[static_cast<size_t>(yd) * cw + x]);
                         tmp_u[id] = 0.7f * fu[id] + 0.3f * avg_u;
                         tmp_v[id] = 0.7f * fv[id] + 0.3f * avg_v;
                     }
@@ -477,58 +529,91 @@ struct OpticalFlowResource : IManagedResource {
 };
 
 static Vec2 eval_mls_2d(const Vec2& v, const std::vector<Vec2>& P, const std::vector<Vec2>& Q,
-                        int mode, float alpha) noexcept {
-    size_t m = std::min(P.size(), Q.size());
-    if (m == 0) return v;
-    double wsum = 0.0, px = 0.0, py = 0.0, qx = 0.0, qy = 0.0;
-    std::vector<double> w(m);
+                        int mode, float alpha, double* w) noexcept {
+    const size_t m = std::min(P.size(), Q.size());
+    if (m == 0 || !w) return v;
+    double min_d2 = std::numeric_limits<double>::infinity();
     for (size_t i = 0; i < m; ++i) {
-        double dx = P[i].x - v.x, dy = P[i].y - v.y;
-        double d2 = dx * dx + dy * dy;
-        if (d2 < 1e-8) return Q[i];
-        double wi = std::pow(d2, -double(alpha));
+        const double dx = static_cast<double>(P[i].x) - static_cast<double>(v.x);
+        const double dy = static_cast<double>(P[i].y) - static_cast<double>(v.y);
+        const double d2 = dx * dx + dy * dy;
+        if (d2 <= 1e-12) return Q[i];
+        w[i] = d2;
+        if (d2 < min_d2) min_d2 = d2;
+    }
+    if (!std::isfinite(min_d2) || min_d2 <= 0.0) return v;
+
+    // Normalize distances by min_d2 before raising to -alpha so weights lie in (0, 1]
+    // and never underflow at large coordinates or high alpha (e.g. alpha = 4, d = 1000).
+    const double inv_min_d2 = 1.0 / min_d2;
+    const double neg_alpha = -static_cast<double>(alpha);
+    double wsum = 0.0, px = 0.0, py = 0.0, qx = 0.0, qy = 0.0;
+    for (size_t i = 0; i < m; ++i) {
+        const double rel_d2 = w[i] * inv_min_d2;
+        const double wi = std::pow(rel_d2, neg_alpha);
         w[i] = wi;
         wsum += wi;
         px += wi * P[i].x; py += wi * P[i].y;
         qx += wi * Q[i].x; qy += wi * Q[i].y;
     }
-    if (wsum < 1e-18) return v;
+    if (!(wsum > 0.0) || !std::isfinite(wsum)) return v;
     px /= wsum; py /= wsum; qx /= wsum; qy /= wsum;
-    double vx = v.x - px, vy = v.y - py;
-    double vpx = -vy, vpy = vx;
+    const double vx = static_cast<double>(v.x) - px;
+    const double vy = static_cast<double>(v.y) - py;
+    const double vpx = -vy, vpy = vx;
 
     if (mode == 2) {
-        double a00 = 0, a01 = 0, a11 = 0;
-        double b00 = 0, b01 = 0, b10 = 0, b11 = 0;
+        double a00 = 0.0, a01 = 0.0, a11 = 0.0;
+        double b00 = 0.0, b01 = 0.0, b10 = 0.0, b11 = 0.0;
         for (size_t i = 0; i < m; ++i) {
-            double hpx = P[i].x - px, hpy = P[i].y - py;
-            double hqx = Q[i].x - qx, hqy = Q[i].y - qy;
-            double wi = w[i];
+            const double hpx = static_cast<double>(P[i].x) - px;
+            const double hpy = static_cast<double>(P[i].y) - py;
+            const double hqx = static_cast<double>(Q[i].x) - qx;
+            const double hqy = static_cast<double>(Q[i].y) - qy;
+            const double wi = w[i];
             a00 += wi * hpx * hpx; a01 += wi * hpx * hpy; a11 += wi * hpy * hpy;
             b00 += wi * hpx * hqx; b01 += wi * hpx * hqy;
             b10 += wi * hpy * hqx; b11 += wi * hpy * hqy;
         }
-        double det = a00 * a11 - a01 * a01;
-        if (std::fabs(det) < 1e-12) return {float(qx + vx), float(qy + vy)};
-        double inv = 1.0 / det;
-        double ia00 = a11 * inv, ia01 = -a01 * inv, ia11 = a00 * inv;
-        double m00 = ia00 * b00 + ia01 * b10, m01 = ia00 * b01 + ia01 * b11;
-        double m10 = ia01 * b00 + ia11 * b10, m11 = ia01 * b01 + ia11 * b11;
+        const double trace = a00 + a11;
+        const double det = a00 * a11 - a01 * a01;
+        if (!(trace > 1e-15) || std::fabs(det) <= 1e-12 * trace * trace) {
+            return {static_cast<float>(qx + vx), static_cast<float>(qy + vy)};
+        }
+        const double inv = 1.0 / det;
+        const double ia00 = a11 * inv, ia01 = -a01 * inv, ia11 = a00 * inv;
+        const double m00 = ia00 * b00 + ia01 * b10, m01 = ia00 * b01 + ia01 * b11;
+        const double m10 = ia01 * b00 + ia11 * b10, m11 = ia01 * b01 + ia11 * b11;
         return {static_cast<float>(vx * m00 + vy * m10 + qx), static_cast<float>(vx * m01 + vy * m11 + qy)};
     }
 
     double mu = 0.0, mu_s = 0.0, mu_r = 0.0;
     for (size_t i = 0; i < m; ++i) {
-        double hpx = P[i].x - px, hpy = P[i].y - py;
-        double hqx = Q[i].x - qx, hqy = Q[i].y - qy;
-        double wi = w[i];
+        const double hpx = static_cast<double>(P[i].x) - px;
+        const double hpy = static_cast<double>(P[i].y) - py;
+        const double hqx = static_cast<double>(Q[i].x) - qx;
+        const double hqy = static_cast<double>(Q[i].y) - qy;
+        const double wi = w[i];
         mu   += wi * (hpx * hpx + hpy * hpy);
         mu_s += wi * (hpx * hqx + hpy * hqy);
         mu_r += wi * ((-hpy) * hqx + hpx * hqy);
     }
-    double denom = (mode == 0) ? std::sqrt(mu_s * mu_s + mu_r * mu_r + 1e-18) : std::max(mu, 1e-18);
-    double rx = (mu_s * vx + mu_r * vpx) / denom + qx;
-    double ry = (mu_s * vy + mu_r * vpy) / denom + qy;
+    if (mode == 0) {
+        const double mag = std::hypot(mu_s, mu_r);
+        if (!(mu > 1e-15) || !(mag > 1e-12 * mu)) {
+            return {static_cast<float>(qx + vx), static_cast<float>(qy + vy)};
+        }
+        const double inv_mag = 1.0 / mag;
+        const double rx = (mu_s * vx + mu_r * vpx) * inv_mag + qx;
+        const double ry = (mu_s * vy + mu_r * vpy) * inv_mag + qy;
+        return {static_cast<float>(rx), static_cast<float>(ry)};
+    }
+    if (!(mu > 1e-15)) {
+        return {static_cast<float>(qx + vx), static_cast<float>(qy + vy)};
+    }
+    const double inv_mu = 1.0 / mu;
+    const double rx = (mu_s * vx + mu_r * vpx) * inv_mu + qx;
+    const double ry = (mu_s * vy + mu_r * vpy) * inv_mu + qy;
     return {static_cast<float>(rx), static_cast<float>(ry)};
 }
 
@@ -547,18 +632,26 @@ struct ARAPSolverResource : IManagedResource {
 
     bool build(const std::vector<Vec2>& verts, const std::vector<int>& tris, const std::vector<int>& pins) {
         nv = static_cast<int>(verts.size());
-        if (nv < 3 || nv > 1024) return false;
+        if (nv < 3 || nv > 1024 || pins.empty()) return false;
         rest_v = verts;
         pinned = pins;
         is_pinned.assign(static_cast<size_t>(nv), 0);
-        for (int p : pins) if (p >= 0 && p < nv) is_pinned[p] = 1;
+        for (int p : pins) {
+            if (p < 0 || p >= nv || is_pinned[static_cast<size_t>(p)] != 0) {
+                return false; // reject out-of-bounds or duplicate anchor indices
+            }
+            is_pinned[static_cast<size_t>(p)] = 1;
+        }
 
         std::vector<std::vector<double>> W(nv, std::vector<double>(nv, 0.0));
         for (size_t i = 0; i + 2 < tris.size(); i += 3) {
             int idx[3] = {tris[i], tris[i + 1], tris[i + 2]};
-            if (idx[0] < 0 || idx[1] < 0 || idx[2] < 0 || idx[0] >= nv || idx[1] >= nv || idx[2] >= nv) continue;
+            if (idx[0] < 0 || idx[1] < 0 || idx[2] < 0 || idx[0] >= nv || idx[1] >= nv || idx[2] >= nv) {
+                return false;
+            }
             for (int k = 0; k < 3; ++k) {
                 int a = idx[k], b = idx[(k + 1) % 3], c = idx[(k + 2) % 3];
+                if (a == b || b == c || a == c) return false;
                 Vec2 ca = rest_v[a] - rest_v[c], cb = rest_v[b] - rest_v[c];
                 double cr = std::fabs(double(ca.x) * cb.y - double(ca.y) * cb.x);
                 double dt = double(ca.x) * cb.x + double(ca.y) * cb.y;
@@ -580,6 +673,27 @@ struct ARAPSolverResource : IManagedResource {
             }
             if (is_pinned[i]) diag += pin_weight;
             A[static_cast<size_t>(i) * nv + i] = diag;
+        }
+        // Verify every connected component has at least one anchor.
+        std::vector<uint8_t> visited(static_cast<size_t>(nv), 0);
+        std::vector<int> bfs;
+        bfs.reserve(static_cast<size_t>(nv));
+        for (int p : pinned) {
+            visited[static_cast<size_t>(p)] = 1;
+            bfs.push_back(p);
+        }
+        for (size_t head = 0; head < bfs.size(); ++head) {
+            int u_v = bfs[head];
+            for (const auto& [nb, w_ij] : adj[u_v]) {
+                (void)w_ij;
+                if (!visited[static_cast<size_t>(nb)]) {
+                    visited[static_cast<size_t>(nb)] = 1;
+                    bfs.push_back(nb);
+                }
+            }
+        }
+        for (int i = 0; i < nv; ++i) {
+            if (!visited[static_cast<size_t>(i)]) return false;
         }
         chol_L.assign(static_cast<size_t>(nv) * nv, 0.0);
         for (int i = 0; i < nv; ++i) {
@@ -855,37 +969,95 @@ void mod_lut3d_load_cube(SCRIPT_MODULE_PARAM* p) {
     if (is_text) {
         text = src;
     } else {
-        if (!read_file_utf8_path(src, text)) { p->set_error("gfxlib: failed to open .cube file"); return; }
+        if (!read_file_utf8_path(src, text)) { p->set_error("gfxlib: failed to open or read .cube file"); return; }
     }
+    auto parse_finite_float = [](const std::string& tok, float& out) noexcept -> bool {
+        if (tok.empty()) return false;
+        char* end = nullptr;
+        float v = std::strtof(tok.c_str(), &end);
+        if (end == tok.c_str() || *end != '\0' || !std::isfinite(v)) return false;
+        out = v;
+        return true;
+    };
+    auto parse_3_floats = [&](std::istringstream& ls, float& a, float& b, float& c) -> bool {
+        std::string ta, tb, tc, extra;
+        if (!(ls >> ta >> tb >> tc)) return false;
+        if (ls >> extra) return false;
+        return parse_finite_float(ta, a) && parse_finite_float(tb, b) && parse_finite_float(tc, c);
+    };
+
     auto lut = std::make_shared<LUT3DResource>();
     int n = 0;
+    bool seen_size = false;
     std::vector<Vec3> entries;
     std::istringstream iss(text);
     std::string line;
     while (std::getline(iss, line)) {
         size_t first = line.find_first_not_of(" \t\r\n");
         if (first == std::string::npos || line[first] == '#') continue;
-        std::istringstream ls(line.substr(first));
-        std::string tok; ls >> tok;
-        if (tok == "TITLE") continue;
+        std::string trimmed = line.substr(first);
+        // Check TITLE before stripping inline '#' since titles may contain quoted '#'
+        if (trimmed.rfind("TITLE", 0) == 0 && (trimmed.size() == 5 || trimmed[5] == ' ' || trimmed[5] == '\t' || trimmed[5] == '\r')) {
+            continue;
+        }
+        size_t comment_pos = trimmed.find('#');
+        if (comment_pos != std::string::npos) trimmed.resize(comment_pos);
+        std::istringstream ls(trimmed);
+        std::string tok;
+        if (!(ls >> tok)) continue;
         if (tok == "LUT_3D_SIZE") {
-            ls >> n;
-            if (n < 2 || n > 65) { p->set_error("gfxlib: LUT_3D_SIZE out of [2..65]"); return; }
+            std::string sz_tok, extra;
+            if (seen_size || !(ls >> sz_tok) || (ls >> extra)) {
+                p->set_error("gfxlib: invalid LUT_3D_SIZE directive"); return;
+            }
+            char* end = nullptr;
+            long parsed = std::strtol(sz_tok.c_str(), &end, 10);
+            if (end == sz_tok.c_str() || *end != '\0' || parsed < 2 || parsed > 65) {
+                p->set_error("gfxlib: LUT_3D_SIZE out of [2..65]"); return;
+            }
+            n = static_cast<int>(parsed);
+            seen_size = true;
             entries.reserve(static_cast<size_t>(n) * n * n);
         } else if (tok == "DOMAIN_MIN") {
-            float x = 0, y = 0, z = 0; ls >> x >> y >> z;
-            lut->dom_min = {safe_finite_f(x), safe_finite_f(y), safe_finite_f(z)};
+            float x = 0.0f, y = 0.0f, z = 0.0f;
+            if (!parse_3_floats(ls, x, y, z)) {
+                p->set_error("gfxlib: invalid DOMAIN_MIN in .cube LUT"); return;
+            }
+            lut->dom_min = {x, y, z};
         } else if (tok == "DOMAIN_MAX") {
-            float x = 1, y = 1, z = 1; ls >> x >> y >> z;
-            lut->dom_max = {safe_finite_f(x, 1.0f), safe_finite_f(y, 1.0f), safe_finite_f(z, 1.0f)};
-        } else if ((tok[0] >= '0' && tok[0] <= '9') || tok[0] == '-' || tok[0] == '+' || tok[0] == '.') {
-            float r = std::strtof(tok.c_str(), nullptr), g = 0.0f, b = 0.0f;
-            ls >> g >> b;
-            entries.push_back({safe_finite_f(r), safe_finite_f(g), safe_finite_f(b)});
+            float x = 1.0f, y = 1.0f, z = 1.0f;
+            if (!parse_3_floats(ls, x, y, z)) {
+                p->set_error("gfxlib: invalid DOMAIN_MAX in .cube LUT"); return;
+            }
+            lut->dom_max = {x, y, z};
+        } else if (tok == "LUT_1D_SIZE" || tok == "LUT_1D_INPUT_RANGE") {
+            p->set_error("gfxlib: 1D .cube LUT not supported by lut3d_load_cube"); return;
+        } else if (tok == "LUT_3D_INPUT_RANGE") {
+            float lo = 0.0f, hi = 1.0f;
+            std::string tlo, thi, extra;
+            if (!(ls >> tlo >> thi) || (ls >> extra) || !parse_finite_float(tlo, lo) || !parse_finite_float(thi, hi)) {
+                p->set_error("gfxlib: invalid LUT_3D_INPUT_RANGE in .cube LUT"); return;
+            }
+            lut->dom_min = {lo, lo, lo};
+            lut->dom_max = {hi, hi, hi};
+        } else {
+            float r = 0.0f, g = 0.0f, b = 0.0f;
+            std::string tg, tb, extra;
+            if (!parse_finite_float(tok, r) || !(ls >> tg >> tb) || (ls >> extra)
+                || !parse_finite_float(tg, g) || !parse_finite_float(tb, b)) {
+                p->set_error("gfxlib: malformed RGB triplet in .cube LUT"); return;
+            }
+            entries.push_back({r, g, b});
         }
     }
-    if (n < 2 || entries.size() != static_cast<size_t>(n) * n * n) {
+    if (!seen_size || n < 2 || entries.size() != static_cast<size_t>(n) * n * n) {
         p->set_error("gfxlib: invalid or incomplete .cube 3D LUT"); return;
+    }
+    if (!(lut->dom_min.x < lut->dom_max.x && lut->dom_min.y < lut->dom_max.y && lut->dom_min.z < lut->dom_max.z)
+        || !std::isfinite(lut->dom_max.x - lut->dom_min.x)
+        || !std::isfinite(lut->dom_max.y - lut->dom_min.y)
+        || !std::isfinite(lut->dom_max.z - lut->dom_min.z)) {
+        p->set_error("gfxlib: invalid .cube LUT domain (DOMAIN_MIN must be strictly less than DOMAIN_MAX)"); return;
     }
     lut->size = n;
     lut->data = std::move(entries);
@@ -1187,6 +1359,13 @@ void mod_flow_warp_rgba(SCRIPT_MODULE_PARAM* p) {
     if (!validate_image_ptr_dims(src, w, h) || !validate_image_ptr_dims(dst, w, h) || w != fl->width || h != fl->height) {
         p->set_error("gfxlib: invalid buffers for flow_warp_rgba"); return;
     }
+    const size_t npix = static_cast<size_t>(w) * static_cast<size_t>(h);
+    const size_t nbytes = npix * sizeof(PIXEL_RGBA);
+    std::vector<PIXEL_RGBA> src_copy;
+    if (buffers_overlap(src, nbytes, dst, nbytes)) {
+        src_copy.assign(src, src + npix);
+        src = src_copy.data();
+    }
     for (int y = 0; y < h; ++y) {
         for (int x = 0; x < w; ++x) {
             size_t id = static_cast<size_t>(y) * w + x;
@@ -1213,10 +1392,12 @@ void mod_mls_deform_points(SCRIPT_MODULE_PARAM* p) {
         P[i] = {static_cast<float>(pp[2 * i]), static_cast<float>(pp[2 * i + 1])};
         Q[i] = {static_cast<float>(qq[2 * i]), static_cast<float>(qq[2 * i + 1])};
     }
+    std::vector<double> w_scratch(m);
     std::vector<double> out(pts.size());
     size_t n = pts.size() / 2;
     for (size_t i = 0; i < n; ++i) {
-        Vec2 d = eval_mls_2d({static_cast<float>(pts[2 * i]), static_cast<float>(pts[2 * i + 1])}, P, Q, mode, alpha);
+        Vec2 d = eval_mls_2d({static_cast<float>(pts[2 * i]), static_cast<float>(pts[2 * i + 1])},
+                             P, Q, mode, alpha, w_scratch.data());
         out[2 * i] = d.x; out[2 * i + 1] = d.y;
     }
     p->push_result_array_double(out.data(), static_cast<int>(out.size()));
@@ -1232,8 +1413,16 @@ void mod_mls_warp_rgba(SCRIPT_MODULE_PARAM* p) {
     auto qq = param_array_doubles(p, 5, 256);
     int mode = std::clamp(param_int(p, 6, 0), 0, 2);
     float alpha = static_cast<float>(safe_clamp(param_dbl(p, 7, 1.0), 0.25, 4.0, 1.0));
-    if (!validate_image_ptr_dims(src, w, h) || !validate_image_ptr_dims(dst, w, h) || pp.size() < 4 || pp.size() != qq.size()) {
+    if (!validate_image_ptr_dims(src, w, h) || !validate_image_ptr_dims(dst, w, h)
+        || pp.size() < 4 || pp.size() != qq.size() || pp.size() % 2 != 0) {
         p->set_error("gfxlib: invalid MLS warp args"); return;
+    }
+    const size_t npix = static_cast<size_t>(w) * static_cast<size_t>(h);
+    const size_t nbytes = npix * sizeof(PIXEL_RGBA);
+    std::vector<PIXEL_RGBA> src_copy;
+    if (buffers_overlap(src, nbytes, dst, nbytes)) {
+        src_copy.assign(src, src + npix);
+        src = src_copy.data();
     }
     size_t m = pp.size() / 2;
     std::vector<Vec2> P(m), Q(m);
@@ -1242,9 +1431,11 @@ void mod_mls_warp_rgba(SCRIPT_MODULE_PARAM* p) {
         Q[i] = {static_cast<float>(qq[2 * i]), static_cast<float>(qq[2 * i + 1])};
     }
     g_pool.parallel_for(h, 8, [&](int y0, int y1) {
+        std::vector<double> w_scratch(m);
         for (int y = y0; y < y1; ++y) {
             for (int x = 0; x < w; ++x) {
-                Vec2 uv = eval_mls_2d({static_cast<float>(x), static_cast<float>(y)}, Q, P, mode, alpha);
+                Vec2 uv = eval_mls_2d({static_cast<float>(x), static_cast<float>(y)},
+                                      Q, P, mode, alpha, w_scratch.data());
                 if (uv.x < 0 || uv.y < 0 || uv.x > w - 1 || uv.y > h - 1) {
                     dst[static_cast<size_t>(y) * w + x] = {0, 0, 0, 0};
                 } else {
@@ -1268,7 +1459,7 @@ void mod_arap_create(SCRIPT_MODULE_PARAM* p) {
     std::vector<Vec2> verts(v_arr.size() / 2);
     for (size_t i = 0; i < verts.size(); ++i) verts[i] = {static_cast<float>(v_arr[2 * i]), static_cast<float>(v_arr[2 * i + 1])};
     auto arap = std::make_shared<ARAPSolverResource>();
-    if (!arap->build(verts, t_arr, pins)) { p->set_error("gfxlib: ARAP Cholesky factorization failed"); return; }
+    if (!arap->build(verts, t_arr, pins)) { p->set_error("gfxlib: invalid ARAP anchors/connectivity or Cholesky factorization failed"); return; }
     auto hnd = g_handles.insert(HandleKind::ARAPSolver, arap);
     p->push_result_double(hnd.to_double());
     AU2_ABI_END(p)
@@ -1281,7 +1472,9 @@ void mod_arap_solve(SCRIPT_MODULE_PARAM* p) {
     std::lock_guard<std::mutex> lk(arap->mtx);
     auto targets = param_array_doubles(p, 1, 2048);
     int iters = std::clamp(param_int(p, 2, 6), 1, 20);
-    if (targets.size() % 2 != 0) { p->set_error("gfxlib: invalid ARAP targets"); return; }
+    if (targets.size() % 2 != 0 || targets.size() / 2 != arap->pinned.size()) {
+        p->set_error("gfxlib: ARAP target count must match pinned anchor count"); return;
+    }
     std::vector<Vec2> tp(targets.size() / 2);
     for (size_t i = 0; i < tp.size(); ++i) tp[i] = {static_cast<float>(targets[2 * i]), static_cast<float>(targets[2 * i + 1])};
     auto res = arap->solve(tp, iters);
@@ -1300,6 +1493,14 @@ void mod_ewa_warp_rgba(SCRIPT_MODULE_PARAM* p) {
     auto H = param_array_doubles(p, 6, 9);
     if (!validate_image_ptr_dims(src, sw, sh) || !validate_image_ptr_dims(dst, dw, dh) || H.size() < 9) {
         p->set_error("gfxlib: invalid EWA warp args"); return;
+    }
+    const size_t spix = static_cast<size_t>(sw) * static_cast<size_t>(sh);
+    const size_t sbytes = spix * sizeof(PIXEL_RGBA);
+    const size_t dbytes = static_cast<size_t>(dw) * static_cast<size_t>(dh) * sizeof(PIXEL_RGBA);
+    std::vector<PIXEL_RGBA> src_copy;
+    if (buffers_overlap(src, sbytes, dst, dbytes)) {
+        src_copy.assign(src, src + spix);
+        src = src_copy.data();
     }
     auto map_pt = [&](double x, double y, double& u, double& v) noexcept {
         double ww = H[6] * x + H[7] * y + H[8];
@@ -1500,11 +1701,10 @@ void mod_edt_exact(SCRIPT_MODULE_PARAM* p) {
     if (!validate_image_ptr_dims(src, w, h)) { p->set_error("gfxlib: invalid image for edt_exact"); return; }
 
     size_t n = static_cast<size_t>(w) * h;
-    constexpr float INF_D = 1e12f;
-    std::vector<float> out_sq(n, INF_D), in_sq(n, INF_D);
+    std::vector<double> out_sq(n, EDT_INF_SQ), in_sq(n, EDT_INF_SQ);
     for (size_t i = 0; i < n; ++i) {
-        if (src[i].a >= thresh) out_sq[i] = 0.0f;
-        else in_sq[i] = 0.0f;
+        if (src[i].a >= thresh) out_sq[i] = 0.0;
+        else in_sq[i] = 0.0;
     }
     edt_2d_sq(out_sq, w, h);
     edt_2d_sq(in_sq, w, h);
@@ -1513,9 +1713,9 @@ void mod_edt_exact(SCRIPT_MODULE_PARAM* p) {
     res->width = w; res->height = h;
     res->sdf.resize(n);
     for (size_t i = 0; i < n; ++i) {
-        float do_ = (out_sq[i] < 1e11f) ? std::sqrt(out_sq[i]) : float(w + h);
-        float di_ = (in_sq[i]  < 1e11f) ? std::sqrt(in_sq[i])  : float(w + h);
-        res->sdf[i] = do_ - di_;
+        double do_ = (out_sq[i] < EDT_INF_SQ * 0.5) ? std::sqrt(out_sq[i]) : static_cast<double>(w + h);
+        double di_ = (in_sq[i]  < EDT_INF_SQ * 0.5) ? std::sqrt(in_sq[i])  : static_cast<double>(w + h);
+        res->sdf[i] = static_cast<float>(do_ - di_);
     }
     auto hnd = g_handles.insert(HandleKind::EDTField, res);
     p->push_result_double(hnd.to_double());

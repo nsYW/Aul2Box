@@ -32,6 +32,8 @@
 #include "aul2box_bus.hpp"
 #include "../../PublicSDK/aul2box_control.hpp"
 #include "../../PublicSDK/aul2_dispatch.hpp"
+#include "../src/command_queue.hpp"
+#include "../src/tensor_simd.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -312,6 +314,16 @@ bool create_lama_model(const std::string& path) {
     return save_file(path, m);
 }
 
+// 6. 512x512 Single-Channel Depth Identity Model (V15 stripe sampling & V11 Depth EMA redraw test)
+bool create_depth512_model(const std::string& path) {
+    auto n0 = make_node("Identity", { "input" }, { "output" });
+    auto m  = make_model("depth512_test",
+                         { n0 }, {},
+                         { make_value_info("input",  1, { 1, 1, 512, 512 }) },
+                         { make_value_info("output", 1, { 1, 1, 512, 512 }) });
+    return save_file(path, m);
+}
+
 } // namespace onnx_pb
 
 struct MockHostState {
@@ -438,25 +450,40 @@ void upload_fp16_wh(ID3D11DeviceContext* ctx, ID3D11Texture2D* tex, uint32_t w, 
     ctx->UpdateSubresource(tex, 0, nullptr, halfs.data(), w * 8u, 0);
 }
 
+int g_failures = 0;
+#define CHECK(cond, msg) do { \
+    if (!(cond)) { \
+        std::printf("  [FAIL] %s\n", msg); \
+        ++g_failures; \
+    } else { \
+        std::printf("  [PASS] %s\n", msg); \
+    } \
+} while (0)
+
 std::vector<Pixel4f> readback_fp16_wh(ID3D11DeviceContext* ctx, ID3D11Texture2D* tex, ID3D11Texture2D* staging, uint32_t w, uint32_t h) {
     ctx->CopyResource(staging, tex);
     D3D11_MAPPED_SUBRESOURCE map{};
     std::vector<Pixel4f> out(static_cast<size_t>(w) * h);
-    if (SUCCEEDED(ctx->Map(staging, 0, D3D11_MAP_READ, 0, &map))) {
-        const auto* base = static_cast<const uint8_t*>(map.pData);
-        for (uint32_t y = 0; y < h; ++y) {
-            const auto* row = reinterpret_cast<const uint16_t*>(base + static_cast<size_t>(y) * map.RowPitch);
-            for (uint32_t x = 0; x < w; ++x) {
-                out[static_cast<size_t>(y) * w + x] = {
-                    half_to_float(row[x * 4 + 0]),
-                    half_to_float(row[x * 4 + 1]),
-                    half_to_float(row[x * 4 + 2]),
-                    half_to_float(row[x * 4 + 3])
-                };
-            }
-        }
-        ctx->Unmap(staging, 0);
+    const HRESULT hr = ctx->Map(staging, 0, D3D11_MAP_READ, 0, &map);
+    if (FAILED(hr)) {
+        std::printf("  [FAIL] readback_fp16_wh: ID3D11DeviceContext::Map failed (hr=0x%08lX)\n",
+                    static_cast<unsigned long>(hr));
+        ++g_failures;
+        return out;
     }
+    const auto* base = static_cast<const uint8_t*>(map.pData);
+    for (uint32_t y = 0; y < h; ++y) {
+        const auto* row = reinterpret_cast<const uint16_t*>(base + static_cast<size_t>(y) * map.RowPitch);
+        for (uint32_t x = 0; x < w; ++x) {
+            out[static_cast<size_t>(y) * w + x] = {
+                half_to_float(row[x * 4 + 0]),
+                half_to_float(row[x * 4 + 1]),
+                half_to_float(row[x * 4 + 2]),
+                half_to_float(row[x * 4 + 3])
+            };
+        }
+    }
+    ctx->Unmap(staging, 0);
     return out;
 }
 
@@ -530,16 +557,6 @@ double compute_region_std(const std::vector<Pixel4f>& img, uint32_t x0, uint32_t
     double var  = (std::max)(0.0, sq / static_cast<double>(n) - mean * mean);
     return std::sqrt(var);
 }
-
-int g_failures = 0;
-#define CHECK(cond, msg) do { \
-    if (!(cond)) { \
-        std::printf("  [FAIL] %s\n", msg); \
-        ++g_failures; \
-    } else { \
-        std::printf("  [PASS] %s\n", msg); \
-    } \
-} while (0)
 
 } // namespace
 
@@ -714,6 +731,119 @@ int wmain(int argc, wchar_t** argv) {
         return f_disp->func_proc_video(&fpv);
     };
 
+    // === TEST 0A: V01 / X01 CommandQueue Unified TTL Semantics (256/257/511/512/clear/double consume) ===
+    {
+        auto test_ttl = [](int extra_enqueues, bool expect_alive) -> bool {
+            sai::CommandQueue q;
+            sai::AiCommand cmd_a{};
+            cmd_a.op = sai::AiOp::Anime4K;
+            cmd_a.anime4k.strength = 2.75f;
+            const int32_t tok_a = q.enqueue(std::move(cmd_a));
+            if (tok_a <= 0) return false;
+            for (int i = 0; i < extra_enqueues; ++i) {
+                sai::AiCommand dummy{};
+                dummy.op = sai::AiOp::JointDenoise;
+                if (q.enqueue(std::move(dummy)) <= 0) return false;
+            }
+            const int expected_pending = expect_alive
+                ? (1 + extra_enqueues)
+                : (std::min)(extra_enqueues, static_cast<int>(sai::CommandQueue::kSlotTtlEnqueues) + 1);
+            if (q.pending_count() != expected_pending) return false;
+            sai::AiCommand out{};
+            const bool got = q.consume(tok_a, out);
+            if (got != expect_alive) return false;
+            if (expect_alive) {
+                if (out.op != sai::AiOp::Anime4K || std::abs(out.anime4k.strength - 2.75f) > 1e-5f) return false;
+                // Double consume MUST fail
+                sai::AiCommand out2{};
+                if (q.consume(tok_a, out2)) return false;
+            }
+            return true;
+        };
+        CHECK(test_ttl(256, true),  "V01: CommandQueue token A still valid after exactly 256 subsequent enqueues + rejects double consume");
+        CHECK(test_ttl(257, false), "V01: CommandQueue token A expired after 257 subsequent enqueues (slot unrecycled)");
+        CHECK(test_ttl(511, false), "V01: CommandQueue token A rejected after 511 subsequent enqueues");
+        CHECK(test_ttl(512, false), "V01: CommandQueue token A rejected after 512 subsequent enqueues");
+        {
+            sai::CommandQueue q;
+            sai::AiCommand c{};
+            c.op = sai::AiOp::DepthRelight;
+            const int32_t tok = q.enqueue(std::move(c));
+            q.clear();
+            sai::AiCommand out{};
+            CHECK(q.pending_count() == 0 && !q.consume(tok, out),
+                  "V01: CommandQueue clear() invalidates all pending tokens");
+        }
+    }
+
+    // === TEST 0B: V16 AVX2 vs Scalar FP16/FP32 Bit-Exact Conversion & Non-Finite Sanitization ===
+    {
+        const std::vector<float> test_f32 = {
+            0.0f, -0.0f, 1.00075f, 1.00048828125f, 1.00146484375f,
+            std::numeric_limits<float>::quiet_NaN(),
+            std::numeric_limits<float>::infinity(),
+            -std::numeric_limits<float>::infinity(),
+            1.00075f, 70000.0f, -70000.0f, 65000.0f, -65000.0f,
+            1e-5f, 2.9802322e-8f, 3.0e-8f, 6.1035156e-5f
+        };
+        const std::vector<uint16_t> test_f16 = {
+            0x0000u, 0x8000u, 0x3C00u, 0x3C01u, 0xBC01u,
+            0x7E00u, 0x7C00u, 0xFC00u, 0x0001u, 0x8001u,
+            0x03FFu, 0x0400u, 0x7BFFu, 0xFBFFu, 0x3800u, 0x4200u, 0xC200u
+        };
+        bool all_fp32_to_fp16_exact = true;
+        bool all_fp16_to_fp32_exact = true;
+        bool all_sanitize_exact     = true;
+        for (size_t len : { size_t(7), size_t(8), size_t(9), size_t(15), size_t(16), size_t(17) }) {
+            std::vector<uint16_t> h_simd(len), h_scal(len);
+            sai::convert_fp32_to_fp16_simd(test_f32.data(), h_simd.data(), len);
+            sai::convert_fp32_to_fp16_scalar(test_f32.data(), h_scal.data(), len);
+            if (std::memcmp(h_simd.data(), h_scal.data(), len * sizeof(uint16_t)) != 0) {
+                all_fp32_to_fp16_exact = false;
+            }
+            // NaN, +Inf, -Inf at indices 5, 6, 7 (when in range) must map to 0x0000
+            if (len > 5 && h_simd[5] != 0u) all_fp32_to_fp16_exact = false;
+            if (len > 6 && h_simd[6] != 0u) all_fp32_to_fp16_exact = false;
+            if (len > 7 && h_simd[7] != 0u) all_fp32_to_fp16_exact = false;
+            // 1.00075f at index 2 and index 8 (scalar tail for len=9!) must both round to 0x3C01
+            if (h_simd[2] != 0x3C01u) all_fp32_to_fp16_exact = false;
+            if (len > 8 && h_simd[8] != 0x3C01u) all_fp32_to_fp16_exact = false;
+
+            std::vector<float> f_simd(len), f_scal(len);
+            float mn_s = 0, mx_s = 0, mn_r = 0, mx_r = 0;
+            sai::convert_fp16_to_fp32_sanitize_simd(test_f16.data(), f_simd.data(), len, mn_s, mx_s);
+            sai::convert_fp16_to_fp32_sanitize_scalar(test_f16.data(), f_scal.data(), len, mn_r, mx_r);
+            if (std::memcmp(f_simd.data(), f_scal.data(), len * sizeof(float)) != 0 || mn_s != mn_r || mx_s != mx_r) {
+                all_fp16_to_fp32_exact = false;
+            }
+            if (len > 7 && (f_simd[5] != 0.0f || f_simd[6] != 0.0f || f_simd[7] != 0.0f)) {
+                all_fp16_to_fp32_exact = false;
+            }
+
+            std::vector<float> s_simd(len), s_scal(len);
+            float smn_s = 0, smx_s = 0, smn_r = 0, smx_r = 0;
+            sai::sanitize_fp32_minmax_simd(test_f32.data(), s_simd.data(), len, smn_s, smx_s);
+            sai::sanitize_fp32_minmax_scalar(test_f32.data(), s_scal.data(), len, smn_r, smx_r);
+            if (std::memcmp(s_simd.data(), s_scal.data(), len * sizeof(float)) != 0 || smn_s != smn_r || smx_s != smx_r) {
+                all_sanitize_exact = false;
+            }
+            if (len > 7 && (s_simd[5] != 0.0f || s_simd[6] != 0.0f || s_simd[7] != 0.0f)) {
+                all_sanitize_exact = false;
+            }
+        }
+        // Specific V16 regression: 9 copies of 1.00075f must all yield 0x3C01
+        const std::array<float, 9> nine_vals = {
+            1.00075f, 1.00075f, 1.00075f, 1.00075f, 1.00075f, 1.00075f, 1.00075f, 1.00075f, 1.00075f
+        };
+        std::array<uint16_t, 9> nine_out{};
+        sai::convert_fp32_to_fp16_simd(nine_vals.data(), nine_out.data(), nine_vals.size());
+        bool nine_uniform = std::all_of(nine_out.begin(), nine_out.end(), [](uint16_t h) { return h == 0x3C01u; });
+        CHECK(all_fp32_to_fp16_exact && nine_uniform,
+              "V16: AVX2 vs scalar FP32->FP16 bit-exact across lengths 7..17 (NaN/±Inf->0, RNE rounding)");
+        CHECK(all_fp16_to_fp32_exact && all_sanitize_exact,
+              "V16: AVX2 vs scalar FP16->FP32 & FP32 sanitize bit-exact across lengths 7..17");
+    }
+
     // === TEST 1: Anime4K-v4 CNN ===
     {
         auto fn_a4k = find_mod_fn(L"prepare_anime4k");
@@ -760,6 +890,74 @@ int wmain(int argc, wchar_t** argv) {
         double grad_after = compute_mean_edge_gradient(out, 20, 108, 20, 108);
         CHECK(nf == 0 && grad_after > grad_before * 1.08,
               "Anime4K-v4 CNN sharpened blurred edges cleanly (non_finite=0)");
+
+        // R04 + R05: Non-square tiled Anime4K (640x256, force_tiled=1, passes=2) must preserve HDR (>1.0) and match untiled!
+        {
+            constexpr uint32_t kTW = 640, kTH = 256;
+            ComPtr<ID3D11Texture2D> t_tex, t_stg;
+            D3D11_TEXTURE2D_DESC ttd{};
+            ttd.Width = kTW; ttd.Height = kTH; ttd.MipLevels = 1; ttd.ArraySize = 1;
+            ttd.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; ttd.SampleDesc.Count = 1;
+            ttd.Usage = D3D11_USAGE_DEFAULT;
+            ttd.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_RENDER_TARGET;
+            CHECK(SUCCEEDED(raw_dev->CreateTexture2D(&ttd, nullptr, t_tex.GetAddressOf())), "Created 640x256 HDR tex");
+            ttd.Usage = D3D11_USAGE_STAGING; ttd.BindFlags = 0; ttd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            CHECK(SUCCEEDED(raw_dev->CreateTexture2D(&ttd, nullptr, t_stg.GetAddressOf())), "Created 640x256 staging tex");
+
+            std::vector<Pixel4f> hdr_rect(kTW * kTH);
+            for (uint32_t y = 0; y < kTH; ++y) {
+                for (uint32_t x = 0; x < kTW; ++x) {
+                    float band = (y >= 96 && y < 160) ? 2.4f : 0.35f;
+                    hdr_rect[y * kTW + x] = { band, 0.5f * band, 0.25f * band, 1.0f };
+                }
+            }
+            auto upload_rect = [&](const std::vector<Pixel4f>& px) {
+                std::vector<uint16_t> h(kTW * kTH * 4);
+                for (size_t i = 0; i < px.size(); ++i) {
+                    h[4 * i + 0] = float_to_half(px[i].r);
+                    h[4 * i + 1] = float_to_half(px[i].g);
+                    h[4 * i + 2] = float_to_half(px[i].b);
+                    h[4 * i + 3] = float_to_half(px[i].a);
+                }
+                raw_ctx->UpdateSubresource(t_tex.Get(), 0, nullptr, h.data(), kTW * 8, 0);
+            };
+            auto readback_rect = [&]() {
+                return readback_fp16_wh(raw_ctx, t_tex.Get(), t_stg.Get(), kTW, kTH);
+            };
+
+            g_active_obj_tex = t_tex.Get();
+            scene.width = kTW; scene.height = kTH; obj.width = kTW; obj.height = kTH;
+
+            upload_rect(hdr_rect);
+            g_call = MockModCall{};
+            g_call.num_args = { 1.2, 0.3, 0.8, 0.8, 2.0, 0.0 }; // untiled, 2 passes
+            fn_a4k(&mp);
+            CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 70), "Untiled 2-pass Anime4K dispatched");
+            auto out_untiled = readback_rect();
+
+            upload_rect(hdr_rect);
+            g_call = MockModCall{};
+            g_call.num_args = { 1.2, 0.3, 0.8, 0.8, 2.0, 1.0 }; // force_tiled=1, 2 passes
+            fn_a4k(&mp);
+            CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 71), "Tiled 2-pass Anime4K dispatched");
+            auto out_tiled = readback_rect();
+
+            float center_hdr = out_tiled[128 * kTW + 320].r;
+            double max_interior_diff = 0.0;
+            for (uint32_t y = 8; y < kTH - 8; ++y) {
+                for (uint32_t x = 8; x < kTW - 8; ++x) {
+                    max_interior_diff = (std::max)(max_interior_diff,
+                        static_cast<double>(std::abs(out_tiled[y * kTW + x].r - out_untiled[y * kTW + x].r)));
+                }
+            }
+            std::printf("  [INFO] R04/R05 Tiled vs Untiled 640x256 2-pass HDR Anime4K: center_hdr=%.3f, max_diff=%.5f\n",
+                        center_hdr, max_interior_diff);
+            CHECK(count_non_finite(out_tiled) == 0 && center_hdr > 2.0f && max_interior_diff < 0.05,
+                  "R04/R05: Non-square tiled 2-pass Anime4K preserved HDR (>1.0) and matched untiled without sub-rect stretch");
+
+            g_active_obj_tex = hdr_tex.Get();
+            scene.width = kW; scene.height = kH; obj.width = kW; obj.height = kH;
+        }
     }
 
     // === TEST 2: Depth, Unit Normals, 3D Relight, Aul2Box_GetAovMeta & Temporal Anti-Flicker ===
@@ -916,6 +1114,102 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(count_non_finite(out_mat) == 0 && (fg_sum / fg_cnt) > 0.85 && (bg_sum / bg_cnt) < 0.15 &&
               shared_matte != nullptr && ok_mm && meta_m.frame_id == 4,
               "Smart Matting isolated fg disk cleanly & published Matte SRV + Aul2AovMeta");
+
+        // V08 (Fallback): Positive FG prompt increases matte; Negative BG prompt reduces/suppresses matte;
+        // disabled prompt (use_prompt=0) ignores coordinates and label completely!
+        {
+            std::vector<Pixel4f> uniform_gray(kW * kH, { 0.45f, 0.45f, 0.45f, 1.0f });
+            auto run_matte_fb = [&](const std::vector<Pixel4f>& img, double use_pr, double px, double py, double lbl, double sens, int fidx) -> float {
+                upload_fp16(raw_ctx, hdr_tex.Get(), img);
+                g_call = MockModCall{};
+                // output_mode=1 (Alpha Matte), threshold=0.38, softness=0.18, guided_radius=1, edge_refine=0, center_prior=0, decon=0, onnx="", tstab=0
+                g_call.num_args = { 1.0, sens, 0.38, 0.18, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, use_pr, px, py, lbl, 0.0, 0.0, 1.0 };
+                g_call.str_args[8] = "";
+                fn_mat(&mp);
+                dispatch_token(g_call.res_int, fidx);
+                auto out = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+                return out[(kH / 2) * kW + (kW / 2)].r;
+            };
+            const float m_off_pos = run_matte_fb(uniform_gray, 0.0, 0.5, 0.5, 1.0, 1.0, 210);
+            const float m_off_neg = run_matte_fb(uniform_gray, 0.0, 0.2, 0.3, 0.0, 1.0, 211);
+            const float m_on_pos  = run_matte_fb(uniform_gray, 1.0, 0.5, 0.5, 1.0, 1.0, 212);
+            const float m_on_neg  = run_matte_fb(uniform_gray, 1.0, 0.5, 0.5, 0.0, 1.0, 213);
+            // Also test negative prompt actively suppresses foreground score on fg_disk
+            const float disk_none = run_matte_fb(fg_disk, 0.0, 0.5, 0.5, 1.0, 0.45, 214);
+            const float disk_neg  = run_matte_fb(fg_disk, 1.0, 0.5, 0.5, 0.0, 0.45, 215);
+            std::printf("  [INFO] V08 Salience Prompt: off(pos=%.3f,neg=%.3f) on(pos=%.3f,neg=%.3f) disk(none=%.3f,neg=%.3f)\n",
+                        m_off_pos, m_off_neg, m_on_pos, m_on_neg, disk_none, disk_neg);
+            CHECK(std::abs(m_off_pos - m_off_neg) < 1e-4f && m_on_pos > 0.65f && m_on_neg < 0.10f && disk_neg < disk_none - 0.15f,
+                  "V08: Fallback salience positive prompt boosts FG, negative prompt suppresses FG, disabled prompt is exact no-op");
+        }
+
+        // V09: Salience matting applies src.a ONCE (not twice!) — alpha=0.5 saturated foreground yields ~0.50, not 0.25!
+        {
+            auto check_semi_alpha = [&](float src_a, int fidx) -> bool {
+                std::vector<Pixel4f> semi_disk(kW * kH);
+                for (uint32_t y = 0; y < kH; ++y) {
+                    for (uint32_t x = 0; x < kW; ++x) {
+                        const float dx = static_cast<float>(x) - 64.0f;
+                        const float dy = static_cast<float>(y) - 64.0f;
+                        const bool is_fg = (dx * dx + dy * dy) <= 32.0f * 32.0f;
+                        semi_disk[y * kW + x] = is_fg
+                            ? Pixel4f{ 0.92f * src_a, 0.38f * src_a, 0.20f * src_a, src_a }
+                            : Pixel4f{ 0.05f * src_a, 0.08f * src_a, 0.14f * src_a, src_a };
+                    }
+                }
+                // Check output_mode=1 (Alpha Matte) and output_mode=0 (Foreground RGBA)
+                upload_fp16(raw_ctx, hdr_tex.Get(), semi_disk);
+                g_call = MockModCall{};
+                g_call.num_args = { 1.0, 3.0, 0.35, 0.15, 1.0, 0.0, 0.4, 0.0, 0.0, 0.0 };
+                g_call.str_args[8] = "";
+                fn_mat(&mp);
+                dispatch_token(g_call.res_int, fidx);
+                auto out_m = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+                const float matte_center = out_m[(kH / 2) * kW + (kW / 2)].r;
+
+                upload_fp16(raw_ctx, hdr_tex.Get(), semi_disk);
+                g_call = MockModCall{};
+                g_call.num_args = { 0.0, 3.0, 0.35, 0.15, 1.0, 0.0, 0.4, 0.0, 0.0, 0.0 };
+                g_call.str_args[8] = "";
+                fn_mat(&mp);
+                dispatch_token(g_call.res_int, fidx + 1);
+                auto out_fg = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+                const float fg_a = out_fg[(kH / 2) * kW + (kW / 2)].a;
+                std::printf("  [INFO] V09 Salience semi-alpha=%.2f -> matte=%.3f, fg_a=%.3f (expected ~%.2f)\n",
+                            src_a, matte_center, fg_a, src_a);
+                return std::abs(matte_center - src_a) < 0.04f && std::abs(fg_a - src_a) < 0.04f;
+            };
+            CHECK(check_semi_alpha(0.50f, 220) && check_semi_alpha(0.75f, 224),
+                  "V09: Salience matting multiplies src.a exactly once (alpha=0.50->0.50, 0.75->0.75)");
+        }
+
+        // V10 (Matting Mode 2 BG Blur): alpha=0 pixel must keep RGB=0; semi-transparent HDR > 1 stays intact!
+        {
+            std::vector<Pixel4f> blur_board(kW * kH, { 0.65f, 0.65f, 0.65f, 1.0f });
+            // Isolated fully-transparent pixel surrounded by opaque gray
+            blur_board[64 * kW + 64] = { 0.0f, 0.0f, 0.0f, 0.0f };
+            // Semi-transparent HDR > 1 patch (straight RGB=(3.0, 2.0, 1.0), alpha=0.5)
+            for (uint32_t y = 16; y < 48; ++y) {
+                for (uint32_t x = 16; x < 48; ++x) {
+                    blur_board[y * kW + x] = { 1.5f, 1.0f, 0.5f, 0.5f };
+                }
+            }
+            upload_fp16(raw_ctx, hdr_tex.Get(), blur_board);
+            g_call = MockModCall{};
+            g_call.num_args = { 2.0, 1.0, 0.38, 0.18, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
+            g_call.str_args[8] = "";
+            fn_mat(&mp);
+            dispatch_token(g_call.res_int, 230);
+            auto out_b = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            const auto& tp  = out_b[64 * kW + 64];
+            const auto& hdr = out_b[32 * kW + 32];
+            std::printf("  [INFO] V10 Matting BG-Blur: transparent=(%.4f,%.4f,%.4f,%.4f) hdr_semi=(%.3f,%.3f,%.3f,%.3f)\n",
+                        tp.r, tp.g, tp.b, tp.a, hdr.r, hdr.g, hdr.b, hdr.a);
+            CHECK(count_non_finite(out_b) == 0 &&
+                  tp.a == 0.0f && tp.r == 0.0f && tp.g == 0.0f && tp.b == 0.0f &&
+                  hdr.r > 1.35f && hdr.g > 0.90f && std::abs(hdr.a - 0.5f) < 0.02f,
+                  "V10: Matting BG Blur writes RGB=0 when alpha=0 and preserves semi-transparent HDR > 1");
+        }
     }
 
     {
@@ -974,24 +1268,82 @@ int wmain(int argc, wchar_t** argv) {
         double noise_after = 0.5 * (compute_region_std(out_den, 10, 54, 16, 112) + compute_region_std(out_den, 74, 118, 16, 112));
         CHECK(count_non_finite(out_den) == 0 && noise_after < 0.6 * noise_before,
               "Joint Denoise reduced noise std < 0.6x with 0 NaN/Inf");
+
+        // V10 (Joint Denoise): isolated transparent pixel keeps RGB=0, semi-transparent HDR > 1 preserved!
+        {
+            std::vector<Pixel4f> den_board(kW * kH, { 0.70f, 0.70f, 0.70f, 1.0f });
+            den_board[64 * kW + 64] = { 0.0f, 0.0f, 0.0f, 0.0f };
+            for (uint32_t y = 16; y < 48; ++y) {
+                for (uint32_t x = 16; x < 48; ++x) {
+                    den_board[y * kW + x] = { 1.5f, 1.0f, 0.5f, 0.5f };
+                }
+            }
+            upload_fp16(raw_ctx, hdr_tex.Get(), den_board);
+            g_call = MockModCall{};
+            g_call.num_args = { 1.0, 1.0, 1.0, 2.0, 0.0 };
+            fn_den(&mp);
+            dispatch_token(g_call.res_int, 235);
+            auto out_d10 = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            const auto& tp  = out_d10[64 * kW + 64];
+            const auto& hdr = out_d10[32 * kW + 32];
+            std::printf("  [INFO] V10 Joint Denoise: transparent=(%.4f,%.4f,%.4f,%.4f) hdr_semi=(%.3f,%.3f,%.3f,%.3f)\n",
+                        tp.r, tp.g, tp.b, tp.a, hdr.r, hdr.g, hdr.b, hdr.a);
+            CHECK(count_non_finite(out_d10) == 0 &&
+                  tp.a == 0.0f && tp.r == 0.0f && tp.g == 0.0f && tp.b == 0.0f &&
+                  hdr.r > 1.35f && hdr.g > 0.90f && std::abs(hdr.a - 0.5f) < 0.02f,
+                  "V10: Joint Denoise writes RGB=0 when alpha=0 and preserves semi-transparent HDR > 1");
+        }
+    }
+
+    // V06 (No-model Inpaint Fallback): alpha hole (A=0 & A=0.49) filled with A=1.0; A=0.50 untouched!
+    {
+        auto fn_inp = find_mod_fn(L"prepare_inpaint");
+        std::vector<Pixel4f> hole_img(kW * kH, { 0.25f, 0.35f, 0.45f, 1.0f });
+        for (uint32_t y = 48; y < 80; ++y)
+            for (uint32_t x = 48; x < 80; ++x)
+                hole_img[y * kW + x] = { 0.0f, 0.0f, 0.0f, 0.0f };
+        for (uint32_t y = 16; y < 32; ++y)
+            for (uint32_t x = 16; x < 32; ++x)
+                hole_img[y * kW + x] = { 0.10f, 0.10f, 0.10f, 0.49f };
+        for (uint32_t y = 16; y < 32; ++y)
+            for (uint32_t x = 96; x < 112; ++x)
+                hole_img[y * kW + x] = { 0.10f, 0.20f, 0.30f, 0.50f };
+        upload_fp16(raw_ctx, hdr_tex.Get(), hole_img);
+        g_call = MockModCall{};
+        g_call.num_args = { 0.0, 0.5, 0.5, 0.25, 0.25, 4.0 };
+        g_call.str_args[6] = "";
+        fn_inp(&mp);
+        dispatch_token(g_call.res_int, 238);
+        auto out_fb = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+        const auto& c_hole = out_fb[64 * kW + 64];
+        const auto& c_049  = out_fb[24 * kW + 24];
+        const auto& c_050  = out_fb[24 * kW + 104];
+        CHECK(count_non_finite(out_fb) == 0 &&
+              c_hole.a > 0.99f && c_049.a > 0.99f &&
+              std::abs(c_050.a - 0.50f) < 0.01f && std::abs(c_050.r - 0.10f) < 0.01f,
+              "V06: No-model inpaint fallback fills A=0 & A=0.49 holes to A=1.0 and keeps A=0.50 untouched");
     }
 
     // === TEST 5: LIVE Zero-Copy D3D11<->D3D12 DirectML GPU Execution + Multi-IO Video AI Models ===
     if (has_ort_runtime) {
         char tmp_dir[MAX_PATH] = {};
         GetTempPathA(MAX_PATH, tmp_dir);
-        const std::string p_sr   = std::string(tmp_dir) + "smartfx_test_sr_fp16.onnx";
-        const std::string p_rvm  = std::string(tmp_dir) + "smartfx_test_rvm.onnx";
-        const std::string p_rife = std::string(tmp_dir) + "smartfx_test_rife.onnx";
-        const std::string p_sam2 = std::string(tmp_dir) + "smartfx_test_sam2.onnx";
-        const std::string p_lama = std::string(tmp_dir) + "smartfx_test_lama.onnx";
+        const std::string p_sr     = std::string(tmp_dir) + "smartfx_test_sr_fp16.onnx";
+        const std::string p_sr_h   = std::string(tmp_dir) + "smartfx_test_sr_half_fp16.onnx";
+        const std::string p_rvm    = std::string(tmp_dir) + "smartfx_test_rvm.onnx";
+        const std::string p_rife   = std::string(tmp_dir) + "smartfx_test_rife.onnx";
+        const std::string p_sam2   = std::string(tmp_dir) + "smartfx_test_sam2.onnx";
+        const std::string p_lama   = std::string(tmp_dir) + "smartfx_test_lama.onnx";
+        const std::string p_dep512 = std::string(tmp_dir) + "smartfx_test_depth512.onnx";
 
         CHECK(onnx_pb::create_sr_fp16_model(p_sr) &&
+              onnx_pb::create_sr_fp16_model(p_sr_h, -1, -1, 0.5f) &&
               onnx_pb::create_rvm_model(p_rvm) &&
               onnx_pb::create_rife_model(p_rife) &&
               onnx_pb::create_sam2_model(p_sam2) &&
-              onnx_pb::create_lama_model(p_lama),
-              "Generated 5 valid ONNX test models (SR-FP16, RVM, RIFE, SAM2, LaMa)");
+              onnx_pb::create_lama_model(p_lama) &&
+              onnx_pb::create_depth512_model(p_dep512),
+              "Generated 7 valid ONNX test models (SR-FP16, SR-0.5x, RVM, RIFE, SAM2, LaMa, Depth512)");
 
         auto fn_inspect = find_mod_fn(L"inspect_model");
         CHECK(fn_inspect != nullptr, "Resolved SmartFX.inspect_model");
@@ -1084,11 +1436,12 @@ int wmain(int argc, wchar_t** argv) {
             }
         }
 
-        // 5c. Live RVM Recurrent State Carry-Over + Frame-Jump Auto-Reset Verification!
+        // 5c. Live RVM Recurrent State Carry-Over + V11 Same-Frame Redraw + Interleaved Objects + Frame-Jump Auto-Reset!
         {
             auto fn_mat = find_mod_fn(L"prepare_matting");
             std::vector<Pixel4f> flat(kW * kH, { 0.4f, 0.5f, 0.6f, 1.0f });
-            auto run_rvm_frame = [&](int fidx) -> float {
+            auto run_rvm_frame = [&](int eid, int fidx) -> float {
+                obj.effect_id = eid;
                 upload_fp16(raw_ctx, hdr_tex.Get(), flat);
                 g_call = MockModCall{};
                 // output_mode=1 (Alpha Matte), guided_radius=1, edge_refine=0, temporal_stab=0 (isolate pure RVM recurrent!)
@@ -1099,17 +1452,27 @@ int wmain(int argc, wchar_t** argv) {
                 auto out = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
                 return out[(kH / 2) * kW + (kW / 2)].r;
             };
-            const float f10 = run_rvm_frame(10); // init r1i=0 -> r1o = 0 + 0.25 = 0.25
-            const float f11 = run_rvm_frame(11); // carried r1i=0.25 -> r1o = 0.50
-            const float f12 = run_rvm_frame(12); // carried r1i=0.50 -> r1o = 0.75
-            const float f50 = run_rvm_frame(50); // frame jump -> auto-reset r1i=0 -> r1o = 0.25!
-            std::printf("  [INFO] Live RVM Recurrent Matte: f10=%.3f -> f11=%.3f -> f12=%.3f -> jump f50=%.3f\n",
-                        f10, f11, f12, f50);
-            CHECK(f11 > f10 + 0.15f && f12 > f11 + 0.15f && std::abs(f50 - f10) < 0.05f,
-                  "RVM carried persistent recurrent states r1..r4 across sequential frames & auto-reset on jump!");
+            const float f10   = run_rvm_frame(101, 10); // init r1i=0 -> r1o = 0.25
+            const float f11_a = run_rvm_frame(101, 11); // carried r1i=0.25 -> r1o = 0.50
+            const float b10   = run_rvm_frame(202, 10); // interleaved object B starts fresh at 0.25
+            const float f11_b = run_rvm_frame(101, 11); // V11: same-frame redraw of 11 MUST stay 0.50 (not 0.25!)
+            const float f12   = run_rvm_frame(101, 12); // sequential 12 -> 0.75!
+            const float b11   = run_rvm_frame(202, 11); // interleaved object B advances to 0.50!
+            const float f50   = run_rvm_frame(101, 50); // frame jump -> auto-reset r1i=0 -> 0.25!
+            obj.effect_id = 101;
+            std::printf("  [INFO] Live RVM V11: A(f10=%.3f, f11a=%.3f, f11b=%.3f, f12=%.3f, f50=%.3f) B(b10=%.3f, b11=%.3f)\n",
+                        f10, f11_a, f11_b, f12, f50, b10, b11);
+            CHECK(std::abs(f10 - 0.25f) < 0.04f &&
+                  std::abs(f11_a - 0.50f) < 0.04f &&
+                  std::abs(f11_b - 0.50f) < 0.04f &&
+                  std::abs(f12 - 0.75f) < 0.04f &&
+                  std::abs(b10 - 0.25f) < 0.04f &&
+                  std::abs(b11 - 0.50f) < 0.04f &&
+                  std::abs(f50 - 0.25f) < 0.04f,
+                  "V11: RVM preserves 10->11->11->12 (0.25->0.50->0.50->0.75), interleaved objects, and resets on jump!");
         }
 
-        // 5d. Live RIFE Dual-Frame Optical-Flow Synthesis Verification!
+        // 5d. Live RIFE Dual-Frame Optical-Flow Synthesis + V07 Alpha Interpolation Verification!
         {
             auto fn_rife = find_mod_fn(L"prepare_frame_interp");
             CHECK(fn_rife != nullptr, "Resolved SmartFX.prepare_frame_interp");
@@ -1135,30 +1498,72 @@ int wmain(int argc, wchar_t** argv) {
                         center_r);
             CHECK(count_non_finite(out_rife) == 0 && std::abs(center_r - 0.35f) < 0.03f,
                   "RIFE bound dual inputs (img0, img1, timestep) & synthesized exact fractional frame!");
+
+            // V07: Fade-in (transparent black -> opaque white) & Fade-out (opaque white -> transparent black)
+            // Verify t=0, t=0.25, t=1.0 match exact alpha and premultiplied RGB!
+            std::vector<Pixel4f> t_black(kW * kH, { 0.0f, 0.0f, 0.0f, 0.0f });
+            std::vector<Pixel4f> o_white(kW * kH, { 1.0f, 1.0f, 1.0f, 1.0f });
+            auto run_rife_pair = [&](const std::vector<Pixel4f>& f0, const std::vector<Pixel4f>& f1,
+                                     double t, int base_f) -> Pixel4f {
+                upload_fp16(raw_ctx, hdr_tex.Get(), f0);
+                g_call = MockModCall{};
+                g_call.num_args = { 0.0, 0.0, 1.0 };
+                g_call.str_args[1] = p_rife;
+                fn_rife(&mp);
+                dispatch_token(g_call.res_int, base_f);
+
+                upload_fp16(raw_ctx, hdr_tex.Get(), f1);
+                g_call = MockModCall{};
+                g_call.num_args = { t, 0.0, 0.0 };
+                g_call.str_args[1] = p_rife;
+                fn_rife(&mp);
+                dispatch_token(g_call.res_int, base_f + 1);
+                auto out = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+                return out[(kH / 2) * kW + (kW / 2)];
+            };
+            const Pixel4f fi_0   = run_rife_pair(t_black, o_white, 0.00, 300);
+            const Pixel4f fi_025 = run_rife_pair(t_black, o_white, 0.25, 310);
+            const Pixel4f fi_1   = run_rife_pair(t_black, o_white, 1.00, 320);
+            const Pixel4f fo_0   = run_rife_pair(o_white, t_black, 0.00, 330);
+            const Pixel4f fo_025 = run_rife_pair(o_white, t_black, 0.25, 340);
+            const Pixel4f fo_1   = run_rife_pair(o_white, t_black, 1.00, 350);
+            std::printf("  [INFO] V07 RIFE FadeIn: t0=(%.2f,a=%.2f) t.25=(%.2f,a=%.2f) t1=(%.2f,a=%.2f) | FadeOut: t0=(%.2f,a=%.2f) t.25=(%.2f,a=%.2f) t1=(%.2f,a=%.2f)\n",
+                        fi_0.r, fi_0.a, fi_025.r, fi_025.a, fi_1.r, fi_1.a,
+                        fo_0.r, fo_0.a, fo_025.r, fo_025.a, fo_1.r, fo_1.a);
+            CHECK(std::abs(fi_0.r) < 0.02f && std::abs(fi_0.a) < 0.02f &&
+                  std::abs(fi_025.r - 0.25f) < 0.03f && std::abs(fi_025.a - 0.25f) < 0.03f &&
+                  std::abs(fi_1.r - 1.0f) < 0.02f && std::abs(fi_1.a - 1.0f) < 0.02f &&
+                  std::abs(fo_0.r - 1.0f) < 0.02f && std::abs(fo_0.a - 1.0f) < 0.02f &&
+                  std::abs(fo_025.r - 0.75f) < 0.03f && std::abs(fo_025.a - 0.75f) < 0.03f &&
+                  std::abs(fo_1.r) < 0.02f && std::abs(fo_1.a) < 0.02f,
+                  "V07: RIFE ONNX linearly interpolates alpha & preserves premultiplied RGB at t=0, 0.25, 1.0");
         }
 
-        // 5e. Live SAM2 Interactive Prompt Matting Verification!
+        // 5e. Live SAM2 Interactive Prompt Matting + V08 Disabled Prompt No-Op Verification!
         {
             auto fn_mat = find_mod_fn(L"prepare_matting");
             std::vector<Pixel4f> flat(kW * kH, { 0.5f, 0.5f, 0.5f, 1.0f });
-            auto run_sam2 = [&](double label_val, int fidx) -> float {
+            auto run_sam2 = [&](double use_pr, double px, double py, double label_val, int fidx) -> float {
                 upload_fp16(raw_ctx, hdr_tex.Get(), flat);
                 g_call = MockModCall{};
-                g_call.num_args = { 1.0, 1.0, 0.38, 0.18, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.5, 0.5, label_val, 0.0, 0.0, 1.0 };
+                g_call.num_args = { 1.0, 1.0, 0.38, 0.18, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, use_pr, px, py, label_val, 0.0, 0.0, 1.0 };
                 g_call.str_args[8] = p_sam2;
                 fn_mat(&mp);
                 dispatch_token(g_call.res_int, fidx);
                 auto out = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
                 return out[(kH / 2) * kW + (kW / 2)].r;
             };
-            const float pos_m = run_sam2(1.0, 40); // expected ~0.85
-            const float neg_m = run_sam2(0.0, 45); // expected ~0.10
-            std::printf("  [INFO] Live SAM2 Prompt Matting: pos_label=%.3f vs neg_label=%.3f\n", pos_m, neg_m);
-            CHECK(pos_m > 0.75f && neg_m < 0.20f,
-                  "SAM2 bound AviUtl2 anchor prompt_coords & prompt_labels cleanly!");
+            const float pos_m   = run_sam2(1.0, 0.5, 0.5, 1.0, 40); // expected ~0.85
+            const float neg_m   = run_sam2(1.0, 0.5, 0.5, 0.0, 45); // expected ~0.10
+            const float off_a   = run_sam2(0.0, 0.2, 0.3, 1.0, 46); // V08: disabled prompt
+            const float off_b   = run_sam2(0.0, 0.8, 0.7, 0.0, 47); // V08: changing coords/label must have ZERO effect!
+            std::printf("  [INFO] Live SAM2 Prompt Matting: pos=%.3f neg=%.3f | V08 disabled(a=%.4f, b=%.4f)\n",
+                        pos_m, neg_m, off_a, off_b);
+            CHECK(pos_m > 0.75f && neg_m < 0.20f && std::abs(off_a - off_b) < 1e-4f,
+                  "V08: SAM2 active pos/neg prompts work & use_prompt=false completely ignores coords/label!");
         }
 
-        // 5f. Live LaMa Dual Image+Mask Inpainting Verification!
+        // 5f. Live LaMa Dual Image+Mask Inpainting + V06 Transparent Hole Alpha=1 & A=0.49 vs A=0.50 Boundary!
         {
             auto fn_inp = find_mod_fn(L"prepare_inpaint");
             CHECK(fn_inp != nullptr, "Resolved SmartFX.prepare_inpaint");
@@ -1177,6 +1582,157 @@ int wmain(int argc, wchar_t** argv) {
                         c_in, c_out);
             CHECK(count_non_finite(out_lama) == 0 && std::abs(c_in - 0.75f) < 0.04f && std::abs(c_out - 0.15f) < 0.04f,
                   "LaMa bound dual (image + mask) tensors & inpainted masked region accurately!");
+
+            // V06: mask_mode=0 (Alpha Hole): A=0 hole -> RGB=0.75, A=1.0; A=0.49 -> RGB=0.75, A=1.0; A=0.50 -> untouched!
+            std::vector<Pixel4f> hole_board(kW * kH, { 0.15f, 0.25f, 0.35f, 1.0f });
+            for (uint32_t y = 48; y < 80; ++y)
+                for (uint32_t x = 48; x < 80; ++x)
+                    hole_board[y * kW + x] = { 0.0f, 0.0f, 0.0f, 0.0f };
+            for (uint32_t y = 16; y < 32; ++y)
+                for (uint32_t x = 16; x < 32; ++x)
+                    hole_board[y * kW + x] = { 0.10f, 0.10f, 0.10f, 0.49f };
+            for (uint32_t y = 16; y < 32; ++y)
+                for (uint32_t x = 96; x < 112; ++x)
+                    hole_board[y * kW + x] = { 0.10f, 0.20f, 0.30f, 0.50f };
+            upload_fp16(raw_ctx, hdr_tex.Get(), hole_board);
+            g_call = MockModCall{};
+            g_call.num_args = { 0.0, 0.5, 0.5, 0.25, 0.25, 4.0 };
+            g_call.str_args[6] = p_lama;
+            fn_inp(&mp);
+            dispatch_token(g_call.res_int, 61);
+            auto out_hole = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            const auto& p_a0   = out_hole[64 * kW + 64];
+            const auto& p_a49  = out_hole[24 * kW + 24];
+            const auto& p_a50  = out_hole[24 * kW + 104];
+            const auto& p_keep = out_hole[4 * kW + 4];
+            std::printf("  [INFO] V06 LaMa ONNX AlphaHole: A=0->(%.2f,a=%.2f) A=0.49->(%.2f,a=%.2f) A=0.50->(%.2f,%.2f,%.2f,a=%.2f)\n",
+                        p_a0.r, p_a0.a, p_a49.r, p_a49.a, p_a50.r, p_a50.g, p_a50.b, p_a50.a);
+            CHECK(count_non_finite(out_hole) == 0 &&
+                  std::abs(p_a0.r - 0.75f) < 0.04f && p_a0.a > 0.99f &&
+                  std::abs(p_a49.r - 0.75f) < 0.04f && p_a49.a > 0.99f &&
+                  std::abs(p_a50.r - 0.10f) < 0.01f && std::abs(p_a50.g - 0.20f) < 0.01f &&
+                  std::abs(p_a50.b - 0.30f) < 0.01f && std::abs(p_a50.a - 0.50f) < 0.01f &&
+                  std::abs(p_keep.r - 0.15f) < 0.01f && std::abs(p_keep.a - 1.0f) < 0.01f,
+                  "V06: LaMa ONNX writes A=1.0 inside A=0/A=0.49 holes and preserves exact RGBA at A=0.50 & outside!");
+        }
+
+        // 5g. V15: 512x512 Alternating Vertical/Shifted/Rotated Stripes Depth Range + V11 Depth EMA Redraw!
+        {
+            constexpr uint32_t kDW = 512, kDH = 512;
+            ComPtr<ID3D11Texture2D> d_tex, d_stg;
+            D3D11_TEXTURE2D_DESC dtd{};
+            dtd.Width = kDW; dtd.Height = kDH; dtd.MipLevels = 1; dtd.ArraySize = 1;
+            dtd.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; dtd.SampleDesc.Count = 1;
+            dtd.Usage = D3D11_USAGE_DEFAULT;
+            dtd.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_RENDER_TARGET;
+            CHECK(SUCCEEDED(raw_dev->CreateTexture2D(&dtd, nullptr, d_tex.GetAddressOf())), "Created 512x512 Depth tex");
+            dtd.Usage = D3D11_USAGE_STAGING; dtd.BindFlags = 0; dtd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            CHECK(SUCCEEDED(raw_dev->CreateTexture2D(&dtd, nullptr, d_stg.GetAddressOf())), "Created 512x512 Depth staging");
+
+            if (d_tex && d_stg) {
+                auto fn_dep = find_mod_fn(L"prepare_depth_relight");
+                SCENE_INFO sc5{}; sc5.width = kDW; sc5.height = kDH; sc5.rate = 60; sc5.scale = 1;
+                OBJECT_INFO ob5{}; ob5.width = kDW; ob5.height = kDH; ob5.frame = 400; ob5.effect_id = 515;
+                FILTER_PROC_VIDEO fpv5{}; fpv5.scene = &sc5; fpv5.object = &ob5;
+                fpv5.get_image_texture2d = &mock_get_image_texture2d;
+                g_active_obj_tex = d_tex.Get();
+
+                auto run_depth512 = [&](const std::vector<Pixel4f>& img, int fidx) {
+                    upload_fp16_wh(raw_ctx, d_tex.Get(), kDW, kDH, img);
+                    g_call = MockModCall{};
+                    // output_mode=1 (Depth Map), depth_scale=1.0, temporal_stab=0.0, onnx_path=p_dep512
+                    g_call.num_args = { 1.0, 1.0, 3.0, 0.4, -0.35, 1.1, 1.0, 0.95, 0.85, 1.5, 0.4, 0.35, 0.25, 0.4, 0.55, 0.75, 0.0, 0.0 };
+                    g_call.str_args[16] = p_dep512;
+                    fn_dep(&mp);
+                    ob5.frame = fidx;
+                    token_track->value = static_cast<double>(g_call.res_int);
+                    f_disp->func_proc_video(&fpv5);
+                    return readback_fp16_wh(raw_ctx, d_tex.Get(), d_stg.Get(), kDW, kDH);
+                };
+
+                // Pattern 1: Even cols = 0.20 (low), odd cols top = 0.50 (mid), odd cols bottom = 0.80 (high)
+                std::vector<Pixel4f> pat_v(kDW * kDH);
+                for (uint32_t y = 0; y < kDH; ++y)
+                    for (uint32_t x = 0; x < kDW; ++x) {
+                        float v = ((x & 1u) == 0u) ? 0.20f : ((y < kDH / 2) ? 0.50f : 0.80f);
+                        pat_v[y * kDW + x] = { v, v, v, 1.0f };
+                    }
+                auto out_v = run_depth512(pat_v, 400);
+                // Sample well away from top/bottom seam; note guided refine slightly smooths 1px stripes,
+                // so check mean of even cols vs odd top vs odd bottom (all 3 tiers must be cleanly separated!)
+                double mean_even = 0, mean_odd_top = 0, mean_odd_bot = 0;
+                int c_e = 0, c_ot = 0, c_ob = 0;
+                for (uint32_t y = 32; y < kDH - 32; y += 4) {
+                    for (uint32_t x = 32; x < kDW - 32; x += 2) {
+                        mean_even += out_v[y * kDW + x].r; ++c_e;
+                        if (y < kDH / 2 - 16) { mean_odd_top += out_v[y * kDW + x + 1].r; ++c_ot; }
+                        else if (y > kDH / 2 + 16) { mean_odd_bot += out_v[y * kDW + x + 1].r; ++c_ob; }
+                    }
+                }
+                mean_even /= c_e; mean_odd_top /= c_ot; mean_odd_bot /= c_ob;
+
+                // Pattern 2: Shifted 1 column (odd cols = 0.20, even top = 0.50, even bottom = 0.80)
+                std::vector<Pixel4f> pat_s(kDW * kDH);
+                for (uint32_t y = 0; y < kDH; ++y)
+                    for (uint32_t x = 0; x < kDW; ++x) {
+                        float v = ((x & 1u) == 1u) ? 0.20f : ((y < kDH / 2) ? 0.50f : 0.80f);
+                        pat_s[y * kDW + x] = { v, v, v, 1.0f };
+                    }
+                auto out_s = run_depth512(pat_s, 420); // frame jump to reset EMA
+                double s_lo = 0, s_mid = 0, s_hi = 0;
+                int sc_lo = 0, sc_mid = 0, sc_hi = 0;
+                for (uint32_t y = 32; y < kDH - 32; y += 4) {
+                    for (uint32_t x = 32; x < kDW - 32; x += 2) {
+                        s_lo += out_s[y * kDW + x + 1].r; ++sc_lo;
+                        if (y < kDH / 2 - 16) { s_mid += out_s[y * kDW + x].r; ++sc_mid; }
+                        else if (y > kDH / 2 + 16) { s_hi += out_s[y * kDW + x].r; ++sc_hi; }
+                    }
+                }
+                s_lo /= sc_lo; s_mid /= sc_mid; s_hi /= sc_hi;
+
+                // Pattern 3: Rotated 90 deg (even rows = 0.20, odd left = 0.50, odd right = 0.80)
+                std::vector<Pixel4f> pat_r(kDW * kDH);
+                for (uint32_t y = 0; y < kDH; ++y)
+                    for (uint32_t x = 0; x < kDW; ++x) {
+                        float v = ((y & 1u) == 0u) ? 0.20f : ((x < kDW / 2) ? 0.50f : 0.80f);
+                        pat_r[y * kDW + x] = { v, v, v, 1.0f };
+                    }
+                auto out_r = run_depth512(pat_r, 440);
+                double r_lo = 0, r_mid = 0, r_hi = 0;
+                int rc_lo = 0, rc_mid = 0, rc_hi = 0;
+                for (uint32_t y = 32; y < kDH - 32; y += 2) {
+                    for (uint32_t x = 32; x < kDW - 32; x += 4) {
+                        r_lo += out_r[y * kDW + x].r; ++rc_lo;
+                        if (x < kDW / 2 - 16) { r_mid += out_r[(y + 1) * kDW + x].r; ++rc_mid; }
+                        else if (x > kDW / 2 + 16) { r_hi += out_r[(y + 1) * kDW + x].r; ++rc_hi; }
+                    }
+                }
+                r_lo /= rc_lo; r_mid /= rc_mid; r_hi /= rc_hi;
+
+                std::printf("  [INFO] V15 512x512 Depth Stripes: vert(%.3f,%.3f,%.3f) shift(%.3f,%.3f,%.3f) rot(%.3f,%.3f,%.3f)\n",
+                            mean_even, mean_odd_top, mean_odd_bot, s_lo, s_mid, s_hi, r_lo, r_mid, r_hi);
+                CHECK(count_non_finite(out_v) == 0 && count_non_finite(out_s) == 0 && count_non_finite(out_r) == 0 &&
+                      mean_odd_top > mean_even + 0.15 && mean_odd_bot > mean_odd_top + 0.15 &&
+                      s_mid > s_lo + 0.15 && s_hi > s_mid + 0.15 &&
+                      r_mid > r_lo + 0.15 && r_hi > r_mid + 0.15,
+                      "V15: 512x512 alternating/shifted/rotated depth stripes separate all 3 tiers cleanly");
+
+                // V11 GPU Depth EMA same-frame redraw idempotency check
+                std::vector<Pixel4f> pat_narrow(kDW * kDH);
+                for (uint32_t y = 0; y < kDH; ++y)
+                    for (uint32_t x = 0; x < kDW; ++x) {
+                        float v = (x < kDW / 2) ? 0.40f : 0.60f;
+                        pat_narrow[y * kDW + x] = { v, v, v, 1.0f };
+                    }
+                (void)run_depth512(pat_v, 500);                // f500: wide range [0.2..0.8]
+                auto ema_f501_a = run_depth512(pat_narrow, 501); // f501 first render (EMA blends wide->narrow)
+                auto ema_f501_b = run_depth512(pat_narrow, 501); // f501 redraw (MUST NOT double-update EMA!)
+                const float ema_diff = std::abs(ema_f501_a[256 * kDW + 400].r - ema_f501_b[256 * kDW + 400].r);
+                std::printf("  [INFO] V11 Depth EMA same-frame redraw diff=%.6f\n", ema_diff);
+                CHECK(ema_diff < 0.002f, "V11: GPU Depth EMA same-frame redraw is idempotent (no double-update)");
+
+                g_active_obj_tex = hdr_tex.Get();
+            }
         }
 
         // === TEST 6: 512px Overlap-Tiled 4K (3840x2160) Super-Resolution Hanning Blending Seam Test! ===
@@ -1202,7 +1758,8 @@ int wmain(int argc, wchar_t** argv) {
                     const float fy = static_cast<float>(y) / static_cast<float>(k4KH - 1);
                     for (uint32_t x = 0; x < k4KW; ++x) {
                         const float fx = static_cast<float>(x) / static_cast<float>(k4KW - 1);
-                        grad4k[static_cast<size_t>(y) * k4KW + x] = { fx, fy, 0.25f + 0.5f * fx * fy, 1.0f };
+                        // Non-trivial alpha gradient to verify tiled alpha preservation
+                        grad4k[static_cast<size_t>(y) * k4KW + x] = { fx, fy, 0.25f + 0.5f * fx * fy, 0.25f + 0.75f * fx };
                     }
                 }
                 upload_fp16_wh(raw_ctx, tex_4k.Get(), k4KW, k4KH, grad4k);
@@ -1215,9 +1772,9 @@ int wmain(int argc, wchar_t** argv) {
 
                 auto fn_a4k = find_mod_fn(L"prepare_anime4k");
                 g_call = MockModCall{};
-                // Run REAL 512x512 (overlap=64, 9x5=45 tiles!) FP16 ONNX SR across full 4K 3840x2160!
+                // Run REAL 512x512 (overlap=64, 9x5=45 tiles!) NON-UNIT GAIN (0.5x) FP16 ONNX SR across full 4K 3840x2160!
                 g_call.num_args = { 1.0, 0.35, 0.75, 0.80, 1.0, 0.0, 512.0, 64.0, 0.0 };
-                g_call.str_args[5] = p_sr;
+                g_call.str_args[5] = p_sr_h;
                 fn_a4k(&mp);
                 token_track->value = static_cast<double>(g_call.res_int);
                 auto t0 = std::chrono::high_resolution_clock::now();
@@ -1226,45 +1783,70 @@ int wmain(int argc, wchar_t** argv) {
                 auto t1 = std::chrono::high_resolution_clock::now();
                 double ms4k = std::chrono::duration<double, std::milli>(t1 - t0).count();
 
-                // Verify FULL 4K accuracy + ZERO seams across all tile overlap boundaries (stride=448)!
+                // Verify EVERY pixel (full 4K + borders + alpha + non-unit 0.5x gain) AND vertical + horizontal + last-tile seams!
                 float max_err_4k = 0.0f;
-                float max_seam_err = 0.0f;
+                float max_alpha_err_4k = 0.0f;
+                float max_vseam_err = 0.0f;
+                float max_hseam_err = 0.0f;
                 int nf4k = 0;
-                for (uint32_t y = 0; y < k4KH; y += 3) {
-                    for (uint32_t x = 0; x < k4KW; x += 3) {
+                for (uint32_t y = 0; y < k4KH; ++y) {
+                    for (uint32_t x = 0; x < k4KW; ++x) {
                         const auto& o = out4k[static_cast<size_t>(y) * k4KW + x];
                         const auto& r = grad4k[static_cast<size_t>(y) * k4KW + x];
                         if (!std::isfinite(o.r) || !std::isfinite(o.g) || !std::isfinite(o.b) || !std::isfinite(o.a)) {
                             ++nf4k;
                         } else {
-                            float e = (std::max)({ std::abs(o.r - r.r), std::abs(o.g - r.g), std::abs(o.b - r.b) });
+                            float e = (std::max)({ std::abs(o.r - 0.5f * r.r), std::abs(o.g - 0.5f * r.g), std::abs(o.b - 0.5f * r.b) });
                             max_err_4k = (std::max)(max_err_4k, e);
+                            max_alpha_err_4k = (std::max)(max_alpha_err_4k, std::abs(o.a - r.a));
                         }
                     }
                 }
-                // Check exact vertical seam lines x = 448, 512, 896, 960, ... and horizontal seams y = 448, 512, ...
+                // Vertical seams: every tile stride boundary (448*k), tile end (512 + 448*k), AND last-tile left edge (k4KW - 512)
+                std::vector<uint32_t> vseams = { k4KW - 512u, k4KW - 448u };
                 for (uint32_t sx = 448; sx < k4KW - 2; sx += 448) {
-                    for (uint32_t y = 0; y < k4KH; y += 8) {
+                    vseams.push_back(sx);
+                    if (sx + 64 < k4KW - 2) vseams.push_back(sx + 64);
+                }
+                const float exp_dx = 0.5f / static_cast<float>(k4KW - 1);
+                for (uint32_t sx : vseams) {
+                    for (uint32_t y = 0; y < k4KH; ++y) {
                         const auto& a = out4k[static_cast<size_t>(y) * k4KW + sx - 1];
                         const auto& b = out4k[static_cast<size_t>(y) * k4KW + sx];
-                        const float exp_step = 1.0f / static_cast<float>(k4KW - 1);
-                        max_seam_err = (std::max)(max_seam_err, std::abs((b.r - a.r) - exp_step));
+                        max_vseam_err = (std::max)(max_vseam_err, std::abs((b.r - a.r) - exp_dx));
                     }
                 }
-                std::printf("  [INFO] 4K (3840x2160) 512px Hanning Tiled FP16 DirectML SR: %.1f ms (45 tiles) | max_err=%.5f | max_seam_jump=%.5f | nf=%d\n",
-                            ms4k, max_err_4k, max_seam_err, nf4k);
-                CHECK(ok4k && nf4k == 0 && max_err_4k < 0.015f && max_seam_err < 0.005f,
-                      "4K 3840x2160 512px Overlap-Tile Hanning SR passed with ZERO tile seams & 0 NaN/Inf!");
+                // Horizontal seams: every tile stride boundary (448*k), tile end (512 + 448*k), AND last-tile top edge (k4KH - 512)
+                std::vector<uint32_t> hseams = { k4KH - 512u, k4KH - 448u };
+                for (uint32_t sy = 448; sy < k4KH - 2; sy += 448) {
+                    hseams.push_back(sy);
+                    if (sy + 64 < k4KH - 2) hseams.push_back(sy + 64);
+                }
+                const float exp_dy = 0.5f / static_cast<float>(k4KH - 1);
+                for (uint32_t sy : hseams) {
+                    for (uint32_t x = 0; x < k4KW; ++x) {
+                        const auto& a = out4k[static_cast<size_t>(sy - 1) * k4KW + x];
+                        const auto& b = out4k[static_cast<size_t>(sy) * k4KW + x];
+                        max_hseam_err = (std::max)(max_hseam_err, std::abs((b.g - a.g) - exp_dy));
+                    }
+                }
+                std::printf("  [INFO] 4K (3840x2160) 512px Hanning Tiled 0.5x FP16 SR: %.1f ms | max_err=%.5f | a_err=%.5f | vseam=%.5f | hseam=%.5f | nf=%d\n",
+                            ms4k, max_err_4k, max_alpha_err_4k, max_vseam_err, max_hseam_err, nf4k);
+                CHECK(ok4k && nf4k == 0 && max_err_4k < 0.015f && max_alpha_err_4k < 0.005f &&
+                      max_vseam_err < 0.005f && max_hseam_err < 0.005f,
+                      "4K 3840x2160 512px Hanning SR (0.5x gain + alpha) passed full-pixel, vertical, horizontal & border seam checks!");
 
                 g_active_obj_tex = hdr_tex.Get();
             }
         }
 
         DeleteFileA(p_sr.c_str());
+        DeleteFileA(p_sr_h.c_str());
         DeleteFileA(p_rvm.c_str());
         DeleteFileA(p_rife.c_str());
         DeleteFileA(p_sam2.c_str());
         DeleteFileA(p_lama.c_str());
+        DeleteFileA(p_dep512.c_str());
     } else {
         std::printf("  [INFO] Skipping live ONNX tests (onnxruntime.dll not present on system)\n");
     }
@@ -1353,20 +1935,92 @@ int wmain(int argc, wchar_t** argv) {
         }
     }
 
-    // === TEST 8: PublicSDK D3D11StateGuard + clear_cache + D3D11 Debug Layer + ZERO COM LEAKS ===
+    // === TEST 8: Multi-Slot PublicSDK D3D11StateGuard + clear_cache + D3D11 Debug Layer + ZERO COM LEAKS ===
     {
-        D3D11_VIEWPORT after_vp{};
-        UINT vp_cnt = 1;
-        raw_ctx->RSGetViewports(&vp_cnt, &after_vp);
-        ID3D11UnorderedAccessView* bound_uav = nullptr;
-        ID3D11ShaderResourceView*  bound_srv = nullptr;
-        raw_ctx->CSGetUnorderedAccessViews(0, 1, &bound_uav);
-        raw_ctx->CSGetShaderResources(0, 1, &bound_srv);
-        bool clean_state = (vp_cnt == 1 && after_vp.TopLeftX == 7.0f && after_vp.TopLeftY == 11.0f &&
-                            bound_uav == nullptr && bound_srv == nullptr);
-        if (bound_uav) bound_uav->Release();
-        if (bound_srv) bound_srv->Release();
-        CHECK(clean_state, "PublicSDK D3D11StateGuard restored viewport and unbound all CS SRVs/UAVs");
+        // Inner scope ensures all sentinel COM views/resources are released before final refcount audit!
+        {
+            // Pre-bind multiple non-null CS SRVs (4 slots), CS UAVs (2 slots), CS CB, CS Sampler, and full viewport,
+            // execute a multi-pass filter, and assert EVERY slot & viewport field is restored identically!
+            ComPtr<ID3D11Texture2D> s_srv_tex[4], s_uav_tex[2];
+            ComPtr<ID3D11ShaderResourceView>  s_srvs[4];
+            ComPtr<ID3D11UnorderedAccessView> s_uavs[2];
+            ComPtr<ID3D11Buffer>              s_cb;
+            ComPtr<ID3D11SamplerState>        s_samp;
+            D3D11_TEXTURE2D_DESC sd_t{};
+            sd_t.Width = 16; sd_t.Height = 16; sd_t.MipLevels = 1; sd_t.ArraySize = 1;
+            sd_t.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; sd_t.SampleDesc.Count = 1;
+            sd_t.Usage = D3D11_USAGE_DEFAULT;
+            sd_t.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            for (int i = 0; i < 4; ++i) {
+                raw_dev->CreateTexture2D(&sd_t, nullptr, s_srv_tex[i].GetAddressOf());
+                raw_dev->CreateShaderResourceView(s_srv_tex[i].Get(), nullptr, s_srvs[i].GetAddressOf());
+            }
+            sd_t.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
+            for (int i = 0; i < 2; ++i) {
+                raw_dev->CreateTexture2D(&sd_t, nullptr, s_uav_tex[i].GetAddressOf());
+                raw_dev->CreateUnorderedAccessView(s_uav_tex[i].Get(), nullptr, s_uavs[i].GetAddressOf());
+            }
+            D3D11_BUFFER_DESC s_cbd{};
+            s_cbd.ByteWidth = 64; s_cbd.Usage = D3D11_USAGE_DEFAULT; s_cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+            raw_dev->CreateBuffer(&s_cbd, nullptr, s_cb.GetAddressOf());
+            D3D11_SAMPLER_DESC s_sd{};
+            s_sd.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
+            s_sd.AddressU = s_sd.AddressV = s_sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+            raw_dev->CreateSamplerState(&s_sd, s_samp.GetAddressOf());
+
+            ID3D11ShaderResourceView*  pre_srvs[4] = { s_srvs[0].Get(), s_srvs[1].Get(), s_srvs[2].Get(), s_srvs[3].Get() };
+            ID3D11UnorderedAccessView* pre_uavs[2] = { s_uavs[0].Get(), s_uavs[1].Get() };
+            ID3D11Buffer*              pre_cbs[1]  = { s_cb.Get() };
+            ID3D11SamplerState*        pre_smp[1]  = { s_samp.Get() };
+            D3D11_VIEWPORT full_vp{ 7.0f, 11.0f, 123.0f, 97.0f, 0.125f, 0.875f };
+            raw_ctx->RSSetViewports(1, &full_vp);
+            raw_ctx->CSSetShaderResources(0, 4, pre_srvs);
+            raw_ctx->CSSetUnorderedAccessViews(0, 2, pre_uavs, nullptr);
+            raw_ctx->CSSetConstantBuffers(0, 1, pre_cbs);
+            raw_ctx->CSSetSamplers(0, 1, pre_smp);
+
+            CHECK(f_a4k->func_proc_video(&fpv), "Multi-slot StateGuard target filter executed");
+
+            D3D11_VIEWPORT after_vp{};
+            UINT vp_cnt = 1;
+            raw_ctx->RSGetViewports(&vp_cnt, &after_vp);
+            ID3D11ShaderResourceView*  post_srvs[4] = {};
+            ID3D11UnorderedAccessView* post_uavs[2] = {};
+            ID3D11Buffer*              post_cbs[1]  = {};
+            ID3D11SamplerState*        post_smp[1]  = {};
+            raw_ctx->CSGetShaderResources(0, 4, post_srvs);
+            raw_ctx->CSGetUnorderedAccessViews(0, 2, post_uavs);
+            raw_ctx->CSGetConstantBuffers(0, 1, post_cbs);
+            raw_ctx->CSGetSamplers(0, 1, post_smp);
+
+            bool clean_state = (vp_cnt == 1 &&
+                                after_vp.TopLeftX == 7.0f && after_vp.TopLeftY == 11.0f &&
+                                after_vp.Width == 123.0f && after_vp.Height == 97.0f &&
+                                after_vp.MinDepth == 0.125f && after_vp.MaxDepth == 0.875f &&
+                                post_cbs[0] == pre_cbs[0] && post_smp[0] == pre_smp[0]);
+            for (int i = 0; i < 4; ++i) {
+                if (post_srvs[i] != pre_srvs[i]) clean_state = false;
+                if (post_srvs[i]) post_srvs[i]->Release();
+            }
+            for (int i = 0; i < 2; ++i) {
+                if (post_uavs[i] != pre_uavs[i]) clean_state = false;
+                if (post_uavs[i]) post_uavs[i]->Release();
+            }
+            if (post_cbs[0]) post_cbs[0]->Release();
+            if (post_smp[0]) post_smp[0]->Release();
+
+            // Unbind sentinels before clear_cache & refcount check
+            ID3D11ShaderResourceView*  null_srvs[4] = {};
+            ID3D11UnorderedAccessView* null_uavs[2] = {};
+            ID3D11Buffer*              null_cbs[1]  = {};
+            ID3D11SamplerState*        null_smp[1]  = {};
+            raw_ctx->CSSetShaderResources(0, 4, null_srvs);
+            raw_ctx->CSSetUnorderedAccessViews(0, 2, null_uavs, nullptr);
+            raw_ctx->CSSetConstantBuffers(0, 1, null_cbs);
+            raw_ctx->CSSetSamplers(0, 1, null_smp);
+            CHECK(clean_state,
+                  "PublicSDK D3D11StateGuard restored all 6 viewport fields + 4 CS SRVs + 2 CS UAVs + CB + Sampler");
+        }
 
         g_call = MockModCall{};
         fn_caps(&mp);

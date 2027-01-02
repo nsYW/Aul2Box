@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common_compkit.hpp"
+#include "../../PublicSDK/aul2_queue_ttl.hpp"
 
 namespace scomp {
 
@@ -114,7 +115,7 @@ struct BezierNode {
 
 struct RotoShape {
     int        enabled       = 0;
-    int        node_count    = 4;
+    int        node_count    = 0; // 0 = uncreated slot; 3..8 = created (may be enabled or disabled)
     int        bool_op       = 0; // 0=Add (Union), 1=Subtract, 2=Intersect
     int        invert        = 0;
     float      feather_inner = 4.0f;
@@ -123,6 +124,65 @@ struct RotoShape {
     float      opacity       = 1.0f;
     BezierNode nodes[8]{};
 };
+
+inline bool is_roto_shape_valid_geometry(const RotoShape& sh) noexcept {
+    if (sh.node_count < 3 || sh.node_count > 8) return false;
+    const float x0 = sh.nodes[0].x;
+    const float y0 = sh.nodes[0].y;
+    for (int i = 1; i < sh.node_count; ++i) {
+        const float dx = sh.nodes[i].x - x0;
+        const float dy = sh.nodes[i].y - y0;
+        if ((dx * dx + dy * dy) > 1e-8f) return true;
+    }
+    return false;
+}
+
+inline void resample_roto_shape(RotoShape& sh, int new_count) noexcept {
+    new_count = clamp_i(new_count, 4, 8);
+    if (!is_roto_shape_valid_geometry(sh)) return;
+    const int old_n = clamp_i(sh.node_count, 3, 8);
+    if (old_n == new_count) return;
+
+    BezierNode resampled[8]{};
+    const float seg_ratio = static_cast<float>(old_n) / static_cast<float>(new_count);
+    const float dt_scale  = seg_ratio / 3.0f;
+
+    for (int i = 0; i < new_count; ++i) {
+        const float u   = static_cast<float>(i) * seg_ratio;
+        const int   seg = clamp_i(static_cast<int>(std::floor(u)), 0, old_n - 1);
+        const float t   = std::clamp(u - static_cast<float>(seg), 0.0f, 1.0f);
+        const float om  = 1.0f - t;
+
+        const BezierNode& a = sh.nodes[seg];
+        const BezierNode& b = sh.nodes[(seg + 1) % old_n];
+
+        const float p0x = a.x,            p0y = a.y;
+        const float p1x = a.x + a.out_dx, p1y = a.y + a.out_dy;
+        const float p2x = b.x + b.in_dx,  p2y = b.y + b.in_dy;
+        const float p3x = b.x,            p3y = b.y;
+
+        const float om2 = om * om;
+        const float t2  = t * t;
+        const float px  = om2 * om * p0x + 3.0f * om2 * t * p1x + 3.0f * om * t2 * p2x + t2 * t * p3x;
+        const float py  = om2 * om * p0y + 3.0f * om2 * t * p1y + 3.0f * om * t2 * p2y + t2 * t * p3y;
+
+        const float dpx = 3.0f * om2 * (p1x - p0x) + 6.0f * om * t * (p2x - p1x) + 3.0f * t2 * (p3x - p2x);
+        const float dpy = 3.0f * om2 * (p1y - p0y) + 6.0f * om * t * (p2y - p1y) + 3.0f * t2 * (p3y - p2y);
+
+        resampled[i].x            = px;
+        resampled[i].y            = py;
+        resampled[i].out_dx       = clamp_f( dpx * dt_scale, -1.0f, 1.0f);
+        resampled[i].out_dy       = clamp_f( dpy * dt_scale, -1.0f, 1.0f);
+        resampled[i].in_dx        = clamp_f(-dpx * dt_scale, -1.0f, 1.0f);
+        resampled[i].in_dy        = clamp_f(-dpy * dt_scale, -1.0f, 1.0f);
+        resampled[i].edge_feather = a.edge_feather + (b.edge_feather - a.edge_feather) * t;
+    }
+
+    sh.node_count = new_count;
+    for (int i = 0; i < 8; ++i) {
+        sh.nodes[i] = (i < new_count) ? resampled[i] : BezierNode{};
+    }
+}
 
 struct BezierRotoData {
     static constexpr int kMaxShapes = 8;
@@ -185,6 +245,7 @@ struct BezierRotoParams {
     bool           invert            = false;
     int            view_mode         = 0;
     bool           link_planar_track = false;
+    uint64_t       planar_source_id  = 0ULL; // optional explicit PlanarTrack instance_id link
     bool           use_per_shape_fe  = false; // true when multi-shape scripts set independent feathers per shape
     BezierRotoData shape{};
 };
@@ -212,9 +273,10 @@ inline void init_default_planar_quad(PlanarTrackData& d) noexcept {
 }
 
 struct PlanarTrackParams {
-    int             output_mode = 2; // 0=CornerPinWarp, 1=StabilizePlane, 2=QuadOverlay
-    int             border_mode = 0; // 0=Clamp, 1=Mirror, 2=Transparent
-    bool            reset_track = false;
+    int             output_mode   = 2; // 0=CornerPinWarp, 1=StabilizePlane, 2=QuadOverlay
+    int             border_mode   = 0; // 0=Clamp, 1=Mirror, 2=Transparent
+    bool            reset_track   = false;
+    uint64_t        quad_revision = 0ULL; // bumped on native UI quad reset/drag so resets always establish a new reference
     PlanarTrackData quad{};
 };
 
@@ -294,88 +356,11 @@ struct CompGpuCommand {
 
 // Bounded, thread-safe generational command queue (ZERO D3D11 calls!).
 // Unconsumed commands auto-expire after kSlotTtlEnqueues so Lua errors never leak tokens.
-class CompCommandQueue {
+class CompCommandQueue : public aul2_queue::BoundedCommandQueue<CompGpuCommand, 9u, 256ULL> {
 public:
-    static constexpr uint32_t kCapacityBits    = 9u;
-    static constexpr uint32_t kCapacity        = 1u << kCapacityBits;
-    static constexpr uint32_t kSlotMask        = kCapacity - 1u;
-    static constexpr uint32_t kGenMask         = 0x3FFFFFu;
-    static constexpr uint64_t kSlotTtlEnqueues = 256ULL;
-
-    int32_t enqueue(const CompGpuCommand& cmd) {
-        std::lock_guard<std::mutex> lk(m_mtx);
-        ++m_seq;
-
-        uint32_t chosen = m_cursor & kSlotMask;
-        bool found = false;
-        for (uint32_t probe = 0; probe < kCapacity; ++probe) {
-            uint32_t idx = (m_cursor + probe) & kSlotMask;
-            Slot& s = m_slots[idx];
-            if (!s.active || (m_seq - s.enqueue_seq) > kSlotTtlEnqueues) {
-                chosen = idx;
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            uint64_t oldest_seq = (std::numeric_limits<uint64_t>::max)();
-            for (uint32_t i = 0; i < kCapacity; ++i) {
-                if (m_slots[i].enqueue_seq < oldest_seq) {
-                    oldest_seq = m_slots[i].enqueue_seq;
-                    chosen = i;
-                }
-            }
-        }
-
-        m_cursor = (chosen + 1u) & kSlotMask;
-
-        Slot& slot = m_slots[chosen];
-        slot.generation = (slot.generation + 1u) & kGenMask;
-        if (slot.generation == 0u) slot.generation = 1u;
-
-        int32_t token = static_cast<int32_t>((slot.generation << kCapacityBits) | chosen);
-        slot.token       = token;
-        slot.enqueue_seq = m_seq;
-        slot.active      = true;
-        slot.cmd         = cmd;
-        return token;
+    uint32_t pending_count() const {
+        return static_cast<uint32_t>(BoundedCommandQueue::pending_count());
     }
-
-    bool consume(int32_t token, CompGpuCommand& out) {
-        if (token <= 0) return false;
-        std::lock_guard<std::mutex> lk(m_mtx);
-        uint32_t idx = static_cast<uint32_t>(token) & kSlotMask;
-        Slot& slot = m_slots[idx];
-        if (!slot.active || slot.token != token) {
-            return false;
-        }
-        out = slot.cmd;
-        slot.active = false;
-        slot.token  = 0;
-        return true;
-    }
-
-    void clear() {
-        std::lock_guard<std::mutex> lk(m_mtx);
-        for (auto& s : m_slots) {
-            s.active = false;
-            s.token  = 0;
-        }
-    }
-
-private:
-    struct Slot {
-        uint32_t       generation  = 0;
-        int32_t        token       = 0;
-        uint64_t       enqueue_seq = 0;
-        bool           active      = false;
-        CompGpuCommand cmd{};
-    };
-
-    mutable std::mutex m_mtx;
-    std::array<Slot, kCapacity> m_slots{};
-    uint32_t m_cursor = 0;
-    uint64_t m_seq    = 0;
 };
 
 } // namespace scomp

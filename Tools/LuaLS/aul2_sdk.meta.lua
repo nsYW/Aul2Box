@@ -347,7 +347,95 @@ function aul2_sdk.available() end
 ---@return boolean
 function aul2_sdk.has(capability, o) end
 
+---@class Aul2WrapOptions
+---@field accelerate? boolean Transparently accelerate compatible vanilla `obj.effect` filters (`ぼかし`, `発光`, `縁取り`, `クロマキー`, `ノイズ`) and enrich `obj.getoption("camera_param")` in `camera_mode == 2`
+
+---@class Aul2WrappedObj : AviUtl2Obj
+local Aul2WrappedObj = {}
+
+---@param radius number Blur radius in pixels
+---@param opts? { radius_x?: number, radius_y?: number, aspect?: number, fix_size?: boolean, force?: boolean }
+---@return boolean used_native
+function Aul2WrappedObj:blur(radius, opts) end
+
+---@param opts? { threshold?: number, soft_knee?: number, intensity?: number, radius?: number, color?: integer, anamorphic?: number, blend_mode?: integer }
+---@return boolean used_native
+function Aul2WrappedObj:glow(opts) end
+
+---@param opts? { width?: number, color?: integer, alpha?: number, shadow_off_x?: number, shadow_off_y?: number, shadow_blur?: number, shadow_color?: integer, shadow_alpha?: number }
+---@return boolean used_native
+function Aul2WrappedObj:outline(opts) end
+
+---@param opts? { key_color?: integer, tolerance?: number, softness?: number, despill?: number, feather?: number, choke?: number, view_matte?: boolean }
+---@return boolean used_native
+function Aul2WrappedObj:chromakey(opts) end
+
+---@param opts? { mode?: integer, strength?: number, scale?: number, octaves?: integer, speed?: number, seed?: integer, chroma?: number }
+---@return boolean used_native
+function Aul2WrappedObj:noise(opts) end
+
+---@param opts? { scale?: number, filter?: integer, sharpen?: number, line_thin?: number, anti_ring?: number }
+---@return boolean used_native
+function Aul2WrappedObj:resize(opts) end
+
+---@param alpha_threshold? number
+---@return table|nil stats
+function Aul2WrappedObj:stats(alpha_threshold) end
+
+---@param capacity? integer
+---@return Aul2QuadBatch
+function Aul2WrappedObj:quads(capacity) end
+
+---@return Aul2Camera|nil
+function Aul2WrappedObj:camera() end
+
+---@param slot? integer Light slot 1..8
+---@return Aul2SceneLight|nil
+function Aul2WrappedObj:light(slot) end
+
+---@param wx number
+---@param wy number
+---@param wz number
+---@param cam? Aul2Camera
+---@return number|nil sx, number|nil sy, number|nil depth_m
+function Aul2WrappedObj:project(wx, wy, wz, cam) end
+
+---@param band? integer 1=overall, 2=bass, 3=mid, 4=high, 5=beat
+---@param source? integer
+---@param layer? integer
+---@return number
+function Aul2WrappedObj:audio_level(band, source, layer) end
+
+---@param source? integer
+---@param layer? integer
+---@return number|nil bpm
+function Aul2WrappedObj:bpm(source, layer) end
+
+---@param slot string|integer
+---@param src? string
+---@return boolean
+function Aul2WrappedObj:publish(slot, src) end
+
+---@param slot string|integer
+---@param dst? string
+---@return boolean
+function Aul2WrappedObj:read(slot, dst) end
+
+---@param buf_a? string
+---@param buf_b? string
+---@return table pingpong
+function Aul2WrappedObj:pingpong(buf_a, buf_b) end
+
 ---@return table|nil
 function aul2_sdk.runtime() end
+
+---@param o? table AviUtl2 `obj` table (defaults to global `obj`)
+---@param opts? Aul2WrapOptions
+---@return Aul2WrappedObj
+function aul2_sdk.wrap(o, opts) end
+
+---@param o? table Wrapped or raw AviUtl2 `obj` table
+---@return table|nil
+function aul2_sdk.unwrap(o) end
 
 return aul2_sdk

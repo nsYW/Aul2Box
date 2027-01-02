@@ -465,6 +465,51 @@ if comp_mode == 1 and rt_mode ~= 0 and B and B.render.datamosh then
     }), "aul2_mosh_damage@デジタル崩壊@Aul2Box_Stylize")
     return
 end
+-- Keep flow diagnostics, history effects and scene-space tracking at the
+-- source dimensions. Reserve the same aperture for native and fallback draws.
+local flare_x,flare_y,flare_scale
+local flare_pad_x,flare_pad_y=0,0
+if comp_mode==4 then
+    flare_x,flare_y,flare_scale=fl_lx*.01,fl_ly*.01,fl_scale
+end
+if B and B.render and B.render.expand_object then
+    local radius=0
+    if comp_mode==0 and rsmb_viz==0 and rsmb_shutter>0 and rsmb_sens>0 then
+        radius=rsmb_maxpx
+    elseif comp_mode==4 and fl_int>0 and type(obj.pixelshader)=="function" then
+        -- Optical radii are fractions of the source height. Ghosts span
+        -- the opposite side of the centre, out to 1.65 times the light offset.
+        local w,h=obj.w,obj.h
+        if w>0 and h>0 then
+            local x,y=math.abs(flare_x)*w,math.abs(flare_y)*h
+            local unit=h*flare_scale
+            local radius=math.max(.15,math.min(2,1.2+.35*math.log(fl_int)))
+            if fl_hoop>.001 then radius=math.max(radius,.56) end
+            local reach_x=x+unit*math.max(radius,fl_anamo>.001 and 2.5 or 0)
+            local reach_y=y+unit*radius
+            if fl_ghost>.001 then
+                local ghost=unit*(.28+.07*fl_disp)
+                reach_x=math.max(reach_x,1.65*x+ghost)
+                reach_y=math.max(reach_y,1.65*y+ghost)
+            end
+            -- Limit the infinite tails, then roll them off outside the source.
+            -- Keep the native shader's minimum normalised scale of 0.1.
+            local pad_x=math.min(reach_x-w*.5,math.max(512,w*.5))
+            local pad_y=math.min(reach_y-h*.5,math.max(384,h*.5),math.floor((10*unit-h)*.5))
+            flare_pad_x,flare_pad_y=B.render.expand_object(obj,pad_x,pad_y)
+            flare_x,flare_y,flare_scale=flare_x*w/obj.w,flare_y*h/obj.h,unit/obj.h
+        end
+    elseif comp_mode==5 and zd_viz==0 and zd_apert>0 then
+        radius=zd_maxcoc*math.max(1,zd_barrel)
+    end
+    if radius>0 then B.render.expand_object(obj,radius+2,radius+2) end
+end
+local flare_finish=flare_pad_x>0 or flare_pad_y>0
+local function finish_flare()
+    if flare_finish then
+        _ablast(obj,"scomp_flare_edges","object","object",{obj.w,obj.h,flare_pad_x,flare_pad_y},"copy","clamp")
+    end
+end
 local sc = B and B.render.module(obj, "compkit")
 local prepareStart = B and B.render.begin(obj)
 local has_native = (type(sc) == "table" and type(sc.prepare_rsmb) == "function")
@@ -521,10 +566,10 @@ if has_native then
         }))
     elseif comp_mode == 4 then
         tok = sc.prepare_optical_flares(params({
-            light_x     = fl_lx * 0.01,
-            light_y     = fl_ly * 0.01,
+            light_x     = flare_x,
+            light_y     = flare_y,
             intensity   = fl_int,
-            scale       = fl_scale,
+            scale       = flare_scale,
             chroma_disp = fl_disp,
             anamorphic  = fl_anamo,
             starburst   = fl_star,
@@ -578,7 +623,7 @@ if has_native then
         if comp_mode == 1 and rt_mode ~= 0 then
             local ok, drawn = pcall(B.render.submit, obj, "compkit", sc, tok, prepareStart, true)
             if ok and drawn then return end
-        elseif B.render.submit(obj, "compkit", sc, tok, prepareStart, true) then return end
+        elseif B.render.submit(obj, "compkit", sc, tok, prepareStart, not flare_finish) then return finish_flare() end
     end
 end
 
@@ -624,9 +669,11 @@ elseif comp_mode == 3 then
         "copy", "clamp")
 elseif comp_mode == 4 then
     local tr, tg, tb = hex_rgb(fl_tint)
-    _ablast(obj,"scomp_fallback_ps", "object", "object",
-        { 4, invW, invH, t_sec, fl_lx * 0.01, fl_ly * 0.01, fl_int, fl_scale, fl_anamo, fl_star, fl_blades, fl_ghost, tr, tg, tb, fl_only and 1.0 or 0.0 },
+    local draw=flare_finish and _abpx or _ablast
+    draw(obj,"scomp_fallback_ps", "object", "object",
+        { 4, invW, invH, t_sec, flare_x, flare_y, fl_int, flare_scale, fl_anamo, fl_star, fl_blades, fl_ghost, tr, tg, tb, (fl_only and fl_only~=0) and 1.0 or 0.0 },
         "copy", "clamp")
+    finish_flare()
 elseif comp_mode == 5 then
     _ablast(obj,"scomp_fallback_ps", "object", "object",
         { 5, invW, invH, t_sec, zd_focal, zd_apert, zd_maxcoc, zd_src, zd_inv and 1.0 or 0.0, zd_hboost, zd_cat, 0, 0, 0, 0, zd_viz },
@@ -640,6 +687,20 @@ elseif comp_mode == 7 then
         { 7, invW, invH, t_sec, pt_mode, 0, 0, 0, 0, 0, 0, 0, 0.25, 0.90, 1.0, pt_border },
         "copy", "clamp")
 end
+
+--[[pixelshader@scomp_flare_edges:
+Texture2D<float4> src : register(t0);
+cbuffer constant0 : register(b0) {
+    float2 canvas;
+    float2 margin;
+};
+float4 scomp_flare_edges(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 edge = min(pos.xy, canvas-pos.xy) - .5f;
+    float2 outside = saturate((margin-edge)/max(margin,1.0f));
+    float fade = 1.0f - smoothstep(.06f,1.0f,length(outside));
+    return src.Load(int3(int2(pos.xy),0)) * fade;
+}
+]]
 
 --[[pixelshader@scomp_fallback_ps:
 Texture2D src : register(t0);
@@ -882,7 +943,8 @@ float4 scomp_fallback_ps(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
     // Mode 4: Optical Flares (HDR) fallback (fl_tint + fl_only + starburst + aperture ghosts)
     if (p_mode < 4.5f) {
         float2 lpos = float2(0.5f + p_a, 0.5f + p_b);
-        float2 d = uv - lpos;
+        float2 lensAspect = float2(invH / max(invW, 1e-7f), 1.0f);
+        float2 d = (uv - lpos) * lensAspect;
         float sc = max(p_d, 0.1f);
         float r = length(d) / sc;
         float glow = (1.0f / (1.0f + r * r * 180.0f)) * 2.4f + exp(-r * 6.0f) * 0.8f;
@@ -895,9 +957,9 @@ float4 scomp_fallback_ps(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
         float ghost = 0.0f;
         float gStr = max(p_h, 0.0f);
         if (gStr > 0.001f) {
-            float g1 = exp(-pow(length(uv - (lpos + axis * 1.35f)) / (0.07f * sc), 2.0f) * 3.5f) * 0.35f;
-            float g2 = exp(-pow(length(uv - (lpos + axis * 2.10f)) / (0.12f * sc), 2.0f) * 3.0f) * 0.25f;
-            float g3 = exp(-pow(abs(length(uv - (lpos + axis * 2.65f)) - 0.14f * sc) / (0.018f * sc), 2.0f)) * 0.22f;
+            float g1 = exp(-pow(length((uv - (lpos + axis * 1.35f)) * lensAspect) / (0.07f * sc), 2.0f) * 3.5f) * 0.35f;
+            float g2 = exp(-pow(length((uv - (lpos + axis * 2.10f)) * lensAspect) / (0.12f * sc), 2.0f) * 3.0f) * 0.25f;
+            float g3 = exp(-pow(abs(length((uv - (lpos + axis * 2.65f)) * lensAspect) - 0.14f * sc) / (0.018f * sc), 2.0f)) * 0.22f;
             ghost = (g1 + g2 + g3) * gStr;
         }
         float3 tint = float3(colR, colG, colB);

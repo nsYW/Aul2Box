@@ -1,10 +1,13 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace qfx {
+
+struct ParamChange;
 
 enum class ItemKind : uint8_t {
     FilterEffect = 0, // Script2 .anm2 or built-in filter effect
@@ -13,6 +16,8 @@ enum class ItemKind : uint8_t {
     Scene        = 3, // Script2 .scn2 or transition/scene change
     NativePlugin = 4, // Native .aux2 filter/input plugin (ColorIO, CompKit, etc.)
     PresetObject = 5, // Native AviUtl2 .object preset / alias file
+    Shortcut     = 6,
+    ChangedItem  = 7,
 };
 
 enum class FilterMode : uint8_t {
@@ -33,6 +38,8 @@ struct CatalogItem {
     std::wstring file_path;       // Full file path for PresetObject or Script2 source
     ItemKind     kind             = ItemKind::FilterEffect;
     bool         is_input_object  = false; // True for .obj2 / built-in input / FLAG_INPUT plugins
+
+    std::shared_ptr<const ParamChange> change; // Only in the per-window parameter list
 
     // Precomputed lowercase search keys for sub-millisecond interactive filtering
     std::wstring key_zh_lower;
@@ -79,6 +86,8 @@ inline int default_kind_rank_score(ItemKind kind) noexcept {
         case ItemKind::Camera:       return 28;
         case ItemKind::Scene:        return 26;
         case ItemKind::PresetObject: return 20;
+        case ItemKind::Shortcut:
+        case ItemKind::ChangedItem:
         case ItemKind::NativePlugin: return 0;
     }
     return 0;
@@ -90,6 +99,8 @@ inline const wchar_t* item_kind_badge(ItemKind kind) noexcept {
         case ItemKind::CustomObject: return L"物件";
         case ItemKind::Camera:       return L"摄像";
         case ItemKind::Scene:        return L"转场";
+        case ItemKind::Shortcut:     return L"命令";
+        case ItemKind::ChangedItem:  return L"重置";
         case ItemKind::NativePlugin: return L"插件";
         case ItemKind::PresetObject: return L"预设";
     }

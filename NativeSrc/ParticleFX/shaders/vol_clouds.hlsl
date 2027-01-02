@@ -34,9 +34,10 @@ cbuffer CBVolClouds : register(b0) {
     float4 sun_color_comp;
     float4 sky_color_frame;
     uint4  stbn_params; // x = has_stbn, y = frame_idx, z = half_w, w = half_h
-    uint source_mode;
-    uint depth_kind;
-    uint2 reserved;
+    uint  source_mode;
+    uint  depth_kind;
+    float depth_near;
+    float depth_far;
 };
 #include "volume_input.hlsli"
 
@@ -105,6 +106,18 @@ float3 compute_cloud_ray_dir(float2 uv, float aspect) {
     return normalize(cam_fwd + cam_right * (ndc.x * aspect * tan_half_fov) + cam_up * (ndc.y * tan_half_fov));
 }
 
+float3 compute_effective_cloud_ray(float3 rd, uint src_mode) {
+    if (src_mode != 0u) {
+        return normalize(float3(rd.x, rd.y * 0.35f + 0.6f, rd.z));
+    }
+    return rd;
+}
+
+float compute_cloud_bottom_t(float3 rd_cloud, float y_bot) {
+    if (rd_cloud.y <= 0.015f) return 1.0e9f;
+    return clamp(y_bot / rd_cloud.y, 0.0f, 18000.0f);
+}
+
 [numthreads(8, 8, 1)]
 void cs_vol_clouds_half(uint3 dtid : SV_DispatchThreadID) {
     uint hw = max(stbn_params.z, 1u);
@@ -136,21 +149,20 @@ void cs_vol_clouds_half(uint3 dtid : SV_DispatchThreadID) {
     float  depth_acc       = 0.0f;
     float  depth_w         = 0.0f;
 
-    float scene_z=volume_depth(g_scene_depth,depth_kind,uv);
-    float4 driver=float4(1,1,1,1);
-    if (source_mode!=0u) {
-        driver=volume_input(g_src_tex.SampleLevel(g_samp_linear,uv,0),source_mode);
-        rd=normalize(float3(rd.x,rd.y*0.35+0.6,rd.z));
+    float scene_z = volume_depth(g_scene_depth, depth_kind, uv, depth_near, depth_far);
+    float4 driver = float4(1, 1, 1, 1);
+    if (source_mode != 0u) {
+        driver = volume_input(g_src_tex.SampleLevel(g_samp_linear, uv, 0), source_mode);
     }
-    if (rd.y > 0.015f && driver.a>0) {
-        float t0 = (y_bot - cam_pos.y) / rd.y;
+    rd = compute_effective_cloud_ray(rd, source_mode);
+    if (rd.y > 0.015f && driver.a > 0) {
+        float t0 = compute_cloud_bottom_t(rd, y_bot - cam_pos.y);
         float t1 = (y_top - cam_pos.y) / rd.y;
-        t0 = clamp(t0, 0.0f, 18000.0f);
         t1 = clamp(t1, t0, 22000.0f);
 
         uint steps = clamp(march_steps, 16u, 96u);
         // Cloud altitude is in metres, the scene uses one model unit per kilometre.
-        t1=min(t1,scene_z*1000/max(rd.z,0.001));
+        t1 = min(t1, scene_z * 1000.0f / max(rd.z, 0.001f));
         float march_len = t1 - t0;
         if (march_len > 1.0f) {
             float dt = march_len / (float)steps;
@@ -264,13 +276,21 @@ void cs_vol_clouds_upsample(uint3 dtid : SV_DispatchThreadID) {
     float4 cloud = (w_acc > 1e-5f) ? (cloud_acc / w_acc) : c_ref;
     float3 scattered_light = max(cloud.rgb, 0.0f);
     float  cloud_alpha     = saturate(cloud.a);
-    // Recheck silhouettes at full resolution to avoid half-resolution halos.
-    float coverage_limit=1;
-    if (source_mode!=0u) coverage_limit=volume_input(g_src_tex.Load(int3(dtid.xy,0)),source_mode).a;
-    if (depth_kind!=0u && volume_depth(g_scene_depth,depth_kind,uv)*1000<cloud_bottom*rd.z)
-        coverage_limit=0;
-    scattered_light*=coverage_limit;
-    cloud_alpha*=coverage_limit;
+    // Recheck silhouettes at full resolution using the exact same ray and cloud-bottom intersection as half-res.
+    float3 rd_cloud = compute_effective_cloud_ray(rd, source_mode);
+    float  y_bot    = max(cloud_bottom, 80.0f);
+    float  scene_z  = volume_depth(g_scene_depth, depth_kind, uv, depth_near, depth_far);
+    float  coverage_limit = 1.0f;
+    if (source_mode != 0u) coverage_limit = volume_input(g_src_tex.Load(int3(dtid.xy, 0)), source_mode).a;
+    if (depth_kind != 0u) {
+        float t_bot   = compute_cloud_bottom_t(rd_cloud, y_bot);
+        float t_scene = scene_z * 1000.0f / max(rd_cloud.z, 0.001f);
+        if (rd_cloud.y <= 0.015f || t_scene <= t_bot) {
+            coverage_limit = 0.0f;
+        }
+    }
+    scattered_light *= coverage_limit;
+    cloud_alpha     *= coverage_limit;
     float  transmittance   = 1.0f - cloud_alpha;
 
     float3 out_rgb;
@@ -280,7 +300,7 @@ void cs_vol_clouds_upsample(uint3 dtid : SV_DispatchThreadID) {
         out_rgb = scattered_light + src.rgb * transmittance;
         out_a   = saturate(cloud_alpha + src.a * transmittance);
     } else {
-        bool sky = source_mode==0u && (depth_kind==0u || volume_depth(g_scene_depth,depth_kind,uv)>200.0);
+        bool sky = source_mode == 0u && (depth_kind == 0u || scene_z > 200.0f);
         out_rgb = scattered_light + (sky ? bg_sky * transmittance : 0);
         out_a   = sky ? 1.0f : cloud_alpha;
     }

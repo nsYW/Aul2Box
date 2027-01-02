@@ -74,7 +74,7 @@ cbuffer constant0 : register(b0) {
     float tintR, tintG, tintB, skyR;
     float skyG, skyB, ambR, ambG;
     float ambB, compMode, exposure, useAgx;
-    float radiusPx, _pad1, _pad2, _pad3;
+    float radiusPx, padX, padY, _pad3;
 };
 float safe_rc(float v, float lo, float hi) {
     return ((asuint(v) & 0x7f800000u) == 0x7f800000u) ? lo : clamp(v, lo, hi);
@@ -132,7 +132,17 @@ float4 ps_rc2d_fallback(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
     if (cm == 1u)      outLin = baseLin * (gi + amb);
     else if (cm == 2u) outLin = gi + amb;
     else if (cm == 3u) outLin = baseLin + gi + amb;
-    else               outLin = baseLin + gi * 0.85f + amb * baseLin;
+    else {
+        // Only taper outside the original image. Work in premultiplied space.
+        float2 pad = float2(padX, padY);
+        float2 edge = min(pos.xy, float2(width,height)-pos.xy) - .5f;
+        float2 outside = saturate((pad-edge) / max(pad,1.0f));
+        gi *= 1.0f - smoothstep(0.0f,1.0f,length(outside));
+        float halo = saturate(dot(gi,float3(.6667f,.6667f,.6667f)));
+        float coverage = max(a0,halo);
+        outLin = ((baseLin + amb * baseLin) * a0 + gi * .85f) / max(coverage,1e-4f);
+        a0 = coverage;
+    }
     outLin *= max(exposure, 0.05f);
     if (useAgx > 0.5f) {
         float3 x = max(outLin, 0.0f) * 0.72f;
@@ -191,14 +201,30 @@ if w <= 0 or h <= 0 then return end
 local G = load_aul2box()
 local kind = math.floor(safe_clamp(gi_kind, 0, 1, 0) + 0.5)
 local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
+local padX, padY = 0, 0
 if kind == 0 and not is_filter and type(obj.effect) == "function" then
-    local pad = math.min(192, math.max(32, math.floor(safe_clamp(rc_range, 1.0, 16.0, 4.0) * 16.0 + 16.0)))
-    local px = math.min(pad, math.max(0, math.floor((8192 - w) * 0.5)))
-    local py = math.min(pad, math.max(0, math.floor((8192 - h) * 0.5)))
+    local range = safe_clamp(rc_range, 1.0, 16.0, 4.0)
+    local levels = math.floor(safe_clamp(rc_cascades, 2, 6, 5) + .5)
+    local pad = math.min(512, math.max(64, math.ceil(range * (2 ^ levels + 16))))
+    local maxW, maxH = 8192, 8192
+    if type(obj.getinfo) == "function" then
+        local success, mw, mh = pcall(obj.getinfo, "image_max")
+        if success then
+            if tonumber(mw) and tonumber(mw)>0 then maxW=math.min(maxW,tonumber(mw)) end
+            if tonumber(mh) and tonumber(mh)>0 then maxH=math.min(maxH,tonumber(mh)) end
+        end
+    end
+    local px = math.min(pad, math.max(0, math.floor((maxW - w) * 0.5)))
+    local py = math.min(pad, math.max(0, math.floor((maxH - h) * 0.5)))
     if px > 0 or py > 0 then
-        pcall(obj.effect, "領域拡張", "上", py, "下", py, "左", px, "右", px)
+        if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+            _abgpu.render.expand_object(obj,px,py)
+        else
+            pcall(obj.effect, "領域拡張", "上", py, "下", py, "左", px, "右", px)
+        end
         local nw, nh = tonumber(obj.w), tonumber(obj.h)
         if nw and nh and nw == nw and nh == nh and nw > 0 and nh > 0 and nw < 65536 and nh < 65536 then
+            padX, padY = math.max(0,(nw-w)*.5), math.max(0,(nh-h)*.5)
             w, h = nw, nh
         end
     end
@@ -217,7 +243,7 @@ if not G then
             ab, math.floor(safe_clamp(rc_comp, 0, 3, 0) + 0.5),
             safe_clamp(rc_exposure, 0.1, 4.0, 1.0),
             (rc_agx ~= 0 and rc_agx ~= false) and 1.0 or 0.0,
-            safe_clamp(rc_range, 1.0, 16.0, 4.0) * 16.0, 0.0, 0.0, 0.0
+            safe_clamp(rc_range, 1.0, 16.0, 4.0) * 16.0, padX, padY, 0.0
         }, "copy", "clamp")
     end
     return
@@ -233,6 +259,7 @@ if kind == 0 then
     end
     local opts = {
         w = w, h = h,
+        pad_x = padX, pad_y = padY,
         num_cascades     = math.floor(safe_clamp(rc_cascades, 2, 6, 5) + 0.5),
         base_spacing     = safe_clamp(rc_spacing, 1.0, 8.0, 2.0),
         base_interval    = safe_clamp(rc_range, 1.0, 16.0, 4.0),
@@ -255,7 +282,7 @@ if kind == 0 then
         srgb_output      = true,
     }
     -- GfxCore fixes the probe geometry, sky and composite internally.
-    local native_gi = native and opts.base_spacing == 2 and opts.max_steps == 24 and opts.use_sdf
+    local native_gi = native and padX == 0 and padY == 0 and opts.base_spacing == 2 and opts.max_steps == 24 and opts.use_sdf
         and math.abs(opts.occluder_thresh - 0.20) < 1e-5 and math.abs(opts.saturation - 1.15) < 1e-5
         and opts.tint == 0xffffff and opts.sky_color == 0x081020 and math.abs(opts.sky_strength - 0.08) < 1e-5
         and opts.composite_mode == 0 and opts.exposure == 1 and opts.use_agx
@@ -403,7 +430,7 @@ if kind == 0 then
         px = math.min(pad, math.max(0, math.floor((max_w - w) * 0.5)))
         py = math.min(pad, math.max(0, math.floor((max_h - h) * 0.5)))
         if px > 0 or py > 0 then
-            pcall(obj.effect, "領域拡張", "上", py, "下", py, "左", px, "右", px)
+            G.render.expand_object(obj,px,py)
             local nw, nh = tonumber(obj.w), tonumber(obj.h)
             if nw and nh and nw == nw and nh == nh and nw > 0 and nh > 0 and nw < 65536 and nh < 65536 then
                 w, h = nw, nh
@@ -1404,13 +1431,10 @@ local bolts=style==7 and math.floor(num(en_bolts,1,6,3)) or 1
 local gap=bolts>1 and num(en_gap,0,120,24) or 0
 local reach = math.ceil(half+gap*2+(glow>0 and spread*radius or 0)+warp*2.5+2)
 local w,h = sw,sh
-if en_expand and en_expand~=0 and not obj.getinfo("filter") then
-    local mw,mh = obj.getinfo("image_max")
-    local function expanded(dim,limit,r)
-        local pad = math.min(math.floor((limit-dim)/2),math.ceil(r+reach-dim*.5))
-        return dim+2*math.max(0,pad)
-    end
-    w,h = expanded(sw,mw,extentX),expanded(sh,mh,extentY)
+if en_expand and en_expand~=0 and (power>0 or glow>0) and first~=last then
+    local render=(_abgpu or require("aul2box")).render
+    local px,py=render.margins(obj,extentX+reach-sw*.5,extentY+reach-sh*.5)
+    w,h=sw+2*px,sh+2*py
 end
 local constants = {
     w,h,sw,sh,mode,style,mix,t,
@@ -1959,7 +1983,11 @@ if mode == 0 then
         local px = math.min(pad, max_px)
         local py = math.min(pad, max_py)
         if px > 0 or py > 0 then
-            obj.effect("領域拡張", "上", py, "下", py, "左", px, "右", px)
+            if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+                _abgpu.render.expand_object(obj,px,py)
+            else
+                obj.effect("領域拡張", "上", py, "下", py, "左", px, "右", px)
+            end
             local nw, nh = obj.w, obj.h
             if type(nw) == "number" and type(nh) == "number" and nw > 0 and nh > 0 then
                 w, h = nw, nh
@@ -2010,21 +2038,32 @@ else
     local r_rad = safe_clamp(sb_rad, 10.0, 1200.0, 180.0)
     local r_asp = safe_clamp(sb_aspect, 0.1, 3.0, 1.0)
     if (not is_flt) and sb_expand and sb_expand ~= 0 and type(obj.effect) == "function" then
-        local margin = glow_r + namp + 24.0
+        local margin = glow_r * 3.0 + namp * 2.5 + 24.0
         local need_hx, need_hy
         if mode == 1 then
             need_hx = math.max(math.abs(ax_v), math.abs(bx_v)) + margin
             need_hy = math.max(math.abs(ay_v), math.abs(by_v)) + margin
         else
             need_hx = math.abs(ax_v) + r_rad + margin
-            need_hy = math.abs(ay_v) + r_rad * r_asp + margin
+            need_hy = math.abs(ay_v) + (r_rad + margin) * r_asp
         end
-        local max_px = math.max(0, math.floor((4096 - w) * 0.5))
-        local max_py = math.max(0, math.floor((4096 - h) * 0.5))
+        local max_w, max_h = 8192, 8192
+        if type(obj.getinfo) == "function" then
+            local ok_m, iw, ih = pcall(obj.getinfo, "image_max")
+            if ok_m and type(iw) == "number" and type(ih) == "number" and iw >= 256 and ih >= 256 then
+                max_w, max_h = math.floor(iw), math.floor(ih)
+            end
+        end
+        local max_px = math.max(0, math.floor((max_w - w) * 0.5))
+        local max_py = math.max(0, math.floor((max_h - h) * 0.5))
         local px = math.min(math.max(0, math.ceil(need_hx - w * 0.5)), max_px)
         local py = math.min(math.max(0, math.ceil(need_hy - h * 0.5)), max_py)
         if px > 0 or py > 0 then
-            pcall(obj.effect, "領域拡張", "上", py, "下", py, "左", px, "右", px)
+            if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+                _abgpu.render.expand_object(obj,px,py)
+            else
+                pcall(obj.effect, "領域拡張", "上", py, "下", py, "左", px, "右", px)
+            end
             local nw, nh = tonumber(obj.w), tonumber(obj.h)
             if nw and nh and nw == nw and nh == nh and nw > 0 and nh > 0 and nw < 65536 and nh < 65536 then
                 w, h = nw, nh
@@ -2077,11 +2116,11 @@ end
 --hide@of_sy:fl_preset==2
 --hide@of_sy:fl_preset==3
 --trackgroup@of_sx,of_sy:光源位置
---track@of_px:軸心X,-2000,2000,0,1
+--track@of_px:軸心X,-2000,2000,180,1
 --hide@of_px:fl_preset==2
 --hide@of_px:fl_preset==3
 --hide@of_px:of_submode==12
---track@of_py:軸心Y,-2000,2000,0,1
+--track@of_py:軸心Y,-2000,2000,110,1
 --hide@of_py:fl_preset==2
 --hide@of_py:fl_preset==3
 --hide@of_py:of_submode==12
@@ -3411,8 +3450,8 @@ local function run_optical_flare(w, h, preset)
 
     local sx = safe_num(of_sx, -4000.0, 4000.0, -180.0)
     local sy = safe_num(of_sy, -4000.0, 4000.0, -110.0)
-    local px = safe_num(of_px, -4000.0, 4000.0, 0.0)
-    local py = safe_num(of_py, -4000.0, 4000.0, 0.0)
+    local px = safe_num(of_px, -4000.0, 4000.0, 180.0)
+    local py = safe_num(of_py, -4000.0, 4000.0, 110.0)
     local cr, cg, cb = hex_to_rgb(of_col)
     local c2r, c2g, c2b = hex_to_rgb(of_col2)
     local inten = safe_num(of_int, 0.0, 6.0, 1.4)
@@ -3458,8 +3497,27 @@ local function run_optical_flare(w, h, preset)
     if (sub == 7 or sub==12) and path_slot > 0 then
         local lines = _G._AUL2_BUS.trackline
         local track = lines and lines[path_slot]
-        if track and track.scene == obj.scene_id and track.timeline == (obj.frame_s or 0)+cur_f
-            and track.x and track.y then
+        local info_fn = type(obj.getinfo) == "function" and obj.getinfo or nil
+        local cur_rid = info_fn and (info_fn("rendering_id") or 0) or 0
+        local cur_ref = info_fn and (info_fn("reference_frame") == true) or false
+        local cur_tl = (obj.frame_s or 0) + cur_f
+        local cur_origin = math_floor(safe_num(obj.originframe, -1e9, 1e9, cur_tl) + 0.5)
+        local st = type(track) == "table" and track.stamp or nil
+        local pass_ok = false
+        if type(track) == "table" and track.x and track.y then
+            if type(st) == "table" then
+                pass_ok = (st.scene_id == (obj.scene_id or 0)
+                    and st.origin_frame == cur_origin
+                    and st.rendering_id == cur_rid
+                    and (st.reference == true) == cur_ref)
+            else
+                pass_ok = (track.scene == (obj.scene_id or 0)
+                    and (track.timeline == cur_tl or track.timeline == cur_origin)
+                    and (track.rendering_id == nil or track.rendering_id == cur_rid)
+                    and ((track.reference ~= nil and ((track.reference == true) == cur_ref)) or (track.reference == nil and not cur_ref)))
+            end
+        end
+        if pass_ok then
             sx, sy = track.x, track.y
             detector = nil
         end
@@ -3489,7 +3547,11 @@ local function run_optical_flare(w, h, preset)
         local px_e = math.min(math.min(512, want_x), math_max(0, math_floor((8192 - w) * 0.5)))
         local py_e = math.min(math.min(512, want_y), math_max(0, math_floor((8192 - h) * 0.5)))
         if px_e > 0 or py_e > 0 then
-            pcall(obj.effect, "領域拡張", "上", py_e, "下", py_e, "左", px_e, "右", px_e)
+            if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+                _abgpu.render.expand_object(obj,px_e,py_e)
+            else
+                pcall(obj.effect, "領域拡張", "上", py_e, "下", py_e, "左", px_e, "右", px_e)
+            end
             local nw, nh = tonumber(obj.w), tonumber(obj.h)
             if nw and nh and nw == nw and nh == nh and nw > 0 and nh > 0 and nw < 65536 and nh < 65536 then
                 w, h = nw, nh
@@ -3641,7 +3703,11 @@ local function run_glow_relight(w, h)
             local px_e = math.min(math.min(256, math_max(48, math_floor(w * 0.14 * af_len_v))), math_max(0, math_floor((8192 - w) * 0.5)))
             local py_e = math.min(math.min(192, math_max(32, math_floor(h * 0.08 * af_len_v))), math_max(0, math_floor((8192 - h) * 0.5)))
             if px_e > 0 or py_e > 0 then
-                pcall(obj.effect, "領域拡張", "上", py_e, "下", py_e, "左", px_e, "右", px_e)
+                if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+                    _abgpu.render.expand_object(obj,px_e,py_e)
+                else
+                    pcall(obj.effect, "領域拡張", "上", py_e, "下", py_e, "左", px_e, "右", px_e)
+                end
                 local nw, nh = tonumber(obj.w), tonumber(obj.h)
                 if nw and nh and nw == nw and nh == nh and nw > 0 and nh > 0 and nw < 65536 and nh < 65536 then
                     w, h = nw, nh
@@ -3709,6 +3775,8 @@ end
 --select@l3_action:光源の操作=0,登録する=0,この番号を削除=1,全て初期化=2
 --select@l3_kind:光源種=0,点光源=0,平行光=1,スポット=2,多光条スポット=3
 --hide@l3_kind:l3_action~=0
+--track@l3_move:光源運動槽,0,16,0,1
+--hide@l3_move:l3_action==2
 --track@l3_slot:光源番号,1,8,1,1
 --hide@l3_slot:l3_action==2
 --track@l3_int:強度,0,800,140,1
@@ -3806,6 +3874,7 @@ cbuffer constant0 : register(b0) {
     float flatAmt;
     float rainbowOn;
     float pad0;
+    float4 outputMargin;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -3832,6 +3901,10 @@ float3 hsv_l3(float h) {
 }
 
 float4 ps_light3d_cone_vis(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    if (any(outputMargin.xy > 0)) {
+        pos.xy -= outputMargin.xy;
+        uv = pos.xy * outputMargin.zw;
+    }
     float aspect = width / max(height, 1.0f);
     float2 p = (uv - 0.5f) * float2(aspect, 1.0f);
     float4 orig = src.SampleLevel(smp, uv, 0.0f);
@@ -4013,28 +4086,61 @@ end
 
 local function read_bus_target(bus, tslot, cur_f)
     if type(bus) ~= "table" or tslot < 1 then return nil end
+    local cur_scene = obj.scene_id or 0
+    local is_ref = (type(obj.getinfo) == "function") and (obj.getinfo("reference_frame") == true) or false
+    local cur_batch = (type(obj.getinfo) == "function") and obj.getinfo("rendering_id") or nil
+    local cur_abs = math_floor(safe_num(obj.originframe, -1e7, 1e7, safe_num(obj.frame_s, -1e7, 1e7, 0) + (cur_f or 0)) + 0.5)
+    local b_mod = require("aul2box").bus
+    local rkey = (b_mod and type(b_mod.render_key) == "function") and b_mod.render_key(obj, tslot) or tslot
+
+    local function valid_ctx(e)
+        if type(e) ~= "table" then return false end
+        if type(e.matches) == "function" and not e:matches(obj) then return false end
+        if e.scene ~= nil and e.scene ~= cur_scene then return false end
+        if e.scene_id ~= nil and e.scene_id ~= cur_scene then return false end
+        if e.reference ~= nil and (e.reference == true) ~= is_ref then return false end
+        if e.scene == nil and e.scene_id == nil and (cur_scene ~= 0 or is_ref) then return false end
+        local pub_f = (e.frame_abs ~= nil) and e.frame_abs or e.published_frame
+        if pub_f ~= nil and pub_f ~= cur_abs then return false end
+        if e.batch ~= nil and cur_batch ~= nil and e.batch ~= cur_batch then return false end
+        return true
+    end
+
     local function extract(e)
-        if type(e) ~= "table" then return nil end
+        if not valid_ctx(e) then return nil end
+        local hist = (type(e.history) == "table") and e.history or ((type(e.hist) == "table") and e.hist or nil)
+        if hist then
+            local hf = cur_f
+            if b_mod and type(b_mod.history_frame) == "function" and e.start ~= nil then
+                hf = b_mod.history_frame(e, obj, cur_f)
+            end
+            if hf ~= nil then
+                local h = hist[hf]
+                if type(h) == "table" and valid_ctx(h) and type(h.x) == "number" and type(h.y) == "number" then
+                    return h.x, h.y, tonumber(h.z) or 0.0
+                end
+            end
+        end
+        local snap = (type(e.latest) == "table") and e.latest or ((type(e.cur) == "table") and e.cur or nil)
+        if snap and valid_ctx(snap) and type(snap.x) == "number" and type(snap.y) == "number" then
+            return snap.x, snap.y, tonumber(snap.z) or 0.0
+        end
         if type(e.x) == "number" and type(e.y) == "number" then
             return e.x, e.y, tonumber(e.z) or 0.0
         end
-        if type(e.cur) == "table" and type(e.cur.x) == "number" then
-            return e.cur.x, e.cur.y, tonumber(e.cur.z) or 0.0
-        end
-        if type(e.hist) == "table" then
-            local h = e.hist[cur_f]
-            if type(h) == "table" and type(h.x) == "number" then
-                return h.x, h.y, tonumber(h.z) or 0.0
-            end
-        end
         return nil
     end
+
     local pools = { bus.targets, bus.kinematics, bus.cam_targets, bus.field }
     for i = 1, 4 do
         local p = pools[i]
         local record
-        if i == 4 then record = require("aul2box").bus.read_render("field", obj, tslot)
-        elseif type(p) == "table" then record = p[tslot] end
+        if i == 4 then
+            record = b_mod and b_mod.read_render("field", obj, tslot)
+        elseif type(p) == "table" then
+            record = p[rkey]
+            if record == nil and rkey ~= tslot then record = p[tslot] end
+        end
         if record then
             local tx, ty, tz = extract(record)
             if tx ~= nil then return tx, ty, tz end
@@ -4065,6 +4171,10 @@ local vdust_v = safe_num(l3_vdust, 0.0, 100.0, 25.0) * 0.01
 local wx = safe_num(obj.x, -1e6, 1e6, 0.0) + safe_num(obj.ox, -1e6, 1e6, 0.0)
 local wy = safe_num(obj.y, -1e6, 1e6, 0.0) + safe_num(obj.oy, -1e6, 1e6, 0.0)
 local wz = safe_num(obj.z, -1e6, 1e6, 0.0) + safe_num(obj.oz, -1e6, 1e6, 0.0)
+if (l3_move or 0)>0 then
+    local m=require("aul2box").bus.motion(obj,l3_move)
+    if m then wx,wy,wz=m.x,m.y,m.z end
+end
 local orx = safe_num(obj.rx, -1e5, 1e5, 0.0)
 local ory = safe_num(obj.ry, -1e5, 1e5, 0.0)
 local orz = safe_num(obj.rz, -1e5, 1e5, 0.0)
@@ -4162,6 +4272,9 @@ end
 -- strings across these environments, never the original light table.
 local function publish_flare_light(i, lamp)
     if not global then return end
+    if _abgpu and _abgpu.bus and _abgpu.bus.publish_material_light then
+        _abgpu.bus.publish_material_light(obj,global,i,lamp)
+    end
     local key="Aul2Box_flare_"..i
     if not lamp then global[key]="" return end
     local info=obj.getinfo
@@ -4361,14 +4474,39 @@ if l3_vis and l3_vis ~= 0 then
             if type(obj.setoption) == "function" then obj.setoption("blend", "none") end
         end
     else
-        _ablast(obj,"ps_light3d_cone_vis", "object", "object", {
+        -- 3D volumes draw their own geometry. For the 2D preview, preserve
+        -- the original height used by the shader as its unit of distance.
+        local rx,ry=0,0
+        if inten>0 then
+            local norm=math_sqrt(dx*dx+dy*dy)
+            local ax,ay=norm>1e-4 and math_abs(dx)/norm or 0,norm>1e-4 and math_abs(dy)/norm or 1
+            if kind==0 then
+                local r=math_max(vlen_v*.65,.1)*math_sqrt(math_max(0,.55*inten*255-1)/14)
+                rx,ry=math_max(.45*vlen_v,r),math_max(.45*vlen_v,r)
+            elseif kind==1 then
+                local cross=math_sqrt(math.log(math_max(1,.65*inten*255))/3.5)
+                rx,ry=ax*.5+ay*cross,ay*.5+ax*cross
+            elseif kind==2 then
+                local len=vlen_v*.85
+                local side=(.025+len*math.tan(cone_d*DEG2RAD*.5))*(1+.35*(.12+.72*soft_v))
+                local reach=math_max(.36,len-.36)
+                rx,ry=ax*reach+ay*side,ay*reach+ax*side
+            else
+                local len=vlen_v*.88
+                local side=.06+len*(math_sin(cone_d*DEG2RAD*.5)+.21)
+                local reach=math_max(.36,len-.36)+.06
+                rx,ry=ax*reach+ay*side,ay*reach+ax*side
+            end
+        end
+        local render=(_abgpu or require("aul2box")).render
+        render.canvas_pixel(obj,"ps_light3d_cone_vis", "object", {
             w, h, kind, inten,
             cr, cg, cb, dx,
             dy, cone_d * DEG2RAD, soft_v, vlen_v,
             vdust_v, hide_s and 1.0 or 0.0,
             safe_num(motion_time, 0.0, 1e6, 0.0), n_rays,
             arc_d * DEG2RAD, flat_v, rbw_on and 1.0 or 0.0, 0.0
-        }, "copy", "clamp")
+        }, "clip",rx*h-w*.5,ry*h-h*.5)
     end
 elseif hide_s then
     obj.alpha = 0.0
@@ -4792,7 +4930,7 @@ local mix_v = safe_num(m3_mix, 0.0, 100.0, 100.0) * 0.01
 if mix_v <= 1e-4 then return end
 
 local camX, camY, camZ = 0.0, 0.0, -1024.0
-if type(obj.getoption) == "function" then
+if type(obj.getoption) == "function" and (obj.getoption("camera_mode") or 0) ~= 0 then
     local ok_c, cam = pcall(obj.getoption, "camera_param")
     if ok_c and type(cam) == "table" then
         camX = safe_num(cam.x, -1e7, 1e7, 0.0)
@@ -4812,16 +4950,33 @@ local r00, r01, r02, r10, r11, r12, r20, r21, r22 = build_rot_mat(
 
 -- Gather active lights from _G._AUL2_BUS.lights3d (current frame first, fallback to standalone light if empty)
 local cur_f = safe_int(obj.frame, 0, 1e7, 0)
+-- Match the time base used by both 3D light publishers, including references.
+local light_frame = safe_int(obj.originframe, -1e7, 1e7, (obj.frame_s or 0)+cur_f)
 local lights = {}
 local consumed = m3_clear==1 and mode~=3 and {}
 local bus = _G._AUL2_BUS
-if m3_source ~= 1 and type(bus) == "table" and type(bus.lights3d) == "table" and type(bus.lights3d.slots) == "table" then
+local slots = bus and bus.lights3d and bus.lights3d.slots
+local scope = _abgpu and _abgpu.bus
+if m3_source ~= 1 and mode ~= 3 and mode ~= 5 then
+    local read_light = scope and scope.material_reader and scope.material_reader(obj,global)
     for s = 1, 8 do
-        local lt = bus.lights3d.slots[s]
-        if type(lt) == "table" and (not lt.scene or lt.scene == obj.scene_id)
-           and (lt.timeline or lt.frame) == (lt.timeline and (obj.frame_s or 0)+cur_f or cur_f) then
+        local lt = slots and slots[s]
+        if type(lt) ~= "table" or (lt.scene and lt.scene ~= obj.scene_id)
+           or (lt.timeline or lt.frame) ~= (lt.timeline and light_frame or cur_f) then lt = nil end
+        if read_light then lt = read_light(s,lt) end
+        if lt then
             lights[#lights + 1] = lt
             if consumed then consumed[s]=lt end
+        end
+    end
+end
+local function clear_consumed_lights()
+    if not consumed then return end
+    for slot,light in pairs(consumed) do
+        if slots and slots[slot]==light then slots[slot]=nil end
+        if light.material_packet and scope and scope.publish_material_light and global then
+            local key="Aul2Box_material_" .. scope.render_key(obj,slot)
+            if global[key]==light.material_packet then scope.publish_material_light(obj,global,slot,nil) end
         end
     end
 end
@@ -5136,11 +5291,7 @@ if mode == 4 then
             1.05, use_agx and 1.0 or 0.0
         }, "copy", "clamp")
     end
-    if consumed then
-        for slot, light in pairs(consumed) do
-            if bus.lights3d.slots[slot] == light then bus.lights3d.slots[slot] = nil end
-        end
-    end
+    clear_consumed_lights()
     return
 elseif mode == 5 then
     -- Mode 5: Glow / Anamorphic Streak / Planar & Space SSR Relight (folded from @光学フレア)
@@ -5151,7 +5302,11 @@ elseif mode == 5 then
             local px_e = math.min(math.min(256, math.max(48, math_floor(w * 0.14 * af_l))), math.max(0, math_floor((8192 - w) * 0.5)))
             local py_e = math.min(math.min(192, math.max(32, math_floor(h * 0.08 * af_l))), math.max(0, math_floor((8192 - h) * 0.5)))
             if px_e > 0 or py_e > 0 then
-                pcall(obj.effect, "領域拡張", "上", py_e, "下", py_e, "左", px_e, "右", px_e)
+                if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+                    _abgpu.render.expand_object(obj,px_e,py_e)
+                else
+                    pcall(obj.effect, "領域拡張", "上", py_e, "下", py_e, "左", px_e, "右", px_e)
+                end
                 local nw, nh = tonumber(obj.w), tonumber(obj.h)
                 if nw and nh and nw == nw and nh == nh and nw > 0 and nh > 0 and nw < 65536 and nh < 65536 then
                     w, h = nw, nh
@@ -5197,11 +5352,7 @@ end
 
 local rendered=draw(obj,"ps_material3d_lit", "object", { "object", bg_tex }, cb, "copy", "clamp")
 if rendered==false then return end
-if consumed then
-    for slot,light in pairs(consumed) do
-        if bus.lights3d.slots[slot]==light then bus.lights3d.slots[slot]=nil end
-    end
-end
+clear_consumed_lights()
 if inspect then
     -- Keep the lit image intact in the same object. No second publisher is needed.
     local side = safe_int(m3_chip,0,1000,32)

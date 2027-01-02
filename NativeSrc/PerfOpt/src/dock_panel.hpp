@@ -28,7 +28,7 @@ public:
 
     HWND hwnd() const noexcept { return m_hwnd; }
     static bool sampling_enabled() noexcept {
-        return is_perfopt_enabled() && s_visible.load(std::memory_order_relaxed);
+        return is_perfopt_enabled();
     }
     void request_repaint() noexcept;
     void update_refresh_rate(int hz) noexcept;

@@ -12,6 +12,7 @@
 #include <plugin2.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstring>
 
@@ -35,15 +36,24 @@ bool read_file_fast(const fs::path& p, std::string& out) {
 
     out.resize(static_cast<size_t>(sz.QuadPart));
     size_t total = 0;
+    bool read_ok = true;
     while (total < out.size()) {
         const DWORD chunk = static_cast<DWORD>(std::min<size_t>(out.size() - total, 4 * 1024 * 1024));
         DWORD rd = 0;
-        if (!ReadFile(h, out.data() + total, chunk, &rd, nullptr) || rd == 0) {
+        if (!ReadFile(h, out.data() + total, chunk, &rd, nullptr)) {
+            read_ok = false;
+            break;
+        }
+        if (rd == 0) {
             break;
         }
         total += rd;
     }
     CloseHandle(h);
+    if (!read_ok) {
+        out.clear();
+        return false;
+    }
     out.resize(total);
 
     // Strip UTF-8 BOM if present
@@ -57,14 +67,23 @@ bool read_file_fast(const fs::path& p, std::string& out) {
 }
 
 bool write_new_preset(fs::path& target, std::string_view bytes) {
+    static std::atomic<uint64_t> s_tmp_seq{ 0 };
     std::error_code ec;
     fs::create_directories(target.parent_path(), ec);
 
-    fs::path tmp = target;
-    tmp += L"." + std::to_wstring(GetCurrentProcessId()) + L"." +
-        std::to_wstring(GetCurrentThreadId()) + L".tmp";
-    HANDLE h = CreateFileW(
-        tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    fs::path tmp;
+    HANDLE h = INVALID_HANDLE_VALUE;
+    for (int attempt = 0; attempt < 16; ++attempt) {
+        const uint64_t seq = s_tmp_seq.fetch_add(1, std::memory_order_relaxed);
+        tmp = target;
+        tmp += L"." + std::to_wstring(GetCurrentProcessId()) + L"." +
+            std::to_wstring(GetCurrentThreadId()) + L"." + std::to_wstring(seq) + L".tmp";
+        h = CreateFileW(
+            tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h != INVALID_HANDLE_VALUE) break;
+        const DWORD err = GetLastError();
+        if (err != ERROR_FILE_EXISTS && err != ERROR_ALREADY_EXISTS) return false;
+    }
     if (h == INVALID_HANDLE_VALUE) return false;
 
     size_t written = 0;
@@ -88,11 +107,13 @@ bool write_new_preset(fs::path& target, std::string_view bytes) {
     // QuickFX only offers Save, without an overwrite prompt. Keep existing aliases
     // intact even if two names become identical after sanitization.
     const fs::path base = target.parent_path() / target.stem();
-    for (unsigned suffix = 2; suffix <= 10000; ++suffix) {
+    for (unsigned suffix = 1; suffix <= 10000; ++suffix) {
+        if (suffix > 1) {
+            target = base.wstring() + L" (" + std::to_wstring(suffix) + L").object";
+        }
         if (MoveFileExW(tmp.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH)) return true;
         const DWORD err = GetLastError();
         if (err != ERROR_ALREADY_EXISTS && err != ERROR_FILE_EXISTS) break;
-        target = base.wstring() + L" (" + std::to_wstring(suffix) + L").object";
     }
     DeleteFileW(tmp.c_str());
     return false;
@@ -481,8 +502,9 @@ void CatalogIndex::load_localizations(
             std::error_code ec;
             if (!fs::is_directory(lang_dir, ec)) continue;
             for (const auto& entry : fs::directory_iterator(lang_dir, ec)) {
-                if (!entry.is_regular_file(ec)) continue;
-                const fs::path p = entry.path();
+                std::error_code item_ec;
+                if (!entry.is_regular_file(item_ec) || item_ec) continue;
+                const fs::path& p = entry.path();
                 if (!iequals_w(p.extension().wstring(), L".aul2")) continue;
                 const std::wstring stem = p.stem().wstring();
                 if (iequals_w(stem, prefix) ||
@@ -600,10 +622,11 @@ void CatalogIndex::scan_script_file(
         return;
     }
 
-    // Multi-script @Pack.ext file: split by @SectionName at column 0 (ignoring --[[...]] blocks)
+    // Multi-script @Pack.ext file: split by @SectionName at column 0 (ignoring --[=*[...]=*] blocks)
     bool in_section        = false;
     bool in_header         = false;
     bool in_block_comment  = false;
+    std::string block_close_delim;
     std::wstring cur_name;
     std::wstring cur_label;
     std::wstring cur_info;
@@ -622,19 +645,30 @@ void CatalogIndex::scan_script_file(
         }
 
         if (in_block_comment) {
-            if (raw_line.find("]]") != std::string_view::npos) {
+            if (raw_line.find(block_close_delim) != std::string_view::npos) {
                 in_block_comment = false;
+                block_close_delim.clear();
             }
             continue;
         }
 
-        // Track HLSL/Lua multiline blocks (--[[ ... ]]) so '@' inside HLSL/comments never triggers
-        if (starts_with_sv(raw_line, "--[[")) {
-            if (raw_line.find("]]", 4) == std::string_view::npos) {
-                in_block_comment = true;
+        // Track HLSL/Lua multiline comment blocks (--[[ ... ]], --[=[ ... ]=]) so '@' inside never triggers
+        std::string_view trimmed_raw = trim_sv(raw_line);
+        if (starts_with_sv(trimmed_raw, "--[")) {
+            size_t eq_end = 3;
+            while (eq_end < trimmed_raw.size() && trimmed_raw[eq_end] == '=') ++eq_end;
+            if (eq_end < trimmed_raw.size() && trimmed_raw[eq_end] == '[') {
+                std::string close_delim;
+                close_delim.push_back(']');
+                close_delim.append(eq_end - 3, '=');
+                close_delim.push_back(']');
+                if (trimmed_raw.find(close_delim, eq_end + 1) == std::string_view::npos) {
+                    in_block_comment = true;
+                    block_close_delim = std::move(close_delim);
+                }
+                in_header = false;
+                continue;
             }
-            in_header = false;
-            continue;
         }
 
         if (!raw_line.empty() && raw_line[0] == '@') {
@@ -702,7 +736,8 @@ void CatalogIndex::scan_script_directory(
             it.disable_recursion_pending();
             continue;
         }
-        if (it->is_regular_file(ec)) {
+        std::error_code item_ec;
+        if (it->is_regular_file(item_ec) && !item_ec) {
             handle_entry(it->path());
         }
     }
@@ -724,8 +759,9 @@ void CatalogIndex::scan_preset_directory(
             it.disable_recursion_pending();
             continue;
         }
-        if (!it->is_regular_file(ec)) continue;
-        const fs::path p = it->path();
+        std::error_code item_ec;
+        if (!it->is_regular_file(item_ec) || item_ec) continue;
+        const fs::path& p = it->path();
         if (!iequals_w(p.extension().wstring(), L".object")) continue;
 
         // Deduplicate presets by normalized filename stem across Alias\ and Preset\
@@ -734,9 +770,10 @@ void CatalogIndex::scan_preset_directory(
         if (norm_stem.empty()) continue;
         if (seen_preset_stems.find(norm_stem) != seen_preset_stems.end()) continue;
 
-        fs::path rel = fs::relative(p.parent_path(), base_dir, ec);
+        std::error_code rel_ec;
+        fs::path rel = fs::relative(p.parent_path(), base_dir, rel_ec);
         std::wstring cat = root_tag;
-        if (!ec && !rel.empty() && rel != L".") {
+        if (!rel_ec && !rel.empty() && rel != L".") {
             cat += L"\\";
             cat += rel.wstring();
         }
@@ -772,48 +809,51 @@ void CatalogIndex::merge_host_effects(
 
     auto cb = [](void* param, LPCWSTR name, int type, int flag) {
         if (!param || !name || !name[0]) return;
-        auto* c = static_cast<EnumCtx*>(param);
-        const std::wstring wname(name);
-        if (is_internal_hidden_effect(wname)) return;
-        // Skip output nodes (標準描画, 音声再生, etc.)
-        if (type == EDIT_HANDLE::EFFECT_TYPE_OUTPUT) return;
+        try {
+            auto* c = static_cast<EnumCtx*>(param);
+            const std::wstring wname(name);
+            if (is_internal_hidden_effect(wname)) return;
+            // Skip output nodes (標準描画, 音声再生, etc.)
+            if (type == EDIT_HANDLE::EFFECT_TYPE_OUTPUT) return;
 
-        const std::wstring dedup_key = L"S:" + wname;
-        if (c->seen->find(dedup_key) != c->seen->end()) return;
+            const std::wstring dedup_key = L"S:" + wname;
+            if (c->seen->find(dedup_key) != c->seen->end()) return;
 
-        CatalogItem item;
-        item.effect_name = wname;
+            CatalogItem item;
+            item.effect_name = wname;
 
-        const bool is_native = is_aul2box_native_plugin_name(wname);
-        if (is_native) {
-            item.kind            = ItemKind::NativePlugin;
-            item.is_input_object = (type == EDIT_HANDLE::EFFECT_TYPE_INPUT);
-            item.category        = L"Aul2Box\\\u539F\u751F\u63D2\u4EF6";
-        } else if (type == EDIT_HANDLE::EFFECT_TYPE_INPUT) {
-            item.kind            = ItemKind::CustomObject;
-            item.is_input_object = true;
-            item.category        = L"\u5185\u7F6E\\\u7269\u4EF6";
-        } else if (type == EDIT_HANDLE::EFFECT_TYPE_TRANSITION) {
-            item.kind            = ItemKind::Scene;
-            item.is_input_object = true;
-            item.category        = L"\u5185\u7F6E\\\u8F6C\u573A";
-        } else if (type == EDIT_HANDLE::EFFECT_TYPE_CONTROL) {
-            item.kind            = (flag & EDIT_HANDLE::EFFECT_FLAG_CAMERA)
-                                   ? ItemKind::Camera : ItemKind::CustomObject;
-            item.is_input_object = true;
-            item.category        = L"\u5185\u7F6E\\\u63A7\u5236";
-        } else {
-            item.kind            = (flag & EDIT_HANDLE::EFFECT_FLAG_CAMERA)
-                                   ? ItemKind::Camera : ItemKind::FilterEffect;
-            item.is_input_object = false;
-            item.category        = L"\u5185\u7F6E\\\u6548\u679C";
+            const bool is_native = is_aul2box_native_plugin_name(wname);
+            if (is_native) {
+                item.kind            = ItemKind::NativePlugin;
+                item.is_input_object = (type == EDIT_HANDLE::EFFECT_TYPE_INPUT);
+                item.category        = L"Aul2Box\\\u539F\u751F\u63D2\u4EF6";
+            } else if (type == EDIT_HANDLE::EFFECT_TYPE_INPUT) {
+                item.kind            = ItemKind::CustomObject;
+                item.is_input_object = true;
+                item.category        = L"\u5185\u7F6E\\\u7269\u4EF6";
+            } else if (type == EDIT_HANDLE::EFFECT_TYPE_TRANSITION) {
+                item.kind            = ItemKind::Scene;
+                item.is_input_object = true;
+                item.category        = L"\u5185\u7F6E\\\u8F6C\u573A";
+            } else if (type == EDIT_HANDLE::EFFECT_TYPE_CONTROL) {
+                item.kind            = (flag & EDIT_HANDLE::EFFECT_FLAG_CAMERA)
+                                       ? ItemKind::Camera : ItemKind::CustomObject;
+                item.is_input_object = true;
+                item.category        = L"\u5185\u7F6E\\\u63A7\u5236";
+            } else {
+                item.kind            = (flag & EDIT_HANDLE::EFFECT_FLAG_CAMERA)
+                                       ? ItemKind::Camera : ItemKind::FilterEffect;
+                item.is_input_object = false;
+                item.category        = L"\u5185\u7F6E\\\u6548\u679C";
+            }
+
+            apply_localization_to_item(item, *c->loc);
+            prepare_search_keys(item);
+
+            (*c->seen)[dedup_key] = c->self->items_.size();
+            c->self->items_.push_back(std::move(item));
+        } catch (...) {
         }
-
-        apply_localization_to_item(item, *c->loc);
-        prepare_search_keys(item);
-
-        (*c->seen)[dedup_key] = c->self->items_.size();
-        c->self->items_.push_back(std::move(item));
     };
 
     edit_handle->enum_effect_name(&ctx, cb);
@@ -879,6 +919,8 @@ void CatalogIndex::recompute_stats(double elapsed_ms) {
             case ItemKind::Scene:        ++stats_.scene_count;  break;
             case ItemKind::NativePlugin: ++stats_.plugin_count; break;
             case ItemKind::PresetObject: ++stats_.preset_count; break;
+            case ItemKind::Shortcut:
+            case ItemKind::ChangedItem: break; // Window-specific, never indexed
         }
     }
 }
@@ -962,7 +1004,7 @@ void CatalogIndex::record_mru(const std::wstring& effect_name) {
 std::wstring CatalogIndex::sanitize_preset_filename(std::wstring_view raw_name) {
     std::wstring trimmed = trim_ws(raw_name);
     // Strip trailing .object if user typed it
-    if (trimmed.size() > 7 && iequals_w(std::wstring_view(trimmed).substr(trimmed.size() - 7), L".object")) {
+    if (trimmed.size() >= 7 && iequals_w(std::wstring_view(trimmed).substr(trimmed.size() - 7), L".object")) {
         trimmed.resize(trimmed.size() - 7);
         trimmed = trim_ws(trimmed);
     }
@@ -970,7 +1012,7 @@ std::wstring CatalogIndex::sanitize_preset_filename(std::wstring_view raw_name) 
     std::wstring clean;
     clean.reserve(trimmed.size());
     for (wchar_t ch : trimmed) {
-        if (ch < 0x20 || ch == L'\\' || ch == L'/' || ch == L':' ||
+        if (ch < 0x20 || ch == 0x7F || ch == L'\\' || ch == L'/' || ch == L':' ||
             ch == L'*' || ch == L'?' || ch == L'"' || ch == L'<' ||
             ch == L'>' || ch == L'|') {
             clean.push_back(L'_');
@@ -978,14 +1020,28 @@ std::wstring CatalogIndex::sanitize_preset_filename(std::wstring_view raw_name) 
             clean.push_back(ch);
         }
     }
+    if (clean.size() > 96) {
+        clean.resize(96);
+    }
     while (!clean.empty() && (clean.back() == L'.' || clean.back() == L' ')) {
         clean.pop_back();
     }
     if (clean.empty()) {
         clean = L"QuickFX_Preset";
     }
-    if (clean.size() > 96) {
-        clean.resize(96);
+    // Guard Windows reserved DOS device names (CON, PRN, AUX, NUL, COM1..9, LPT1..9, with or without dot suffix)
+    const size_t dot_pos = clean.find(L'.');
+    const std::wstring_view base = (dot_pos == std::wstring::npos)
+        ? std::wstring_view(clean)
+        : std::wstring_view(clean).substr(0, dot_pos);
+    const bool is_reserved =
+        iequals_w(base, L"CON") || iequals_w(base, L"PRN") ||
+        iequals_w(base, L"AUX") || iequals_w(base, L"NUL") ||
+        (base.size() == 4 &&
+         (iequals_w(base.substr(0, 3), L"COM") || iequals_w(base.substr(0, 3), L"LPT")) &&
+         base[3] >= L'1' && base[3] <= L'9');
+    if (is_reserved) {
+        clean.insert(clean.begin(), L'_');
     }
     return clean;
 }

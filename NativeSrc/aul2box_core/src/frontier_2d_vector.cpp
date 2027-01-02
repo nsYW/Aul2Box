@@ -140,9 +140,9 @@ static void contour_list_index(SCRIPT_MODULE_PARAM* p) {
     }
 
     if (is_num) {
-        int idx = p->get_param_int(1) - 1;
-        if (idx >= 0 && idx < static_cast<int>(d.contours.size())) {
-            auto& c = d.contours[static_cast<size_t>(idx)];
+        int raw_idx = p->get_param_int(1);
+        if (raw_idx >= 1 && static_cast<size_t>(raw_idx) <= d.contours.size()) {
+            auto& c = d.contours[static_cast<size_t>(raw_idx - 1)];
             p->push_result_array_double(c.empty() ? nullptr : c.data(), static_cast<int>(c.size()));
         }
         return;
@@ -256,7 +256,7 @@ static std::vector<ContourD> read_contours_param(SCRIPT_MODULE_PARAM* p, int idx
 
     if (p->get_param_array_string) {
         const char* s0 = p->get_param_array_string(idx, 0);
-        if (s0 != nullptr) {
+        if (s0 != nullptr && parse_contour_string(s0).size() >= 3) {
             for (int i = 0; i < n; ++i) {
                 const char* si = p->get_param_array_string(idx, i);
                 if (si) {
@@ -300,37 +300,37 @@ static std::vector<ContourD> read_contours_param(SCRIPT_MODULE_PARAM* p, int idx
     if (sizes_idx >= 0 && sizes_idx < p->get_param_num()) {
         auto sz = param_array_ints(p, sizes_idx, 65536);
         if (!sz.empty()) {
-            int sum = 0;
+            int64_t sum = 0;
             bool all_ge3 = true, all_even_ge6 = true;
             for (int v : sz) {
-                sum += v;
-                if (v < 3) all_ge3 = false;
-                if (v < 6 || (v & 1) != 0) all_even_ge6 = false;
+                sum += static_cast<int64_t>(v);
+                if (v < 3 || v > total_pts) all_ge3 = false;
+                if (v < 6 || (v & 1) != 0 || v > n) all_even_ge6 = false;
             }
-            if (all_ge3 && sum == total_pts) {
-                int off = 0;
+            if (all_ge3 && sum == static_cast<int64_t>(total_pts)) {
+                size_t off = 0;
                 for (int cnt : sz) {
                     ContourD cd;
                     cd.reserve(static_cast<size_t>(cnt));
                     for (int k = 0; k < cnt; ++k) {
-                        cd.push_back({raw[static_cast<size_t>((off + k) * 2)],
-                                      raw[static_cast<size_t>((off + k) * 2 + 1)]});
+                        cd.push_back({raw[(off + static_cast<size_t>(k)) * 2],
+                                      raw[(off + static_cast<size_t>(k)) * 2 + 1]});
                     }
-                    off += cnt;
+                    off += static_cast<size_t>(cnt);
                     if (cd.size() >= 3) res.push_back(std::move(cd));
                 }
                 return res;
             }
-            if (all_even_ge6 && sum == n) {
-                int off = 0;
+            if (all_even_ge6 && sum == static_cast<int64_t>(n)) {
+                size_t off = 0;
                 for (int cnt : sz) {
                     ContourD cd;
                     cd.reserve(static_cast<size_t>(cnt / 2));
                     for (int k = 0; k + 1 < cnt; k += 2) {
-                        cd.push_back({raw[static_cast<size_t>(off + k)],
-                                      raw[static_cast<size_t>(off + k + 1)]});
+                        cd.push_back({raw[off + static_cast<size_t>(k)],
+                                      raw[off + static_cast<size_t>(k) + 1]});
                     }
-                    off += cnt;
+                    off += static_cast<size_t>(cnt);
                     if (cd.size() >= 3) res.push_back(std::move(cd));
                 }
                 return res;
@@ -412,7 +412,10 @@ static std::vector<ContourD> poly2d_boolean_impl(
     if (subj.empty() && clip.empty()) return result;
 
     // 1. Compute bounding box & integer grid scale (coords kept in [-4e7, +4e7] -> zero int64 overflow!)
-    double min_x = 1e300, min_y = 1e300, max_x = -1e300, max_y = -1e300;
+    double min_x = std::numeric_limits<double>::infinity();
+    double min_y = std::numeric_limits<double>::infinity();
+    double max_x = -std::numeric_limits<double>::infinity();
+    double max_y = -std::numeric_limits<double>::infinity();
     auto grow_bb = [&](const std::vector<ContourD>& list) {
         for (const auto& c : list) {
             for (const auto& pt : c) {
@@ -426,18 +429,23 @@ static std::vector<ContourD> poly2d_boolean_impl(
     };
     grow_bb(subj);
     grow_bb(clip);
-    if (min_x > max_x || min_y > max_y) return result;
+    if (!std::isfinite(min_x) || !std::isfinite(max_x) || !std::isfinite(min_y) || !std::isfinite(max_y) ||
+        min_x > max_x || min_y > max_y) return result;
 
-    double cx = 0.5 * (min_x + max_x);
-    double cy = 0.5 * (min_y + max_y);
+    double cx = 0.5 * min_x + 0.5 * max_x;
+    double cy = 0.5 * min_y + 0.5 * max_y;
     double half_ext = std::max({1e-6, max_x - cx, max_y - cy});
     double scale = 2.0e7 / half_ext;
     double inv_scale = 1.0 / scale;
+    if (!std::isfinite(cx) || !std::isfinite(cy) || !std::isfinite(scale) ||
+        scale <= 0.0 || !std::isfinite(inv_scale)) return result;
 
     auto to_ipt = [&](const Pt2& p) noexcept -> IPt {
+        double sx = safe_clamp((p.x - cx) * scale, -4.0e7, 4.0e7, 0.0);
+        double sy = safe_clamp((p.y - cy) * scale, -4.0e7, 4.0e7, 0.0);
         return {
-            static_cast<int64_t>(std::llround((p.x - cx) * scale)),
-            static_cast<int64_t>(std::llround((p.y - cy) * scale))
+            static_cast<int64_t>(std::llround(sx)),
+            static_cast<int64_t>(std::llround(sy))
         };
     };
     auto to_pt2 = [&](const IPt& p) noexcept -> Pt2 {
@@ -454,6 +462,7 @@ static std::vector<ContourD> poly2d_boolean_impl(
             std::vector<IPt> ring;
             ring.reserve(n);
             for (size_t i = 0; i < n; ++i) {
+                if (!std::isfinite(c[i].x) || !std::isfinite(c[i].y)) continue;
                 IPt q = to_ipt(c[i]);
                 if (ring.empty() || ring.back() != q) ring.push_back(q);
             }
@@ -904,11 +913,12 @@ static std::vector<ContourD> poly2d_offset_impl(
         for (size_t i = 0; i < n; ++i) {
             size_t prev = (i + n - 1) % n;
             double turn = dirs[prev].x * dirs[i].y - dirs[prev].y * dirs[i].x;
-            // Outset fills convex corners (turn > 0, CCW fan from norms[prev] to norms[i])
-            // Inset fills reflex corners (turn < 0, CW fan from norms[prev] to norms[i])
-            if (is_outset && turn > 1e-7) {
+            double dp = dirs[prev].x * dirs[i].x + dirs[prev].y * dirs[i].y;
+            // Outset fills convex corners (turn > 0 or acute ~180 deg spike)
+            // Inset fills reflex corners (turn < 0 or acute ~180 deg spike)
+            if (is_outset && (turn > 1e-7 || (turn >= 0.0 && dp < -0.5))) {
                 append_join_wedge(margin, ring[i], norms[prev], norms[i], r, join_type, miter_limit, arc_tol, true);
-            } else if (!is_outset && turn < -1e-7) {
+            } else if (!is_outset && (turn < -1e-7 || (turn <= 0.0 && dp < -0.5))) {
                 append_join_wedge(margin, ring[i], norms[prev], norms[i], r, join_type, miter_limit, arc_tol, false);
             }
         }
@@ -981,8 +991,8 @@ static ContourD clip_poly_halfplane(const ContourD& poly, Pt2 p0, Pt2 normal_in)
     for (size_t i = 0; i < n; ++i) {
         Pt2 cur = poly[i];
         double d_cur = eval(cur);
-        bool in_prev = (d_prev >= -1e-12);
-        bool in_cur  = (d_cur  >= -1e-12);
+        bool in_prev = (d_prev >= 0.0);
+        bool in_cur  = (d_cur  >= 0.0);
         if (in_cur) {
             if (!in_prev) {
                 double denom = d_prev - d_cur;
@@ -1253,10 +1263,10 @@ static void svg_subpath_index(SCRIPT_MODULE_PARAM* p) {
     if (!r || !r->data || r->idx >= r->data->subpaths.size() || p->get_param_num() < 2) return;
     auto& sp = r->data->subpaths[r->idx];
     bool is_num = host_has_param_type(p) ? (p->get_param_type(1) == PARAM_TYPE::NUMBER)
-                                         : (p->get_param_string(1) == nullptr);
+                                         : (!p->get_param_string || p->get_param_string(1) == nullptr);
     if (is_num) {
-        int k = p->get_param_int(1) - 1;
-        if (k >= 0 && k < static_cast<int>(sp.pts.size())) p->push_result_double(sp.pts[static_cast<size_t>(k)]);
+        int raw_k = p->get_param_int(1);
+        if (raw_k >= 1 && static_cast<size_t>(raw_k) <= sp.pts.size()) p->push_result_double(sp.pts[static_cast<size_t>(raw_k - 1)]);
         return;
     }
     const char* key = p->get_param_string ? p->get_param_string(1) : nullptr;
@@ -1299,11 +1309,11 @@ static void svg_list_index(SCRIPT_MODULE_PARAM* p) {
     if (!h || !h->data || p->get_param_num() < 2) return;
     auto& d = *h->data;
     bool is_num = host_has_param_type(p) ? (p->get_param_type(1) == PARAM_TYPE::NUMBER)
-                                         : (p->get_param_string(1) == nullptr);
+                                         : (!p->get_param_string || p->get_param_string(1) == nullptr);
     if (is_num) {
-        int idx = p->get_param_int(1) - 1;
-        if (idx >= 0 && idx < static_cast<int>(d.subpaths.size())) {
-            p->push_result_meta_table(g_svg_subpath_meta, new SvgSubpathRef{ h->data, static_cast<size_t>(idx) });
+        int raw_idx = p->get_param_int(1);
+        if (raw_idx >= 1 && static_cast<size_t>(raw_idx) <= d.subpaths.size()) {
+            p->push_result_meta_table(g_svg_subpath_meta, new SvgSubpathRef{ h->data, static_cast<size_t>(raw_idx - 1) });
         }
         return;
     }
@@ -1340,20 +1350,13 @@ static void svg_push_pt(std::vector<double>& pts, double x, double y) {
 
 static void flatten_cubic_decasteljau(Pt2 p0, Pt2 p1, Pt2 p2, Pt2 p3, double tol2,
                                       std::vector<double>& out, int depth = 0) {
-    // Measure max control point distance from chord p0->p3
-    double dx = p3.x - p0.x, dy = p3.y - p0.y;
-    double l2 = dx * dx + dy * dy;
-    double d1 = 0.0, d2 = 0.0;
-    if (l2 > 1e-18) {
-        double c1 = (p1.x - p0.x) * dy - (p1.y - p0.y) * dx;
-        double c2 = (p2.x - p0.x) * dy - (p2.y - p0.y) * dx;
-        d1 = (c1 * c1) / l2;
-        d2 = (c2 * c2) / l2;
-    } else {
-        d1 = (p1.x - p0.x) * (p1.x - p0.x) + (p1.y - p0.y) * (p1.y - p0.y);
-        d2 = (p2.x - p0.x) * (p2.x - p0.x) + (p2.y - p0.y) * (p2.y - p0.y);
-    }
-    if (depth >= 12 || std::max(d1, d2) <= tol2 * (16.0 / 9.0)) {
+    // Exact uniform cubic deviation bound (catches collinear control-point overshoot/foldbacks)
+    double u1x = 3.0 * p1.x - 2.0 * p0.x - p3.x;
+    double u1y = 3.0 * p1.y - 2.0 * p0.y - p3.y;
+    double u2x = 3.0 * p2.x - p0.x - 2.0 * p3.x;
+    double u2y = 3.0 * p2.y - p0.y - 2.0 * p3.y;
+    double max_dev2 = std::max(u1x * u1x + u1y * u1y, u2x * u2x + u2y * u2y);
+    if (depth >= 12 || max_dev2 <= 16.0 * tol2) {
         svg_push_pt(out, p3.x, p3.y);
         return;
     }
@@ -1391,17 +1394,19 @@ static void flatten_svg_arc(Pt2 p0, double rx, double ry, double x_rot_deg,
     double x1p =  cphi * dx2 + sphi * dy2;
     double y1p = -sphi * dx2 + cphi * dy2;
 
-    double lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+    double u = x1p / rx, v = y1p / ry;
+    double lam = u * u + v * v;
     if (lam > 1.0) {
         double s = std::sqrt(lam);
         rx *= s; ry *= s;
+        lam = 1.0;
+    }
+    if (!std::isfinite(lam) || lam < 1e-18) {
+        svg_push_pt(out, p1.x, p1.y);
+        return;
     }
 
-    double rx2 = rx * rx, ry2 = ry * ry;
-    double x1p2 = x1p * x1p, y1p2 = y1p * y1p;
-    double num = std::max(0.0, rx2 * ry2 - rx2 * y1p2 - ry2 * x1p2);
-    double den = rx2 * y1p2 + ry2 * x1p2;
-    double factor = (den > 1e-18) ? std::sqrt(num / den) : 0.0;
+    double factor = std::sqrt(std::max(0.0, (1.0 - lam) / lam));
     if (large_arc == sweep) factor = -factor;
 
     double cxp =  factor * (rx * y1p / ry);
@@ -1451,7 +1456,7 @@ struct SvgScanner {
         return (c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.';
     }
 
-    bool read_number(double& out) noexcept {
+    bool read_number(double& out) {
         skip_wsp_comma();
         if (!has_number()) return false;
         // Strict SVG number grammar: optional sign, digits, optional dot+digits, optional exponent
@@ -1471,8 +1476,16 @@ struct SvgScanner {
             while (s[pos] >= '0' && s[pos] <= '9') { ++pos; edig = true; }
             if (!edig) pos = epos;
         }
-        std::string tok(s + start, pos - start);
-        out = std::strtod(tok.c_str(), nullptr);
+        size_t len = pos - start;
+        if (len < 128) {
+            char buf[128];
+            std::memcpy(buf, s + start, len);
+            buf[len] = '\0';
+            out = std::strtod(buf, nullptr);
+        } else {
+            std::string tok(s + start, len);
+            out = std::strtod(tok.c_str(), nullptr);
+        }
         if (!std::isfinite(out)) out = 0.0;
         return true;
     }
@@ -1516,7 +1529,8 @@ static std::vector<ContourD> stroke_expand_impl(
     ContourD clean_p;
     std::vector<double> clean_r;
     for (size_t i = 0; i < n; ++i) {
-        double r = 0.5 * std::max(0.0, (i < widths.size()) ? widths[i] : widths.back());
+        double w_i = widths.empty() ? 0.0 : ((i < widths.size()) ? widths[i] : widths.back());
+        double r = 0.5 * std::max(0.0, w_i);
         if (!clean_p.empty() && std::hypot(pts[i].x - clean_p.back().x, pts[i].y - clean_p.back().y) < 1e-8) {
             clean_r.back() = std::max(clean_r.back(), r);
             continue;
@@ -1549,9 +1563,11 @@ static std::vector<ContourD> stroke_expand_impl(
         double ra = clean_r[i], rb = clean_r[(i + 1) % m];
         if (ra < 1e-7 && rb < 1e-7) continue;
 
-        // Exact tapered quad (uses external bitangents if |rb - ra| < d for smooth round tapers)
+        // Exact tapered quad (uses external bitangents only when both endpoints have round disks)
         double dr = rb - ra;
-        if (join_type == 1 && std::fabs(dr) > 1e-6 && std::fabs(dr) < d * 0.999) {
+        const bool has_disk_a = closed || (i > 0) || (cap_type == 1);
+        const bool has_disk_b = closed || (i + 1 < nseg) || (cap_type == 1);
+        if (join_type == 1 && has_disk_a && has_disk_b && std::fabs(dr) > 1e-6 && std::fabs(dr) < d * 0.999) {
             double sin_a = -dr / d;
             double cos_a = std::sqrt(std::max(0.0, 1.0 - sin_a * sin_a));
             Pt2 n1{ ux * sin_a - uy * cos_a, uy * sin_a + ux * cos_a };
@@ -1649,7 +1665,7 @@ static void shape_morph_index(SCRIPT_MODULE_PARAM* p) {
     auto* d = static_cast<ShapeMorphData*>(p ? p->userdata : nullptr);
     if (!d || p->get_param_num() < 2) return;
     bool is_num = host_has_param_type(p) ? (p->get_param_type(1) == PARAM_TYPE::NUMBER)
-                                         : (p->get_param_string(1) == nullptr);
+                                         : (!p->get_param_string || p->get_param_string(1) == nullptr);
     if (is_num) {
         int idx = p->get_param_int(1);
         if (idx == 1) p->push_result_array_double(d->a.data(), static_cast<int>(d->a.size()));
@@ -2025,7 +2041,8 @@ void mod_poly2d_offset(SCRIPT_MODULE_PARAM* p) {
     auto contours = read_contours_param(p, 0, 5);
     double delta = safe_clamp(param_dbl(p, 1, 0.0), -1e6, 1e6, 0.0);
     int join_type = 0;
-    if (host_has_param_type(p) && p->get_param_type(2) == PARAM_TYPE::STRING) {
+    if (p && p->get_param_num && p->get_param_num() > 2 &&
+        host_has_param_type(p) && p->get_param_type(2) == PARAM_TYPE::STRING) {
         const char* js = param_str(p, 2, "miter");
         if (std::strcmp(js, "round") == 0) join_type = 1;
         else if (std::strcmp(js, "bevel") == 0) join_type = 2;
@@ -2195,7 +2212,10 @@ void mod_poly2d_clipped_voronoi(SCRIPT_MODULE_PARAM* p) {
 
                     Pt2 mid{ 0.5 * (si.x + sites[j].x), 0.5 * (si.y + sites[j].y) };
                     Pt2 nin{ si.x - sites[j].x, si.y - sites[j].y };
-                    if (nin.x * nin.x + nin.y * nin.y < 1e-18) continue;
+                    double nlen = std::hypot(nin.x, nin.y);
+                    if (nlen < 1e-12) continue;
+                    nin.x /= nlen;
+                    nin.y /= nlen;
                     cell = clip_poly_halfplane(cell, mid, nin);
                 }
                 cells[i] = std::move(cell);
@@ -2415,10 +2435,12 @@ void mod_stroke_expand_2d(SCRIPT_MODULE_PARAM* p) {
 
     std::vector<double> widths;
     bool width_is_arr = false;
-    if (host_has_param_type(p)) {
-        width_is_arr = (p->get_param_type(1) == PARAM_TYPE::TABLE);
-    } else if (p && p->get_param_array_num && p->get_param_array_num(1) > 0) {
-        width_is_arr = true;
+    if (p && p->get_param_num && p->get_param_num() > 1) {
+        if (host_has_param_type(p)) {
+            width_is_arr = (p->get_param_type(1) == PARAM_TYPE::TABLE);
+        } else if (p->get_param_array_num && p->get_param_array_num(1) > 0) {
+            width_is_arr = true;
+        }
     }
     if (width_is_arr) {
         widths = param_array_doubles(p, 1, 1000000);

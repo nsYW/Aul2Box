@@ -147,6 +147,15 @@ extern GradeDockWindow*   g_grade_window;
 
 ProjectColorPrefs get_project_prefs();
 void set_project_prefs(const ProjectColorPrefs& prefs);
+void update_project_prefs_cb(void (*fn)(ProjectColorPrefs&, void*), void* ctx);
+
+template <typename Fn>
+inline void update_project_prefs(Fn&& fn) {
+    auto thunk = [](ProjectColorPrefs& prefs, void* ctx) {
+        (*static_cast<std::remove_reference_t<Fn>*>(ctx))(prefs);
+    };
+    update_project_prefs_cb(thunk, &fn);
+}
 
 // Live Control Center settings (hot-reloaded via Aul2Box_PluginControl)
 inline std::atomic<bool> g_colorio_enabled{ true };

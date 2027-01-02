@@ -107,19 +107,28 @@ struct OrtInteropSurfaceView {
     bool                       is_fp16       = false;
 };
 
+struct OrtOwnerKey {
+    int64_t  effect    = 0;
+    int64_t  object    = 0;
+    int32_t  scene     = 0;
+    uint32_t reference = 0;
+    bool operator==(const OrtOwnerKey&) const = default;
+};
+
 struct OrtRunExtras {
-    int   frame               = 0;
-    bool  prefer_matte_output = false; // For RVM (selects 'pha' over 'fgr')
-    bool  reset_recurrent     = false;
-    float downsample_ratio    = 0.25f;
-    float timestep            = 0.50f;
-    bool  use_prompt          = false;
-    float prompt_x            = 0.50f; // Normalized [0..1]
-    float prompt_y            = 0.50f;
-    float prompt_label        = 1.00f;
-    float prompt_box_w        = 0.00f;
-    float prompt_box_h        = 0.00f;
-    float scene_luma_sig      = -1.0f; // Optional scene cut signature
+    int         frame               = 0;
+    OrtOwnerKey owner{};
+    bool        prefer_matte_output = false; // For RVM (selects 'pha' over 'fgr')
+    bool        reset_recurrent     = false;
+    float       downsample_ratio    = 0.25f;
+    float       timestep            = 0.50f;
+    bool        use_prompt          = false;
+    float       prompt_x            = 0.50f; // Normalized [0..1]
+    float       prompt_y            = 0.50f;
+    float       prompt_label        = 1.00f;
+    float       prompt_box_w        = 0.00f;
+    float       prompt_box_h        = 0.00f;
+    float       scene_luma_sig      = -1.0f; // Optional scene cut signature
 };
 
 struct OrtGpuRunResult {
@@ -133,37 +142,96 @@ struct OrtGpuRunResult {
     ModelArchetype archetype = ModelArchetype::SingleImage;
 };
 
-// Temporal EMA 2nd/98th percentile tracker (eliminates per-frame min-max depth pumping!)
+// Temporal EMA 2nd/98th percentile tracker (eliminates per-frame min-max depth pumping;
+// keeps prev_ema so same-frame redraws are idempotent and never double-update EMA!)
 struct TemporalRangeTracker {
-    float ema_low     = 0.0f;
-    float ema_high    = 1.0f;
-    int   last_frame  = -1000000;
-    bool  valid       = false;
+    OrtOwnerKey owner{};
+    uint32_t    last_w       = 0;
+    uint32_t    last_h       = 0;
+    uint64_t    last_tick    = 0;
+    float       prev_ema_low = 0.0f;
+    float       prev_ema_high = 1.0f;
+    bool        has_prev     = false;
+    float       ema_low      = 0.0f;
+    float       ema_high     = 1.0f;
+    int         last_frame   = -1000000;
+    bool        valid        = false;
 
     void reset() noexcept {
-        ema_low    = 0.0f;
-        ema_high   = 1.0f;
-        last_frame = -1000000;
-        valid      = false;
+        owner         = {};
+        last_w        = 0;
+        last_h        = 0;
+        last_tick     = 0;
+        prev_ema_low  = 0.0f;
+        prev_ema_high = 1.0f;
+        has_prev      = false;
+        ema_low       = 0.0f;
+        ema_high      = 1.0f;
+        last_frame    = -1000000;
+        valid         = false;
     }
 
-    void update(int frame, float p02, float p98, float alpha, bool force_reset = false) noexcept {
+    void update(int frame, uint32_t w, uint32_t h, float p02, float p98, float alpha, bool force_reset = false) noexcept {
         if (!std::isfinite(p02) || !std::isfinite(p98)) return;
         if (p98 - p02 < 1e-4f) p98 = p02 + 1e-4f;
-        const bool seq = valid && !force_reset && (frame == last_frame + 1 || frame == last_frame);
-        const float a  = seq ? std::clamp(alpha, 0.02f, 1.0f) : 1.0f;
-        ema_low    = seq ? (ema_low  + (p02 - ema_low)  * a) : p02;
-        ema_high   = seq ? (ema_high + (p98 - ema_high) * a) : p98;
-        last_frame = frame;
-        valid      = true;
+        const bool dim_ok = (last_w == w && last_h == h);
+        const float a = std::clamp(alpha, 0.02f, 1.0f);
+        if (valid && !force_reset && dim_ok && frame == last_frame) {
+            // Same-frame redraw: recompute from pre-frame EMA without advancing prev_ema
+            ema_low  = has_prev ? (prev_ema_low  + (p02 - prev_ema_low)  * a) : p02;
+            ema_high = has_prev ? (prev_ema_high + (p98 - prev_ema_high) * a) : p98;
+            return;
+        }
+        if (valid && !force_reset && dim_ok && frame == last_frame + 1) {
+            prev_ema_low  = ema_low;
+            prev_ema_high = ema_high;
+            has_prev      = true;
+            ema_low       = prev_ema_low  + (p02 - prev_ema_low)  * a;
+            ema_high      = prev_ema_high + (p98 - prev_ema_high) * a;
+            last_frame    = frame;
+            return;
+        }
+        prev_ema_low  = 0.0f;
+        prev_ema_high = 1.0f;
+        has_prev      = false;
+        ema_low       = p02;
+        ema_high      = p98;
+        last_frame    = frame;
+        last_w        = w;
+        last_h        = h;
+        valid         = true;
     }
+};
+
+enum class OrtEpKind : uint8_t {
+    Cpu  = 0,
+    Dml  = 1,
+    Dml1 = 2,
 };
 
 class DmlOrtEngine {
 public:
-    static constexpr size_t   kMaxCachedSessions = 4;
-    static constexpr uint32_t kPackedTexWidth    = 1024u; // 1024 * 4B = 4096B (exact 256B D3D12 row pitch multiple)
-    static constexpr uint32_t kCmdAllocSlots     = 3u;
+    static constexpr size_t   kMaxCachedSessions  = 4;
+    static constexpr size_t   kMaxRecurrentSlots  = 8;
+    static constexpr uint32_t kPackedTexWidth     = 1024u; // 1024 * 4B = 4096B (exact 256B D3D12 row pitch multiple)
+    static constexpr uint32_t kCmdAllocSlots      = 3u;
+
+    // Opaque ONNX Runtime C-API forward declarations (public for namespace-scope ABI
+    // static_asserts and helper structs under strict Clang access checking — X03).
+    struct OrtApiTable;
+    struct OrtApiBase;
+    struct OrtDmlApi;
+    struct OrtEnv;
+    struct OrtStatus;
+    struct OrtMemoryInfo;
+    struct OrtSession;
+    struct OrtSessionOptions;
+    struct OrtRunOptions;
+    struct OrtTypeInfo;
+    struct OrtTensorTypeAndShapeInfo;
+    struct OrtValue;
+    struct OrtAllocator;
+    struct OrtIoBinding;
 
     DmlOrtEngine() = default;
     ~DmlOrtEngine() = default; // shutdown() MUST be called explicitly from UninitializePlugin()!
@@ -241,25 +309,11 @@ public:
     void clear_sessions();
     void shutdown();
 
-    uint64_t interop_vram_bytes() const;
-    bool     last_run_was_zerocopy() const noexcept { return m_last_run_zerocopy.load(std::memory_order_relaxed); }
+    uint64_t  interop_vram_bytes() const;
+    bool      last_run_was_zerocopy() const noexcept { return m_last_run_zerocopy.load(std::memory_order_relaxed); }
+    OrtEpKind last_active_ep() const noexcept { return static_cast<OrtEpKind>(m_last_active_ep.load(std::memory_order_relaxed)); }
 
 private:
-    struct OrtApiTable;
-    struct OrtApiBase;
-    struct OrtDmlApi;
-    struct OrtEnv;
-    struct OrtStatus;
-    struct OrtMemoryInfo;
-    struct OrtSession;
-    struct OrtSessionOptions;
-    struct OrtRunOptions;
-    struct OrtTypeInfo;
-    struct OrtTensorTypeAndShapeInfo;
-    struct OrtValue;
-    struct OrtAllocator;
-    struct OrtIoBinding;
-
     struct SharedInteropChannel {
         Microsoft::WRL::ComPtr<ID3D11Texture2D>           d3d11_tex;
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  d3d11_srv;
@@ -278,19 +332,30 @@ private:
         bool     is_fp16      = false;
     };
 
-    struct RecurrentState {
-        int      last_frame      = -1000000;
-        uint32_t last_w          = 0;
-        uint32_t last_h          = 0;
-        float    last_scene_luma = -1.0f;
-        bool     valid           = false;
-
+    struct RecurrentBundle {
         // GPU-resident OrtValues (for zero-copy DML path)
         std::array<OrtValue*, 4>            gpu_states{};
         // Host fallback buffers + shapes (for CPU/staging fallback path)
         std::array<std::vector<uint8_t>, 4> host_bytes{};
         std::array<std::vector<int64_t>, 4> host_shapes{};
         std::array<int, 4>                  host_dtypes{ 1, 1, 1, 1 };
+        bool                                has_gpu  = false;
+        bool                                has_host = false;
+    };
+
+    struct RecurrentSlot {
+        OrtOwnerKey     owner{};
+        int             last_frame      = -1000000;
+        uint32_t        last_w          = 0;
+        uint32_t        last_h          = 0;
+        float           last_scene_luma = -1.0f;
+        uint64_t        last_tick       = 0;
+        bool            valid           = false;
+
+        // prev_state: input recurrent state that produced last_frame (used for same-frame redraws)
+        // curr_state: output recurrent state produced by last_frame (used for last_frame + 1)
+        RecurrentBundle prev_state;
+        RecurrentBundle curr_state;
     };
 
     struct CachedSession {
@@ -299,6 +364,8 @@ private:
         uint64_t     file_mtime   = 0;
         uint64_t     file_size    = 0;
         int          device_id    = 0;
+        OrtEpKind    requested_ep = OrtEpKind::Cpu;
+        OrtEpKind    actual_ep    = OrtEpKind::Cpu;
         bool         using_dml    = false;
         bool         using_dml1   = false;
         bool         prefer_fp16  = true;
@@ -323,22 +390,27 @@ private:
         uint32_t cached_out_w = 0;
         uint32_t cached_out_h = 0;
 
-        RecurrentState       recurrent;
-        TemporalRangeTracker range_tracker;
+        std::array<RecurrentSlot, kMaxRecurrentSlots>        recurrent_slots{};
+        std::array<TemporalRangeTracker, kMaxRecurrentSlots> range_slots{};
+        std::vector<OrtValue*>                               inflight_orphans;
     };
 
     void probe_runtime_locked();
     int  resolve_dml_adapter_locked(ID3D11Device* d3d_dev, Microsoft::WRL::ComPtr<IDXGIAdapter1>& out_adapter, bool& out_is_software);
     bool ensure_d3d12_bridge_locked(ID3D11Device* d3d_dev);
-    void drain_d3d12_queue_locked();
+    bool wait_fence_locked(uint64_t target_val);
+    bool drain_d3d12_queue_locked();
     void release_interop_channel_locked(SharedInteropChannel& ch);
     bool ensure_interop_channel_locked(ID3D11Device* d3d_dev, SharedInteropChannel& ch, uint32_t elem_count, bool is_fp16);
     void release_d3d12_bridge_locked();
 
-    CachedSession* get_or_create_session_locked(const std::wstring& model_path, ID3D11Device* d3d_dev, bool prefer_dml1);
-    void clear_recurrent_state_locked(RecurrentState& rs);
-    void release_session_locked(CachedSession& cs);
-    void release_status_locked(OrtStatus* st);
+    CachedSession*        get_or_create_session_locked(const std::wstring& model_path, ID3D11Device* d3d_dev, bool prefer_dml1);
+    void                  release_recurrent_bundle_locked(RecurrentBundle& b);
+    void                  clear_recurrent_slot_locked(RecurrentSlot& rs);
+    RecurrentSlot&        find_recurrent_slot_locked(CachedSession& cs, const OrtOwnerKey& owner);
+    TemporalRangeTracker& find_range_slot_locked(CachedSession& cs, const OrtOwnerKey& owner);
+    void                  release_session_locked(CachedSession& cs);
+    void                  release_status_locked(OrtStatus* st);
 
     bool record_and_submit_d3d12_copy_locked(
         ID3D12Resource* src_res,
@@ -395,6 +467,7 @@ private:
     std::vector<std::unique_ptr<CachedSession>>     m_sessions;
     uint64_t                                        m_tick = 0;
     std::atomic<bool>                               m_last_run_zerocopy{ false };
+    std::atomic<uint32_t>                           m_last_active_ep{ 0 };
 };
 
 } // namespace sai

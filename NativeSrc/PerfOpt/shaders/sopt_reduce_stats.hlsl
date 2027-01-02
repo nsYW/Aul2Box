@@ -12,11 +12,12 @@ cbuffer CBReduceStats : register(b0) {
 Texture2D<float4>   g_src   : register(t0);
 RWByteAddressBuffer g_stats : register(u0);
 
-groupshared uint s_hist[4][264];
-groupshared uint s_r0[264];
-groupshared uint s_r1[264];
-groupshared uint s_r2[264];
-groupshared uint s_r3[264];
+groupshared uint  s_hist[4][264];
+groupshared uint  s_r0[264];
+groupshared uint  s_r1[264];
+groupshared uint  s_r2[264];
+groupshared uint  s_r3[264];
+groupshared float s_luma[264];
 
 [numthreads(16, 16, 1)]
 void cs_reduce_stats(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID) {
@@ -29,13 +30,13 @@ void cs_reduce_stats(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThrea
     }
     GroupMemoryBarrierWithGroupSync();
 
-    uint loc_packed    = 0u;
-    uint loc_luma_fp   = 0u;
-    uint loc_min_x     = 0xFFFFFFFFu;
-    uint loc_min_y     = 0xFFFFFFFFu;
-    uint loc_max_x     = 0u;
-    uint loc_max_y     = 0u;
-    uint loc_max_luma  = 0u;
+    uint  loc_packed    = 0u;
+    float loc_luma      = 0.0f;
+    uint  loc_min_x     = 0xFFFFFFFFu;
+    uint  loc_min_y     = 0xFFFFFFFFu;
+    uint  loc_max_x     = 0u;
+    uint  loc_max_y     = 0u;
+    uint  loc_max_luma  = 0u;
 
     if (gid.x < g_width && gid.y < g_height) {
         float4 raw = g_src.Load(int3(gid.xy, 0));
@@ -48,7 +49,7 @@ void cs_reduce_stats(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThrea
         uint lane = tid & 3u;
         InterlockedAdd(s_hist[lane][AU2_BANK_PAD(bin)], 1u);
 
-        loc_luma_fp  = (uint)(clamp(luma, 0.0f, 16.0f) * 256.0f + 0.5f);
+        loc_luma     = luma;
         loc_max_luma = asuint(luma);
 
         uint has_a = (c.a > g_alpha_thresh) ? 1u : 0u;
@@ -61,9 +62,9 @@ void cs_reduce_stats(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThrea
         loc_packed = has_a | (1u << 10u) | (is_nf << 20u);
     }
 
-    s_r0[p_tid] = loc_packed;
-    s_r1[p_tid] = loc_luma_fp;
-    s_r2[p_tid] = loc_max_luma;
+    s_r0[p_tid]   = loc_packed;
+    s_luma[p_tid] = loc_luma;
+    s_r2[p_tid]   = loc_max_luma;
     GroupMemoryBarrierWithGroupSync();
 
     // Flush 4-way privatized histogram
@@ -72,21 +73,21 @@ void cs_reduce_stats(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThrea
         g_stats.InterlockedAdd(tid * 4u, h);
     }
 
-    // Bank-conflict-free tree reduction: packed counts + luma_sum + max_luma
+    // Bank-conflict-free tree reduction: packed counts + full-range float luma_sum + max_luma
     [unroll]
     for (uint s = 128u; s > 0u; s >>= 1u) {
         if (tid < s) {
             uint p_other = AU2_BANK_PAD(tid + s);
-            s_r0[p_tid] += s_r0[p_other];
-            s_r1[p_tid] += s_r1[p_other];
-            s_r2[p_tid]  = max(s_r2[p_tid], s_r2[p_other]);
+            s_r0[p_tid]   += s_r0[p_other];
+            s_luma[p_tid] += s_luma[p_other];
+            s_r2[p_tid]    = max(s_r2[p_tid], s_r2[p_other]);
         }
         GroupMemoryBarrierWithGroupSync();
     }
 
-    uint grp_packed   = s_r0[AU2_BANK_PAD(0u)];
-    uint grp_luma_sum = s_r1[AU2_BANK_PAD(0u)];
-    uint grp_max_luma = s_r2[AU2_BANK_PAD(0u)];
+    uint  grp_packed   = s_r0[AU2_BANK_PAD(0u)];
+    float grp_luma_sum = s_luma[AU2_BANK_PAD(0u)];
+    uint  grp_max_luma = s_r2[AU2_BANK_PAD(0u)];
 
     // Bank-conflict-free tree min/max for alpha bounding box
     s_r0[p_tid] = loc_min_x;
@@ -122,11 +123,26 @@ void cs_reduce_stats(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThrea
         if (total_cnt > 0u) {
             g_stats.InterlockedAdd(1044u, total_cnt);
         }
-        if (grp_luma_sum > 0u) {
-            uint prev_lo = 0u;
-            g_stats.InterlockedAdd(1048u, grp_luma_sum, prev_lo);
-            if (prev_lo + grp_luma_sum < prev_lo) {
-                g_stats.InterlockedAdd(1052u, 1u);
+        if (grp_luma_sum > 0.0f) {
+            float fl      = floor(grp_luma_sum);
+            float fr      = saturate(grp_luma_sum - fl);
+            uint int_part = (uint)fl;
+            uint frac_fp  = (uint)(fr * 256.0f + 0.5f);
+            uint add_hi   = int_part >> 24u;
+            uint lo_int   = (int_part & 0x00FFFFFFu) << 8u;
+            uint add_lo   = lo_int + frac_fp;
+            if (add_lo < lo_int) {
+                add_hi += 1u;
+            }
+            if (add_lo > 0u) {
+                uint prev_lo = 0u;
+                g_stats.InterlockedAdd(1048u, add_lo, prev_lo);
+                if (prev_lo > (0xFFFFFFFFu - add_lo)) {
+                    add_hi += 1u;
+                }
+            }
+            if (add_hi > 0u) {
+                g_stats.InterlockedAdd(1052u, add_hi);
             }
         }
         if (grp_max_luma > 0u) {

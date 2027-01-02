@@ -16,7 +16,7 @@ cbuffer CBMatting : register(b0) {
     float g_prompt_x;
     float g_prompt_y;
     float g_prompt_radius;
-    float g_pad0;
+    float g_prompt_label;
 };
 
 Texture2D<float4>   g_src       : register(t0);
@@ -142,7 +142,10 @@ void cs_matte_salience(uint3 gid : SV_DispatchThreadID) {
         float  color_sim = exp(-dot(dp, dp) * 5.5);
         float2 d_xy = (uv - float2(saturate(g_prompt_x), saturate(g_prompt_y))) / max(g_prompt_radius, 0.08);
         float  spatial_sim = exp(-dot(d_xy, d_xy) * 0.85);
-        prompt_boost = (0.35 * color_sim + 0.25 * spatial_sim) * color_sim;
+        float  prompt_mag  = (0.35 * color_sim + 0.25 * spatial_sim) * color_sim;
+        // V08: label >= 0.5 (1=fg) increases foreground score; label < 0.5 (0=bg) decreases it
+        float  prompt_sign = (g_prompt_label >= 0.5) ? 1.0 : -1.0;
+        prompt_boost = prompt_sign * prompt_mag;
     }
 
     float score = saturate(norm_dist * 0.62 + center_boost + prompt_boost);
@@ -150,7 +153,9 @@ void cs_matte_salience(uint3 gid : SV_DispatchThreadID) {
     float soft = max(g_softness, 0.01);
     float lo   = clamp(g_threshold - soft, 0.0, 0.99);
     float hi   = clamp(g_threshold + soft, lo + 0.01, 1.0);
-    float matte = smoothstep(lo, hi, score) * src_c.a;
+    // V09: Output pure conditional foreground probability m in [0,1] (do NOT multiply by src_c.a here;
+    // cs_guided_apply applies src_c.a once, matching the ONNX matte path!)
+    float matte = smoothstep(lo, hi, score);
 
     g_dst[gid.xy] = float4(saturate(matte), saturate(norm_dist), saturate(ok.x), src_c.a);
 }

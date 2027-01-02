@@ -69,22 +69,27 @@ public:
     std::vector<float> buf_r;
 
     HadamardReverbState();
-    void reset(int sample_rate) noexcept;
+    void reset(int sample_rate);
     void process_block(float* l, float* r, int n, int sample_rate, const ReverbParams& p);
 
 private:
     static constexpr int kNumLines       = 8;
-    static constexpr int kMaxDelayLen    = 16384;
-    static constexpr int kDelayMask      = kMaxDelayLen - 1;
-    static constexpr int kMaxPreDelay    = 16384;
-    static constexpr int kPreDelayMask   = kMaxPreDelay - 1;
-    static constexpr int kMaxHaasDelay   = 4096;
-    static constexpr int kHaasMask       = kMaxHaasDelay - 1;
+    static constexpr int kMinDelayLen    = 16384;
+    static constexpr int kMinPreDelay    = 16384;
+    static constexpr int kMinHaasDelay   = 4096;
 
     static constexpr int kConvB          = PartitionedIrAsset::kBlockSize;
     static constexpr int kConvN          = PartitionedIrAsset::kFftSize;
     static constexpr int kConvBins       = PartitionedIrAsset::kBins;
     static constexpr int kConvMaxParts   = PartitionedIrAsset::kMaxPartitions;
+
+    // Sample-rate-scaled ring buffer capacities & masks (M16: full 200ms pre-delay & 30ms Haas up to 384 kHz)
+    int delay_cap_  = kMinDelayLen;
+    int delay_mask_ = kMinDelayLen - 1;
+    int pre_cap_    = kMinPreDelay;
+    int pre_mask_   = kMinPreDelay - 1;
+    int haas_cap_   = kMinHaasDelay;
+    int haas_mask_  = kMinHaasDelay - 1;
 
     // Hadamard FDN buffers
     std::vector<float> delay_lines_;
@@ -124,6 +129,7 @@ private:
     std::array<float, kConvBins>        acc_re_{};
     std::array<float, kConvBins>        acc_im_{};
 
+    void ensure_delay_capacities(int sr);
     void reset_convolver() noexcept;
     void ensure_ir_loaded(int sr, const ReverbParams& p);
     void advance_conv_partition(bool stereo) noexcept;

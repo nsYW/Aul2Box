@@ -1,4 +1,5 @@
 #include "common_compkit.hpp"
+#include "../../PublicSDK/rgb_item.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 #include "../../PublicSDK/aul2_dispatch.hpp"
 #include "../../PublicSDK/automatic_output.hpp"
@@ -62,9 +63,10 @@ uint64_t derive_instance_key(FILTER_PROC_VIDEO* video, uint64_t op_tag) noexcept
             return CompGpuEngine::kCreated | (op_tag << 48) | (inst->uid & CompGpuEngine::kUidMask);
         }
     }
+    uint64_t sid = (video && video->scene)  ? static_cast<uint64_t>(static_cast<uint32_t>(video->scene->id)) : 0ULL;
     uint64_t oid = (video && video->object) ? static_cast<uint64_t>(video->object->id) : 0ULL;
     uint64_t eid = (video && video->object) ? static_cast<uint64_t>(video->object->effect_id) : 0ULL;
-    uint64_t h   = (op_tag << 48) ^ (oid * 0x9E3779B97F4A7C15ULL) ^ (eid * 0xBF58476D1CE4E5B9ULL);
+    uint64_t h   = (op_tag << 48) ^ (sid * 0xA0761D6478BD642FULL) ^ (oid * 0x9E3779B97F4A7C15ULL) ^ (eid * 0xBF58476D1CE4E5B9ULL);
     h &= ~(CompGpuEngine::kCreated | CompGpuEngine::kReference);
     return (h == 0ULL) ? (op_tag | 1ULL) : h;
 }
@@ -621,7 +623,7 @@ FILTER_ITEM_SELECT::ITEM g_ibk_view_opts[] = {
 };
 
 FILTER_ITEM_SELECT g_ibk_screen  = { L"Screen Type",      0,      g_ibk_screen_opts };
-FILTER_ITEM_COLOR  g_ibk_color   = { L"Custom Screen",    0x0CE60C                  };
+aul2box::RgbItem  g_ibk_color   = { L"Custom Screen",    0x0CE60C                  };
 FILTER_ITEM_TRACK  g_ibk_bal     = { L"Screen Balance",   0.50,   0.0,  1.0,  0.01  };
 FILTER_ITEM_TRACK  g_ibk_gain    = { L"Screen Gain",      1.25,   0.25, 4.0,  0.01  };
 FILTER_ITEM_TRACK  g_ibk_cplate  = { L"Clean Plate Auto", 0.85,   0.0,  1.0,  0.01  };
@@ -633,7 +635,7 @@ FILTER_ITEM_TRACK  g_ibk_eext    = { L"Edge Extend",      0.55,   0.0,  1.0,  0.
 FILTER_ITEM_TRACK  g_ibk_choke   = { L"Edge Choke",       0.00,  -6.0,  6.0,  0.05  };
 FILTER_ITEM_TRACK  g_ibk_wrap    = { L"Light-Wrap",       0.25,   0.0,  2.0,  0.01  };
 FILTER_ITEM_TRACK  g_ibk_wrad    = { L"Wrap Radius",      6.0,    1.0,  32.0, 0.5   };
-FILTER_ITEM_COLOR  g_ibk_wcol    = { L"Wrap Color",       0xE6F2FF                  };
+aul2box::RgbItem  g_ibk_wcol    = { L"Wrap Color",       0xE6F2FF                  };
 FILTER_ITEM_CHECK  g_ibk_capbg   = { L"Capture BG Plate", false                     };
 FILTER_ITEM_SELECT g_ibk_view    = { L"Output View",      0,      g_ibk_view_opts   };
 
@@ -713,6 +715,10 @@ void on_roto_reset_btn(EDIT_SECTION* , OBJECT_HANDLE , LPCWSTR , LPCWSTR ) {
         if (g_roto_data.value) {
             int cnt = clamp_i(static_cast<int>(std::llround(safe_finite(g_roto_nodes.value, 4.0))), 4, 8);
             init_default_bezier_polygon(*g_roto_data.value, cnt);
+            g_roto_shape_i.value = 1.0;
+            g_roto_sh_on.value   = true;
+            g_roto_sh_op.value   = 0;
+            g_roto_nodes.value   = static_cast<double>(cnt);
         }
     } catch (...) {
     }
@@ -848,16 +854,41 @@ bool proc_video_bezier_roto(FILTER_PROC_VIDEO* video) {
         init_default_bezier_polygon(*d, req_n);
     }
 
-    const int sidx = clamp_i(static_cast<int>(std::llround(safe_finite(g_roto_shape_i.value, 1.0))) - 1, 0, BezierRotoData::kMaxShapes - 1);
+    const int prev_sidx = clamp_i(d->active_shape, 0, BezierRotoData::kMaxShapes - 1);
+    const int sidx      = clamp_i(static_cast<int>(std::llround(safe_finite(g_roto_shape_i.value, 1.0))) - 1, 0, BezierRotoData::kMaxShapes - 1);
+    const bool switched_shape = (sidx != prev_sidx);
     d->active_shape = sidx;
     RotoShape& ash  = d->shapes[sidx];
-    if (g_roto_sh_on.value && ash.node_count < 3) {
-        init_default_roto_shape(ash, req_n, (sidx > 0) ? 0.08f * static_cast<float>(sidx) : 0.0f, 0.0f, 0.22f, g_roto_sh_op.value);
-    } else if (ash.node_count != req_n && sidx == 0 && !ash.enabled) {
-        init_default_roto_shape(ash, req_n);
+
+    auto init_new_slot = [&](int slot_idx, int node_cnt, int op_val) noexcept {
+        const float cx  = (slot_idx <= 1) ? 0.0f : (0.06f * static_cast<float>(slot_idx - 1));
+        const float rad = (slot_idx == 0) ? 0.30f : 0.16f;
+        init_default_roto_shape(d->shapes[slot_idx], node_cnt, cx, 0.0f, rad, op_val);
+        d->shape_count = (std::max)(d->shape_count, slot_idx + 1);
+    };
+
+    if (switched_shape) {
+        if (!is_roto_shape_valid_geometry(ash)) {
+            // Newly selected uncreated slot: initialize a valid non-collapsed polygon immediately
+            init_new_slot(sidx, req_n, 0);
+        }
+        // Load target shape's saved properties into UI controls instead of overwriting with previous shape's controls
+        g_roto_sh_on.value = (ash.enabled != 0);
+        g_roto_sh_op.value = clamp_i(ash.bool_op, 0, 2);
+        g_roto_nodes.value = static_cast<double>(clamp_i(ash.node_count, 4, 8));
+    } else {
+        if (!is_roto_shape_valid_geometry(ash)) {
+            if (g_roto_sh_on.value) {
+                init_new_slot(sidx, req_n, clamp_i(g_roto_sh_op.value, 0, 2));
+            }
+        } else {
+            ash.enabled = g_roto_sh_on.value ? 1 : 0;
+            ash.bool_op = clamp_i(g_roto_sh_op.value, 0, 2);
+            if (req_n != ash.node_count) {
+                resample_roto_shape(ash, req_n);
+            }
+        }
     }
-    ash.enabled = g_roto_sh_on.value ? 1 : 0;
-    ash.bool_op = clamp_i(g_roto_sh_op.value, 0, 2);
     d->last_w   = static_cast<int>(td.Width);
     d->last_h   = static_cast<int>(td.Height);
 
@@ -893,10 +924,14 @@ FILTER_ITEM_SELECT g_pt_mode   = { L"Output Mode",    2,     g_pt_mode_opts     
 FILTER_ITEM_SELECT g_pt_border = { L"Border Mode",    0,     g_stab_border_opts };
 FILTER_ITEM_CHECK  g_pt_reset  = { L"Reset Tracking", false                     };
 FILTER_ITEM_DATA<PlanarTrackData> g_pt_data = { L"CompKitPlanarQuad" };
+std::atomic<uint64_t> g_planar_quad_rev{ 0ULL };
 
 void on_planar_reset_btn(EDIT_SECTION* , OBJECT_HANDLE , LPCWSTR , LPCWSTR ) {
     try {
-        if (g_pt_data.value) init_default_planar_quad(*g_pt_data.value);
+        if (g_pt_data.value) {
+            init_default_planar_quad(*g_pt_data.value);
+            g_planar_quad_rev.fetch_add(1ULL, std::memory_order_relaxed);
+        }
     } catch (...) {
     }
 }
@@ -916,6 +951,7 @@ void on_planar_anchor_drag(ANCHOR_SECTION* anchor) {
             const float fh = static_cast<float>((std::max)(q.last_h, 1));
             q.corners[anchor->index][0] = clamp_f(anchor->x / fw, -1.5f, 1.5f);
             q.corners[anchor->index][1] = clamp_f(anchor->y / fh, -1.5f, 1.5f);
+            g_planar_quad_rev.fetch_add(1ULL, std::memory_order_relaxed);
         }
     } catch (...) {
     }
@@ -937,11 +973,12 @@ bool proc_video_planar_track(FILTER_PROC_VIDEO* video) {
     q->last_h = static_cast<int>(td.Height);
 
     CompGpuCommand cmd{};
-    cmd.op                 = CompOp::PlanarTrack;
-    cmd.planar.output_mode = clamp_i(g_pt_mode.value, 0, 2);
-    cmd.planar.border_mode = clamp_i(g_pt_border.value, 0, 2);
-    cmd.planar.reset_track = g_pt_reset.value;
-    cmd.planar.quad        = *q;
+    cmd.op                   = CompOp::PlanarTrack;
+    cmd.planar.output_mode   = clamp_i(g_pt_mode.value, 0, 2);
+    cmd.planar.border_mode   = clamp_i(g_pt_border.value, 0, 2);
+    cmd.planar.reset_track   = g_pt_reset.value;
+    cmd.planar.quad_revision = g_planar_quad_rev.load(std::memory_order_relaxed);
+    cmd.planar.quad          = *q;
 
     const int frame = video->object ? video->object->frame : 0;
     aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
@@ -980,7 +1017,7 @@ FILTER_ITEM_TRACK g_flare_rot   = { L"Iris Rotation",     0.0,   -180.0, 180.0, 
 FILTER_ITEM_TRACK g_flare_ghost = { L"Aperture Ghosts",   1.00,   0.0,   4.0,   0.02 };
 FILTER_ITEM_TRACK g_flare_hoop  = { L"Chromatic Hoop",    0.65,   0.0,   4.0,   0.02 };
 FILTER_ITEM_TRACK g_flare_dirt  = { L"Sensor Lens Dirt",  0.55,   0.0,   3.0,   0.02 };
-FILTER_ITEM_COLOR g_flare_tint  = { L"Light Tint",        0xFFE6C8                   };
+aul2box::RgbItem g_flare_tint  = { L"Light Tint",        0xFFE6C8                   };
 FILTER_ITEM_CHECK g_flare_only  = { L"Flare Only",        false                      };
 
 struct FlareAnchorState {

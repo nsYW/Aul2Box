@@ -7,6 +7,8 @@
 > 本指南面向希望基于 **AviUtl ExEdit2 (AviUtl2, LuaJIT 2.1 / D3D11 FP16)** 与 **Aul2Box (`aul2box.lua` / `aul2box_core.mod2` / `@Aul2Box_Shader.anm2`)** 开发高性能、零崩溃、零 GC 抖动 Script2 脚本的开发者。
 > 文中所有规则均经 AviUtl2 实机与自动化脚本（`Tools/verify_all.py`）全面验证，文末 **6 个完整实战模板均已通过真实 `luaJIT.dll` 语法检查与 Windows SDK `fxc.exe /WX /Ges /O3` 严格编译验证**，可直接复制到 `%AppData%\Script\` 运行。
 
+> **第三方脚本零锁定快速接入（推荐）**：只需 `local ok, aul2 = pcall(require, "aul2_sdk"); local obj = ok and aul2.wrap(obj) or obj`（可选 `{ accelerate = true }`），即可在保持标准 `obj.*` 完全兼容的前提下调用 `obj:blur/glow/outline/quads/camera/light/audio_level/publish` 与 `aul2.math` / `aul2.engine`；未安装 Aul2Box 时自动退回原生宿主与确定性纯 Lua 实现。详见 [API 参考手册](API_REFERENCE.md)。
+
 ---
 
 ## 目录

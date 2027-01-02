@@ -332,7 +332,7 @@ PixelOutMRT shade_model(MainVSOut pin, bool is_front_face, float3 N_geom, uint f
         float  atten = 1.0;
 
         if (ltype == 1u) {
-            L = normalize(Lgt.pos_or_dir_type.xyz);
+            L = pbr_unit(Lgt.pos_or_dir_type.xyz, float3(0.0, 1.0, 0.0));
         } else {
             float3 to_light = Lgt.pos_or_dir_type.xyz - pin.world_pos;
             float  dist_sq  = max(dot(to_light, to_light), 1e-4);
@@ -347,7 +347,7 @@ PixelOutMRT shade_model(MainVSOut pin, bool is_front_face, float3 N_geom, uint f
 
             if (ltype == 4u) atten *= saturate(dot(-L,Lgt.spot_dir_inner.xyz));
             if (ltype == 3u) {
-                float3 spot_fwd = normalize(Lgt.spot_dir_inner.xyz);
+                float3 spot_fwd = pbr_unit(Lgt.spot_dir_inner.xyz, float3(0.0, -1.0, 0.0));
                 float  cos_ang  = dot(-L, spot_fwd);
                 float  cos_in   = Lgt.spot_dir_inner.w;
                 float  cos_out  = Lgt.spot_outer_flags.x;
@@ -495,11 +495,11 @@ PixelOutMRT psmain(MainVSOut pin, bool is_front_face : SV_IsFrontFace) {
     if (g_obj_flags.w != 0u) {
         float shadow = 1.0;
         if (g_light_count.x > 0u && g_lights[0].spot_outer_flags.y > 0.5) {
-            float3 L0 = normalize(g_lights[0].pos_or_dir_type.xyz);
+            float3 L0 = pbr_unit(g_lights[0].pos_or_dir_type.xyz, float3(0.0, 1.0, 0.0));
             float NdotL0 = max(dot(N_geom, L0), 0.1);
 #ifdef MESH3D_SCENE
             S3DLight source=g_lights[0];
-            if (source.pos_or_dir_type.w>1.5) L0=normalize(source.pos_or_dir_type.xyz-pin.world_pos);
+            if (source.pos_or_dir_type.w>1.5) L0=pbr_unit(source.pos_or_dir_type.xyz-pin.world_pos, float3(0.0, 1.0, 0.0));
             shadow=visibility(pin.world_pos,N_geom,L0,source);
 #else
             float4 shadow_coord = pin.light_pos;

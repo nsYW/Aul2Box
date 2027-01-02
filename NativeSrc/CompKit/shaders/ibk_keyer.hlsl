@@ -360,21 +360,34 @@ void cs_ibk_refine_wrap(uint3 gid : SV_DispatchThreadID) {
     float3 rgb = mid.rgb;
     float  a   = mid.a;
 
-    if (abs(g_choke) > 0.01) {
-        int rad = clamp((int)ceil(abs(g_choke)), 1, 4);
-        float ext_a = (g_choke > 0.0) ? 1.0 : 0.0;
-        [unroll]
-        for (int dy = -4; dy <= 4; ++dy) {
-            [unroll]
-            for (int dx = -4; dx <= 4; ++dx) {
-                if (abs(dx) <= rad && abs(dy) <= rad) {
-                    float na = saturate(g_src_tex.Load(int3(clamp(cx + dx, 0, maxx), clamp(cy + dy, 0, maxy), 0)).a);
-                    ext_a = (g_choke > 0.0) ? min(ext_a, na) : max(ext_a, na);
+    float abs_choke = clamp(abs(g_choke), 0.0, 6.0);
+    if (abs_choke > 1e-4) {
+        int   r0     = clamp((int)floor(abs_choke), 0, 6);
+        int   r1     = clamp((int)ceil(abs_choke),  0, 6);
+        float frac_w = saturate(abs_choke - (float)r0);
+        bool  erode  = (g_choke > 0.0);
+
+        float ext_r0 = a;
+        float ext_r1 = a;
+        [loop]
+        for (int dy = -r1; dy <= r1; ++dy) {
+            int sy  = clamp(cy + dy, 0, maxy);
+            int ady = abs(dy);
+            [loop]
+            for (int dx = -r1; dx <= r1; ++dx) {
+                int sx   = clamp(cx + dx, 0, maxx);
+                int cheb = max(abs(dx), ady);
+                float na = saturate(g_src_tex.Load(int3(sx, sy, 0)).a);
+                if (erode) {
+                    ext_r1 = min(ext_r1, na);
+                    if (cheb <= r0) ext_r0 = min(ext_r0, na);
+                } else {
+                    ext_r1 = max(ext_r1, na);
+                    if (cheb <= r0) ext_r0 = max(ext_r0, na);
                 }
             }
         }
-        float frac_w = saturate(abs(g_choke));
-        a = lerp(a, ext_a, frac_w);
+        a = (r1 == r0) ? ext_r0 : lerp(ext_r0, ext_r1, frac_w);
     }
 
     if (g_edge_softness > 0.25) {

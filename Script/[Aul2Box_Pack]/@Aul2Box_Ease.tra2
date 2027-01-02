@@ -72,6 +72,128 @@ end
 local u = B and B.motion_ease and B.motion_ease(obj, t, 1, eff_id) or t
 return a + (b - a) * u
 
+@連続ベジェ
+--information:Aul2Box 連続ベジェ
+--label:Aul2Box\イージング
+--speed:0,0
+--param:中間点の使い方/select/自動で通過=0/各点で停止=1/ハンドル2点ずつ=2/ハンドル1点ずつ=3/速度と加速度をつなぐ=4/最短角で回転(度)=5,0
+--param:自動通過の両端/select/ゆっくり発着=0/速度を保つ=1/ゆっくり始動=2/ゆっくり停止=3,0
+--param:中点無視の設定番号,0
+
+-- Explicit handles use both time and value. No normalized dy division, so the
+-- start and end may be equal while the intermediate excursion is nonzero.
+local get=obj.getpoint
+local mode,ends,skip=get("param")
+mode=tonumber(mode) or 0
+ends=tonumber(ends) or 0
+skip=tonumber(skip) or 0
+local function finite(v,default)
+    return type(v)=="number" and math.abs(v)<math.huge and v or default
+end
+if skip>0 then
+    local ok,B=pcall(require,"aul2box")
+    if not ok and package and package.path and obj.getinfo then
+        local dir=obj.getinfo("script_path")
+        if type(dir)=="string" and dir~="" then
+            local old=package.path
+            package.path=old..";"..dir.."/?.lua;"..dir.."/../?.lua"
+            ok,B=pcall(require,"aul2box")
+            package.path=old
+        end
+    end
+    if ok and type(B)=="table" and B.read_midpoint_rule and B.track_points_mask then
+        local r=B.read_midpoint_rule(obj,skip)
+        if r then get=B.track_points_mask(obj,r.mask,r.all==true) end
+    end
+end
+local n=math.floor(finite(get("num"),0))
+if n<1 then return 0 end
+-- Unwrap only retained points, in time order. Do not depend on a previously
+-- rendered frame. Exact half turns keep the user-specified direction.
+-- The two slopes only need the current pair and their outer neighbours.
+local last,previous,angle=-1,nil,mode==5 and {}
+local function value(i)
+    if mode~=5 then return finite(get(i),0) end
+    for k=last+1,i do
+        local v=finite(get(k),0)
+        if k==0 then angle[0]=v else
+            local d=v-previous
+            local step=(d+180)%360-180
+            if step==-180 and d>0 then step=180 end
+            angle[k%4]=angle[(k-1)%4]+step
+        end
+        last,previous=k,v
+    end
+    return angle[i%4]
+end
+if n==1 then return value(0) end
+local p=finite(get("timecontrol","index"),nil) or finite(get("index"),0)
+if p<=0 then return value(0) end
+if p>=n-1 then return value(n-1) end
+local function time(i) return finite(get("time",i),i) end
+local seg=math.floor(p)
+local stride=mode==2 and 3 or mode==3 and 2 or 1
+local i=seg-seg%stride
+local j=math.min(i+stride,n-1)
+local start,finish=value(i),value(j)
+local t0,t1=time(i),time(j)
+local span=t1-t0
+if span<=1e-9 then return finish end
+local now=time(seg)+(p-seg)*(time(seg+1)-time(seg))
+local u=(now-t0)/span
+if u<=0 then return start end
+if u>=1 then return finish end
+local function cubic(t,a,b,c,d)
+    local s=1-t
+    return s*s*(s*a+3*t*b)+t*t*(3*s*c+t*d)
+end
+if stride>1 then
+    if j==i+1 then return start+(finish-start)*u end
+    local x1,y1=(time(i+1)-t0)/span,value(i+1)
+    local x2,y2=(time(j-1)-t0)/span,value(j-1)
+    if j==i+2 then
+        -- Degree elevation of a single quadratic handle, including a short last segment.
+        x1,x2=2*x1/3,(1+2*x2)/3
+        y1,y2=(start+2*y1)/3,(finish+2*y2)/3
+    end
+    x1=math.max(0,math.min(1,x1))
+    x2=math.max(x1,math.min(1,x2))
+    local lo,hi=0,1
+    for k=1,34 do
+        local mid=(lo+hi)*.5
+        if cubic(mid,0,x1,x2,1)<u then lo=mid else hi=mid end
+    end
+    return cubic((lo+hi)*.5,start,y1,y2,finish)
+end
+-- One derivative per anchor, weighted by both time intervals. Only the two
+-- immediate neighbours are read. Holds and direction changes have zero slope.
+local function slope(k)
+    if mode==1 then return 0 end
+    if k==0 or k==n-1 then
+        if ends==0 or (k==0 and ends==2) or (k==n-1 and ends==3) then return 0 end
+        return (finish-start)/span
+    end
+    local a,b=time(k)-time(k-1),time(k+1)-time(k)
+    if a<=1e-9 or b<=1e-9 then return 0 end
+    local v=value(k)
+    local l,r=(v-value(k-1))/a,(value(k+1)-v)/b
+    if l*r<=0 then return 0 end
+    local m=3*(a+b)/((a+2*b)/l+(2*a+b)/r)
+    if mode==4 or mode==5 then
+        local bound=1.25*math.min(math.abs(l),math.abs(r))
+        m=math.max(-bound,math.min(bound,m))
+    end
+    return m
+end
+if mode==4 or mode==5 then
+    -- Same C2 interpolant as the spatial camera. Each derivative is in units
+    -- per second, hence the span multiplier on nonuniform intervals.
+    local v=1-u
+    return start+(finish-start)*u*u*u*(10+u*(6*u-15)) + span*u*v*(
+        v*v*(1+3*u)*slope(i) - u*u*(1+3*v)*slope(j))
+end
+return cubic(u,start,start+slope(i)*span/3,finish-slope(j)*span/3,finish)
+
 @スマート補間
 --information:Aul2Box スマート補間 (中点自動スキップ・0:PCHIP / 1-50:51種緩急 / 101-116:曲線パネル槽 / 201-208:物理バネ&ぷよ弾性 / 301-302:CR&TCB)
 --label:Aul2Box\イージング
@@ -597,7 +719,7 @@ local math_modf  = math.modf
 
 local function safe_num(v, def)
     if B then return B.safe_num(v, def) end
-    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def or 0.0 end
     return v
 end
 
@@ -1127,7 +1249,7 @@ local math_sin   = math.sin
 
 local function safe_num(v, def)
     if B then return B.safe_num(v, def) end
-    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def or 0.0 end
     return v
 end
 
@@ -1236,7 +1358,7 @@ local math_modf  = math.modf
 
 local function safe_num(v, def)
     if B then return B.safe_num(v, def) end
-    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def or 0.0 end
     return v
 end
 
@@ -1325,7 +1447,8 @@ elseif mode == 4 then
 end
 if mode == 2 and B and B.motion_slot then
     local sid = (slot_id >= 1) and slot_id or math_floor(safe_num(p1, 1.0) + 0.5)
-    local e = B.motion_slot(ratio, sid, obj)
+    local linked,L=pcall(require,"aul2_lib.shot_link")
+    local e = linked and L.clock(B,obj,global,sid)(ratio) or B.motion_slot(ratio, sid, obj)
     if e then return st + (ed - st) * e end
 end
 
@@ -1351,7 +1474,7 @@ return st + (ed - st) * ratio
 --information:Aul2Box 間引と音連動 (定格FPS/分割ステップ間引き・自動AGC音声連動・ビートパルス・音進行)
 --label:Aul2Box\イージング
 --speed:0,0
---param:動作種/select/コマ落=0/音連動=1/定格FPS=3/音進行=4,0
+--param:動作種/select/コマ落=0/音連動=1/定格FPS=3/音進行=4/旧音声連動=2,0
 --param:コマ数,8
 --param:丸め/select/切捨て=0/四捨五=1/切上げ=2,0
 --param:補間番/select/等速=0/両端遅・強=12/滑らかな始動と停止=42/さらに滑らか=43/ゆっくり始動=49/ゆっくり停止=50/行き過ぎて戻る=35/着地でバウンド=39/終わりに弾性=31/終わりにばね=45/弾まずに収束=48/加速・弱=2/減速・弱=3/両端遅・弱=4/中央遅・弱=5/加速・中=6/減速・中=7/両端遅・中=8/中央遅・中=9/加速・強=10/減速・強=11/中央遅・強=13/加速・最強=14/減速・最強=15/両端遅・最強=16/中央遅・最強=17/加速・正弦=18/減速・正弦=19/両端遅・正弦=20/中央遅・正弦=21/加速・指数=22/減速・指数=23/両端遅・指数=24/中央遅・指数=25/加速・円弧=26/減速・円弧=27/両端遅・円弧=28/中央遅・円弧=29/始めに弾性=30/両端弾性=32/中央弾性=33/始めに反動=34/両端反動=36/中央反動=37/始めにバウンド=38/両端バウンド=40/中央バウンド=41/始めにばね=44/両端ばね=46/中央ばね=47,0
@@ -1399,7 +1522,7 @@ local math_sqrt  = math.sqrt
 
 local function safe_num(v, def)
     if B then return B.safe_num(v, def) end
-    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def or 0.0 end
     return v
 end
 
@@ -2019,7 +2142,7 @@ local math_modf  = math.modf
 
 local function safe_num(v, def)
     if B and type(B.safe_num) == "function" then return B.safe_num(v, def) end
-    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def or 0.0 end
     return v
 end
 
@@ -2245,7 +2368,7 @@ local math_pi    = math.pi
 
 local function safe_num(v, def)
     if B then return B.safe_num(v, def) end
-    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def or 0.0 end
     return v
 end
 
@@ -2295,10 +2418,10 @@ if seg_i < 0 then seg_i = 0; seg_f = 0.0
 elseif seg_i > num - 2 then seg_i = num - 2; seg_f = 1.0 end
 
 -- Find enclosing active span [k0, k1] covering seg_i
-local k0, k1 = 0, num - 1
+local k0, k1, active_seg = 0, num - 1, 1
 for ai = 1, #active - 1 do
     if seg_i >= active[ai] and seg_i < active[ai + 1] then
-        k0, k1 = active[ai], active[ai + 1]
+        k0, k1, active_seg = active[ai], active[ai + 1], ai
         break
     end
 end
@@ -2317,16 +2440,22 @@ if not (u >= 0.0) then u = 0.0 elseif u > 1.0 then u = 1.0 end
 local eff_mode = tra_ease
 local eff_pen = tra_pen
 if eff_mode == 0 and type(cfg) == "table" then
-    local ce = math_floor(safe_num(cfg.ease, 0) + 0.5)
-    if ce == 0 then eff_mode = 1
-    elseif ce == 1 then eff_mode = 2
-    elseif ce == 2 then eff_mode = 3
-    elseif ce == 3 then eff_mode = 4
-    elseif ce == 4 then eff_mode = 6
-    elseif ce == 5 then eff_mode = 5; eff_pen = 31
-    elseif ce == 6 then eff_mode = 5; eff_pen = 35
-    elseif ce == 7 then eff_mode = 5; eff_pen = 39
-    else eff_mode = 5; eff_pen = math_floor(safe_num(cfg.penner, 12) + 0.5) end
+    local seg_pid = (type(cfg.seg_eases) == "table") and cfg.seg_eases[active_seg] or nil
+    if type(seg_pid) == "number" then
+        eff_mode = 5
+        eff_pen = math_floor(safe_num(seg_pid, 12) + 0.5)
+    else
+        local ce = math_floor(safe_num(cfg.ease, 0) + 0.5)
+        if ce == 0 then eff_mode = 1
+        elseif ce == 1 then eff_mode = 2
+        elseif ce == 2 then eff_mode = 3
+        elseif ce == 3 then eff_mode = 4
+        elseif ce == 4 then eff_mode = 6
+        elseif ce == 5 then eff_mode = 5; eff_pen = 35
+        elseif ce == 6 then eff_mode = 5; eff_pen = 31
+        elseif ce == 7 then eff_mode = 5; eff_pen = 39
+        else eff_mode = 5; eff_pen = math_floor(safe_num(cfg.penner, 12) + 0.5) end
+    end
 elseif eff_mode == 0 then
     eff_mode = 1
 end
@@ -2342,8 +2471,14 @@ elseif eff_mode == 6 then
     e = 0.5 - 0.5 * math_cos(u * math_pi)
 elseif eff_mode == 5 then
     local pid = eff_pen
-    if pid < 1 then pid = 1 elseif pid > 41 then pid = 41 end
-    e = (B and B.ease) and B.ease(pid, u, 0.0, 1.0, 1.0, 1.70158) or (u * u * (3.0 - 2.0 * u))
+    if pid < 0 then pid = 0 elseif pid > 50 then pid = 50 end
+    if B and type(B.motion_ease) == "function" then
+        e = B.motion_ease(obj, u, 1, pid)
+    elseif B and type(B.ease) == "function" then
+        e = B.ease(pid, u, 0.0, 1.0, 1.0, 1.70158)
+    else
+        e = u * u * (3.0 - 2.0 * u)
+    end
 end
 
 local st = safe_num(obj.getpoint(k0), 0.0)

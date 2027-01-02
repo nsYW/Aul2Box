@@ -7,6 +7,8 @@
 --hide@grp_rb_base:p2d_engine~=0
 --track@p2_world_id:物理場ID,1,16,1,1
 --hide@p2_world_id:p2d_engine~=0
+--select@p2_unit:物理単位=0,自動（前段の単位）=0,文字ごと=1,偏旁・部品ごと=2,筆画ごと=3,入力画像のまま=4
+--hide@p2_unit:p2d_engine~=0
 --select@p2_btype:剛体種別=0,動的=0,静的=1,移動体=2,公転地形=3,自転地形=4,二重楕円=5
 --hide@p2_btype:p2d_engine~=0
 --select@p2_shape:衝突形状=0,矩形=0,円形=1,角丸=2,カプセル=3,三角形=4,Alpha輪郭自動フィット=5
@@ -93,6 +95,9 @@
 --track@p2_angvel:角速度,-1440,1440,0,1
 --hide@p2_angvel:p2d_engine~=0
 --hide@p2_angvel:p2_btype~=0
+--track@p2_inherit:親の速度継承%,0,200,0,1
+--hide@p2_inherit:p2d_engine~=0
+--hide@p2_inherit:p2_btype~=0
 --track@p2_gscale:重力倍率,-5,5,1.0,0.01
 --hide@p2_gscale:p2d_engine~=0
 --hide@p2_gscale:p2_btype~=0
@@ -110,6 +115,11 @@
 --hide@p2_magnet:p2d_engine~=0
 --track@p2_mag_rad:磁力半径,10,2000,300,1
 --hide@p2_mag_rad:p2d_engine~=0
+--track@p2_charge:電荷(±),-100,100,0,1
+--hide@p2_charge:p2d_engine~=0
+--track@p2_field:磁場偏向(度/秒),-720,720,0,1
+--hide@p2_field:p2d_engine~=0
+--hide@p2_field:p2_btype~=0
 --track@p2_start_off:開始遅延,0,10000,0,1
 --hide@p2_start_off:p2d_engine~=0
 --hide@p2_start_off:p2_btype~=0
@@ -206,6 +216,18 @@
 --hide@xp_bcomp:p2d_engine~=2
 --track@xp_wind:風力,0,600,140,1
 --hide@xp_wind:p2d_engine<2
+--group@grp_hit:衝突連携,false
+--track@p2_out:運動出力槽,0,16,0,1
+--hide@p2_out:p2d_engine~=0
+--track@p2_limit:最小衝突速度,1,4000,100,1
+--hide@p2_limit:p2d_engine~=0
+--select@p2_repeat:衝突記録=0,最初の衝突=0,最新の衝突=1
+--hide@p2_repeat:p2d_engine~=0
+--track@p2_jet_mass:放出粒子の質量,0,1,0,0.0001
+--hide@p2_jet_mass:p2d_engine~=0
+--hide@p2_jet_mass:p2_btype~=0
+--track@xp_in:衝突入力槽,0,16,0,1
+--hide@xp_in:p2d_engine==0
 
 --[[pixelshader@ps_p2d_shape_clip:
 Texture2D src    : register(t0);
@@ -400,12 +422,12 @@ end
 -- ============================================================================
 -- Newton 4 Alpha-Contour Convex Hull Extractor (Andrew's Monotone Chain, <=12)
 -- ============================================================================
-local function extract_alpha_hull(owner_key, w_px, h_px, sx_scale, sy_scale)
+local function extract_alpha_hull(owner_key, w_px, h_px, sx_scale, sy_scale, seg, unit)
     _G._AUL2_HULL_CACHE = _G._AUL2_HULL_CACHE or {}
     _G._AUL2_HULL_SEQ = (_G._AUL2_HULL_SEQ or 0) + 1
     local ok_ffi, ffi = pcall(require, "ffi")
     local ptr, tbl_buf, pw, ph, pix_data = nil, nil, w_px, h_px, nil
-    if raw_type(obj.getpixeldata) == "function" then
+    if not unit and raw_type(obj.getpixeldata) == "function" then
         local ok_g, d, gw, gh = pcall(obj.getpixeldata, "object", "rgba")
         if ok_g and d ~= nil then
             pix_data = d
@@ -422,6 +444,11 @@ local function extract_alpha_hull(owner_key, w_px, h_px, sx_scale, sy_scale)
     end
 
     local function read_alpha(x, y)
+        if unit then
+            local k = (unit.min_y + y) * seg.w + unit.min_x + x
+            if not seg.atlas and seg.labels[k] ~= unit.id then return 0 end
+            return seg.src_rgba[k * 4 + (seg.is_ffi and 3 or 4)] or 0
+        end
         if ptr ~= nil then
             return ptr[(y * pw + x) * 4 + 3]
         elseif tbl_buf ~= nil then
@@ -449,7 +476,11 @@ local function extract_alpha_hull(owner_key, w_px, h_px, sx_scale, sy_scale)
         end
     end
     local cache_key = string.format("%s:%dx%d:%.3f:%.3f:%u", owner_key, pw, ph, sx_scale, sy_scale, fp)
-    local cached = _G._AUL2_HULL_CACHE[cache_key]
+    if unit then
+        cache_key = tostring(seg.cache_key) .. ":" .. unit.id .. ":" .. sx_scale .. ":" .. sy_scale
+    end
+    local cached = unit and unit.rigid_hull or _G._AUL2_HULL_CACHE[cache_key]
+    if unit and cached and cached.key ~= cache_key then cached = nil end
     if cached then
         _G._AUL2_PIX_PIN = nil
         cached.seq = _G._AUL2_HULL_SEQ
@@ -459,8 +490,8 @@ local function extract_alpha_hull(owner_key, w_px, h_px, sx_scale, sy_scale)
     -- Collect scanline extreme boundary points (a >= 24)
     local pts = {}
     local np = 0
-    local step_x = math_max(1, math_floor(pw / 96))
-    local step_y = math_max(1, math_floor(ph / 96))
+    local step_x = unit and 1 or math_max(1, math_floor(pw / 96))
+    local step_y = unit and 1 or math_max(1, math_floor(ph / 96))
     local hpw, hph = pw * 0.5, ph * 0.5
     local y = 0
     while y < ph do
@@ -603,23 +634,28 @@ local function extract_alpha_hull(owner_key, w_px, h_px, sx_scale, sy_scale)
         cnt_c = cnt_c + 1
         if (v.seq or 0) < old_s then old_s = v.seq or 0; old_k = k end
     end
-    if cnt_c >= 32 and old_k then _G._AUL2_HULL_CACHE[old_k] = nil end
+    if not unit and cnt_c >= 32 and old_k then _G._AUL2_HULL_CACHE[old_k] = nil end
 
     local res = {
         verts = hull, cx = cx, cy = cy, area = area,
         ifac = iz / area, max_r = max_r,
         sig = tbl_concat(sig_p, ";"), seq = _G._AUL2_HULL_SEQ
     }
-    _G._AUL2_HULL_CACHE[cache_key] = res
+    if unit then
+        res.key, unit.rigid_hull = cache_key, res
+    else
+        _G._AUL2_HULL_CACHE[cache_key] = res
+    end
     return res
 end
 
 -- ============================================================================
 -- Unified Newton 4 2D Physics Solver (SAT Polygons + Joints + Dormant + Magnet + Radial Gravity)
 -- ============================================================================
-local function run_newton4_sim(cfg, ids, specs, target_frame, fps)
+local function run_newton4_sim(cfg, ids, specs, target_frame, fps, previous)
     local nb = #ids
     local bodies = {}
+    local charged = {}
     local layer_to_body = {}
     for i = 1, nb do
         local sp = specs[ids[i]]
@@ -658,10 +694,15 @@ local function run_newton4_sim(cfg, ids, specs, target_frame, fps)
             rest = sp.restitution, fric = sp.friction,
             gx = egx * cfg.scale, gy = egy * cfg.scale,
             gscale = sp.gscale or 1.0, pax = (sp.pax or 0.0) * cfg.scale, pay = (sp.pay or 0.0) * cfg.scale,
-            dormant = (dyn and sp.dormant == true),
+            dormant = (dyn and sp.dormant == true), jet = sp.jet,
             magnet = sp.magnet or 0.0, mag_rad = sp.mag_rad or 300.0,
+            charge = sp.charge or 0.0,
             joint_spec = sp.joint
         }
+        if b.charge ~= 0 then
+            charged[#charged+1] = b
+            b.cyclotron = (sp.field or 0) * DEG2RAD * b.charge * inv_m
+        end
         bodies[i] = b
         if b.layer > 0 and layer_to_body[b.layer] == nil then layer_to_body[b.layer] = b end
     end
@@ -746,6 +787,16 @@ local function run_newton4_sim(cfg, ids, specs, target_frame, fps)
         return b.inv_m, b.inv_I
     end
 
+    -- Record before the normal impulse changes the velocities. The stamp is
+    -- simulation time, not UI time, so a cold seek and sequential frames agree.
+    local clock = 0
+    local function impact(b,other,x,y,nx,ny,speed,impulse)
+        local sp = specs[b.id]
+        if not sp.hit_slot or speed < sp.hit_limit then return end
+        if b.hit and (not sp.hit_repeat or clock-b.hit.time < .05) then return end
+        b.hit={time=clock,x=x,y=y,nx=nx,ny=ny,speed=speed,impulse=impulse,
+               body=b.id,other=other and other.id or 0}
+    end
     local function resolve_contact(a, b, nx, ny, pen, cx, cy)
         -- Wake dormant body when hit by a non-dormant body
         if a.dormant and (not b.dormant) and (b.btype ~= 1 or (b.vx * b.vx + b.vy * b.vy + b.angvel * b.angvel > 1e-4)) then
@@ -777,6 +828,8 @@ local function run_newton4_sim(cfg, ids, specs, target_frame, fps)
         local e = math_min(a.rest, b.rest)
         if math_abs(vn) < 18.0 then e = 0.0 end
         local j = -(1.0 + e) * vn / math_max(denom, 1e-9)
+        impact(a,b,cx,cy,-nx,-ny,-vn,j)
+        impact(b,a,cx,cy, nx, ny,-vn,j)
         local jx, jy = nx * j, ny * j
         a.vx = a.vx - jx * ima; a.vy = a.vy - jy * ima
         a.angvel = a.angvel - (rAn * j) * iia * RAD2DEG
@@ -952,6 +1005,7 @@ local function run_newton4_sim(cfg, ids, specs, target_frame, fps)
             local e = b.rest * p_rest
             if math_abs(vn) < 22.0 then e = 0.0 end
             local j = -(1.0 + e) * vn / math_max(denom, 1e-9)
+            impact(b,nil,cx+pnx*pen,cy+pny*pen,pnx,pny,-vn,j)
             b.vx = b.vx + pnx * j * b.inv_m
             b.vy = b.vy + pny * j * b.inv_m
             b.angvel = b.angvel + (rn * j) * b.inv_I * RAD2DEG
@@ -1038,13 +1092,63 @@ local function run_newton4_sim(cfg, ids, specs, target_frame, fps)
     local steps = math_min(target_frame, 1800)
     local sub = math_max(1, math_min(8, cfg.substeps or 6))
     local dt = (1.0 / math_max(1.0, fps)) / sub
-    local sim_t = 0.0
+    local electric_dt = 3 * cfg.scale^3 * dt
+    for i = 1, #charged do
+        local b = charged[i]
+        if b.cyclotron ~= 0 then
+            b.turn_c, b.turn_s = math_cos(b.cyclotron*dt), math_sin(b.cyclotron*dt)
+        end
+    end
+    -- Joint anchors always come from rest poses. Opt-in jet emitters retain
+    -- only their last 240 ms of centers, rebuilt by the same fixed-step solve.
+    -- The caller rejects changed geometry, settings, scene or frame rate.
+    local sim_t, start = 0.0, 0
+    if previous and previous.sim_time and previous.last_frame < steps then
+        start, sim_t = previous.last_frame, previous.sim_time
+        for i = 1, nb do
+            local b = bodies[i]
+            local st = previous.last_states[b.id]
+            b.hit = st.hit
+            b.x, b.y, b.angle = st.x, st.y, st.angle
+            b.vx, b.vy, b.angvel, b.dormant = st.vx, st.vy, st.angvel, st.dormant
+            b.wake=st.wake
+        end
+    end
 
-    for _ = 1, steps do
+    local jets={}
+    for _,b in ipairs(bodies) do
+        if b.jet then
+            jets[#jets+1]=b
+            b.wake=b.wake or {size=math_floor(fps*.24)+2,[1]=b.x,[2]=b.y,frame=0}
+        end
+    end
+    for tick = start + 1, steps do
         for _ = 1, sub do
             sim_t = sim_t + dt
+            clock = sim_t
 
-            -- 1. Pairwise Magnetism (Newton inverse-distance attraction/repulsion)
+            -- Charge pairs exchange equal and opposite impulses. Softening
+            -- bounds the force at contact, and the cutoff is C1 at the edge.
+            for i = 1, #charged-1 do
+                local a = charged[i]
+                for j = i+1, #charged do
+                    local b = charged[j]
+                    local dx, dy = a.x - b.x, a.y - b.y
+                    local d2 = dx*dx + dy*dy
+                    local radius = math_max(a.mag_rad, b.mag_rad)
+                    if d2 < radius*radius then
+                        local soft = math_max(0.28 * cfg.scale, (a.r + b.r) * 0.25)
+                        local r2 = d2 + soft * soft
+                        local gate = 1 - (d2 / (radius * radius))^2
+                        local impulse = electric_dt * a.charge * b.charge * gate * gate / (r2 * math_sqrt(r2))
+                        local jx, jy = dx * impulse, dy * impulse
+                        if not a.dormant then a.vx, a.vy = a.vx + jx*a.inv_m, a.vy + jy*a.inv_m end
+                        if not b.dormant then b.vx, b.vy = b.vx - jx*b.inv_m, b.vy - jy*b.inv_m end
+                    end
+                end
+            end
+
+            -- Existing radial emitters also affect neutral bodies.
             for i = 1, nb do
                 local a = bodies[i]
                 if a.magnet ~= 0.0 then
@@ -1153,8 +1257,27 @@ local function run_newton4_sim(cfg, ids, specs, target_frame, fps)
                     elseif gmode == 3 then
                         ax_g, ay_g = b.pax, b.pay
                     end
+                    -- Apply only the interval intersecting the base emission.
+                    -- The angular fan follows the moving body. No previous
+                    -- render or downstream particles are sampled by the solver.
+                    local jet=b.jet
+                    if jet then
+                        local tau=math_min(sim_t,jet.stop)-math_max(sim_t-dt,jet.start)
+                        if tau>0 then
+                            local angle=(b.angle+jet.dir)*DEG2RAD
+                            local dv=math_min(1e5,jet.force*b.inv_m)*tau
+                            b.vx,b.vy=b.vx-dv*math_cos(angle),b.vy-dv*math_sin(angle)
+                        end
+                    end
                     b.vx = (b.vx + ax_g * dt) * 0.9995
                     b.vy = (b.vy + ay_g * dt) * 0.9995
+                    if b.turn_c then
+                        -- Exact velocity rotation in a perpendicular uniform
+                        -- field. The magnetic term must not add kinetic energy.
+                        local vx, vy = b.vx, b.vy
+                        b.vx = vx * b.turn_c - vy * b.turn_s
+                        b.vy = vx * b.turn_s + vy * b.turn_c
+                    end
                     b.angvel = b.angvel * 0.9995
                     b.x = b.x + b.vx * dt
                     b.y = b.y + b.vy * dt
@@ -1317,6 +1440,11 @@ local function run_newton4_sim(cfg, ids, specs, target_frame, fps)
                 end
             end
         end
+        for _,b in ipairs(jets) do
+            local wake=b.wake
+            local k=(tick%wake.size)*2
+            wake[k+1],wake[k+2],wake.frame=b.x,b.y,tick
+        end
     end
 
     local states = {}
@@ -1325,10 +1453,10 @@ local function run_newton4_sim(cfg, ids, specs, target_frame, fps)
         states[b.id] = {
             x = b.x, y = b.y, angle = b.angle,
             vx = b.vx, vy = b.vy, angvel = b.angvel,
-            dormant = b.dormant
+            dormant = b.dormant, hit = b.hit, wake=b.wake
         }
     end
-    return states
+    return states, sim_t
 end
 
 local function local_step_world(world, target_frame, fps)
@@ -1350,14 +1478,15 @@ local function local_step_world(world, target_frame, fps)
         else
             n_ids = n_ids + 1; ids[n_ids] = id
             if (sp.kin_mode or 0) >= 3 then has_kin = true end
-            if sp.shape == 6 or sp.dormant or (sp.magnet or 0.0) ~= 0.0 or (sp.joint ~= nil) then has_n4 = true end
+            if sp.jet or sp.hit_slot or sp.shape == 6 or sp.dormant or (sp.magnet or 0.0) ~= 0.0
+                or (sp.charge or 0.0) ~= 0.0 or sp.joint ~= nil then has_n4 = true end
         end
     end
     if n_ids == 0 then return {} end
     tbl_sort(ids, sort_ids)
 
-    local sig_parts = { cfg.sig or "" }
-    for i = 1, n_ids do sig_parts[i + 1] = specs[ids[i]].sig or "" end
+    local sig_parts = { cfg.sig or "", tostring(fps), tostring(cfg.scene_id) }
+    for i = 1, n_ids do sig_parts[i + 3] = specs[ids[i]].sig or "" end
     local full_sig = tbl_concat(sig_parts, "|")
 
     if world.last_frame == target_frame and world.last_sig == full_sig and raw_type(world.last_states) == "table" then
@@ -1404,9 +1533,10 @@ local function local_step_world(world, target_frame, fps)
             end
         end
 
-        if world.sim and world.sim.h then
+        if world.sim and world.sim.h and world.sim.sig == full_sig then
             local ok_s = pcall(nat.phys2d_step, world.sim.h, target_frame, fps, cfg.substeps)
-            local ok_g, arr, cnt = ok_s and pcall(nat.phys2d_get_bodies, world.sim.h) or false, nil, 0
+            local ok_g, arr, cnt
+            if ok_s then ok_g, arr, cnt = pcall(nat.phys2d_get_bodies, world.sim.h) end
             if ok_g and raw_type(arr) == "table" then
                 local n_got = math_min(tonumber(cnt) or math_floor(#arr / 7), math_floor(#arr / 7))
                 if n_got == n_ids then
@@ -1417,7 +1547,7 @@ local function local_step_world(world, target_frame, fps)
                         local bid = math_floor((arr[b + 1] or 0) + 0.5)
                         local sx_p, sy_p, sa_p = arr[b + 2], arr[b + 3], arr[b + 4]
                         local svx, svy, saw = arr[b + 5], arr[b + 6], arr[b + 7]
-                        if not (is_finite(sx_p) and is_finite(sy_p) and is_finite(sa_p)
+                        if not specs[bid] or states[bid] or not (is_finite(sx_p) and is_finite(sy_p) and is_finite(sa_p)
                                 and is_finite(svx) and is_finite(svy) and is_finite(saw)) then
                             all_ok = false; break
                         end
@@ -1427,6 +1557,7 @@ local function local_step_world(world, target_frame, fps)
                         }
                     end
                     if all_ok then
+                        world.sim_time = nil
                         world.last_states = states
                         world.last_frame = target_frame
                         world.last_sig = full_sig
@@ -1437,7 +1568,9 @@ local function local_step_world(world, target_frame, fps)
         end
     end
 
-    local states = run_newton4_sim(cfg, ids, specs, target_frame, fps)
+    local previous = world.last_sig == full_sig and world or nil
+    local states, sim_time = run_newton4_sim(cfg, ids, specs, target_frame, fps, previous)
+    world.sim_time = sim_time
     world.last_states = states
     world.last_frame = target_frame
     world.last_sig = full_sig
@@ -1573,12 +1706,9 @@ local function solve_voronoi_fracture(w_xp, h_xp, sim_frame, t_sim, fps, substep
         cache.seq = _G._AU2_XPBD_VOR_SEQ
     end
 
-    local shards = cache.shards
-    local ns = #shards
-    if ns == 0 then return end
-
-    -- Optional native XPBD query: ONLY accept if pcall succeeds, frame-0 centroids align, and output is finite & non-explosive
-    local nat_poses = nil
+    -- Single-source Voronoi geometry: prefer Core's authoritative shard polygons when xpbd_get_rigid_poly is available
+    local nat_entry = nil
+    local nat_shards = nil
     if nat and raw_type(nat.xpbd_create) == "function" and raw_type(nat.xpbd_fracture_voronoi) == "function"
        and raw_type(nat.xpbd_step_frame) == "function" and raw_type(nat.xpbd_get_rigid) == "function" then
         _G._AU2_XPBD = _G._AU2_XPBD or {}
@@ -1591,62 +1721,88 @@ local function solve_voronoi_fracture(w_xp, h_xp, sim_frame, t_sim, fps, substep
             local ok_c, wh = pcall(nat.xpbd_create, 0.0, grav, 0.0, flr_y, has_flr)
             if ok_c and wh then
                 local ok_f, cnt = pcall(nat.xpbd_fracture_voronoi, wh, w_xp, h_xp, num_shards, imp_x, imp_y, imp_force, seed)
-                local aligned = false
-                if ok_f and tonumber(cnt) == ns then
-                    aligned = true
-                    local check_n = math_min(ns, 4)
-                    for i = 1, check_n do
+                local ncnt = (ok_f and tonumber(cnt)) or 0
+                local cshards = nil
+                if ncnt > 0 and raw_type(nat.xpbd_get_rigid_poly) == "function" then
+                    cshards = {}
+                    for i = 1, ncnt do
                         local ok_r, rb0 = pcall(nat.xpbd_get_rigid, wh, i - 1)
-                        if not (ok_r and raw_type(rb0) == "table" and #rb0 >= 10
-                                and is_finite(rb0[1]) and is_finite(rb0[2])
-                                and math_abs(rb0[1] - shards[i].cx) <= 2.5
-                                and math_abs(rb0[2] - shards[i].cy) <= 2.5) then
-                            aligned = false; break
+                        local ok_p, flat = pcall(nat.xpbd_get_rigid_poly, wh, i - 1)
+                        if ok_r and ok_p and raw_type(rb0) == "table" and #rb0 >= 10
+                           and raw_type(flat) == "table" and #flat >= 6
+                           and is_finite(rb0[1]) and is_finite(rb0[2]) then
+                            local cx, cy = rb0[1], rb0[2]
+                            local loc = {}
+                            for m = 1, #flat - 1, 2 do
+                                local lx, ly = flat[m], flat[m + 1]
+                                loc[#loc + 1] = {
+                                    lx, ly,
+                                    safe_clamp((cx + lx + hw) / w_xp, 0.0, 1.0, 0.5),
+                                    safe_clamp((cy + ly + hh) / h_xp, 0.0, 1.0, 0.5)
+                                }
+                            end
+                            cshards[i] = { cx = cx, cy = cy, local_pts = loc }
+                        else
+                            cshards = nil; break
                         end
                     end
                 end
-                entry = { h = wh, gc = wrap_guard(nat, wh), sig = sig, count = tonumber(cnt) or 0, aligned = aligned, seq = _G._AU2_XPBD_SEQ }
+                entry = { h = wh, gc = wrap_guard(nat, wh), sig = sig, count = ncnt, shards = cshards, seq = _G._AU2_XPBD_SEQ }
                 _G._AU2_XPBD[nkey] = entry
             end
         else
             entry.seq = _G._AU2_XPBD_SEQ
         end
-        if entry and entry.h and entry.aligned and entry.count == ns then
-            local ok_s = pcall(nat.xpbd_step_frame, entry.h, sim_frame, fps, substeps)
-            if ok_s then
-                local max_spd = imp_force * 3.5 + math_abs(grav) * (t_sim + 0.5) + 2400.0
-                local max_disp = max_spd * (t_sim + 0.1) + math_max(w_xp, h_xp) * 2.0
-                local poses = {}
-                local all_ok = true
-                for i = 1, ns do
-                    local ok_r, rb = pcall(nat.xpbd_get_rigid, entry.h, i - 1)
-                    if not (ok_r and raw_type(rb) == "table" and #rb >= 10) then all_ok = false; break end
-                    local px, py, pz = rb[1], rb[2], rb[3]
-                    local vx, vy, vz = rb[4], rb[5], rb[6]
-                    local qx, qy, qz, qw = rb[7], rb[8], rb[9], rb[10]
-                    if not (is_finite(px) and is_finite(py) and is_finite(pz)
-                            and is_finite(vx) and is_finite(vy) and is_finite(vz)
-                            and is_finite(qx) and is_finite(qy) and is_finite(qz) and is_finite(qw)) then
-                        all_ok = false; break
-                    end
-                    local spd = math_sqrt(vx * vx + vy * vy + vz * vz)
-                    local disp = math_sqrt((px - shards[i].cx) ^ 2 + (py - shards[i].cy) ^ 2)
-                    if spd > max_spd or disp > max_disp then
-                        all_ok = false; break
-                    end
-                    local qn2 = qw * qw + qx * qx + qy * qy + qz * qz
-                    local q
-                    if qn2 > 1e-10 then
-                        local inv = 1.0 / math_sqrt(qn2)
-                        q = B.quat(qw * inv, qx * inv, qy * inv, qz * inv)
-                    else
-                        q = B.quat(1.0, 0.0, 0.0, 0.0)
-                    end
-                    poses[i] = { px = px, py = py, pz = pz, q = q }
-                end
-                if all_ok then nat_poses = poses end
-            end
+        if entry and entry.h and entry.shards and entry.count == #entry.shards then
+            nat_entry = entry
+            nat_shards = entry.shards
         end
+    end
+
+    local shards = nat_shards
+    local ns = shards and #shards or 0
+    local nat_poses = nil
+    if nat_entry and nat_shards and ns > 0 then
+        local ok_s = pcall(nat.xpbd_step_frame, nat_entry.h, sim_frame, fps, substeps)
+        if ok_s then
+            local max_spd = imp_force * 3.5 + math_abs(grav) * (t_sim + 0.5) + 2400.0
+            local max_disp = max_spd * (t_sim + 0.1) + math_max(w_xp, h_xp) * 2.0
+            local poses = {}
+            local all_ok = true
+            for i = 1, ns do
+                local ok_r, rb = pcall(nat.xpbd_get_rigid, nat_entry.h, i - 1)
+                if not (ok_r and raw_type(rb) == "table" and #rb >= 10) then all_ok = false; break end
+                local px, py, pz = rb[1], rb[2], rb[3]
+                local vx, vy, vz = rb[4], rb[5], rb[6]
+                local qx, qy, qz, qw = rb[7], rb[8], rb[9], rb[10]
+                if not (is_finite(px) and is_finite(py) and is_finite(pz)
+                        and is_finite(vx) and is_finite(vy) and is_finite(vz)
+                        and is_finite(qx) and is_finite(qy) and is_finite(qz) and is_finite(qw)) then
+                    all_ok = false; break
+                end
+                local spd = math_sqrt(vx * vx + vy * vy + vz * vz)
+                local disp = math_sqrt((px - shards[i].cx) ^ 2 + (py - shards[i].cy) ^ 2)
+                if spd > max_spd or disp > max_disp then
+                    all_ok = false; break
+                end
+                local qn2 = qw * qw + qx * qx + qy * qy + qz * qz
+                local q
+                if qn2 > 1e-10 then
+                    local inv = 1.0 / math_sqrt(qn2)
+                    q = B.quat(qw * inv, qx * inv, qy * inv, qz * inv)
+                else
+                    q = B.quat(1.0, 0.0, 0.0, 0.0)
+                end
+                poses[i] = { px = px, py = py, pz = pz, q = q }
+            end
+            if all_ok then nat_poses = poses end
+        end
+    end
+
+    if not nat_poses then
+        shards = cache.shards
+        ns = #shards
+        if ns == 0 then return end
     end
 
     local verts = {}
@@ -1775,7 +1931,12 @@ if engine_mode >= 1 then
     local w_xp, h_xp = obj.w, obj.h
     if raw_type(w_xp) ~= "number" or raw_type(h_xp) ~= "number" or not (w_xp > 0 and h_xp > 0) then return end
     local trig_t = safe_clamp(xp_trig, 0.0, 30.0, 0.0)
-    local t_sim = safe_clamp(obj.time, 0.0, 1e6, 0.0) - trig_t
+    local contact,elapsed
+    if (xp_in or 0)>0 then
+        contact,elapsed=B.bus.contact(obj,xp_in)
+        if not contact then return end
+    end
+    local t_sim = (elapsed or safe_clamp(obj.time, 0.0, 1e6, 0.0)) - trig_t
     if t_sim <= 0.0 then return end
 
     if raw_type(obj.effect) == "function" and not ((raw_type(obj.getinfo) == "function") and (obj.getinfo("filter") == true)) then
@@ -1808,6 +1969,11 @@ if engine_mode >= 1 then
     local nat        = (raw_type(B.native) == "function") and B.native() or nil
 
     if phys_mode == 0 then
+        if contact then
+            imp_x,imp_y=B.bus.contact_local(obj,contact)
+            imp_x=math_max(-hw,math_min(hw,imp_x))
+            imp_y=math_max(-hh,math_min(hh,imp_y))
+        end
         solve_voronoi_fracture(w_xp, h_xp, sim_frame, t_sim, fps, substeps,
             num_shards, imp_x, imp_y, imp_force, grav, flr_y, has_flr, seed, is_ref, nat)
         return
@@ -1818,8 +1984,8 @@ if engine_mode >= 1 then
         _G._AU2_XPBD_CLOTH = _G._AU2_XPBD_CLOTH or {}
         _G._AU2_XPBD_CLOTH_SEQ = (_G._AU2_XPBD_CLOTH_SEQ or 0) + 1
         local inst_key = "c:" .. tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 0)
-        local sig = string.format("%d_%d_%d_%.1f_%.1f_%.5f_%.5f_%.1f_%.1f_%.1f_%s",
-            phys_mode, nx, ny, w_xp, h_xp, compliance, bend_comp, wind_str, grav, flr_y, tostring(has_flr))
+        local sig = string.format("%d_%d_%d_%.1f_%.1f_%.5f_%.5f_%.1f_%.1f_%.1f_%s_%d_%.2f",
+            phys_mode, nx, ny, w_xp, h_xp, compliance, bend_comp, wind_str, grav, flr_y, tostring(has_flr), substeps, fps)
         local entry = _G._AU2_XPBD_CLOTH[inst_key]
         local valid = entry and entry.h and (raw_type(nat.is_valid) ~= "function" or nat.is_valid(entry.h))
         if not valid or entry.sig ~= sig or (sim_frame == 0 and not is_ref) then
@@ -1839,7 +2005,8 @@ if engine_mode >= 1 then
                 if raw_type(ev) == "table" and ev.h and raw_type(nat.destroy) == "function" then pcall(nat.destroy, ev.h) end
                 _G._AU2_XPBD_CLOTH[oldest_k] = nil
             end
-            local wh = nat.xpbd_create(wind_str * 0.35, grav, wind_str * 0.2, flr_y, has_flr)
+            local flr_world = (phys_mode == 1) and (flr_y + hh) or flr_y
+            local wh = nat.xpbd_create(wind_str * 0.35, grav, wind_str * 0.2, flr_world, has_flr)
             if phys_mode == 1 then
                 nat.xpbd_add_cloth(wh, nx, ny, w_xp, h_xp, compliance, bend_comp)
             elseif raw_type(nat.xpbd_add_softbody) == "function" then
@@ -1921,6 +2088,7 @@ h = math_floor(safe_clamp(h, 1, 8192, 1))
 
 local P = {
     wid       = math_floor(safe_clamp(p2_world_id, 1, 16, 1)),
+    unit      = math_floor(safe_clamp(p2_unit, 0, 4, 0)),
     btype_ui  = math_floor(safe_clamp(p2_btype, 0, 5, 0)),
     shape_ui  = math_floor(safe_clamp(p2_shape, 0, 5, 0)),
     auto_sz   = (safe_clamp(p2_auto, 0, 1, 1) >= 0.5),
@@ -1936,12 +2104,15 @@ local P = {
     ivx       = safe_clamp(p2_vx, -4000.0, 4000.0, 0.0),
     ivy       = safe_clamp(p2_vy, -4000.0, 4000.0, 0.0),
     iangvel   = safe_clamp(p2_angvel, -1440.0, 1440.0, 0.0),
+    inherit   = safe_clamp(p2_inherit, 0, 200, 0) * 0.01,
     gscale    = safe_clamp(p2_gscale, -5.0, 5.0, 1.0),
     pax       = safe_clamp(p2_ax, -50.0, 50.0, 0.0),
     pay       = safe_clamp(p2_ay, -50.0, 50.0, 0.0),
     dormant   = (safe_clamp(p2_dormant, 0, 1, 0) >= 0.5),
     magnet    = safe_clamp(p2_magnet, -500.0, 500.0, 0.0),
     mag_rad   = safe_clamp(p2_mag_rad, 10.0, 2000.0, 300.0),
+    charge    = safe_clamp(p2_charge, -100, 100, 0) * 0.01,
+    field     = safe_clamp(p2_field, -720, 720, 0),
     jtype     = math_floor(safe_clamp(p2_jtype, 0, 5, 0)),
     jtarget   = math_floor(safe_clamp(p2_jtarget, 0, 1000, 0)),
     janchor_x = safe_clamp(p2_janchor_x, -4000.0, 4000.0, 0.0),
@@ -2024,8 +2195,98 @@ if P.piece_mode == 2 or not (split and split.id == obj.id and split.layer == obj
     and split.num == obj.num and split.spacing and split.points[obj_idx+1]
     and split:matches(obj)) then split = nil end
 local owner = tbl_concat({P.wid, layer_id, obj.id or 0, obj.effect_id or 0}, ":")
-local batch = split and split.physics and split.physics[owner]
 local eff_start = (cfg.start_frame or 0) + P.start_off
+local inherit = P.btype_ui == 0 and P.inherit > 0
+if inherit and frame < eff_start then
+    -- Rewinding across the handoff must not leave invisible colliders behind.
+    for id, sp in pairs(world.specs) do
+        if sp.owner == owner then world.specs[id] = nil end
+    end
+    return
+end
+-- Keep the source layout separate from the simulated transform. An AviUtl
+-- child has an index, but its getvalue("x"/"y") still refers to the parent.
+local function load_unit_engine()
+    local ok, mod = pcall(require, "aul2_unit_engine")
+    if not ok then ok, mod = pcall(require, "[Aul2Box_Pack].aul2_unit_engine") end
+    if not ok and package and package.path then
+        local old = package.path
+        local dir = obj.getinfo and obj.getinfo("script_path")
+        if raw_type(dir) == "string" and dir ~= "" then
+            package.path = old .. ";" .. dir .. "/?.lua;" .. dir .. "/[Aul2Box_Pack]/?.lua"
+            ok, mod = pcall(require, "aul2_unit_engine")
+            package.path = old
+        end
+    end
+    if ok and raw_type(mod) == "table" then return mod end
+end
+
+local function unit_layout()
+    if split or P.unit == 4 then return end
+    local bus = _G._AUL2_BUS
+    local rec = bus.rigid_layout
+    local num = obj.num or 1
+    if rec and rec.id == obj.id and rec.layer == obj.layer and rec.num == num
+        and rec:matches(obj) and (not rec.composite or
+        (rec.index == obj.index and rec.w == w and rec.h == h)) then
+        if rec.composite then bus.rigid_layout = nil end
+        if P.unit == 0 or rec.seg.mode == ({"char","radical","stroke"})[P.unit] then
+            return rec
+        end
+    end
+    local mode = ({"char","radical","stroke"})[P.unit]
+    local producer = bus.stroke_layout
+    if producer and (not mode or mode == producer.mode) and producer.id == obj.id and producer.layer == obj.layer
+        and producer.w == w and producer.h == h and producer:matches(obj) then
+        bus.stroke_layout = nil
+        local U = load_unit_engine()
+        if U and U.stroke_atlas then
+            local ok, seg = pcall(U.stroke_atlas, obj, producer)
+            if ok and seg and #seg.units > 0 then
+                local states = {}
+                for i,a in ipairs(producer.items) do
+                    local unit = seg.units[i]
+                    states[i] = {ox=unit.cx+a.dx, oy=unit.cy+a.dy, oz=0, cx=0, cy=0, cz=0,
+                        sx=a.sx, sy=a.sy, zoom=1, alpha=a.alpha, rx=0, ry=0, rz=a.rot}
+                end
+                return {seg=seg, composite=true, states=states}
+            end
+        end
+        mode = producer.mode
+    end
+    if not mode or (mode == "char" and num > 1) then return end
+    local U = load_unit_engine()
+    if not (U and U.segment_image and U.render_segmented_units) then return end
+    local ok, seg = pcall(U.segment_image, obj, mode)
+    if ok and seg and #seg.units > 0 then return {seg=seg, composite=true} end
+end
+
+local layout = unit_layout()
+local engine = layout and layout.composite and load_unit_engine()
+if layout and layout.composite and not engine then layout = nil end
+local children = layout and not layout.composite
+local child_count = math_floor(safe_clamp(obj.num, 1, 1e7, 1))
+local individual = not split and not children and child_count > 1
+local parent = individual and obj_idx or -1
+local source = children and layout or {
+    ox=obj.ox, oy=obj.oy, cx=obj.cx, cy=obj.cy, sx=obj.sx, sy=obj.sy, zoom=obj.zoom, rz=obj.rz
+}
+local offset_x = safe_clamp(source.ox, -1e5, 1e5, 0)
+local offset_y = safe_clamp(source.oy, -1e5, 1e5, 0)
+local zoom = safe_clamp(source.zoom, 0.001, 100, 1)
+local xscale = safe_clamp(source.sx,-100,100,1) * zoom
+local yscale = safe_clamp(source.sy,-100,100,1) * zoom
+local function rotate(x,y,angle)
+    local r = angle * DEG2RAD
+    return x * math_cos(r) - y * math_sin(r), x * math_sin(r) + y * math_cos(r)
+end
+local function unit_center(u, angle)
+    local dx = (u.cx - (source.cx or 0)) * xscale
+    local dy = (u.cy - (source.cy or 0)) * yscale
+    return rotate(dx, dy, angle or source.rz or 0)
+end
+local bundle = split or layout
+local batch = bundle and bundle.physics and bundle.physics[owner]
 local start_t = eff_start / fps
 local cur_x  = safe_clamp(obj.x, -1e5, 1e5, 0.0)
 local cur_y  = safe_clamp(obj.y, -1e5, 1e5, 0.0)
@@ -2043,6 +2304,32 @@ else
     init_x  = safe_gv("x", start_t, cur_x)
     init_y  = safe_gv("y", start_t, cur_y)
     init_rz = safe_gv("rz", start_t, cur_rz)
+end
+
+if not batch and (individual or layout) then
+    if P.btype_ui == 2 then
+        init_x, init_y = cur_x, cur_y
+    end
+    init_x, init_y = init_x + offset_x, init_y + offset_y
+    if children and not inherit then init_rz = layout.rz end
+end
+
+-- Read the actual release interval, never the last rendered frame. A
+-- forward difference is only needed when releasing on frame zero.
+local inherited_spin = 0
+if inherit and not batch then
+    local direction = eff_start > 0 and -1 or 1
+    local neighbor = (eff_start + direction) / fps
+    local function rate(name, angular)
+        local a, b = safe_gv(name, start_t), safe_gv(name, neighbor)
+        if not a or not b then return 0 end
+        local d = b - a
+        if angular then d = (d + 180) % 360 - 180 end
+        return safe_clamp(d * fps * direction * P.inherit, -1e5, 1e5, 0)
+    end
+    P.ivx, P.ivy = P.ivx + rate("x"), P.ivy + rate("y")
+    inherited_spin = rate("rz", true)
+    P.iangvel = P.iangvel + inherited_spin
 end
 
 local nat_btype = (P.btype_ui == 0) and 1 or 2
@@ -2100,8 +2387,9 @@ if not batch then
     for sid, sp in pairs(specs) do
         if raw_type(sp) ~= "table" or sp.scene_id ~= cur_scene or (epoch - (sp.epoch or 0)) > 2 then
             specs[sid] = nil
-        elseif sp.owner == owner and (split or sp.split or sp.index == obj_idx) then
-            ids[sp.index] = sid
+        elseif sp.owner == owner and (sp.parent == parent or parent < 0 or
+                (sp.parent or -1) < 0 or sp.parent >= child_count) then
+            if sp.parent == parent then ids[sp.index] = sid end
             specs[sid] = nil
         else
             count = count + 1
@@ -2117,6 +2405,46 @@ if not batch then
         P.jtype, P.jtarget, P.janchor_x, P.janchor_y, P.jstiff, P.jdamp, P.jmotor
     }, ",") or ""
 
+    -- Mean momentum flux from the first active Wanxiang emitter on this
+    -- object. Reuse its own tracks and the unit delay clock. The solver and
+    -- emitter never recursively evaluate one another.
+    local jet
+    if nat_btype==1 and (p2_jet_mass or 0)>0 and raw_type(obj.getvalue)=="function" then
+        local function track(k)
+            return (obj.getvalue("粒子本体@Aul2Box_Particle",k,start_t))
+        end
+        local source=track("放出元")
+        local mode=track("放出パターン")
+        local deferred=track("待機合成")
+        local once=mode=="一回のみ" or tonumber(mode)==1
+        local weight=safe_clamp(p2_jet_mass,0,1,0)
+        local speed=safe_clamp(tonumber(track("初速")),0,2400,0)
+        local spread=safe_clamp(tonumber(track("拡散角")),0,360,0)
+        local dir=safe_clamp(tonumber(track("射出角")),-180,180,-90)
+        local phase=start_t
+        local clock=_G._AUL2_BUS.particle_clock
+        if clock and clock.id==obj.id and clock.layer==obj.layer and clock.index==obj_idx
+            and clock.num==child_count and clock:matches(obj) then
+            if clock.waiting then weight=0
+            else phase=phase+(clock.time or 0)-(obj.time or frame/fps) end
+        end
+        if (source=="単位・剛体" or tonumber(source)==8) and speed>0 and weight>0 and spread<360
+            and (not deferred or deferred=="通常放出" or tonumber(deferred)==0) then
+            -- Integrate a uniform horizontal fan and its half-width vertical fan.
+            local function sinc(x) return x>1e-8 and math_sin(x)/x or 1 end
+            local fan=spread*DEG2RAD*.5
+            local share=layout and layout.composite and #layout.seg.units or 1
+            local momentum=weight*speed*sinc(fan)*sinc(fan*.5)/math_max(1,share)
+            local duration=once and math_max(1/(fps*math_max(1,cfg.substeps or 6)),
+                safe_clamp(tonumber(track("発生時間")),0,12,0)) or 1e7
+            local flux=once and safe_clamp(tonumber(track("単発の総数")),1,1048576,0)/duration
+                or safe_clamp(tonumber(track("毎秒の放出数")),1,1048576,0)
+            if flux>0 and phase<duration then
+                jet={dir=dir,force=momentum*flux,start=math_max(0,-phase),stop=duration-phase}
+            end
+        end
+    end
+
     local function register(i, p)
         local id = ids[i] or (layer_id * 1000 + i + 1)
         if specs[id] then
@@ -2126,7 +2454,30 @@ if not batch then
         local x, y, bw, bh = init_x, init_y, w, h
         local vx, vy, spin = P.ivx, P.ivy, P.iangvel
         local shape = P.shape_ui
-        if p then
+        local function launch(dx, dy, seed)
+            if inherited_spin ~= 0 then
+                -- v = v_parent + omega x r, using scene-space lever arms.
+                local omega = inherited_spin * DEG2RAD
+                vx, vy = vx - omega * dy, vy + omega * dx
+            end
+            if nat_btype ~= 1 or P.piece_mode == 2 then return end
+            local len = math_sqrt(dx * dx + dy * dy)
+            if len > 1e-9 then vx, vy = vx + P.radial * dx / len, vy + P.radial * dy / len end
+            if P.twist > 0 then spin = spin + P.twist * (2 * B.rand01(layer_id, seed, 719) - 1) end
+        end
+        local unit = layout and layout.seg.units[i+1]
+        local z = cur_zm
+        if unit then
+            local dx, dy = unit_center(unit, inherit and init_rz)
+            x, y = x + dx, y + dy
+            z = 1
+            bw, bh = unit.w * math_abs(xscale), unit.h * math_abs(yscale)
+            launch(dx, dy, i + (parent+1)*1024)
+        elseif individual then
+            z = 1
+            bw, bh = bw * math_abs(xscale), bh * math_abs(yscale)
+            launch(offset_x, offset_y, obj_idx)
+        elseif p then
             local dx, dy = (p[1] + p[5]) * split.spacing, (p[2] + p[6]) * split.spacing
             x, y = x + split.ox + dx, y + split.oy + dy
             if P.btype_ui == 2 then x, y = cur_x + split.ox + dx, cur_y + split.oy + dy end
@@ -2141,17 +2492,15 @@ if not batch then
                 elseif split.kind == 12 then shape = 2
                 else shape = 0 end
             end
-            if nat_btype == 1 then
-                local len = math_sqrt(dx * dx + dy * dy)
-                if len > 1e-9 then vx, vy = vx + P.radial * dx / len, vy + P.radial * dy / len end
-                if P.twist > 0 then spin = spin + P.twist * (2 * B.rand01(layer_id, i, 719) - 1) end
-            end
+            launch(dx, dy, i)
         end
-        local sx = safe_clamp((P.auto_sz and bw * cur_zm or P.custom_w) * P.sz_mult, 2, 8192, 64)
-        local sy = safe_clamp((P.auto_sz and bh * cur_zm or P.custom_h) * P.sz_mult, 2, 8192, 64)
+        local sx = safe_clamp((P.auto_sz and bw * z or P.custom_w) * P.sz_mult, 2, 8192, 64)
+        local sy = safe_clamp((P.auto_sz and bh * z or P.custom_h) * P.sz_mult, 2, 8192, 64)
         local hull_info = nil
         if shape == 5 then
-            hull_info = extract_alpha_hull(owner, w, h, sx / math_max(w, 1), sy / math_max(h, 1))
+            local uw, uh = unit and unit.w or w, unit and unit.h or h
+            hull_info = extract_alpha_hull(owner .. ":" .. parent .. ":" .. i, uw, uh,
+                sx / uw, sy / uh, unit and layout.seg, unit)
         end
         local m = P.mass
         if common and common.density and nat_btype == 1 then
@@ -2166,7 +2515,7 @@ if not batch then
         local sig = tbl_concat({
             id, nat_btype, shape, kin_mode, x, y, sx, sy, init_rz,
             vx, vy, spin, m, fric, rest, gx, gy, P.orb_ang_w, P.orb_rx, P.orb_ry, P.spin_w,
-            P.dormant and 1 or 0, P.magnet, P.mag_rad, joint_sig,
+            P.dormant and 1 or 0, P.magnet, P.mag_rad, P.charge, P.field, joint_sig,
             hull_info and hull_info.sig or ""
         }, ":")
         local dx0, dy0, r0 = 0, 0, 0
@@ -2174,8 +2523,9 @@ if not batch then
             sig = sig .. ":" .. tbl_concat(eccentric, ":")
             dx0, dy0, r0 = eccentric_pose(eccentric, 0)
         end
+        if jet then sig=sig..":jet:"..tbl_concat({jet.dir,jet.force,jet.start,jet.stop},":") end
         specs[id] = {
-            eccentric = eccentric, id = id, layer = layer_id, owner = owner, index = i, split = p ~= nil,
+            jet = jet, eccentric = eccentric, id = id, layer = layer_id, owner = owner, parent = parent, index = i, split = p ~= nil,
             body_type = nat_btype, shape = shape + 1,
             kin_mode = kin_mode, base_px = x, base_py = y, base_angle = init_rz,
             orb_w = P.orb_ang_w, orb_rx = P.orb_rx, orb_ry = P.orb_ry, spin_w = P.spin_w,
@@ -2184,34 +2534,206 @@ if not batch then
             gx = gx, gy = gy, common_acc = common_acc, gscale = P.gscale, pax = P.pax, pay = P.pay,
             dormant = (nat_btype == 1 and P.dormant),
             magnet = P.magnet, mag_rad = P.mag_rad,
-            joint = (i == obj_idx) and joint_cfg or nil,
+            charge = P.charge, field = P.field,
+            joint = (not bundle or i == 0) and joint_cfg or nil,
             hull = hull_info and hull_info.verts or nil,
             hull_area = hull_info and hull_info.area or nil,
             hull_ifac = hull_info and hull_info.ifac or nil,
             hull_r = hull_info and hull_info.max_r or nil,
-            sig = sig, scene_id = cur_scene, epoch = epoch
+            hit_slot = (p2_out or 0)>0 and p2_out or nil,
+            hit_limit = p2_limit or 100, hit_repeat = p2_repeat==1,
+            sig = (p2_out or 0)>0 and sig..":hit:"..p2_out..":"..p2_limit..":"..p2_repeat or sig,
+            scene_id = cur_scene, epoch = epoch
         }
         ids[i] = id
     end
 
     if split then
         for i = 0, math_min(split.num, 1024 - count) - 1 do register(i, split.points[i + 1]) end
+    elseif layout then
+        for i = 0, math_min(#layout.seg.units, 1024 - count) - 1 do register(i) end
     elseif count < 1024 then register(obj_idx) end
     local target_f = math_max(0, frame - eff_start)
     batch = { ids = ids, init_rz = init_rz, states = local_step_world(world, target_f, fps) }
-    if split then
-        split.physics = split.physics or {}
-        split.physics[owner] = batch
+    if (p2_out or 0)>0 then
+        -- For split bodies prefer the earliest (or newest) matching unit.
+        local best
+        for _,id in pairs(ids) do
+            local st=batch.states[id]
+            if st and (not best or (st.hit and not best.hit)
+               or (st.hit and best.hit and st.hit.time~=best.hit.time
+                   and ((st.hit.time>best.hit.time)==(p2_repeat==1)))
+               or ((not st.hit and not best.hit or st.hit and best.hit and st.hit.time==best.hit.time)
+                   and id<best.body)) then
+                best={x=st.x,y=st.y,z=(obj.z or 0)+(obj.oz or 0),vx=st.vx,vy=st.vy,
+                      angle=st.angle,body=id,hit=st.hit,age=st.hit and math_max(0,target_f/fps-st.hit.time)}
+            end
+        end
+        B.bus.publish_motion(obj,p2_out,best)
     end
+    if bundle then
+        bundle.physics = bundle.physics or {}
+        bundle.physics[owner] = batch
+    end
+end
+
+-- Adjacent particle emitters operate in the current object's local frame.
+-- A real host child already owns its translation. Composite tiles need
+-- explicit centers, including the upstream text animation displacement.
+local function publish_emitter(dst, st, as_child, reset)
+    if not (B and B.bus and B.bus.stamp_render) then return end
+    local bus = _G._AUL2_BUS
+    if reset then
+        bus.particle_body=B.bus.stamp_render({id=obj.id,layer=obj.layer,
+            index=obj.index or 0,num=obj.num or 1,anchors={}},obj)
+    end
+    local list=bus.particle_body.anchors
+    if not dst or not st then return end
+    local angle=as_child and dst.rz or source.rz
+    local vx,vy=rotate(st.vx or 0,st.vy or 0,-(angle or 0))
+    local sx=as_child and (dst.sx or 1)*(dst.zoom or 1) or xscale
+    local sy=as_child and (dst.sy or 1)*(dst.zoom or 1) or yscale
+    list[#list+1]={x=as_child and 0 or (dst.ox or 0)-offset_x,
+        y=as_child and 0 or (dst.oy or 0)-offset_y,
+        z=as_child and 0 or (dst.oz or 0)-(obj.oz or 0),
+        alpha=as_child and 1 or safe_clamp(dst.alpha,0,1,1),
+        vx=math_abs(sx)>1e-5 and vx/sx or 0,vy=math_abs(sy)>1e-5 and vy/sy or 0}
+    if st.wake then
+        local w=st.wake
+        local path={fps=fps,n=math_min(w.frame,w.size-1)}
+        for j=0,path.n do
+            local k=((w.frame-j)%w.size)*2
+            local a,b=rotate(w[k+1]-st.x,w[k+2]-st.y,-(angle or 0))
+            path[2*j+1]=math_abs(sx)>1e-5 and a/sx or 0
+            path[2*j+2]=math_abs(sy)>1e-5 and b/sy or 0
+        end
+        list[#list].wake=path
+    end
+end
+
+local function finish_body(spec, st, w, h)
+    if not (P.clip_shp or (P.show_dbg and not is_saving)) then return end
+    local sx, sy, nat_shape = spec.sx, spec.sy, spec.shape
+    if P.clip_shp and P.shape_ui <= 4 and raw_type(obj.pixelshader) == "function" then
+        _abpx(obj, "ps_p2d_shape_clip", "object", "object", {
+            w, h, P.shape_ui, bg_a, bgr, bgg, bgb, 0.0
+        }, "copy", "clamp")
+    end
+
+    if P.show_dbg and not is_saving then
+        obj.setoption("drawtarget", "tempbuffer", w, h)
+        obj.clearbuffer("tempbuffer", w, h)
+        obj.setoption("blend", "none")
+        obj.draw(0, 0, 0, 1.0, 1.0)
+        local verts = {}
+        local vn = 0
+        local inv_zm = 1.0 / math_max(cur_zm, 0.05)
+        local hw = (sx * inv_zm) * 0.5
+        local hh = (sy * inv_zm) * 0.5
+        local lw = 1.5
+        local is_dorm = st and st.dormant
+        local cr = is_dorm and 0.25 or ((P.btype_ui == 0) and 0.98 or 0.22)
+        local cg = is_dorm and 0.85 or ((P.btype_ui == 0) and 0.45 or 0.74)
+        local cb = is_dorm and 0.98 or ((P.btype_ui == 0) and 0.09 or 0.97)
+        if nat_shape == 2 then
+            local segs = 20
+            for s = 0, segs - 1 do
+                local a0 = (s / segs) * TWO_PI
+                local a1 = ((s + 1) / segs) * TWO_PI
+                vn = push_line_quad(verts, vn, math_cos(a0) * hw, math_sin(a0) * hw, math_cos(a1) * hw, math_sin(a1) * hw, lw, cr, cg, cb, 0.95)
+            end
+        elseif nat_shape == 5 then
+            local lv = { { 0.0, -4.0 * hh / 3.0 }, { hw, 2.0 * hh / 3.0 }, { -hw, 2.0 * hh / 3.0 } }
+            for k = 1, 3 do
+                local p0, p1 = lv[k], lv[(k % 3) + 1]
+                vn = push_line_quad(verts, vn, p0[1], p0[2], p1[1], p1[2], lw, cr, cg, cb, 0.95)
+            end
+        elseif nat_shape == 6 and raw_type(spec.hull) == "table" and #spec.hull >= 3 then
+            local hv = spec.hull
+            local nh = #hv
+            for k = 1, nh do
+                local p0, p1 = hv[k], hv[(k % nh) + 1]
+                vn = push_line_quad(verts, vn, p0[1] * inv_zm, p0[2] * inv_zm, p1[1] * inv_zm, p1[2] * inv_zm, lw, cr, cg, cb, 0.95)
+            end
+        else
+            vn = push_line_quad(verts, vn, -hw, -hh,  hw, -hh, lw, cr, cg, cb, 0.95)
+            vn = push_line_quad(verts, vn,  hw, -hh,  hw,  hh, lw, cr, cg, cb, 0.95)
+            vn = push_line_quad(verts, vn,  hw,  hh, -hw,  hh, lw, cr, cg, cb, 0.95)
+            vn = push_line_quad(verts, vn, -hw,  hh, -hw, -hh, lw, cr, cg, cb, 0.95)
+        end
+        if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
+        obj.copybuffer("object", "tempbuffer")
+        obj.setoption("drawtarget", "framebuffer")
+    end
+end
+
+-- Reuse the upstream masks. The rigid solver works in scene coordinates,
+-- while a nested composite is drawn in unscaled parent-local coordinates.
+if layout then
+    local function pose(i, _, unit, dst, as_child)
+        local id = batch.ids[i]
+        local spec, st = world.specs[id], batch.states[id]
+        local x, y = unit_center(unit)
+        local dx, dy, da = 0, 0, 0
+        if spec and st then
+            if (P.btype_ui == 0 and P.apply_pos) or P.btype_ui == 3 or P.btype_ui == 5 then
+                if inherit then
+                    -- The parent is still animated. Cancel its live pose so
+                    -- translation is not applied twice after release.
+                    dx, dy = st.x - cur_x - offset_x - x, st.y - cur_y - offset_y - y
+                else
+                    dx, dy = st.x - spec.base_px, st.y - spec.base_py
+                end
+            end
+            if (P.btype_ui == 0 and P.apply_rot) or P.btype_ui >= 3 then
+                da = st.angle - (inherit and (source.rz or 0) or spec.base_angle)
+            end
+        end
+        local prev = layout.states and layout.states[i+1]
+        if as_child then
+            local ax, ay = 0, 0
+            if children then
+                -- Keep per-glyph animation (including field displacement)
+                -- relative to its original unrotated unit-engine placement.
+                ax = (dst.ox or 0) - offset_x - (unit.cx - layout.cx) * xscale
+                ay = (dst.oy or 0) - offset_y - (unit.cy - layout.cy) * yscale
+            elseif prev then
+                ax, ay = rotate((prev.ox-unit.cx)*xscale, (prev.oy-unit.cy)*yscale, source.rz or 0)
+                dst.sx, dst.sy = (dst.sx or 1)*prev.sx, (dst.sy or 1)*prev.sy
+                dst.zoom, dst.alpha = (dst.zoom or 1)*prev.zoom, (dst.alpha or 1)*prev.alpha
+                dst.rz = (dst.rz or 0) + prev.rz
+            end
+            dst.ox, dst.oy = offset_x + x + ax + dx, offset_y + y + ay + dy
+        else
+            local lx, ly = rotate(dx, dy, -(source.rz or 0))
+            if prev then
+                dst.ox, dst.oy, dst.oz = offset_x + prev.ox, offset_y + prev.oy, prev.oz + (obj.oz or 0)
+                dst.rx, dst.ry, dst.rz = prev.rx, prev.ry, prev.rz
+                dst.sx, dst.sy, dst.zoom, dst.alpha = prev.sx, prev.sy, prev.zoom, prev.alpha
+                dst.cx, dst.cy, dst.cz = prev.cx, prev.cy, prev.cz
+            end
+            dst.ox = dst.ox + (math_abs(xscale) > 1e-7 and lx/xscale or 0)
+            dst.oy = dst.oy + (math_abs(yscale) > 1e-7 and ly/yscale or 0)
+        end
+        dst.rz = (dst.rz or 0) + da
+        publish_emitter(dst,st,as_child,as_child)
+        if as_child and spec then finish_body(spec,st,unit.w,unit.h) end
+    end
+    if children then
+        pose(obj_idx, child_count, layout.seg.units[obj_idx+1], obj, true)
+    else
+        publish_emitter(nil,nil,false,true)
+        engine.render_segmented_units(obj, layout.seg, pose, {physics=true, allow_multiobject=layout.seg.atlas or not layout.states})
+    end
+    return
 end
 
 local body_id = batch.ids[obj_idx]
 local spec = world.specs[body_id]
 if not spec then return end
 local st = batch.states[body_id]
-local sx, sy, nat_shape = spec.sx, spec.sy, spec.shape
-if split then
-    cur_x, cur_y = cur_x + obj.ox, cur_y + obj.oy
+if split or individual then
+    cur_x, cur_y = cur_x + (obj.ox or 0), cur_y + (obj.oy or 0)
 end
 
 if P.btype_ui == 0 and st then
@@ -2223,7 +2745,8 @@ if P.btype_ui == 0 and st then
         obj.oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0) + (sy_f - cur_y)
     end
     if P.apply_rot then
-        obj.rz = cur_rz + (sa_f - init_rz)
+        local base = inherit and safe_gv("rz", frame / fps, cur_rz) or init_rz
+        obj.rz = cur_rz + (sa_f - base)
     end
 elseif (P.btype_ui == 3 or P.btype_ui == 5) and st then
     local sx_f = safe_clamp(st.x, -1e5, 1e5, cur_x)
@@ -2236,55 +2759,52 @@ elseif P.btype_ui == 4 and st then
     local sa_f = safe_clamp(st.angle, -1e5, 1e5, init_rz)
     obj.rz = cur_rz + (sa_f - init_rz)
 end
+publish_emitter(obj,st,true,true)
+finish_body(spec,st,w,h)
 
-if P.clip_shp and P.shape_ui <= 4 and raw_type(obj.pixelshader) == "function" then
-    _abpx(obj, "ps_p2d_shape_clip", "object", "object", {
-        w, h, P.shape_ui, bg_a, bgr, bgg, bgb, 0.0
-    }, "copy", "clamp")
+@支点連鎖
+--information:Aul2Box | Fixed-edge chain. Put the striker first, then horizontal rectangles rotated -90 degrees, left to right.
+--label:Aul2Box\物理生成
+--require:2012300
+--track@base:先頭レイヤー,1,9999,1,1
+--track@member:追従番号,-1,48,-1,1
+--track@mix:追従率%,0,100,100,0.01
+--group:先頭レイヤーで設定,true
+--track@count:連鎖数,1,48,5,1
+--track@h:板の高さ,1,2048,200,0.001
+--track@w:板の厚さ,1,1024,40,0.001
+--track@r:球の半径,1,1024,65,0.001
+--track@speed:初速度px毎秒,0,15000,950,0.01
+--track@gravity:重力px毎秒毎秒,0,30000,2300,0.01
+--track@mass:球質量比,0.01,100,0.4,0.01
+--track@rest:反発,0,1,0.17,0.001
+--track@drag:角減衰,0,8,0.23,0.01
+if mix<=0 then return end
+local layer=math.floor(base+.5)
+local fx="支点連鎖@Aul2Box_Physics2D"
+local function opt(k,default)
+ return tonumber((obj.getvalue(layer,fx,k,0))) or default
 end
-
-if P.show_dbg and not is_saving then
-    obj.setoption("drawtarget", "tempbuffer", w, h)
-    obj.clearbuffer("tempbuffer", w, h)
-    obj.setoption("blend", "none")
-    obj.draw(0, 0, 0, 1.0, 1.0)
-    local verts = {}
-    local vn = 0
-    local inv_zm = 1.0 / math_max(cur_zm, 0.05)
-    local hw = (sx * inv_zm) * 0.5
-    local hh = (sy * inv_zm) * 0.5
-    local lw = 1.5
-    local is_dorm = st and st.dormant
-    local cr = is_dorm and 0.25 or ((P.btype_ui == 0) and 0.98 or 0.22)
-    local cg = is_dorm and 0.85 or ((P.btype_ui == 0) and 0.45 or 0.74)
-    local cb = is_dorm and 0.98 or ((P.btype_ui == 0) and 0.09 or 0.97)
-    if nat_shape == 2 then
-        local segs = 20
-        for s = 0, segs - 1 do
-            local a0 = (s / segs) * TWO_PI
-            local a1 = ((s + 1) / segs) * TWO_PI
-            vn = push_line_quad(verts, vn, math_cos(a0) * hw, math_sin(a0) * hw, math_cos(a1) * hw, math_sin(a1) * hw, lw, cr, cg, cb, 0.95)
-        end
-    elseif nat_shape == 5 then
-        local lv = { { 0.0, -4.0 * hh / 3.0 }, { hw, 2.0 * hh / 3.0 }, { -hw, 2.0 * hh / 3.0 } }
-        for k = 1, 3 do
-            local p0, p1 = lv[k], lv[(k % 3) + 1]
-            vn = push_line_quad(verts, vn, p0[1], p0[2], p1[1], p1[2], lw, cr, cg, cb, 0.95)
-        end
-    elseif nat_shape == 6 and raw_type(spec.hull) == "table" and #spec.hull >= 3 then
-        local hv = spec.hull
-        local nh = #hv
-        for k = 1, nh do
-            local p0, p1 = hv[k], hv[(k % nh) + 1]
-            vn = push_line_quad(verts, vn, p0[1] * inv_zm, p0[2] * inv_zm, p1[1] * inv_zm, p1[2] * inv_zm, lw, cr, cg, cb, 0.95)
-        end
-    else
-        vn = push_line_quad(verts, vn, -hw, -hh,  hw, -hh, lw, cr, cg, cb, 0.95)
-        vn = push_line_quad(verts, vn,  hw, -hh,  hw,  hh, lw, cr, cg, cb, 0.95)
-        vn = push_line_quad(verts, vn,  hw,  hh, -hw,  hh, lw, cr, cg, cb, 0.95)
-        vn = push_line_quad(verts, vn, -hw,  hh, -hw, -hh, lw, cr, cg, cb, 0.95)
-    end
-    if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
-    obj.copybuffer("object", "tempbuffer")
-    obj.setoption("drawtarget", "framebuffer")
+local n=math.floor(opt("連鎖数",count)+.5)
+local body=member<0 and obj.layer-layer or math.floor(member+.5)
+if body<0 or body>n then return end
+local x={}
+for i=0,n do
+ x[i]=obj.getvalue("layer"..(layer+i)..".x",0)
+ if not x[i] then return end
 end
+local origin="layer"..layer
+local start=obj.getvalue(origin..".frame_s")
+local y=obj.getvalue(origin..".y",0)
+if not start or not y then return end
+local radius=opt("球の半径",r)
+local time=(obj.getvalue("frame_s")+obj.frame-start)/obj.framerate
+local phys=require("aul2_pivot")
+local cx,cy,az=phys.pose(x,opt("板の高さ",h),opt("板の厚さ",w),radius,
+ opt("初速度px毎秒",speed),opt("重力px毎秒毎秒",gravity),opt("球質量比",mass),
+ opt("反発",rest),opt("角減衰",drag),time,body)
+if not cx then return end
+local k=mix*.01
+obj.ox=obj.ox+k*(cx-obj.getvalue("x"))
+obj.oy=obj.oy+k*(y+radius+cy-obj.getvalue("y"))
+obj.rz=obj.rz+k*(az-obj.getvalue("rz"))

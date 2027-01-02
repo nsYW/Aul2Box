@@ -38,7 +38,7 @@
 --select@dd_blend:合成法=0,通常=0,加算=1,スクリーン=2
 --check@dd_front:元画前面,1
 --check@dd_rev:描画逆順,0
---track@dd_pad:余白,0,800,180,1
+--track@dd_pad:余白,0,800,0,1
 
 --group@grp_easing:動きの緩急,false
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
@@ -227,7 +227,8 @@ local function upload_rgba_copy(cache_name, snap)
     local ok_g, dst, dw, dh = pcall(obj.getpixeldata, cache_name, "rgba")
     if not ok_g or not dst or dw ~= snap.w or dh ~= snap.h then return false end
     if not pcall(ffi.copy, dst, snap.buf, snap.nbytes) then return false end
-    return (pcall(obj.putpixeldata, cache_name, dst, dw, dh, "rgba"))
+    local ok, uploaded = pcall(obj.putpixeldata, cache_name, dst, dw, dh, "rgba")
+    return ok and uploaded ~= false
 end
 
 local w, h = obj.getpixel()
@@ -313,7 +314,7 @@ local d_rot     = safe_clamp(dd_drot, -60.0, 60.0, 0.0)
 local blend_m   = math_floor(safe_clamp(dd_blend, 0, 2, 0))
 local front_on  = (safe_clamp(dd_front, 0, 1, 1) >= 0.5)
 local rev_on    = (safe_clamp(dd_rev, 0, 1, 0) >= 0.5)
-local pad_px    = math_floor(safe_clamp(dd_pad, 0, 800, 180))
+local pad_px    = math_floor(safe_clamp(dd_pad, 0, 800, 0))
 
 local c_stops = {}
 if clist_on and raw_type(dd_cols) == "table" and #dd_cols > 0 then
@@ -415,13 +416,8 @@ local cur_rz = safe_gv("rz", t_now, safe_clamp(obj.rz, -1e5, 1e5, 0.0))
 local cur_zm = math_max(1.0, safe_gv("zoom", t_now, safe_clamp(obj.zoom, 0.01, 100.0, 1.0) * 100.0))
 local cur_al = math_max(1e-4, safe_gv("alpha", t_now, safe_clamp(obj.alpha, 0.0, 1.0, 1.0)))
 
-local tw = math_min(8192, math_max(w, math_floor(w + pad_px * 2)))
-local th = math_min(8192, math_max(h, math_floor(h + pad_px * 2)))
-
-obj.copybuffer("cache:aul2_delay_orig", "object")
-obj.setoption("drawtarget", "tempbuffer", tw, th)
-obj.clearbuffer("tempbuffer", tw, th)
-
+-- Retain the original, unpadded history. Size only the compositing target.
+local trail, mx, my = {},pad_px,pad_px
 local blend_str = (blend_m == 1) and "add" or ((blend_m == 2) and "screen" or "none")
 
 local k_from, k_to, k_step = taps, 1, -1
@@ -451,6 +447,33 @@ for k = k_from, k_to, k_step do
     local sc  = math_max(0.02, (pzm / cur_zm) * math_max(0.05, 1.0 + d_scale * k) * js)
     local tap_a = sat01((decay ^ k) * math_min(1.0, pal / cur_al))
 
+    trail[k]={past_f,px,py,pz,prx,pry,prz,sc,tap_a}
+    if tap_a>0 then
+        local angle=math.rad(prz)
+        local c,s=math.abs(math.cos(angle)),math.abs(math.sin(angle))
+        local bw,bh=(w*c+h*s)*sc,(w*s+h*c)*sc
+        if prx~=0 or pry~=0 then
+            bw=math.sqrt(w*w+h*h)*sc
+            bh=bw
+        end
+        mx=math_max(mx,math.abs(px)+(bw-w)*.5)
+        my=math_max(my,math.abs(py)+(bh-h)*.5)
+    end
+end
+if B and B.render and B.render.margins then
+    mx,my=B.render.margins(obj,mx,my)
+else
+    mx=math_max(0,math_min(math.ceil(mx),math_floor((8192-w)*.5)))
+    my=math_max(0,math_min(math.ceil(my),math_floor((8192-h)*.5)))
+end
+local tw,th=w+2*mx,h+2*my
+obj.copybuffer("cache:aul2_delay_orig", "object")
+obj.setoption("drawtarget", "tempbuffer", tw, th)
+obj.clearbuffer("tempbuffer", tw, th)
+for k = k_from, k_to, k_step do
+    local frac = k / taps
+    local row=trail[k]
+    local past_f,px,py,pz,prx,pry,prz,sc,tap_a=row[1],row[2],row[3],row[4],row[5],row[6],row[7],row[8],row[9]
     local src_buf = "cache:aul2_delay_orig"
     local tap_snap = nil
     if engine == 0 and raw_type(ring) == "table" and ring.frames[past_f] then
@@ -1354,29 +1377,16 @@ obj.setoption("drawtarget", "framebuffer")
 --check@ik_cstr:長さ伸縮,0
 --hide@ik_cstr:ik_role~=2
 
-local _sfx = package and package.loaded and package.loaded["aul2_lib.shared_fx"]
-if type(_sfx) ~= "table" then
-    local ok, mod = pcall(require, "aul2_lib.shared_fx")
-    if not ok and package and package.path then
-        local old = package.path
-        local dir = obj and type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""
-        if dir ~= "" then
-            package.path = old .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua"
-            ok, mod = pcall(require, "aul2_lib.shared_fx")
-            package.path = old
-        end
+local _B = package and package.loaded and package.loaded.aul2box
+if type(_B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and type(package.path) == "string" and obj and type(obj.getinfo) == "function" then
+        local okd, d = pcall(obj.getinfo, "script_path")
+        if okd and type(d) == "string" and d ~= "" then local o = package.path; package.path = d.."/?.lua;"..d.."/../?.lua;"..o; ok, mod = pcall(require, "aul2box"); package.path = o end
     end
-    if not (ok and type(mod) == "table") and type(loadfile) == "function" then
-        local ch = loadfile("Script/aul2_lib/shared_fx.lua") or loadfile("aul2_lib/shared_fx.lua") or loadfile("../Script/aul2_lib/shared_fx.lua")
-        if type(ch) == "function" then
-            ok, mod = pcall(ch)
-            if ok and type(mod) == "table" and package and package.loaded then
-                package.loaded["aul2_lib.shared_fx"] = mod
-            end
-        end
-    end
-    _sfx = ok and type(mod) == "table" and mod or nil
+    _B = ok and type(mod) == "table" and mod or nil
 end
+local _sfx = (_B and _B.shared_fx and _B.shared_fx()) or (package and package.loaded and package.loaded["aul2_lib.shared_fx"]) or nil
 if _sfx then
     local _p = {
         ik_role=ik_role, ik_slot=ik_slot, ik_jcnt=ik_jcnt, ik_joints=ik_joints, ik_tx=ik_tx, ik_ty=ik_ty,
@@ -1645,7 +1655,8 @@ local function upload_rgba_copy(cache_name, snap)
     local ok_g, dst, dw, dh = pcall(obj.getpixeldata, cache_name, "rgba")
     if not ok_g or not dst or dw ~= snap.w or dh ~= snap.h then return false end
     if not pcall(ffi.copy, dst, snap.buf, snap.nbytes) then return false end
-    return (pcall(obj.putpixeldata, cache_name, dst, dw, dh, "rgba"))
+    local ok, uploaded = pcall(obj.putpixeldata, cache_name, dst, dw, dh, "rgba")
+    return ok and uploaded ~= false
 end
 
 local w, h = obj.getpixel()
@@ -1680,15 +1691,19 @@ end
 
 local has_prev = false
 local ref_snap = nil
+local same_frame = false
 if not is_ref then
     if frame == slot.last_frame then
-        -- Re-evaluation of same frame: preserve the diff against previous frame
+        -- Re-evaluation of same frame: refresh cur input without advancing prev history
+        same_frame = true
+        slot.cur = capture_rgba_copy("object", 2048, w, h)
         ref_snap = slot.prev
     elseif frame == slot.last_frame + 1 and raw_type(slot.cur) == "table" and slot.cur.orig_w == w and slot.cur.orig_h == h then
         -- Normal sequential step: diff against immediately preceding frame
         local cur_snap = capture_rgba_copy("object", 2048, w, h)
         slot.prev = slot.cur
         slot.cur = cur_snap
+        slot.accum_prev = slot.accum
         slot.last_frame = frame
         ref_snap = slot.prev
     else
@@ -1696,11 +1711,13 @@ if not is_ref then
         local cur_snap = capture_rgba_copy("object", 2048, w, h)
         slot.prev = nil
         slot.cur = cur_snap
+        slot.accum_prev = nil
+        slot.accum = nil
         slot.last_frame = frame
         ref_snap = nil
     end
 else
-    if frame == slot.last_frame then ref_snap = slot.prev
+    if frame == slot.last_frame then same_frame = true; ref_snap = slot.prev
     elseif frame == slot.last_frame + 1 then ref_snap = slot.cur end
 end
 
@@ -1724,11 +1741,12 @@ if has_ps then
     if accum_on then
         local t_now = safe_clamp(obj.time, 0.0, 1e6, 0.0)
         local cur_bucket = (reset_s > 0.01) and math_floor(t_now / reset_s) or 0
-        local need_reset = (not has_prev) or (frame == 0) or (slot.accum == nil) or (slot.accum_w ~= w or slot.accum_h ~= h)
+        local acc_src = (is_ref and not same_frame) and slot.accum or slot.accum_prev
+        local need_reset = (not has_prev) or (frame == 0) or (acc_src == nil) or (slot.accum_w ~= w or slot.accum_h ~= h)
         if reset_s > 0.01 and slot.reset_bucket ~= cur_bucket then need_reset = true end
         local has_acc = false
-        if not need_reset and raw_type(slot.accum) == "table" then
-            if upload_rgba_copy("cache:aul2_lb_acc", slot.accum) then has_acc = true end
+        if not need_reset and raw_type(acc_src) == "table" then
+            if upload_rgba_copy("cache:aul2_lb_acc", acc_src) then has_acc = true end
         end
         if has_acc then
             obj.copybuffer("cache:aul2_lb_curd", "object")
@@ -1750,6 +1768,7 @@ if has_ps then
         end
     else
         slot.accum = nil
+        slot.accum_prev = nil
     end
 end
 @個別遅延
@@ -2886,8 +2905,14 @@ return require("aul2box").bus.follow_layout(obj, bf_mode, bf_tslot, bf_row, bf_c
 --hide@kd_mix_s:kd_mimic==0
 --group@grp_kd_obj:目標参照,true
 --hide@grp_kd_obj:kd_mode~=1
---select@kd_src:参照運動量=0,座標X=0,座標Y=1,座標Z=2,速度=3,加速度=4,回転X=5,回転Y=6,回転Z=7,拡大率=8,不透明度=9,制御値A=10,制御値B=11,制御値C=12,制御値D=13,速度X=14,速度Y=15,速度Z=16,加速度X=17,加速度Y=18,加速度Z=19
+--select@kd_src:参照運動量=0,座標X=0,座標Y=1,座標Z=2,速度=3,加速度=4,回転X=5,回転Y=6,回転Z=7,拡大率=8,不透明度=9,制御値A=10,制御値B=11,制御値C=12,制御値D=13,速度X=14,速度Y=15,速度Z=16,加速度X=17,加速度Y=18,加速度Z=19,指定層の数値項目=20,目標槽の画面X=21,目標槽の画面Y=22,目標槽の倍率%=23,目標槽の回転=24
 --hide@kd_src:kd_mode~=1
+--string@kd_read_fx:参照エフェクト名,標準描画
+--hide@kd_read_fx:kd_mode~=1
+--hide@kd_read_fx:kd_src~=20
+--string@kd_read_key:参照項目名,X
+--hide@kd_read_key:kd_mode~=1
+--hide@kd_read_key:kd_src~=20
 --group@grp_kd_aud:音帯域設定,true
 --hide@grp_kd_aud:kd_mode~=2
 --track@kd_bins:帯域分割数,4,128,32,1
@@ -3568,7 +3593,7 @@ end
 
 local mode   = math_floor(safe_clamp(kd_mode, 0, 3, 0) + 0.5)
 local slot   = math_floor(safe_clamp(kd_slot, 1, 16, 1) + 0.5)
-local src_p  = math_floor(safe_clamp(kd_src, 0, 19, 0) + 0.5)
+local src_p  = math_floor(safe_clamp(kd_src, 0, 24, 0) + 0.5)
 local bin_n  = math_floor(safe_clamp(kd_bins, 4, 128, 32) + 0.5)
 local bin_i  = math_floor(safe_clamp(kd_bin, 1, 128, 4) + 0.5)
 local anorm  = math_max(1.0, safe_clamp(kd_anorm, 10.0, 50000.0, 4000.0))
@@ -3658,11 +3683,19 @@ local function target_columns(layer,record)
 end
 
 local function source_motion()
+    if mode==1 and src_p>=21 then
+        local links=require("aul2_geometry_support").load(obj,"aul2_lib.anchor_link")
+        return links.channel(obj,global,slot,src_p-20)
+    end
     local layer=math_floor(safe_clamp(kd_layer,-10000,10000,0))
     if kd_relative==1 then
         layer=(obj.layer or 0)+layer
         if layer<1 or layer>10000 then return nil end
     elseif layer<0 then return nil end
+    if mode==1 and src_p==20 then
+        local links=require("aul2_geometry_support").load(obj,"aul2_lib.anchor_link")
+        return links.scalar(obj,layer,kd_read_fx,kd_read_key,tz_ms)
+    end
     if layer==0 or (mode==1 and src_p>=10 and src_p<=13) then
         local st=_G._AUL2_BUS.kinematics[slot]
         if raw_type(st)~="table" then return nil end
@@ -3905,9 +3938,20 @@ if mode == 0 then
             if ev ~= nil then st.history[ev] = nil end
         end
     end
+    local _b_api = require("aul2box").bus
+    if _b_api and raw_type(_b_api.stamp_render) == "function" then
+        _b_api.stamp_render(rec, obj)
+    else
+        rec.scene = obj.scene_id or 0
+        rec.frame = obj.originframe or ((obj.frame_s or 0) + (obj.frame or 0))
+    end
     st.history[cur_f] = rec
     st.latest = rec
+    st.cur = rec
     st.latest_frame = cur_f
+    st.scene = obj.scene_id or 0
+    st.reference = (raw_type(obj.getinfo) == "function") and (obj.getinfo("reference_frame") == true) or false
+    st.batch = (raw_type(obj.getinfo) == "function") and (obj.getinfo("rendering_id") or 0) or 0
     st.fps = fps
     st.layer = obj.layer or 0
     end
@@ -3916,7 +3960,8 @@ elseif mode == 1 then
     local k = source_motion()
     if not k then return end
     local sval = 0.0
-    if src_p == 0 then sval = k.x
+    if src_p >= 20 then sval = k
+    elseif src_p == 0 then sval = k.x
     elseif src_p == 1 then sval = k.y
     elseif src_p == 2 then sval = k.z
     elseif src_p == 3 then sval = k.speed

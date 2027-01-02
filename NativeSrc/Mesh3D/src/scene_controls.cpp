@@ -1,4 +1,5 @@
 #include "gpu_renderer.hpp"
+#include "../../PublicSDK/rgb_item.hpp"
 
 namespace mesh3d {
 using namespace DirectX;
@@ -20,7 +21,7 @@ struct LightGizmoData {
 
 struct LightItems {
     FILTER_ITEM_SELECT kind    = { L"Light Type", 1, types };
-    FILTER_ITEM_COLOR  tint    = { L"Light Color", 0xfff4e4 };
+    aul2box::RgbItem  tint    = { L"Light Color", 0xfff4e4 };
     FILTER_ITEM_TRACK  power   = { L"Light Power", 5, 0, 300, .05 };
     FILTER_ITEM_TRACK  x       = { L"Light X", 512, -32768, 32768, .1 };
     FILTER_ITEM_TRACK  y       = { L"Light Y", -512, -32768, 32768, .1 };
@@ -40,8 +41,8 @@ struct LightItems {
 struct MaterialItems {
     FILTER_ITEM_TRACK layer_id     = { L"Target Layer", 0, 0, 9999, 1 };
     FILTER_ITEM_TRACK part_id      = { L"Material Index", 0, 0, 65535, 1 };
-    FILTER_ITEM_COLOR base         = { L"Surface Color", 0xe0e0e0 };
-    FILTER_ITEM_COLOR glow         = { L"Emission Color", 0xffa040 };
+    aul2box::RgbItem base         = { L"Surface Color", 0xe0e0e0 };
+    aul2box::RgbItem glow         = { L"Emission Color", 0xffa040 };
     FILTER_ITEM_TRACK metal        = { L"Surface Metal", .1, 0, 1, .01 };
     FILTER_ITEM_TRACK rough        = { L"Surface Roughness", .3, .045, 1, .005 };
     FILTER_ITEM_TRACK coat         = { L"Surface Coat", 0, 0, 1, .01 };
@@ -263,42 +264,57 @@ void publish_light_gizmo(FILTER_PROC_VIDEO* video, LightItems& li, void (*drag_c
 
 unsigned build_lights(const LightItems& li, int layer, SceneLight (&lights)[4], GpuRenderer::PublishedSceneLight& meta) {
     const int type = clamp_i(li.kind.value, 1, 4);
-    const auto pos = XMVectorSet(float(li.x.value), -float(li.y.value), -float(li.z.value), 0) / 256;
-    const auto aim = XMVectorSet(float(li.tx.value), -float(li.ty.value), -float(li.tz.value), 0) / 256;
-    const auto dir = XMVector3Equal(pos, aim) ? XMVectorSet(0, -1, 0, 0) : XMVector3Normalize(aim - pos);
+    const float lx = clamp_f(safe_finite_f(li.x.value, 512.f), -32768.f, 32768.f);
+    const float ly = clamp_f(safe_finite_f(li.y.value, -512.f), -32768.f, 32768.f);
+    const float lz = clamp_f(safe_finite_f(li.z.value, -512.f), -32768.f, 32768.f);
+    const float ax = clamp_f(safe_finite_f(li.tx.value, 0.f), -32768.f, 32768.f);
+    const float ay = clamp_f(safe_finite_f(li.ty.value, 0.f), -32768.f, 32768.f);
+    const float az = clamp_f(safe_finite_f(li.tz.value, 0.f), -32768.f, 32768.f);
+    const float power   = clamp_f(safe_finite_f(li.power.value, 5.f), 0.f, 300.f);
+    const float reach   = clamp_f(safe_finite_f(li.reach.value, 3072.f), 1.f, 65536.f);
+    const float cone    = clamp_f(safe_finite_f(li.cone.value, 35.f), 0.5f, 89.f);
+    const float feather = clamp_f(safe_finite_f(li.feather.value, 10.f), 0.f, 89.f);
+    const float width   = clamp_f(safe_finite_f(li.width.value, 256.f), 1.f, 8192.f);
+    const float height  = clamp_f(safe_finite_f(li.height.value, 128.f), 1.f, 8192.f);
+
+    const auto pos = XMVectorSet(lx, -ly, -lz, 0) / 256;
+    const auto aim = XMVectorSet(ax, -ay, -az, 0) / 256;
+    const auto diff = aim - pos;
+    const auto dir = XMVectorGetX(XMVector3LengthSq(diff)) <= 1e-10f ? XMVectorSet(0, -1, 0, 0) : XMVector3Normalize(diff);
     const auto up  = std::abs(XMVectorGetY(dir)) > .99f ? XMVectorSet(0, 0, 1, 0) : XMVectorSet(0, 1, 0, 0);
     const auto right = XMVector3Normalize(XMVector3Cross(dir, up));
     constexpr float half_node = 1.f / (512.f * 1.7320508075688772f);
-    const auto u = right * (float(li.width.value) * half_node);
-    const auto v = XMVector3Cross(right, dir) * (float(li.height.value) * half_node);
+    const auto u = right * (width * half_node);
+    const auto v = XMVector3Cross(right, dir) * (height * half_node);
     const auto rgb = XMColorSRGBToRGB(XMVectorSet(li.tint.value.r, li.tint.value.g, li.tint.value.b, 255) / 255);
     const unsigned count = type == 4 ? 4u : 1u;
     const auto store = [](float* a, FXMVECTOR vec, float w) {
         XMFLOAT3 t; XMStoreFloat3(&t, vec);
         a[0] = t.x; a[1] = t.y; a[2] = t.z; a[3] = w;
     };
+    const float inner_deg = (std::max)(0.f, cone - feather);
     for (unsigned i = 0; i < count; ++i) {
         auto point = pos;
         if (type == 4) point += ((i & 1) ? u : -u) + ((i & 2) ? v : -v);
         store(lights[i].pos_or_dir_type, type == 1 ? -dir : point, float(type));
-        store(lights[i].color_range, rgb * float(li.power.value / count), float(li.reach.value / 256));
-        store(lights[i].spot_dir_inner, dir, cosf(XMConvertToRadians(float((std::max)(0., li.cone.value - li.feather.value)))));
-        lights[i].spot_outer_flags[0] = cosf(XMConvertToRadians(float(li.cone.value)));
+        store(lights[i].color_range, rgb * (power / float(count)), reach / 256.f);
+        store(lights[i].spot_dir_inner, dir, cosf(XMConvertToRadians(inner_deg)));
+        lights[i].spot_outer_flags[0] = cosf(XMConvertToRadians(cone));
         lights[i].spot_outer_flags[1] = li.occlude.value ? 1.f : 0.f;
     }
     meta = {};
     meta.layer   = layer;
     meta.kind    = type;
-    meta.pos[0]  = float(li.x.value);  meta.pos[1]  = float(li.y.value);  meta.pos[2]  = float(li.z.value);
-    meta.aim[0]  = float(li.tx.value); meta.aim[1]  = float(li.ty.value); meta.aim[2]  = float(li.tz.value);
+    meta.pos[0]  = lx; meta.pos[1] = ly; meta.pos[2] = lz;
+    meta.aim[0]  = ax; meta.aim[1] = ay; meta.aim[2] = az;
     meta.rgb[0]  = float(li.tint.value.r) / 255.f;
     meta.rgb[1]  = float(li.tint.value.g) / 255.f;
     meta.rgb[2]  = float(li.tint.value.b) / 255.f;
-    meta.power   = float(li.power.value);
-    meta.reach   = float(li.reach.value);
-    meta.outer   = float(li.cone.value);
-    meta.feather = float(li.feather.value);
-    meta.area    = (type == 4) ? float(li.width.value * li.height.value) : 0.f;
+    meta.power   = power;
+    meta.reach   = reach;
+    meta.outer   = cone;
+    meta.feather = feather;
+    meta.area    = (type == 4) ? (width * height) : 0.f;
     return count;
 }
 
@@ -355,12 +371,12 @@ bool control(FILTER_PROC_VIDEO* video, int mode) {
         SceneOptions opt{};
         const SceneOptions* resolve_ptr = nullptr;
         if (sc_resolve_on.value) {
-            opt.environment = float(environment.value);
+            opt.environment = clamp_f(safe_finite_f(environment.value, 0.5f), 0.f, 8.f);
             opt.shadows     = shadows.value;
-            opt.reflection  = float(reflection.value);
-            opt.bounce      = float(gi.value);
-            opt.distance    = float(ray_dist.value / 256);
-            opt.samples     = unsigned(quality.value);
+            opt.reflection  = clamp_f(safe_finite_f(reflection.value, 0.85f), 0.f, 1.f);
+            opt.bounce      = clamp_f(safe_finite_f(gi.value, 1.f), 0.f, 4.f);
+            opt.distance    = clamp_f(safe_finite_f(ray_dist.value, 4096.f), 1.f, 65536.f) / 256.f;
+            opt.samples     = static_cast<unsigned>(clamp_i(static_cast<int>(std::lround(safe_finite(quality.value, 4.0))), 1, 16));
             resolve_ptr     = &opt;
         }
         g_gpu_renderer->apply_scene_node(

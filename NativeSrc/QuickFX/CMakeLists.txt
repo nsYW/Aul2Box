@@ -37,7 +37,7 @@ if(AUL2_BUILD_TESTS)
     target_include_directories(test_quickfx PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_definitions(test_quickfx PRIVATE ${AUL2_COMMON_COMPILE_DEFS})
     target_compile_options(test_quickfx PRIVATE
-        /UNDEBUG /nologo /std:c++20 /O2 /EHsc /utf-8 /GS /guard:cf /W4 /WX /wd4100 /wd4828
+        /UNDEBUG /nologo /std:c++20 $<$<NOT:$<CONFIG:Debug>>:/O2> /EHsc /utf-8 /GS /guard:cf /W4 /WX /wd4100 /wd4828
     )
     target_link_options(test_quickfx PRIVATE
         /CETCOMPAT /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /GUARD:CF /OPT:REF /OPT:ICF /INCREMENTAL:NO

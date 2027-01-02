@@ -221,15 +221,21 @@ void cs_mpm_init(uint3 dtid : SV_DispatchThreadID) {
             }
             p.color = float4(lrgb, 1.0f);
         } else if (misc_params.w > 0.5f) {
+            bool found_px = false;
             [unroll]
             for (uint t = 0u; t < 4u; ++t) {
                 float4 s = au2_sanitize_hdr_color(g_src_tex.SampleLevel(g_samp_lin, uv, 0.0f));
                 if (s.a > 0.12f) {
                     p.color = float4(clamp(s.rgb / max(s.a, 1e-4f), 0.0f, 65000.0f), 1.0f);
+                    found_px = true;
                     break;
                 }
                 float4 rt = sv_philox_u01(uint4(idx, seed + t * 13u, t + 7u, 0x33u), uint2(0x45D9F3Bu, 0x119DE1F3u));
                 uv = float2(0.10f + rt.x * 0.80f, 0.10f + rt.y * 0.80f);
+            }
+            if (!found_px) {
+                p.mass  = 0.0f;
+                p.color = float4(0.0f, 0.0f, 0.0f, -1.0f);
             }
         }
         p.pos = clamp(uv, float2(pad_u, pad_u), float2(1.0f - pad_u, 1.0f - pad_u));
@@ -240,15 +246,44 @@ void cs_mpm_init(uint3 dtid : SV_DispatchThreadID) {
 }
 
 // Kernel 2: Particle-to-Grid (cs_mpm_p2g) — All 4 Continuum Materials (Dynamic 128..256 Grid)
+// Wait-free 64-bit fixed-point atomic accumulation prevents 32-bit wraparound even when 131072+ particles stack on one cell.
+void mpm_grid_add_i64(uint off_lo, uint off_hi, int val) {
+    uint uval = asuint(val);
+    uint old_lo = 0u;
+    g_grid_rw.InterlockedAdd(off_lo, uval, old_lo);
+    uint carry = ((old_lo + uval) < old_lo) ? 1u : 0u;
+    uint hi_add = ((val < 0) ? 0xFFFFFFFFu : 0u) + carry;
+    if (hi_add != 0u) {
+        uint dummy = 0u;
+        g_grid_rw.InterlockedAdd(off_hi, hi_add, dummy);
+    }
+}
+
+void mpm_grid_add_u64(uint off_lo, uint off_hi, uint val) {
+    uint old_lo = 0u;
+    g_grid_rw.InterlockedAdd(off_lo, val, old_lo);
+    if ((old_lo + val) < old_lo) {
+        uint dummy = 0u;
+        g_grid_rw.InterlockedAdd(off_hi, 1u, dummy);
+    }
+}
+
+float mpm_i64_to_float(uint lo, uint hi) {
+    bool neg = (hi & 0x80000000u) != 0u;
+    uint alo = neg ? (~lo + 1u) : lo;
+    uint ahi = neg ? (~hi + ((alo == 0u) ? 1u : 0u)) : hi;
+    float mag = (float)ahi * 4294967296.0f + (float)alo;
+    return neg ? -mag : mag;
+}
+
 void mpm_p2g_atomic_add(uint node_idx, float2 mv, float mass) {
-    uint base = node_idx * 12u;
+    uint base = node_idx * 24u;
     int  ix = (int)round(clamp(mv.x, -64.0f, 64.0f) * MPM_SCALE_MV);
     int  iy = (int)round(clamp(mv.y, -64.0f, 64.0f) * MPM_SCALE_MV);
     uint im = (uint)round(clamp(mass, 0.0f, 16.0f) * MPM_SCALE_M);
-    uint du;
-    g_grid_rw.InterlockedAdd(base + 0u, (uint)ix, du);
-    g_grid_rw.InterlockedAdd(base + 4u, (uint)iy, du);
-    g_grid_rw.InterlockedAdd(base + 8u, im,       du);
+    mpm_grid_add_i64(base +  0u, base +  4u, ix);
+    mpm_grid_add_i64(base +  8u, base + 12u, iy);
+    mpm_grid_add_u64(base + 16u, base + 20u, im);
 }
 
 [numthreads(64, 1, 1)]
@@ -261,6 +296,7 @@ void cs_mpm_p2g(uint3 dtid : SV_DispatchThreadID) {
     float dx      = 1.0f / inv_dx;
 
     MpmParticle p = g_pt_rw[idx];
+    if (p.mass <= 0.0f || p.color.a < -0.5f) return;
 
     if (!all(sv_isfinite2(p.pos)) || !all(sv_isfinite2(p.vel)) || !all(sv_isfinite4(p.F)) || !all(sv_isfinite4(p.C)) || !sv_isfinite1(p.Jp)) {
         p.pos = float2(0.5f, 0.5f);
@@ -407,16 +443,16 @@ void cs_mpm_grid(uint3 dtid : SV_DispatchThreadID) {
 
     float dx = 1.0f / (float)g_res_u;
 
-    uint base = nidx * 12u;
-    int  ix = asint(g_grid_rw.Load(base + 0u));
-    int  iy = asint(g_grid_rw.Load(base + 4u));
-    uint im = g_grid_rw.Load(base + 8u);
-
-    float mass = (float)im * MPM_INV_M;
-    float2 vel = float2(0.0f, 0.0f);
+    uint base = nidx * 24u;
+    uint4 g0 = g_grid_rw.Load4(base + 0u);
+    uint2 g1 = g_grid_rw.Load2(base + 16u);
+    float fx_mv = mpm_i64_to_float(g0.x, g0.y);
+    float fy_mv = mpm_i64_to_float(g0.z, g0.w);
+    float mass  = ((float)g1.y * 4294967296.0f + (float)g1.x) * MPM_INV_M;
+    float2 vel  = float2(0.0f, 0.0f);
 
     if (mass > 1e-6f) {
-        vel = float2((float)ix, (float)iy) * (MPM_INV_MV / mass);
+        vel = float2(fx_mv, fy_mv) * (MPM_INV_MV / mass);
 
         uint gx = nidx % g_res_u;
         uint gy = nidx / g_res_u;
@@ -483,6 +519,20 @@ void cs_mpm_g2p(uint3 dtid : SV_DispatchThreadID) {
     float dx      = 1.0f / inv_dx;
 
     MpmParticle p = g_pt_rw[idx];
+    if (p.mass <= 0.0f || p.color.a < -0.5f) {
+        float2 target_r; float3 sample_rgb_r;
+        if (follow_sample(idx, target_r, sample_rgb_r)) {
+            p.pos   = clamp(target_r, float2(3.01f * dx, 3.01f * dx), float2(1.0f - 3.01f * dx, 1.0f - 3.01f * dx));
+            p.vel   = float2(0.0f, 0.0f);
+            p.F     = float4(1.0f, 0.0f, 0.0f, 1.0f);
+            p.C     = float4(0.0f, 0.0f, 0.0f, 0.0f);
+            p.Jp    = 1.0f;
+            p.mass  = 1.0f;
+            p.color = float4(sample_rgb_r, 1.0f);
+            g_pt_rw[idx] = p;
+        }
+        return;
+    }
     float2 gp   = clamp(p.pos, float2(3.0f * dx, 3.0f * dx), float2(1.0f - 3.0f * dx, 1.0f - 3.0f * dx)) * inv_dx;
     int2   base = int2(floor(gp - 0.5f));
     float2 fx   = gp - float2(base);
@@ -544,14 +594,23 @@ void cs_mpm_g2p(uint3 dtid : SV_DispatchThreadID) {
     g_pt_rw[idx] = p;
 }
 
-// Kernel 5: Continuum Particle Splat to Dynamic 256^2..512^2 Density+RGB Field
+// Kernel 5: Continuum Particle Splat to Dynamic 256^2..512^2 Density+RGB Field (64-bit wait-free accumulation)
+void mpm_splat_add_u64(uint off_lo, uint off_hi, uint val) {
+    uint old_lo = 0u;
+    g_splat_rw.InterlockedAdd(off_lo, val, old_lo);
+    if ((old_lo + val) < old_lo) {
+        uint dummy = 0u;
+        g_splat_rw.InterlockedAdd(off_hi, 1u, dummy);
+    }
+}
+
 [numthreads(64, 1, 1)]
 void cs_mpm_splat(uint3 dtid : SV_DispatchThreadID) {
     uint idx = dtid.x;
     if (idx >= particle_count) return;
 
     MpmParticle p = g_pt_rw[idx];
-    if (!all(sv_isfinite2(p.pos))) return;
+    if (p.mass <= 0.0f || p.color.a < -0.5f || !all(sv_isfinite2(p.pos))) return;
 
     uint  sp_res_u = max(splat_res, 128u);
     float sp_res_f = (float)sp_res_u;
@@ -606,16 +665,15 @@ void cs_mpm_splat(uint3 dtid : SV_DispatchThreadID) {
             float w  = wx * wy * rad_gain;
             if (w <= 1e-4f) continue;
 
-            uint off = ((uint)sy * sp_res_u + (uint)sx) * 16u;
+            uint off = ((uint)sy * sp_res_u + (uint)sx) * 32u;
             uint ur = (uint)round(clamp(pcol.r * w, 0.0f, 16.0f) * MPM_SPLAT_SC);
             uint ug = (uint)round(clamp(pcol.g * w, 0.0f, 16.0f) * MPM_SPLAT_SC);
             uint ub = (uint)round(clamp(pcol.b * w, 0.0f, 16.0f) * MPM_SPLAT_SC);
             uint ud = (uint)round(clamp(w,          0.0f, 16.0f) * MPM_SPLAT_SC);
-            uint dummy;
-            g_splat_rw.InterlockedAdd(off +  0u, ur, dummy);
-            g_splat_rw.InterlockedAdd(off +  4u, ug, dummy);
-            g_splat_rw.InterlockedAdd(off +  8u, ub, dummy);
-            g_splat_rw.InterlockedAdd(off + 12u, ud, dummy);
+            mpm_splat_add_u64(off +  0u, off + 16u, ur);
+            mpm_splat_add_u64(off +  4u, off + 20u, ug);
+            mpm_splat_add_u64(off +  8u, off + 24u, ub);
+            mpm_splat_add_u64(off + 12u, off + 28u, ud);
         }
     }
 }
@@ -626,9 +684,10 @@ RWTexture2D<float4> g_dst_tex  : register(u4);
 
 float4 mpm_load_splat(int2 c, uint sp_res_u) {
     c = clamp(c, int2(0, 0), int2((int)sp_res_u - 1, (int)sp_res_u - 1));
-    uint off = ((uint)c.y * sp_res_u + (uint)c.x) * 16u;
-    uint4 raw = g_splat_ro.Load4(off);
-    return float4(raw) * MPM_INV_SPLAT;
+    uint off = ((uint)c.y * sp_res_u + (uint)c.x) * 32u;
+    uint4 lo = g_splat_ro.Load4(off);
+    uint4 hi = g_splat_ro.Load4(off + 16u);
+    return (float4(hi) * 4294967296.0f + float4(lo)) * MPM_INV_SPLAT;
 }
 
 float4 mpm_sample_splat_bilerp(float2 uv, uint sp_res_u) {

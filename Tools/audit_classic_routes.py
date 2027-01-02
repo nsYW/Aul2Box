@@ -41,6 +41,49 @@ HIDDEN_TITLES = {
     "@Aul2Box_Utility.anm2": {"可変動画", "中点無視設定"},
 }
 
+# Intentionally hidden thin compatibility entries that keep existing projects loading
+# while pointing new users to a verified visible successor in the standard menu.
+COMPAT_SUCCESSORS = {
+    ("@Aul2Box_Text.anm2", "文字アニメーション"): ("[Aul2Box_Pack]/@Aul2Box_Text.anm2", "文字標準アニメ"),
+    ("@Aul2Box_Text.anm2", "文字組版"): ("[Aul2Box_Pack]/@Aul2Box_Text.anm2", "文字標準アニメ"),
+    ("@Aul2Box_Text.anm2", "文字統合"): ("[Aul2Box_Pack]/@Aul2Box_Text.anm2", "文字標準アニメ"),
+    ("@Aul2Box_Text.anm2", "切抜枠文字"): ("[Aul2Box_Pack]/@Aul2Box_Text.anm2", "文字標準アニメ"),
+    ("@Aul2Box_Text3D.obj2", "自在文字配置"): ("[Aul2Box_Pack]/@Aul2Box_Text.anm2", "文字標準アニメ"),
+    ("@Aul2Box_Text3D.obj2", "パス文字"): ("[Aul2Box_Pack]/@Aul2Box_Text.anm2", "文字標準アニメ"),
+    ("@Aul2Box_Layout3D.anm2", "ベジェ移動"): ("[Aul2Box_Pack]/@Aul2Box_Layout3D.anm2", "統一クローン配列"),
+    ("@Aul2Box_Layout3D.anm2", "連番配列"): ("[Aul2Box_Pack]/@Aul2Box_Layout3D.anm2", "統一クローン配列"),
+    ("@Aul2Box_Layout3D.anm2", "3D配列"): ("[Aul2Box_Pack]/@Aul2Box_Layout3D.anm2", "統一クローン配列"),
+    ("@Aul2Box_Motion.anm2", "複製配列"): ("[Aul2Box_Pack]/@Aul2Box_Layout3D.anm2", "統一クローン配列"),
+    ("@Aul2Box_Motion.anm2", "スライド切替"): ("[Aul2Box_Pack]/@Aul2Box_Transition.scn2", "複合トランジション"),
+    ("@Aul2Box_Motion.anm2", "展開と立方"): ("[Aul2Box_Pack]/@Aul2Box_Motion.anm2", "カード折紙"),
+    ("@Aul2Box_Motion.anm2", "Trackingライン適用"): ("[Aul2Box_Pack]/@Aul2Box_Spline.obj2", "パスと曲線"),
+    ("@Aul2Box_Spline.obj2", "3Dリボン"): ("[Aul2Box_Pack]/@Aul2Box_Spline.obj2", "パスと曲線"),
+    ("@Aul2Box_Spline.obj2", "ベジェ軌道"): ("[Aul2Box_Pack]/@Aul2Box_Spline.obj2", "ベジェ曲線エディタ"),
+    ("@Aul2Box_Ease.tra2", "解析補間"): ("[Aul2Box_Pack]/@Aul2Box_Ease.tra2", "かんたん緩急"),
+    ("@Aul2Box_Ease.tra2", "ベジェ速度"): ("[Aul2Box_Pack]/@Aul2Box_Ease.tra2", "かんたん緩急"),
+    ("@Aul2Box_Ease.tra2", "物理バネ"): ("[Aul2Box_Pack]/@Aul2Box_Ease.tra2", "かんたん緩急"),
+    ("@Aul2Box_PixelCloud.anm2", "3D点群"): ("[Aul2Box_Pack]/@Aul2Box_Particle.anm2", "粒子本体"),
+    ("@Aul2Box_PixelCloud.anm2", "画素3D展開"): ("[Aul2Box_Pack]/@Aul2Box_Particle.anm2", "粒子化崩解"),
+    ("@Aul2Box_PixelCloud.anm2", "点群変形"): ("[Aul2Box_Pack]/@Aul2Box_Particle.anm2", "粒子本体"),
+    ("@Aul2Box_Sim.obj2", "連結と群衆"): ("[Aul2Box_Pack]/@Aul2Box_Particle.anm2", "粒子本体"),
+    ("@Aul2Box_Sim.obj2", "流体と波紋"): ("[Aul2Box_Pack]/@Aul2Box_Lens.anm2", "光学波紋"),
+    ("@Aul2Box_Light.anm2", "光学フレア"): ("[Aul2Box_Pack]/@Aul2Box_GFX.obj2", "レンズフレア光源"),
+    ("@Aul2Box_Color.anm2", "階調カーブ"): ("[Aul2Box_Pack]/@Aul2Box_Color.anm2", "シネマ調色"),
+    ("@Aul2Box_Lens.anm2", "画像モーフ"): ("[Aul2Box_Pack]/@Aul2Box_Lens.anm2", "パペット"),
+    ("@Aul2Box_Lens.anm2", "ボーンIK"): ("[Aul2Box_Pack]/@Aul2Box_Lens.anm2", "パペット"),
+    ("@Aul2Box_Utility.anm2", "画像入出力"): ("[Aul2Box_Pack]/@Aul2Box_LayerBus.anm2", "共有バッファ"),
+    ("@Aul2Box_GFX.obj2", "造形図形"): ("[Aul2Box_Pack]/@Aul2Box_GFX.obj2", "動的図形"),
+    ("@Aul2Box_GFX.obj2", "光学と質感"): ("[Aul2Box_Pack]/@Aul2Box_GFX.obj2", "魔法陣HUD"),
+    ("@Aul2Box_GFX.obj2", "和柄模様"): ("[Aul2Box_Pack]/@Aul2Box_GFX.obj2", "動的図形"),
+    ("@Aul2Box_GFX.obj2", "装飾枠線"): ("[Aul2Box_Pack]/@Aul2Box_GFX.obj2", "動的図形"),
+    ("@Aul2Box_GFX.obj2", "テーブル罫線"): ("[Aul2Box_Pack]/@Aul2Box_GFX.obj2", "時計と図表"),
+    ("@Aul2Box_GFX.obj2", "UI基本図形"): ("[Aul2Box_Pack]/@Aul2Box_GFX.obj2", "動的図形"),
+    ("@Aul2Box_GFX.obj2", "編集画面UI"): ("[Aul2Box_Pack]/@Aul2Box_GFX.obj2", "時計と図表"),
+    ("@Aul2Box_GFX.obj2", "計測補助"): ("[Aul2Box_Pack]/@Aul2Box_GFX.obj2", "時計と図表"),
+    ("@Aul2Box_GFX.obj2", "色彩スコープ"): ("[Aul2Box_Pack]/@Aul2Box_Color.anm2", "シネマ調色"),
+    ("@Aul2Box_GFX.obj2", "スプライト字"): ("[Aul2Box_Pack]/@Aul2Box_Text.anm2", "文字標準アニメ"),
+}
+
 
 def fingerprint(text):
     return hashlib.sha256(text.replace("\r", "").strip().encode("utf8")).hexdigest()
@@ -99,56 +142,70 @@ def languages():
 
 def preset(body, controls):
     header = Header(body)
+    errors = []
     if header.invalid:
-        raise ValueError(f"Invalid visibility rules {header.invalid}")
+        errors.append(f"Invalid visibility rules {header.invalid}")
     labels = {}
     assigned = {}
     for item in controls.split(";") if controls else ():
         if not re.fullmatch(r"\w+=-?\d+(?:\.\d+)?", item):
-            raise ValueError(f"Invalid numeric preset {item}")
+            errors.append(f"Invalid numeric preset {item}")
+            continue
         key, raw = item.split("=")
         if key in assigned:
-            raise ValueError(f"Repeated parameter {key}")
+            errors.append(f"Repeated parameter {key}")
+            continue
         n = assigned[key] = float(raw)
         position = re.fullmatch(r"param([1-9][0-9]*)", key)
         if position:
             params = re.findall(r"(?m)^--param:(.*),[-.0-9]+$", body)
             if int(position[1]) > len(params):
-                raise ValueError(f"Unknown movement parameter {key}")
+                errors.append(f"Unknown movement parameter {key}")
+                continue
             name, _, options = params[int(position[1]) - 1].partition("/select/")
             if options:
                 values = {float(num): title for title, num in (o.rsplit("=", 1) for o in options.split("/"))}
                 if n not in values:
-                    raise ValueError(f"Unknown movement choice {item}")
+                    errors.append(f"Unknown movement choice {item}")
+                    continue
                 labels[key] = (name, values[n], True)
             else:
                 labels[key] = (name, raw, False)
             continue
         if key in header.domains and n not in header.domains[key]:
-            raise ValueError(f"Unknown choice {item}")
+            errors.append(f"Unknown choice {item}")
+            continue
         line = re.search(r"(?m)^--(select|check|track|color)@" + key + r":(.+)$", body)
         if not line:
             dialog = re.search(r"(?m)^--dialog:(?:[^;\n]*;)*([^,;]+)/chk," + key + r"=", body)
             if not dialog or n not in (0, 1):
-                raise ValueError(f"Unknown parameter {key}")
+                errors.append(f"Unknown parameter {key}")
+                continue
             labels[key] = (dialog[1], raw, False)
             continue
         name, *fields = line[2].split(",")
         if line[1] == "track" and not float(fields[0]) <= n <= float(fields[1]):
-            raise ValueError(f"Out of range {item}")
+            errors.append(f"Out of range {item}")
+            continue
         if line[1] == "color":
             if not n.is_integer() or not 0 <= n <= 0xffffff:
-                raise ValueError(f"Invalid RGB value {item}")
+                errors.append(f"Invalid RGB value {item}")
+                continue
             labels[key] = (name, f"#{int(n):06X}", False)
         elif line[1] == "select":
             opts = {int(num): label for label, num in (x.rsplit("=", 1) for x in fields)}
+            if n not in opts:
+                errors.append(f"Unknown select option {item}")
+                continue
             labels[key] = (name.rsplit("=", 1)[0], opts[n], True)
         else:
             labels[key] = (name, raw, False)
     state = {key: domain[0] for key, domain in header.domains.items()} | assigned
     for key in assigned:
         if not header.visible(key, state):
-            raise ValueError(f"Preset hides {key}")
+            errors.append(f"Preset hides {key}")
+    if errors:
+        raise ValueError("; ".join(errors))
     return labels
 
 
@@ -241,8 +298,20 @@ def audit(raw_root, copy_root, routes, output=None):
             status = "public"
             if "--hidemenu" in body.splitlines():
                 status = "host-compat" if path.startswith("[ExEdit_Plus]/") else "compat"
-                if status == "compat" and title not in HIDDEN_TITLES.get(Path(path).name, ()):
-                    issues.append(f"{rid} hidden menu target {title}")
+                bname = Path(path).name
+                if status == "compat" and title not in HIDDEN_TITLES.get(bname, ()):
+                    succ = COMPAT_SUCCESSORS.get((bname, title))
+                    if not succ:
+                        issues.append(f"{rid} hidden menu target {title}")
+                    else:
+                        if succ not in modern:
+                            sp = SCRIPT / succ[0]
+                            if sp.is_file():
+                                for sn, sb in split_bundle(decode(sp), sp.stem):
+                                    modern[succ[0], sn] = sb
+                        sbody = modern.get(succ)
+                        if not sbody or "--hidemenu" in sbody.splitlines():
+                            issues.append(f"{rid} broken successor {succ} for {title}")
             access[status] += 1
             try:
                 labels = preset(body, r["controls"])

@@ -211,7 +211,7 @@ local function eval_unit_transform(i, n, rank_v)
     return dx, dy, sx, sy, rot, sat01(alp), e_i
 end
 
-local function publish_unit_bus(engine_name, cw, ch, items)
+local function publish_unit_bus(engine_name, cw, ch, items, vector, entry)
     _G._AUL2_BUS = _G._AUL2_BUS or {}
     _G._AUL2_BUS.units = {
         frame = obj.frame or 0,
@@ -225,6 +225,14 @@ local function publish_unit_bus(engine_name, cw, ch, items)
         canvas_h = ch,
         units = items,
     }
+    if G.bus and G.bus.stamp_render then
+        _G._AUL2_BUS.stroke_layout = G.bus.stamp_render({
+            id=obj.id, layer=obj.layer, w=cw, h=ch, items=items,
+            mode=({[0]="radical", "stroke", "char"})[split_m],
+            vector=vector, entry=entry,
+            key=table.concat({engine_name,txt,fname,fsz,weight,split_m,col_i,cw,ch},"\0")
+        },obj)
+    end
 end
 
 -- ---------------------------------------------------------------------------
@@ -362,7 +370,10 @@ if type(obj.module) == "function" then
                         _G._AUL2_PIX_PIN = nil
                         obj.copybuffer("object", "tempbuffer")
                         obj.setoption("drawtarget", "framebuffer")
-                        publish_unit_bus("textvec", cw, ch, bus_items)
+                        publish_unit_bus("textvec", cw, ch, bus_items, {
+                            text=txt, font=fname, size=fsz, weight=weight, mode=split_m,
+                            units=raw_units, w=bw_est, h=bh_est, r=cR, g=cG, b=cB,
+                        })
                         native_done = true
                     else
                         _G._AUL2_PIX_PIN = nil
@@ -711,7 +722,7 @@ if entry and entry.units and #entry.units >= 1 and ok_ffi and ffi_mod then
         end
         obj.copybuffer("object", "tempbuffer")
         obj.setoption("drawtarget", "framebuffer")
-        publish_unit_bus("ccl", cw, ch, bus_items)
+        publish_unit_bus("ccl", cw, ch, bus_items, nil, entry)
         return
     end
 end

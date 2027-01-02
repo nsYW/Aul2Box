@@ -93,88 +93,16 @@ float4 scn_lap_mix(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
 }
 ]]
 
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local math_cos   = math.cos
-local math_floor = math.floor
-local math_pi    = math.pi
-local math_sin   = math.sin
-local DEG2RAD    = math_pi / 180.0
-
 local B = package and package.loaded and package.loaded.aul2box
 if type(B) ~= "table" then
-    local ok, mod = pcall(require, "aul2box")
-    if not ok and package and package.path then
-        local old = package.path
-        local paths = old
-        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
-        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
-        package.path = paths
-        ok, mod = pcall(require, "aul2box")
-        package.path = old
-    end
-    B = ok and type(mod)=="table" and mod or nil
+    local ok, m = pcall(require, "aul2box")
+    if not ok and package and type(package.path) == "string" then local o, d = package.path, obj and type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""; if d ~= "" then package.path = o..";"..d.."\\?.lua;"..d.."\\..\\?.lua"; ok, m = pcall(require, "aul2box"); package.path = o end end
+    B = ok and type(m) == "table" and m or nil
 end
-
-local function clamp(x, lo, hi, def)
-    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
-    if not (x >= lo) then return lo end
-    if not (x <= hi) then return hi end
-    return x
-end
-
-local function apply_ease(u, ez)
-    if ease_mode ~= 0 and B and B.motion_ease then return clamp(B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2), 0.0, 1.0, u) end
-    u = clamp(u, 0.0, 1.0, 0.0)
-    if ez == 1 then return u * u * (3.0 - 2.0 * u)
-    elseif ez == 2 then return (B and B.ease_in_out_cubic) and B.ease_in_out_cubic(u) or (u < 0.5 and 4*u^3 or 1 - (-2*u+2)^3/2)
-    elseif ez == 3 then return (B and B.ease_in_out_quart) and B.ease_in_out_quart(u) or (u < 0.5 and 8*u^4 or 1 - (-2*u+2)^4/2)
-    elseif ez == 4 then return (B and B.ease_in_out_expo) and B.ease_in_out_expo(u) or u end
-    return u
-end
-
-local t = apply_ease(clamp(obj.getvalue("scenechange"), 0.0, 1.0, 0.5), math_floor(clamp(tr_ease, 0, 4, 2)))
-local w, h = obj.w, obj.h
-if not w or not h or w <= 0 or h <= 0 or t <= 1e-4 then obj.draw(); return end
-if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
-
--- The incoming scene stays in the framebuffer until obj.draw(). Script2
--- duplicates aliased input and GfxCore uses scratch for the final object write.
+local FX = B and B.lib and B.lib("fx_pack_rt")
+if not FX then return end
 local buf_a, buf_b = "object", "framebuffer"
-local function backdrop(kind,path,layer,start)
-    local cache="cache:__aul2_scene_bg"
-    if kind==3 and B and B.external_map then return B.external_map(obj,layer,cache) end
-    if type(path)~="string" or path=="" then return end
-    if kind==1 and B and B.external_map then return B.external_map(obj,path,cache) end
-    if kind~=2 then return end
-    local source="cache:__aul2_scene_saved"
-    if not obj.copybuffer(source,"object") then return end
-    local ok,loaded=pcall(obj.load,"movie",path,math.max(0,(obj.time or 0)+(start or 0)))
-    local copied,success=false,false
-    if ok and loaded and obj.w>0 and obj.h>0 then copied,success=pcall(obj.copybuffer,cache,"object") end
-    assert(obj.copybuffer("object",source),"Could not restore scene")
-    if copied and success then return cache end
-end
-local background=lp_mat~=0 and backdrop(lp_mat,lp_path,lp_layer,lp_start) or nil
-
-local shp = math_floor(clamp(lp_shape, 0, 2, 0))
-local fth = clamp(lp_feather, 2.0, 100.0, 24.0) * 0.01
-local ang = clamp(lp_angle, -180.0, 180.0, 0.0)
-
-if not background and shp ~= 2 and B and type(B.laplacian_blend) == "function" then
-    B.laplacian_blend("object", buf_b, buf_a, {
-        w = w, h = h, progress = t, feather = fth, angle_deg = ang, mask_mode = shp
-    })
-else
-    local rad = ang * DEG2RAD
-    _abpx(obj,"scn_lap_mix", "object", { buf_a, buf_b, background or buf_b }, {
-        w, h, t, fth, shp, math_cos(rad), math_sin(rad), background and 1.0 or 0.0
-    }, "copy", "clamp")
-end
-obj.draw()
+FX.tr_multiband(obj, B, buf_a, buf_b, {tr_ease=tr_ease,lp_shape=lp_shape,lp_angle=lp_angle,lp_feather=lp_feather,lp_mat=lp_mat,lp_path=lp_path,lp_start=lp_start,lp_layer=lp_layer,ease_mode=ease_mode,ease_pick=ease_pick,ease_id=ease_id,ease_slot=ease_slot,ease_x1=ease_x1,ease_y1=ease_y1,ease_x2=ease_x2,ease_y2=ease_y2}, "")
 @網点ディザ切
 --hidemenu
 --information:Aul2Box 網点ディザ切 (ハーフトーン網点・8x8 Bayer・Floyd-Steinberg誤差拡散ワイプ・輝度非均一ディゾルブ)
@@ -414,150 +342,16 @@ float4 scn_luma_dissolve(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 }
 ]]
 
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local math_cos   = math.cos
-local math_floor = math.floor
-local math_pi    = math.pi
-local math_sin   = math.sin
-local DEG2RAD    = math_pi / 180.0
-
 local B = package and package.loaded and package.loaded.aul2box
 if type(B) ~= "table" then
-    local ok, mod = pcall(require, "aul2box")
-    if not ok and package and package.path then
-        local old = package.path
-        local paths = old
-        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
-        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
-        package.path = paths
-        ok, mod = pcall(require, "aul2box")
-        package.path = old
-    end
-    B = ok and type(mod)=="table" and mod or nil
+    local ok, m = pcall(require, "aul2box")
+    if not ok and package and type(package.path) == "string" then local o, d = package.path, obj and type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""; if d ~= "" then package.path = o..";"..d.."\\?.lua;"..d.."\\..\\?.lua"; ok, m = pcall(require, "aul2box"); package.path = o end end
+    B = ok and type(m) == "table" and m or nil
 end
-
-local function clamp(x, lo, hi, def)
-    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
-    if not (x >= lo) then return lo end
-    if not (x <= hi) then return hi end
-    return x
-end
-
-local function safe_hex_rgb(col, dr, dg, db)
-    local c = clamp(col, 0, 16777215, -1)
-    if c < 0 then return dr, dg, db end
-    c = math_floor(c)
-    if B and type(B.hex_to_rgb) == "function" then return B.hex_to_rgb(c) end
-    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
-end
-
-local function apply_ease(u, ez)
-    if ease_mode ~= 0 and B and B.motion_ease then return clamp(B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2), 0.0, 1.0, u) end
-    u = clamp(u, 0.0, 1.0, 0.0)
-    if ez == 1 then return u * u * (3.0 - 2.0 * u)
-    elseif ez == 2 then return (B and B.ease_in_out_cubic) and B.ease_in_out_cubic(u) or (u < 0.5 and 4*u^3 or 1 - (-2*u+2)^3/2)
-    elseif ez == 3 then return (B and B.ease_in_out_quart) and B.ease_in_out_quart(u) or (u < 0.5 and 8*u^4 or 1 - (-2*u+2)^4/2)
-    elseif ez == 4 then return (B and B.ease_in_out_expo) and B.ease_in_out_expo(u) or u end
-    return u
-end
-
-local t = apply_ease(clamp(obj.getvalue("scenechange"), 0.0, 1.0, 0.5), math_floor(clamp(tr_ease, 0, 4, 2)))
-local w, h = obj.w, obj.h
-if not w or not h or w <= 0 or h <= 0 or t <= 1e-4 then obj.draw(); return end
-if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
-
+local FX = B and B.lib and B.lib("fx_pack_rt")
+if not FX then return end
 local buf_a, buf_b = "object", "framebuffer"
-
-if math_floor(clamp(sub_mode, 0, 1, 0)) == 0 then
-    local rad = clamp(htw_angle, -180.0, 180.0, 0.0) * DEG2RAD
-    local htype = math_floor(clamp(htw_type, 0, 4, 0) + 0.5)
-    local hsz = clamp(htw_size, 2.0, 128.0, 16.0)
-    local hgrad = clamp(htw_grad, 5.0, 100.0, 40.0) * 0.01
-    local hlum = clamp(htw_luma, 0.0, 100.0, 30.0) * 0.01
-    local ca_v, sa_v = math_cos(rad), math_sin(rad)
-
-    local fs_done = false
-    if htype == 4 and type(obj.clearbuffer) == "function" and type(obj.getpixeldata) == "function" and type(obj.putpixeldata) == "function" then
-        local ok_ffi, ffi = pcall(require, "ffi")
-        if ok_ffi and type(ffi) == "table" then
-            local cell_q = math.max(1.0, hsz * 0.25)
-            local gw = math.max(8, math.min(256, math_floor(w / cell_q + 0.5)))
-            local gh = math.max(8, math.min(256, math_floor(h / cell_q + 0.5)))
-            local mname = "cache:aul2_fs_mask"
-            obj.clearbuffer(mname, gw, gh)
-            _abpx(obj,"scn_fs_prep", mname, buf_a, {
-                t, ca_v, sa_v, hgrad, hlum, 0.0, 0.0, 0.0
-            }, "copy", "clamp")
-            local ok_g, ptr, pw, ph = pcall(obj.getpixeldata, mname, "rgba")
-            if ok_g and ptr and pw == gw and ph == gh then
-                _G._AUL2_PIX_PIN = ptr
-                local u8 = ffi.cast("uint8_t*", ptr)
-                local cur_row = ffi.new("float[?]", gw + 2)
-                local nxt_row = ffi.new("float[?]", gw + 2)
-                local k7, k3, k5, k1 = 7.0 / 16.0, 3.0 / 16.0, 5.0 / 16.0, 1.0 / 16.0
-                for y = 0, gh - 1 do
-                    for x = 0, gw - 1 do
-                        cur_row[x + 1] = u8[(y * gw + x) * 4] * (1.0 / 255.0) + nxt_row[x + 1]
-                        nxt_row[x + 1] = 0.0
-                    end
-                    if (y % 2) == 0 then
-                        for x = 0, gw - 1 do
-                            local old_v = cur_row[x + 1]
-                            local new_v = (old_v >= 0.5) and 1.0 or 0.0
-                            local err = old_v - new_v
-                            local out_b = (new_v > 0.5) and 255 or 0
-                            local idx = (y * gw + x) * 4
-                            u8[idx] = out_b; u8[idx + 1] = out_b; u8[idx + 2] = out_b; u8[idx + 3] = 255
-                            cur_row[x + 2] = cur_row[x + 2] + err * k7
-                            nxt_row[x]     = nxt_row[x]     + err * k3
-                            nxt_row[x + 1] = nxt_row[x + 1] + err * k5
-                            nxt_row[x + 2] = nxt_row[x + 2] + err * k1
-                        end
-                    else
-                        for x = gw - 1, 0, -1 do
-                            local old_v = cur_row[x + 1]
-                            local new_v = (old_v >= 0.5) and 1.0 or 0.0
-                            local err = old_v - new_v
-                            local out_b = (new_v > 0.5) and 255 or 0
-                            local idx = (y * gw + x) * 4
-                            u8[idx] = out_b; u8[idx + 1] = out_b; u8[idx + 2] = out_b; u8[idx + 3] = 255
-                            cur_row[x]     = cur_row[x]     + err * k7
-                            nxt_row[x + 2] = nxt_row[x + 2] + err * k3
-                            nxt_row[x + 1] = nxt_row[x + 1] + err * k5
-                            nxt_row[x]     = nxt_row[x]     + err * k1
-                        end
-                    end
-                end
-                obj.putpixeldata(mname, ptr, gw, gh, "rgba")
-                _G._AUL2_PIX_PIN = nil
-                _abpx(obj,"scn_fs_apply", "object", { buf_a, buf_b, mname }, {
-                    0.0, 0.0, 0.0, 0.0
-                }, "copy", "dot")
-                fs_done = true
-            end
-        end
-    end
-    if not fs_done then
-        _abpx(obj,"scn_halftone_dither", "object", { buf_a, buf_b }, {
-            t, htype, hsz, ca_v, sa_v, hgrad, hlum, 0.0
-        }, "copy", "clamp")
-    end
-else
-    local lr, lg, lb = safe_hex_rgb(lm_col, 0.22, 0.74, 0.97)
-    _abpx(obj,"scn_luma_dissolve", "object", { buf_a, buf_b }, {
-        t,
-        clamp(lm_soft, 1.0, 100.0, 18.0) * 0.01,
-        math_floor(clamp(lm_src, 0, 2, 0)),
-        clamp(lm_glow, 0.0, 3.0, 0.45),
-        (lm_invert ~= 0) and 1.0 or 0.0,
-        lr, lg, lb
-    }, "copy", "clamp")
-end
-obj.draw()
+FX.tr_halftone_dither(obj, B, buf_a, buf_b, {tr_ease=tr_ease,sub_mode=sub_mode,htw_type=htw_type,htw_size=htw_size,htw_angle=htw_angle,htw_grad=htw_grad,htw_luma=htw_luma,lm_src=lm_src,lm_soft=lm_soft,lm_glow=lm_glow,lm_col=lm_col,lm_invert=lm_invert,ease_mode=ease_mode,ease_pick=ease_pick,ease_id=ease_id,ease_slot=ease_slot,ease_x1=ease_x1,ease_y1=ease_y1,ease_x2=ease_x2,ease_y2=ease_y2}, "")
 @シャッター切
 --hidemenu
 --information:Aul2Box シャッター切 (機械式多羽根シャッター・アイリス開閉・斜めブラインド切替)
@@ -744,85 +538,16 @@ float4 scn_diag_blinds(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
 }
 ]]
 
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local math_cos   = math.cos
-local math_floor = math.floor
-local math_pi    = math.pi
-local math_sin   = math.sin
-local DEG2RAD    = math_pi / 180.0
-
 local B = package and package.loaded and package.loaded.aul2box
 if type(B) ~= "table" then
-    local ok, mod = pcall(require, "aul2box")
-    if not ok and package and package.path then
-        local old = package.path
-        local paths = old
-        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
-        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
-        package.path = paths
-        ok, mod = pcall(require, "aul2box")
-        package.path = old
-    end
-    B = ok and type(mod)=="table" and mod or nil
+    local ok, m = pcall(require, "aul2box")
+    if not ok and package and type(package.path) == "string" then local o, d = package.path, obj and type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""; if d ~= "" then package.path = o..";"..d.."\\?.lua;"..d.."\\..\\?.lua"; ok, m = pcall(require, "aul2box"); package.path = o end end
+    B = ok and type(m) == "table" and m or nil
 end
-
-local function clamp(x, lo, hi, def)
-    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
-    if not (x >= lo) then return lo end
-    if not (x <= hi) then return hi end
-    return x
-end
-
-local function safe_hex_rgb(col, dr, dg, db)
-    local c = clamp(col, 0, 16777215, -1)
-    if c < 0 then return dr, dg, db end
-    c = math_floor(c)
-    if B and type(B.hex_to_rgb) == "function" then return B.hex_to_rgb(c) end
-    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
-end
-
-local function apply_ease(u, ez)
-    if ease_mode ~= 0 and B and B.motion_ease then return clamp(B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2), 0.0, 1.0, u) end
-    u = clamp(u, 0.0, 1.0, 0.0)
-    if ez == 1 then return u * u * (3.0 - 2.0 * u)
-    elseif ez == 2 then return (B and B.ease_in_out_cubic) and B.ease_in_out_cubic(u) or (u < 0.5 and 4*u^3 or 1 - (-2*u+2)^3/2)
-    elseif ez == 3 then return (B and B.ease_in_out_quart) and B.ease_in_out_quart(u) or (u < 0.5 and 8*u^4 or 1 - (-2*u+2)^4/2)
-    elseif ez == 4 then return (B and B.ease_in_out_expo) and B.ease_in_out_expo(u) or u end
-    return u
-end
-
-local t = apply_ease(clamp(obj.getvalue("scenechange"), 0.0, 1.0, 0.5), math_floor(clamp(tr_ease, 0, 4, 2)))
-local w, h = obj.w, obj.h
-if not w or not h or w <= 0 or h <= 0 or t <= 1e-4 then obj.draw(); return end
-if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
-
+local FX = B and B.lib and B.lib("fx_pack_rt")
+if not FX then return end
 local buf_a, buf_b = "object", "framebuffer"
-
-local sm = math_floor(clamp(sub_mode, 0, 3, 0))
-if sm < 3 then
-    local sr, sg, sb = safe_hex_rgb(sht_col, 0.12, 0.16, 0.23)
-    _abpx(obj,"scn_shutter_iris", "object", { buf_a, buf_b }, {
-        w, h, t, sm,
-        math_floor(clamp(sht_blades, 3, 16, 6)),
-        clamp(sht_twist, -180.0, 180.0, 42.0) * DEG2RAD,
-        clamp(sht_feather, 0.0, 20.0, 1.5) * 0.01,
-        sr, sg, sb, 0.0, 0.0
-    }, "copy", "clamp")
-else
-    local rad = clamp(bld_angle, -180.0, 180.0, 35.0) * DEG2RAD
-    _abpx(obj,"scn_diag_blinds", "object", { buf_a, buf_b }, {
-        w, h, t,
-        math_floor(clamp(bld_count, 2, 80, 12)),
-        math_cos(rad), math_sin(rad),
-        clamp(bld_stagger, 0.0, 80.0, 25.0) * 0.01,
-        clamp(bld_feather, 0.0, 20.0, 1.2)
-    }, "copy", "clamp")
-end
-obj.draw()
+FX.tr_shutter(obj, B, buf_a, buf_b, {sub_mode=sub_mode,tr_ease=tr_ease,sht_blades=sht_blades,sht_twist=sht_twist,sht_feather=sht_feather,sht_col=sht_col,bld_count=bld_count,bld_angle=bld_angle,bld_stagger=bld_stagger,bld_feather=bld_feather,ease_mode=ease_mode,ease_pick=ease_pick,ease_id=ease_id,ease_slot=ease_slot,ease_x1=ease_x1,ease_y1=ease_y1,ease_x2=ease_x2,ease_y2=ease_y2}, "")
 @3D回転切替
 --hidemenu
 --information:Aul2Box 3D回転切替 (立方体・深度入替・円筒・N角柱回転・格子立方体反転・分割スライド・スリットロール2)
@@ -1256,90 +981,16 @@ float4 scn_prism_grid_slide(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV
 }
 ]]
 
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local math_floor = math.floor
-
 local B = package and package.loaded and package.loaded.aul2box
 if type(B) ~= "table" then
-    local ok, mod = pcall(require, "aul2box")
-    if not ok and package and package.path then
-        local old = package.path
-        local paths = old
-        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
-        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
-        package.path = paths
-        ok, mod = pcall(require, "aul2box")
-        package.path = old
-    end
-    B = ok and type(mod)=="table" and mod or nil
+    local ok, m = pcall(require, "aul2box")
+    if not ok and package and type(package.path) == "string" then local o, d = package.path, obj and type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""; if d ~= "" then package.path = o..";"..d.."\\?.lua;"..d.."\\..\\?.lua"; ok, m = pcall(require, "aul2box"); package.path = o end end
+    B = ok and type(m) == "table" and m or nil
 end
-
-local function clamp(x, lo, hi, def)
-    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
-    if not (x >= lo) then return lo end
-    if not (x <= hi) then return hi end
-    return x
-end
-
-local function safe_hex_rgb(col, dr, dg, db)
-    local c = clamp(col, 0, 16777215, -1)
-    if c < 0 then return dr, dg, db end
-    c = math_floor(c)
-    if B and type(B.hex_to_rgb) == "function" then return B.hex_to_rgb(c) end
-    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
-end
-
-local function apply_ease(u, ez)
-    if ease_mode ~= 0 and B and B.motion_ease then return clamp(B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2), 0.0, 1.0, u) end
-    u = clamp(u, 0.0, 1.0, 0.0)
-    if ez == 1 then return u * u * (3.0 - 2.0 * u)
-    elseif ez == 2 then return (B and B.ease_in_out_cubic) and B.ease_in_out_cubic(u) or (u < 0.5 and 4*u^3 or 1 - (-2*u+2)^3/2)
-    elseif ez == 3 then return (B and B.ease_in_out_quart) and B.ease_in_out_quart(u) or (u < 0.5 and 8*u^4 or 1 - (-2*u+2)^4/2)
-    elseif ez == 4 then return (B and B.ease_in_out_expo) and B.ease_in_out_expo(u) or u end
-    return u
-end
-
-local t = apply_ease(clamp(obj.getvalue("scenechange"), 0.0, 1.0, 0.5), math_floor(clamp(tr_ease, 0, 4, 2)))
-local w, h = obj.w, obj.h
-if not w or not h or w <= 0 or h <= 0 or t <= 1e-4 then obj.draw(); return end
-if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
-
+local FX = B and B.lib and B.lib("fx_pack_rt")
+if not FX then return end
 local buf_a, buf_b = "object", "framebuffer"
-
-local br, bg, bb = safe_hex_rgb(cub_bg, 0.035, 0.05, 0.086)
-local ctype = math_floor(clamp(cub_type, 0, 7, 0) + 0.5)
-local fov_v = clamp(cub_fov, 0.2, 2.5, 1.0)
-local sh_v  = clamp(cub_shade, 0.0, 1.0, 0.45)
-local dir_s = (cub_dir ~= 0) and -1.0 or 1.0
-
-if ctype <= 3 then
-    _abpx(obj,"scn_cube_swap_roll", "object", { buf_a, buf_b }, {
-        t, ctype, fov_v, sh_v, dir_s,
-        br, bg, bb
-    }, "copy", "clamp")
-else
-    local p0, p1, p2, p3 = 0.0, 0.0, 0.0, clamp(cub_roll_r, 4.0, 60.0, 18.0) * 0.01
-    if ctype == 4 then
-        p0 = math_floor(clamp(cub_sides, 3, 10, 6) + 0.5)
-    elseif ctype == 5 then
-        p0 = math_floor(clamp(cub_cols, 1, 16, 4) + 0.5)
-        p1 = math_floor(clamp(cub_rows, 1, 16, 3) + 0.5)
-        p2 = clamp(cub_stagger, 0.0, 85.0, 40.0) * 0.01
-    else
-        p0 = math_floor(clamp(cub_strips, 2, 32, 8) + 0.5)
-        p1 = clamp(cub_angle, -180.0, 180.0, 0.0) * (math.pi / 180.0)
-        p2 = clamp(cub_stagger2, 0.0, 85.0, 35.0) * 0.01
-    end
-    _abpx(obj,"scn_prism_grid_slide", "object", { buf_a, buf_b }, {
-        w, h, t, ctype - 4, fov_v, sh_v, dir_s,
-        br, bg, bb, p0, p1, p2, p3, 0.0, 0.0
-    }, "copy", "clamp")
-end
-obj.draw()
+FX.tr_cube3d(obj, B, buf_a, buf_b, {tr_ease=tr_ease,max_ctype=7,cub_type=cub_type,cub_fov=cub_fov,cub_shade=cub_shade,cub_sides=cub_sides,cub_cols=cub_cols,cub_rows=cub_rows,cub_stagger=cub_stagger,cub_strips=cub_strips,cub_angle=cub_angle,cub_stagger2=cub_stagger2,cub_roll_r=cub_roll_r,cub_dir=cub_dir,cub_bg=cub_bg,ease_mode=ease_mode,ease_pick=ease_pick,ease_id=ease_id,ease_slot=ease_slot,ease_x1=ease_x1,ease_y1=ease_y1,ease_x2=ease_x2,ease_y2=ease_y2}, "")
 @モザイク切替
 --hidemenu
 --information:Aul2Box モザイク切替 (モザイクT・グリッド矩形タイル・分割スライド・乱数ライン・山形帯)
@@ -1731,107 +1382,16 @@ float4 scn_chevron_t(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 }
 ]]
 
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local math_cos   = math.cos
-local math_floor = math.floor
-local math_pi    = math.pi
-local math_sin   = math.sin
-local DEG2RAD    = math_pi / 180.0
-
 local B = package and package.loaded and package.loaded.aul2box
 if type(B) ~= "table" then
-    local ok, mod = pcall(require, "aul2box")
-    if not ok and package and package.path then
-        local old = package.path
-        local paths = old
-        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
-        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
-        package.path = paths
-        ok, mod = pcall(require, "aul2box")
-        package.path = old
-    end
-    B = ok and type(mod)=="table" and mod or nil
+    local ok, m = pcall(require, "aul2box")
+    if not ok and package and type(package.path) == "string" then local o, d = package.path, obj and type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""; if d ~= "" then package.path = o..";"..d.."\\?.lua;"..d.."\\..\\?.lua"; ok, m = pcall(require, "aul2box"); package.path = o end end
+    B = ok and type(m) == "table" and m or nil
 end
-
-local function clamp(x, lo, hi, def)
-    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
-    if not (x >= lo) then return lo end
-    if not (x <= hi) then return hi end
-    return x
-end
-
-local function apply_ease(u, ez)
-    if ease_mode ~= 0 and B and B.motion_ease then return clamp(B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2), 0.0, 1.0, u) end
-    u = clamp(u, 0.0, 1.0, 0.0)
-    if ez == 1 then return u * u * (3.0 - 2.0 * u)
-    elseif ez == 2 then return (B and B.ease_in_out_cubic) and B.ease_in_out_cubic(u) or (u < 0.5 and 4*u^3 or 1 - (-2*u+2)^3/2)
-    elseif ez == 3 then return (B and B.ease_in_out_quart) and B.ease_in_out_quart(u) or (u < 0.5 and 8*u^4 or 1 - (-2*u+2)^4/2)
-    elseif ez == 4 then return (B and B.ease_in_out_expo) and B.ease_in_out_expo(u) or u end
-    return u
-end
-
-local t = apply_ease(clamp(obj.getvalue("scenechange"), 0.0, 1.0, 0.5), math_floor(clamp(tr_ease, 0, 4, 2)))
-local w, h = obj.w, obj.h
-if not w or not h or w <= 0 or h <= 0 or t <= 1e-4 then obj.draw(); return end
-if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
-
+local FX = B and B.lib and B.lib("fx_pack_rt")
+if not FX then return end
 local buf_a, buf_b = "object", "framebuffer"
-
-local sm = math_floor(clamp(sub_mode, 0, 6, 0) + 0.5)
-if sm == 0 then
-    _abpx(obj,"scn_mosaic_t", "object", { buf_a, buf_b }, {
-        w, h, t,
-        clamp(mos_max, 4.0, 256.0, 48.0),
-        (mos_aspect ~= 0) and 1.0 or 0.0,
-        clamp(mos_curve, 0.5, 4.0, 1.5),
-        0.0, 0.0, 0.0, 0.0, 0.0, 0.0
-    }, "copy", "clamp")
-elseif sm == 1 then
-    _abpx(obj,"scn_rect_tile", "object", { buf_a, buf_b }, {
-        t,
-        math_floor(clamp(rct_cols, 2, 64, 12)),
-        math_floor(clamp(rct_rows, 2, 64, 8)),
-        math_floor(clamp(rct_order, 0, 4, 2)),
-        math_floor(clamp(rct_style, 0, 2, 0)),
-        clamp(rct_stagger, 0.0, 90.0, 55.0) * 0.01,
-        math_floor(clamp(rct_seed, 1, 99999, 77)),
-        0.0
-    }, "copy", "clamp")
-elseif sm == 5 then
-    _abpx(obj,"scn_rand_line", "object", { buf_a, buf_b }, {
-        t,
-        math_floor(clamp(rln_count, 2, 300, 40)),
-        (rln_vert ~= 0) and 1.0 or 0.0,
-        clamp(rln_jitter, 0.0, 80.0, 40.0) * 0.01,
-        math_floor(clamp(rln_seed, 1, 99999, 123)),
-        0.0, 0.0, 0.0
-    }, "copy", "clamp")
-elseif sm == 6 then
-    local rad = clamp(chv_angle, -3600.0, 3600.0, 0.0) * DEG2RAD
-    _abpx(obj,"scn_chevron_t", "object", { buf_a, buf_b }, {
-        w, h, t,
-        clamp(chv_width, 5.0, 1000.0, 100.0),
-        math_cos(rad), math_sin(rad),
-        clamp(chv_tip, 0.0, 50.0, 35.0) * 0.01,
-        clamp(chv_height, 4.0, 400.0, 50.0)
-    }, "copy", "clamp")
-else
-    local rad = clamp(spl_angle, -180.0, 180.0, 0.0) * DEG2RAD
-    _abpx(obj,"scn_split_slide", "object", { buf_a, buf_b }, {
-        w, h, t,
-        math_floor(clamp(spl_count, 2, 64, 10)),
-        math_cos(rad), math_sin(rad),
-        clamp(spl_stagger, 0.0, 85.0, 35.0) * 0.01,
-        (spl_push ~= 0) and 1.0 or 0.0,
-        clamp(spl_shadow, 0.0, 1.0, 0.35),
-        0.0, 0.0, 0.0
-    }, "copy", "clamp")
-end
-obj.draw()
+FX.tr_mosaic(obj, B, buf_a, buf_b, {sub_mode=sub_mode,tr_ease=tr_ease,mos_max=mos_max,mos_aspect=mos_aspect,mos_curve=mos_curve,rct_cols=rct_cols,rct_rows=rct_rows,rct_order=rct_order,rct_style=rct_style,rct_stagger=rct_stagger,rct_seed=rct_seed,spl_count=spl_count,spl_angle=spl_angle,spl_stagger=spl_stagger,spl_push=spl_push,spl_shadow=spl_shadow,rln_count=rln_count,rln_vert=rln_vert,rln_jitter=rln_jitter,rln_seed=rln_seed,chv_width=chv_width,chv_angle=chv_angle,chv_tip=chv_tip,chv_height=chv_height,ease_mode=ease_mode,ease_pick=ease_pick,ease_id=ease_id,ease_slot=ease_slot,ease_x1=ease_x1,ease_y1=ease_y1,ease_x2=ease_x2,ease_y2=ease_y2}, "")
 @波紋と閃光切
 --hidemenu
 --information:Aul2Box 波紋と閃光切 (有機リップル・ウィップパン・HDR閃光・水玉虹彩・多中心同心水波紋)
@@ -2432,151 +1992,16 @@ float4 scn_multi_ripple(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
 }
 ]]
 
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local math_cos   = math.cos
-local math_floor = math.floor
-local math_pi    = math.pi
-local math_sin   = math.sin
-local DEG2RAD    = math_pi / 180.0
-
 local B = package and package.loaded and package.loaded.aul2box
 if type(B) ~= "table" then
-    local ok, mod = pcall(require, "aul2box")
-    if not ok and package and package.path then
-        local old = package.path
-        local paths = old
-        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
-        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
-        package.path = paths
-        ok, mod = pcall(require, "aul2box")
-        package.path = old
-    end
-    B = ok and type(mod)=="table" and mod or nil
+    local ok, m = pcall(require, "aul2box")
+    if not ok and package and type(package.path) == "string" then local o, d = package.path, obj and type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""; if d ~= "" then package.path = o..";"..d.."\\?.lua;"..d.."\\..\\?.lua"; ok, m = pcall(require, "aul2box"); package.path = o end end
+    B = ok and type(m) == "table" and m or nil
 end
-
-local function clamp(x, lo, hi, def)
-    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
-    if not (x >= lo) then return lo end
-    if not (x <= hi) then return hi end
-    return x
-end
-
-local function safe_hex_rgb(col, dr, dg, db)
-    local c = clamp(col, 0, 16777215, -1)
-    if c < 0 then return dr, dg, db end
-    c = math_floor(c)
-    if B and type(B.hex_to_rgb) == "function" then return B.hex_to_rgb(c) end
-    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
-end
-
-local function apply_ease(u, ez)
-    if ease_mode ~= 0 and B and B.motion_ease then return B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) end
-    u = clamp(u, 0.0, 1.0, 0.0)
-    if ez == 1 then return u * u * (3.0 - 2.0 * u)
-    elseif ez == 2 then return (B and B.ease_in_out_cubic) and B.ease_in_out_cubic(u) or (u < 0.5 and 4*u^3 or 1 - (-2*u+2)^3/2)
-    elseif ez == 3 then return (B and B.ease_in_out_quart) and B.ease_in_out_quart(u) or (u < 0.5 and 8*u^4 or 1 - (-2*u+2)^4/2)
-    elseif ez == 4 then return (B and B.ease_in_out_expo) and B.ease_in_out_expo(u) or u end
-    return u
-end
-
-local raw = clamp(obj.getvalue("scenechange"), 0.0, 1.0, 0.5)
-local sm = math_floor(clamp(sub_mode, 0, 4, 0) + 0.5)
-local ez = math_floor(clamp(tr_ease, 0, 4, 2))
-local t, offset, motionTime, reboundSpeed
-if sm == 1 and B and B.whip_motion then
-    t, offset, motionTime, reboundSpeed = B.whip_motion(raw, function(u) return apply_ease(u, ez) end,
-        ease_mode == 1 and ease_id, whp_response, whp_kick, whp_tail, ease_mode == 2 and ease_slot, obj, true)
-else
-    t, offset = clamp(apply_ease(raw, ez), 0, 1, raw), 0
-end
-local w, h = obj.w, obj.h
-if not w or not h or w <= 0 or h <= 0 or (offset == 0 and t <= 1e-4) then obj.draw(); return end
-if not reboundSpeed and offset == 0 and t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
-
+local FX = B and B.lib and B.lib("fx_pack_rt")
+if not FX then return end
 local buf_a, buf_b = "object", "framebuffer"
-
-if sm == 0 then
-    _abpx(obj,"scn_organic_ripple", "object", { buf_a, buf_b }, {
-        w, h, t,
-        0.5 + clamp(geo_cx, -50.0, 50.0, 0.0) * 0.01,
-        0.5 + clamp(geo_cy, -50.0, 50.0, 0.0) * 0.01,
-        clamp(geo_freq, 0.0, 24.0, 8.0),
-        clamp(geo_warp, 0.0, 1.5, 0.35),
-        clamp(geo_feather, 1.0, 60.0, 12.0) * 0.01,
-        clamp(geo_refract, 0.0, 1.0, 0.28),
-        math_floor(clamp(geo_seed, 1, 99999, 2026)),
-        0.0, 0.0
-    }, "copy", "clamp")
-elseif sm == 1 then
-    local rad = clamp(whp_angle, -180.0, 180.0, 0.0) * DEG2RAD
-    _abpx(obj,"scn_whip_warp", "object", { buf_a, buf_b }, {
-        w, h, t,
-        math_floor(clamp(whp_type, 0, 3, 0)),
-        math_cos(rad), math_sin(rad),
-        clamp(whp_blur, 0.0, 2.0, 1.1),
-        clamp(whp_chroma, 0.0, 2.0, 0.55),
-        clamp(whp_zoom_amt, 0.2, 4.0, 1.6),
-        clamp(obj.frame, 0.0, 1e7, 0.0), offset, math.min(0.5, math.abs(reboundSpeed or 0) * 0.12)
-    }, "copy", "clamp")
-elseif sm == 2 then
-    local fr, fg, fb = safe_hex_rgb(fls_col, 1.0, 1.0, 1.0)
-    _abpx(obj,"scn_flash_blink", "object", { buf_a, buf_b }, {
-        t,
-        math_floor(clamp(fls_type, 0, 2, 0)),
-        fr, fg, fb,
-        clamp(fls_pow, 0.5, 8.0, 3.0),
-        math_floor(clamp(fls_freq, 1, 24, 6)),
-        clamp(fls_chroma, 0.0, 1.0, 0.25),
-        (fls_soft ~= 0) and 1.0 or 0.0,
-        clamp(fls_accel, -80.0, 80.0, 0.0) * 0.01,
-        0.0, 0.0
-    }, "copy", "clamp")
-elseif sm == 3 then
-    local function backdrop(kind,path,layer,start)
-        local cache="cache:__aul2_scene_bg"
-        if kind==3 and B and B.external_map then return B.external_map(obj,layer,cache) end
-        if type(path)~="string" or path=="" then return end
-        if kind==1 and B and B.external_map then return B.external_map(obj,path,cache) end
-        if kind~=2 then return end
-        local source="cache:__aul2_scene_saved"
-        if not obj.copybuffer(source,"object") then return end
-        local ok,loaded=pcall(obj.load,"movie",path,math.max(0,(obj.time or 0)+(start or 0)))
-        local copied,success=false,false
-        if ok and loaded and obj.w>0 and obj.h>0 then copied,success=pcall(obj.copybuffer,cache,"object") end
-        assert(obj.copybuffer("object",source),"Could not restore scene")
-        if copied and success then return cache end
-    end
-    local background=dot_mat~=0 and backdrop(dot_mat,dot_path,dot_layer,dot_start) or nil
-    local bgr, bgg, bgb = safe_hex_rgb(dot_bg, 0.96, 0.45, 0.71)
-    local dtr, dtg, dtb = safe_hex_rgb(dot_col, 1.0, 1.0, 1.0)
-    local dang = clamp(dot_ang, -180.0, 180.0, 35.0) * DEG2RAD
-    _abpx(obj,"scn_polka_iris", "object", { buf_a, buf_b, background or buf_b }, {
-        w, h, t,
-        clamp(dot_count, 3.0, 32.0, 10.0),
-        clamp(dot_drift, -200.0, 200.0, 60.0),
-        clamp(dot_iris, 0.0, 100.0, 75.0) * 0.01,
-        bgr, bgg, bgb,
-        dtr, dtg, dtb,
-        math_floor(clamp(dot_seed, 1, 99999, 101)),
-        math_cos(dang), -math_sin(dang), background and 1.0 or 0.0
-    }, "copy", "clamp")
-else
-    _abpx(obj,"scn_multi_ripple", "object", { buf_a, buf_b }, {
-        w, h, t,
-        math_floor(clamp(mr_count, 2, 15, 6) + 0.5),
-        clamp(mr_freq, 1.0, 30.0, 10.0),
-        clamp(mr_refract, 0.0, 1.0, 0.35),
-        clamp(mr_stagger, 0.0, 75.0, 45.0) * 0.01,
-        clamp(mr_feather, 1.0, 40.0, 10.0) * 0.01,
-        math_floor(clamp(mr_seed, 1, 99999, 303)),
-        0.0, 0.0, 0.0
-    }, "copy", "clamp")
-end
-obj.draw()
+FX.tr_ripple_flash(obj, B, buf_a, buf_b, {sub_mode=sub_mode,tr_ease=tr_ease,dot_ang_max=180.0,geo_cx=geo_cx,geo_cy=geo_cy,geo_freq=geo_freq,geo_warp=geo_warp,geo_feather=geo_feather,geo_refract=geo_refract,geo_seed=geo_seed,whp_type=whp_type,whp_angle=whp_angle,whp_blur=whp_blur,whp_chroma=whp_chroma,whp_zoom_amt=whp_zoom_amt,whp_response=whp_response,whp_kick=whp_kick,whp_tail=whp_tail,fls_type=fls_type,fls_col=fls_col,fls_pow=fls_pow,fls_freq=fls_freq,fls_accel=fls_accel,fls_soft=fls_soft,fls_chroma=fls_chroma,dot_count=dot_count,dot_drift=dot_drift,dot_ang=dot_ang,dot_iris=dot_iris,dot_mat=dot_mat,dot_path=dot_path,dot_start=dot_start,dot_layer=dot_layer,dot_bg=dot_bg,dot_col=dot_col,dot_seed=dot_seed,mr_count=mr_count,mr_freq=mr_freq,mr_refract=mr_refract,mr_stagger=mr_stagger,mr_feather=mr_feather,mr_seed=mr_seed,ease_mode=ease_mode,ease_pick=ease_pick,ease_id=ease_id,ease_slot=ease_slot,ease_x1=ease_x1,ease_y1=ease_y1,ease_x2=ease_x2,ease_y2=ease_y2}, "")
 @レンズスライド
 --hidemenu
 --information:Aul2Box レンズスライド（平行移動・高速パン・ズーム・回転・渦巻き・タイル・RGB分離）
@@ -2757,172 +2182,21 @@ float4 scn_lens_slide(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 }
 ]]
 
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local B = package and package.loaded and package.loaded.aul2box
 if type(B) ~= "table" then
-    local ok, mod = pcall(require, "aul2box")
-    if not ok and package and package.path then
-        local old = package.path
-        local paths = old
-        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
-        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
-        package.path = paths
-        ok, mod = pcall(require, "aul2box")
-        package.path = old
-    end
-    B = ok and type(mod)=="table" and mod or nil
+    local ok, m = pcall(require, "aul2box")
+    if not ok and package and type(package.path) == "string" then local o, d = package.path, obj and type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""; if d ~= "" then package.path = o..";"..d.."\\?.lua;"..d.."\\..\\?.lua"; ok, m = pcall(require, "aul2box"); package.path = o end end
+    B = ok and type(m) == "table" and m or nil
 end
-
-local function clamp(x, lo, hi, def)
-    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
-    if not (x >= lo) then return lo end
-    if not (x <= hi) then return hi end
-    return x
-end
-
--- Angle, travel, spin, zoom (stops), lens, distortion, twist, tile gain, RGB px, shutter, acceleration, optional stretch axis and FOV.
-local styles = {
-    { 180, 1.00,   0,  0.00, 1,  0.00,    0, 0.0,  0, 0.015, 1.6 },
-    {   0, 1.00,   0,  0.00, 1,  0.00,    0, 0.0,  0, 0.015, 1.6 },
-    { -90, 1.00,   0,  0.00, 1,  0.00,    0, 0.0,  0, 0.015, 1.6 },
-    {  90, 1.00,   0,  0.00, 1,  0.00,    0, 0.0,  0, 0.015, 1.6 },
-    { 180, 1.65, -10, -0.18, 1,  0.55,    0, 0.0,  9, 0.060, 3.2 },
-    {   0, 1.65,  10, -0.18, 1,  0.55,    0, 0.0,  9, 0.060, 3.2 },
-    { -35, 1.35,  28,  0.32, 2,  0.85,   18, 0.0, 14, 0.065, 3.0 },
-    {   0, 0.00,   0,  3.20, 3,  0.82,    0, 0.0, 12, 0.095, 2.7 },
-    {   0, 0.00,   0, -3.20, 2,  0.90,    0, 0.0, 12, 0.095, 2.7 },
-    {   0, 0.00, 180,  0.00, 1,  0.00,    0, 0.0,  3, 0.055, 2.2 },
-    {   0, 0.00,-180,  0.00, 1,  0.00,    0, 0.0,  3, 0.055, 2.2 },
-    {   0, 0.00, 270,  2.50, 1,  0.30,    0, 0.0, 10, 0.055, 2.8 },
-    {   0, 0.00,  45,  1.85, 3,  0.65,  310, 0.0, 14, 0.050, 2.2 },
-    {   0, 0.00, -45, -1.85, 2,  0.85, -310, 0.0, 14, 0.050, 2.2 },
-    {   0, 1.30,  -8,  0.00, 2,  1.00,    0, 0.0, 10, 0.075, 2.7 },
-    { 180, 2.50,   0,  0.00, 1, -0.30,    0, 2.0,  4, 0.025, 2.0 },
-    {   0, 0.00, 270,  0.40, 1,  0.20,   22, 3.0,  6, 0.020, 2.0 },
-    { -90, 1.40,   0, -0.30, 3,  0.45,    0, 0.0, 46, 0.080, 3.5 },
-    {   0, 0.00,   0,  0.00, 4,  0.70,    0, 0.0,  0, 0.040, 2.0, 0, 135 },
-    { 180, 1.20,  -4,  0.00, 4,  0.60,    0, 0.0,  7, 0.045, 2.6, 1, 140 },
-    {   0, 1.20,   4,  0.00, 4,  0.60,    0, 0.0,  7, 0.045, 2.6, 1, 140 },
-    {   0, 0.00,   0,  1.35, 4,  0.80,    0, 0.0,  9, 0.050, 2.3, 0, 145 },
-    {   0, 0.00, 180,  0.55, 4,  0.55,   15, 0.0,  5, 0.045, 2.4, 0, 125 }
-}
-local style = styles[1 + math.floor(clamp(ls_style, 0, #styles - 1, 4))]
-local raw = clamp(obj.getvalue("scenechange"), 0, 1, 0.5)
-local w, h = obj.w, obj.h
-if not w or not h or w < 1 or h < 1 or raw <= 0 then obj.draw(); return end
-if raw >= 1 then obj.load("framebuffer"); obj.draw(); return end
-
-local function camera_phase(u)
-    if ease_mode ~= 0 and B and B.motion_ease then
-        return B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
-    end
-    local speed = clamp(ls_speed, 0, 200, 100) * 0.01
-    local glide = ls_response == 3 and math.min(1, clamp(ls_kick, 0, 30, 8) * 0.125) or 0
-    -- A stronger centre pull for chained shots. Keep the linear end of the
-    -- speed slider, explicit easing curves and the non-glide presets intact.
-    local boost = 1 + glide * (0.55 + 1.35 * math.max(0, speed - 1)^2)
-    local k = 1 + (style[11] - 1) * speed * boost
-    local a, b = u ^ k, (1 - u) ^ k
-    local phase = a / (a + b)
-    return phase, k * phase * (1 - phase) / math.max(1e-9, u * (1 - u))
-end
-local t, offset, motionTime, reboundSpeed, glideRate
-if B and B.whip_motion then
-    t, offset, motionTime, reboundSpeed, glideRate = B.whip_motion(raw, camera_phase, ease_mode == 1 and ease_id,
-        ls_response, ls_kick, ls_tail, ease_mode == 2 and ease_slot, obj)
-else
-    t, offset, motionTime = clamp(camera_phase(raw), 0, 1, raw), 0, raw
-end
-local choice = math.floor(clamp(ls_lens, 0, 4, 0))
-local lens = choice == 0 and style[5] or choice
--- An elastic cut can finish while the lens is still moving.
-if not reboundSpeed and offset == 0 and lens ~= 4 then
-    if t <= 0 then obj.draw(); return end
-    if t >= 1 then obj.load("framebuffer"); obj.draw(); return end
-end
-
-local weight = clamp(ls_strength, 0, 200, 100) * 0.01
-if ls_signal and ls_signal > 0 and B and B.frame_audio_level then
-    local level = B.frame_audio_level(obj, ls_signal)
-    weight = math.min(2, weight * (1 + level * clamp(ls_boost, 0, 300, 100) * 0.01))
-end
-local recoil = math.min(0.5, math.abs(reboundSpeed or 0) * 0.12)
-local pulse = math.max((4 * t * (1 - t)) ^ 2, recoil)
-local angle = math.rad(style[1] + clamp(ls_angle, -180, 180, 0))
-local ax, ay = math.cos(angle), math.sin(angle)
-local distance = (style[2] + clamp(ls_dist, -300, 300, 0) * 0.01) * weight
-if distance < 0 then ax, ay, distance = -ax, -ay, -distance end
-local span = math.abs(ax) * w + math.abs(ay) * h
-local spin = math.rad(style[3] + clamp(ls_spin, -720, 720, 0)) * weight
-local zoom = clamp((style[4] + clamp(ls_zoom, -4, 4, 0)) * weight, -5, 5)
--- A radial-only preset has no travel, spin or zoom to rebound along.
-if motionTime == 1 and distance == 0 and spin == 0 and zoom == 0 then zoom = 1.5 * weight end
-local base = choice ~= 0 and style[6] == 0 and 0.6 or style[6]
-local adjust = clamp(ls_distort, -200, 200, 0) * 0.01
-local distortion = (base + adjust) * pulse * weight
-local halfFov = 1.28
-local dx, dy, stretchScale = 0, 0, 1
-if lens == 4 then
-    local automatic = choice == 0
-    local dir = automatic and style[12] or clamp(ls_axis, 0, 3, 0)
-    if dir == 1 then dx, dy = ax, ay
-    elseif dir == 2 then dx = 1
-    elseif dir == 3 then dy = 1 end
-    local clock = automatic and 0 or clamp(ls_clock, 0, 2, 0)
-    local envelope = 1
-    if clock ~= 2 then
-        local duration = automatic and 1 or clamp(ls_span, 1, 100, 100) * 0.01
-        local u = math.min(1, math.abs(2 * (clock == 1 and t or motionTime or raw) - 1) / duration)
-        envelope = math.max((1 - u*u)^2, recoil)
-        if automatic and glideRate and distance > 0 then
-            envelope = math.sqrt(envelope * pulse)
-        end
-    end
-    local fov = automatic and style[13] or clamp(ls_fov, 0, 175, 125)
-    local fit = automatic and 0 or clamp(ls_fit, 0, 100, 0) * 0.01
-    distortion = math.tan(math.rad(fov * 0.5)) * (1 + 0.5 * adjust)^2 * weight * envelope
-    halfFov = math.atan(distortion)
-    if halfFov > 1e-6 then stretchScale = 1 + fit * (distortion / halfFov - 1) end
-elseif lens > 1 then
-    if distortion < 0 then lens, distortion = 5 - lens, -distortion end
-    if distortion > 1 then
-        halfFov = math.min(1.5, math.atan(math.tan(halfFov) * distortion))
-        distortion = 1.0
-    end
-end
-local twist = math.rad(style[7] + clamp(ls_twist, -720, 720, 0)) * pulse * weight
-local tiles = math.max(0.125, 1.0 + (style[8] + clamp(ls_tile, -6, 8, 0)) * pulse * weight)
-local rgb = (style[9] + clamp(ls_rgb, -128, 128, 0)) * pulse * weight
--- Expose in camera space. A faster crossing needs a longer integration
--- arc, while adjacent shots must meet with clear first and last frames.
-local exposure = pulse
-if glideRate then
-    local edge = math.min(1, 8 * math.min(raw, 1 - raw))
-    exposure = math.min(2.5, glideRate / 2.25) * edge * edge * (3 - 2 * edge)
-end
-local shutter = ls_samples == 0 and 0 or math.min(0.32, style[10] * clamp(ls_trail, 0, 250, 100) * 0.01 * exposure)
-
+local FX = B and B.lib and B.lib("fx_pack_rt")
+if not FX then return end
 local a, b = "object", "framebuffer"
-_abpx(obj,"scn_lens_slide", "object", {a, b}, {
-    w, h, t, clamp(ls_blend, 0, 100, 10) * 0.005,
-    0.5 + clamp(ls_x, -50, 50, 0) * 0.01, 0.5 + clamp(ls_y, -50, 50, 0) * 0.01,
-    ax * span * distance / w, ay * span * distance / h,
-    ax, ay, math.min(1, distance), clamp(ls_edge, 0, 2, 0),
-    spin, zoom, twist, tiles,
-    lens, distortion, halfFov, math.tan(halfFov),
-    shutter, math.floor(clamp(ls_samples, 1, 32, 8)), rgb, math.min(1, weight),
-    offset, dx, dy, stretchScale
-}, "copy", "clamp")
-obj.draw()
+FX.tr_lens_slide(obj, B, a, b, {ls_style=ls_style,ls_strength=ls_strength,ls_speed=ls_speed,ls_blend=ls_blend,ls_response=ls_response,ls_kick=ls_kick,ls_tail=ls_tail,ls_angle=ls_angle,ls_dist=ls_dist,ls_spin=ls_spin,ls_zoom=ls_zoom,ls_lens=ls_lens,ls_distort=ls_distort,ls_fov=ls_fov,ls_axis=ls_axis,ls_fit=ls_fit,ls_clock=ls_clock,ls_span=ls_span,ls_twist=ls_twist,ls_x=ls_x,ls_y=ls_y,ls_edge=ls_edge,ls_tile=ls_tile,ls_rgb=ls_rgb,ls_samples=ls_samples,ls_trail=ls_trail,ls_signal=ls_signal,ls_boost=ls_boost,ease_mode=ease_mode,ease_pick=ease_pick,ease_id=ease_id,ease_slot=ease_slot,ease_x1=ease_x1,ease_y1=ease_y1,ease_x2=ease_x2,ease_y2=ease_y2}, "")
 @複合トランジション
 --information:Aul2Box 複合トランジション
 --label:Aul2Box\切替演出
 --require:2003500
---select@family_mode:効果の種類=6,多帯域切替=0,網点ディザ切=1,シャッター切=2,3D回転切替=3,モザイク切替=4,波紋と閃光切=5,レンズスライド=6,フェード演出=7,多層スライド切替=8
+--select@family_mode:効果の種類=6,多帯域切替=0,網点ディザ切=1,シャッター切=2,3D回転切替=3,モザイク切替=4,波紋と閃光切=5,レンズスライド=6,フェード演出=7,多層スライド切替=8,注目点マッチ=9
 --group@grp_easing:動きの緩急,false
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
@@ -3506,6 +2780,40 @@ obj.draw()
 --check@ml_rev:スライド反転,0
 --hide@ml_rev:family_mode~=8
 
+--group@grp_page9:注目点マッチ,true
+--hide@grp_page9:family_mode~=9
+--select@mt_kind:前の注目点=3,左上の区画=0,右上の区画=1,左下の区画=2,右下の区画=3,自由な位置=4,追従目標を結ぶ=5
+--hide@mt_kind:family_mode~=9
+--track@mt_first:前の目標枠,1,16,1,1
+--hide@mt_first:family_mode~=9
+--hide@mt_first:mt_kind~=5
+--track@mt_next:次の目標枠,1,16,2,1
+--hide@mt_next:family_mode~=9
+--hide@mt_next:mt_kind~=5
+--check@mt_fit:倍率と傾きを合わせる,1
+--hide@mt_fit:family_mode~=9
+--hide@mt_fit:mt_kind~=5
+--track@mt_arc:経路の曲がり(%),-100,100,0,1
+--hide@mt_arc:family_mode~=9
+--track@mt_ax:前の焦点X(%),0,100,25,0.1
+--hide@mt_ax:family_mode~=9
+--hide@mt_ax:mt_kind<4
+--track@mt_ay:前の焦点Y(%),0,100,25,0.1
+--hide@mt_ay:family_mode~=9
+--hide@mt_ay:mt_kind<4
+--track@mt_bx:次の焦点X(%),0,100,50,0.1
+--hide@mt_bx:family_mode~=9
+--track@mt_by:次の焦点Y(%),0,100,50,0.1
+--hide@mt_by:family_mode~=9
+--track@mt_zoom:接続倍率,0.25,8,2,0.01
+--hide@mt_zoom:family_mode~=9
+--track@mt_roll:接続回転(度),-180,180,0,0.1
+--hide@mt_roll:family_mode~=9
+--track@mt_overlap:重なり時間(%),0,100,20,1
+--hide@mt_overlap:family_mode~=9
+--track@mt_shutter:シャッター開角(度),0,360,180,1
+--hide@mt_shutter:family_mode~=9
+
 --[[pixelshader@scn_multilayer_slide:
 Texture2D texA : register(t0);
 Texture2D texB : register(t1);
@@ -3774,6 +3082,113 @@ float4 scn_classic_slide(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 }
 ]]
 
+--[[pixelshader@scn_match_focus:
+Texture2D sceneA : register(t0);
+Texture2D sceneB : register(t1);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float aspect;
+    float taps;
+    float2 weight01;
+    float4 weight25;
+    float4 affine[12];
+}
+float2 samplePoint(float4 m, float2 q) {
+    float2 p = m.zw + float2(m.x*q.x-m.y*q.y, m.y*q.x+m.x*q.y)/float2(aspect,1.f);
+    return 1.f - abs(frac(.5f*p)*2.f - 1.f);
+}
+float4 scn_match_focus(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 q = uv*float2(aspect,1.f);
+    float4 acc = 0;
+    int n = taps > 1.5f ? 6 : 1;
+    [loop] for (int i=0; i<n; ++i) {
+        float k = i < 2 ? weight01[i&1] : weight25[max(i-2,0)];
+        [branch] if (k < 1.f) acc += (1.f-k)*sceneA.SampleLevel(smp,samplePoint(affine[2*i],q),0);
+        [branch] if (k > 0.f) acc += k*sceneB.SampleLevel(smp,samplePoint(affine[2*i+1],q),0);
+    }
+    return acc/float(n);
+}
+]]
+
+if family_mode == 9 then
+    return (function()
+        local raw = obj.getvalue("scenechange")
+        if not raw or raw <= 0 or raw ~= raw then obj.draw(); return end
+        if raw >= 1 then obj.load("framebuffer"); obj.draw(); return end
+        local ok, B = pcall(require, "aul2box")
+        local host = ok and B.bind and B.bind(obj) or obj
+        local w,h = host.w,host.h
+        if not w or not h or w<=0 or h<=0 then host.draw(); return end
+        local function safe(v,lo,hi,def)
+            if type(v)~="number" or v~=v or math.abs(v)==math.huge then return def end
+            return math.max(lo,math.min(hi,v))
+        end
+        local linked,L=pcall(require,"aul2_lib.shot_link")
+        local shared=linked and ok and ease_mode==2 and L.clock(B,host,global,ease_slot)
+        local function progress(t)
+            t = safe(t,0,1,raw)
+            if shared then return safe(shared(t),0,1,t) end
+            if ease_mode and ease_mode~=0 and ok and B.motion_ease then
+                local em = ease_mode==4 and 1 or ease_mode
+                local id = ease_mode==4 and ease_pick or ease_id
+                return safe(B.motion_ease(host,t,em,id,ease_slot,ease_x1,ease_y1,ease_x2,ease_y2),0,1,t)
+            end
+            return t*t*t*(10+t*(6*t-15))
+        end
+        local kind = math.floor(safe(mt_kind,0,5,3))
+        local ax = kind>=4 and safe(mt_ax,0,100,25)*.01 or .25+.5*(kind%2)
+        local ay = kind>=4 and safe(mt_ay,0,100,25)*.01 or (kind<2 and .25 or .75)
+        local bx,by = safe(mt_bx,0,100,50)*.01,safe(mt_by,0,100,50)*.01
+        local scale = safe(mt_zoom,.25,8,2)
+        local roll = math.rad(safe(mt_roll,-180,180,0))
+        if kind==5 and linked then
+            local a=L.point(host,global,math.floor(safe(mt_first,1,16,1)))
+            local b=L.point(host,global,math.floor(safe(mt_next,1,16,2)))
+            if a then ax,ay=safe(.5+a[1]/w,0,1,ax),safe(.5+a[2]/h,0,1,ay) end
+            if b then bx,by=safe(.5+b[1]/w,0,1,bx),safe(.5+b[2]/h,0,1,by) end
+            if a and b and (mt_fit==1 or mt_fit==true) and a[3]>.0001 and b[3]>.0001 then
+                scale=safe(b[3]/a[3],.125,8,scale)
+                roll=math.rad((a[4]-b[4]+180)%360-180)
+            end
+        end
+        local bend=safe(mt_arc,-100,100,0)*.01
+        local overlap = safe(mt_overlap,0,100,20)*.01
+        local shutter = safe(mt_shutter,0,360,180)/360
+        local frames = safe(host.totalframe,2,1e7,30)-1
+        local count,aspect = shutter>0 and 6 or 1,w/h
+        local cb = {aspect,count,0,0,0,0,0,0}
+        -- Precompute inverse similarities on the CPU. Both anchors map to
+        -- exactly the same screen point for every instant of the exposure.
+        local function matrix(x,y,px,py,t)
+            local theta = roll*t
+            local f = scale^(-t)
+            local c,s = f*math.cos(theta),f*math.sin(theta)
+            local j = #cb
+            cb[j+1],cb[j+2] = c,s
+            cb[j+3],cb[j+4] = x-c*px+s*py/aspect, y-s*px*aspect-c*py
+        end
+        for i=1,count do
+            local t = safe(raw + ((i-.5)/count-.5)*shutter/frames,0,1,raw)
+            local p = progress(t)
+            local px,py = ax+(bx-ax)*p,ay+(by-ay)*p
+            -- Screen-space quadratic arc in square pixels, shared by both anchors.
+            local k=4*bend*p*(1-p)
+            px,py=px-(by-ay)*k/aspect,py+(bx-ax)*k*aspect
+            matrix(ax,ay,px,py,p)
+            matrix(bx,by,px,py,p-1)
+            -- A tile should first fill the frame. A centred dissolve would
+            -- replace the neighbouring tiles with reflected copies too early.
+            local mid = kind<4 and (1-.5*overlap) or .5
+            local u = overlap>0 and safe((t-mid)/overlap+.5,0,1,0) or (t<mid and 0 or 1)
+            cb[2+i] = u*u*(3-2*u)
+        end
+        for i=#cb+1,56 do cb[i]=0 end
+        local pixel = ok and B.render and B.render.pixel or function(o,...) return o.pixelshader(...) end
+        pixel(host,"scn_match_focus","object",{"object","framebuffer"},cb,"copy","clamp")
+        host.draw()
+    end)()
+end
+
 if family_mode == 8 then
     return (function()
         local _abgpu = package and package.loaded and package.loaded.aul2box
@@ -3792,7 +3207,7 @@ if family_mode == 8 then
         end
         local function hex_rgb01(col, dr, dg, db)
             local c = tonumber(col)
-            if not c or c ~= c then return dr, dg, db end
+            if not c or c ~= c or c == math.huge or c == -math.huge then return dr, dg, db end
             c = math_floor(c) % 16777216
             if c < 0 then c = c + 16777216 end
             return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
@@ -3867,6 +3282,8 @@ if family_mode == 8 then
 end
 
 if family_mode == 7 then
+    -- Keep the slide compositor below the Script2 local-variable ceiling.
+    return (function()
     -- The outgoing scene fades directly over the incoming framebuffer.
     local B=require("aul2box")
     local obj=B.bind(obj)
@@ -3926,7 +3343,7 @@ if family_mode == 7 then
                 and type(obj.drawpoly)=="function" and type(obj.setoption)=="function"
                 and B and B.render and type(B.render.effect)=="function" then
                 local src_key="cache:__aul2_slide_src"
-                local saved_ok=(step~=0) or obj.copybuffer(src_key,"object")~=false
+                local saved_ok=(obj.copybuffer(src_key,"object")~=false)
                 if saved_ok and obj.setoption("drawtarget","tempbuffer",w,h)~=false then
                     local ok_mp,done_mp=pcall(function()
                         if type(obj.clearbuffer)=="function" then obj.clearbuffer("tempbuffer",w,h) end
@@ -3987,9 +3404,10 @@ if family_mode == 7 then
                         end
                         return obj.copybuffer("object","tempbuffer")~=false
                     end)
+                    obj.setoption("antialias",1)
                     obj.setoption("drawtarget","framebuffer")
                     multipass=ok_mp and done_mp
-                    if not multipass and step==0 then obj.copybuffer("object",src_key) end
+                    if not multipass then obj.copybuffer("object",src_key) end
                 end
             end
             if not multipass then
@@ -4005,957 +3423,30 @@ if family_mode == 7 then
         return
     end
     obj.draw(0,0,0,zoom,1-t)
-    return
+    end)()
 end
 
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, m = pcall(require, "aul2box")
+    if not ok and package and type(package.path) == "string" then local o, d = package.path, obj and type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""; if d ~= "" then package.path = o..";"..d.."\\?.lua;"..d.."\\..\\?.lua"; ok, m = pcall(require, "aul2box"); package.path = o end end
+    B = ok and type(m) == "table" and m or nil
+end
+local FX = B and B.lib and B.lib("fx_pack_rt")
+if not FX then return end
+local buf_a, buf_b = "object", "framebuffer"
 if family_mode == 0 then
-    return (function()
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local math_cos   = math.cos
-local math_floor = math.floor
-local math_pi    = math.pi
-local math_sin   = math.sin
-local DEG2RAD    = math_pi / 180.0
-
-local B = package and package.loaded and package.loaded.aul2box
-if type(B) ~= "table" then
-    local ok, mod = pcall(require, "aul2box")
-    if not ok and package and package.path then
-        local old = package.path
-        local paths = old
-        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
-        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
-        package.path = paths
-        ok, mod = pcall(require, "aul2box")
-        package.path = old
-    end
-    B = ok and type(mod)=="table" and mod or nil
-end
-
-local function clamp(x, lo, hi, def)
-    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
-    if not (x >= lo) then return lo end
-    if not (x <= hi) then return hi end
-    return x
-end
-
-local function apply_ease(u, ez)
-    if ease_mode ~= 0 and B and B.motion_ease then return clamp(B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2), 0.0, 1.0, u) end
-    u = clamp(u, 0.0, 1.0, 0.0)
-    if ez == 1 then return u * u * (3.0 - 2.0 * u)
-    elseif ez == 2 then return (B and B.ease_in_out_cubic) and B.ease_in_out_cubic(u) or (u < 0.5 and 4*u^3 or 1 - (-2*u+2)^3/2)
-    elseif ez == 3 then return (B and B.ease_in_out_quart) and B.ease_in_out_quart(u) or (u < 0.5 and 8*u^4 or 1 - (-2*u+2)^4/2)
-    elseif ez == 4 then return (B and B.ease_in_out_expo) and B.ease_in_out_expo(u) or u end
-    return u
-end
-
-local t = apply_ease(clamp(obj.getvalue("scenechange"), 0.0, 1.0, 0.5), math_floor(clamp(tr_ease, 0, 4, 2)))
-local w, h = obj.w, obj.h
-if not w or not h or w <= 0 or h <= 0 or t <= 1e-4 then obj.draw(); return end
-if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
-
--- The incoming scene stays in the framebuffer until obj.draw(). Script2
--- duplicates aliased input and GfxCore uses scratch for the final object write.
-local buf_a, buf_b = "object", "framebuffer"
-local function backdrop(kind,path,layer,start)
-    local cache="cache:__aul2_scene_bg"
-    if kind==4 and type(lp_cache)=="string" and lp_cache~="" then
-        local key="cache:"..lp_cache:gsub("^cache:","")
-        local ok,valid=pcall(obj.copybuffer,cache,key)
-        if ok and valid then return cache end
-        return
-    end
-    if kind==3 and B and B.external_map then return B.external_map(obj,layer,cache) end
-    if type(path)~="string" or path=="" then return end
-    if kind==1 and B and B.external_map then return B.external_map(obj,path,cache) end
-    if kind~=2 then return end
-    local source="cache:__aul2_scene_saved"
-    if not obj.copybuffer(source,"object") then return end
-    local ok,loaded=pcall(obj.load,"movie",path,math.max(0,(obj.time or 0)+(start or 0)))
-    local copied,success=false,false
-    if ok and loaded and obj.w>0 and obj.h>0 then copied,success=pcall(obj.copybuffer,cache,"object") end
-    assert(obj.copybuffer("object",source),"Could not restore scene")
-    if copied and success then return cache end
-end
--- V1 #235: SCRY2, processed SCRY, then the processed foreground.
--- Resolve all slots for this scene/frame/pass before touching the output.
-if lp_mat==5 and B and B.bus and B.bus.render_buffer then
-    local function shared(slot)
-        local index=math_floor(slot)
-        local rec=B.bus.render_buffer(obj,index)
-        if rec then return rec.name end
-        if not global then return end
-        local key=B.bus.render_key(obj,index)
-        local pass=B.bus.stamp_render({},obj)
-        if global["Aul2Box_shared_"..key]==pass.frame..":"..pass.batch then
-            return "cache:aul2_bus_"..key
-        end
-    end
-    local base,post=shared(lp_base),shared(lp_post)
-    local front=lp_front==0 and buf_a or shared(lp_front)
-    if base and post and front then
-        local over="ps_lb_buf_blend@共有バッファ@Aul2Box_LayerBus"
-        local scratch="cache:__aul2_scene_processed"
-        local cb={0,1,0,0}
-        -- A named render target must already have a texture in this pass.
-        if obj.copybuffer(scratch,base) and
-           _abpx(obj,over,scratch,{base,post},cb,"copy","clamp")~=false and
-           _abpx(obj,over,"object",{scratch,front},cb,"copy","clamp")~=false then
-            obj.draw()
-            return
-        end
-    end
-end
-local background=lp_mat~=0 and backdrop(lp_mat,lp_path,lp_layer,lp_start) or nil
-
-local shp = math_floor(clamp(lp_shape, 0, 2, 0))
-local fth = clamp(lp_feather, 2.0, 100.0, 24.0) * 0.01
-local ang = clamp(lp_angle, -180.0, 180.0, 0.0)
-
-if not background and shp ~= 2 and B and type(B.laplacian_blend) == "function" then
-    B.laplacian_blend("object", buf_b, buf_a, {
-        w = w, h = h, progress = t, feather = fth, angle_deg = ang, mask_mode = shp
-    })
-else
-    local rad = ang * DEG2RAD
-    _abpx(obj,"scn_lap_mix@多帯域切替@Aul2Box_Transition", "object", { buf_a, buf_b, background or buf_b }, {
-        w, h, t, fth, shp, math_cos(rad), math_sin(rad), background and 1.0 or 0.0
-    }, "copy", "clamp")
-end
-obj.draw()
-    end)()
-end
-if family_mode == 1 then
-    return (function(tr_ease)
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local math_cos   = math.cos
-local math_floor = math.floor
-local math_pi    = math.pi
-local math_sin   = math.sin
-local DEG2RAD    = math_pi / 180.0
-
-local B = package and package.loaded and package.loaded.aul2box
-if type(B) ~= "table" then
-    local ok, mod = pcall(require, "aul2box")
-    if not ok and package and package.path then
-        local old = package.path
-        local paths = old
-        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
-        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
-        package.path = paths
-        ok, mod = pcall(require, "aul2box")
-        package.path = old
-    end
-    B = ok and type(mod)=="table" and mod or nil
-end
-
-local function clamp(x, lo, hi, def)
-    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
-    if not (x >= lo) then return lo end
-    if not (x <= hi) then return hi end
-    return x
-end
-
-local function safe_hex_rgb(col, dr, dg, db)
-    local c = clamp(col, 0, 16777215, -1)
-    if c < 0 then return dr, dg, db end
-    c = math_floor(c)
-    if B and type(B.hex_to_rgb) == "function" then return B.hex_to_rgb(c) end
-    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
-end
-
-local function apply_ease(u, ez)
-    if ease_mode ~= 0 and B and B.motion_ease then return clamp(B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2), 0.0, 1.0, u) end
-    u = clamp(u, 0.0, 1.0, 0.0)
-    if ez == 1 then return u * u * (3.0 - 2.0 * u)
-    elseif ez == 2 then return (B and B.ease_in_out_cubic) and B.ease_in_out_cubic(u) or (u < 0.5 and 4*u^3 or 1 - (-2*u+2)^3/2)
-    elseif ez == 3 then return (B and B.ease_in_out_quart) and B.ease_in_out_quart(u) or (u < 0.5 and 8*u^4 or 1 - (-2*u+2)^4/2)
-    elseif ez == 4 then return (B and B.ease_in_out_expo) and B.ease_in_out_expo(u) or u end
-    return u
-end
-
-local t = apply_ease(clamp(obj.getvalue("scenechange"), 0.0, 1.0, 0.5), math_floor(clamp(tr_ease, 0, 4, 2)))
-local w, h = obj.w, obj.h
-if not w or not h or w <= 0 or h <= 0 or t <= 1e-4 then obj.draw(); return end
-if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
-
-local buf_a, buf_b = "object", "framebuffer"
-
-if math_floor(clamp(sub_mode, 0, 1, 0)) == 0 then
-    local rad = clamp(htw_angle, -180.0, 180.0, 0.0) * DEG2RAD
-    local htype = math_floor(clamp(htw_type, 0, 4, 0) + 0.5)
-    local hsz = clamp(htw_size, 2.0, 128.0, 16.0)
-    local hgrad = clamp(htw_grad, 5.0, 100.0, 40.0) * 0.01
-    local hlum = clamp(htw_luma, 0.0, 100.0, 30.0) * 0.01
-    local ca_v, sa_v = math_cos(rad), math_sin(rad)
-
-    local fs_done = false
-    if htype == 4 and type(obj.clearbuffer) == "function" and type(obj.getpixeldata) == "function" and type(obj.putpixeldata) == "function" then
-        local ok_ffi, ffi = pcall(require, "ffi")
-        if ok_ffi and type(ffi) == "table" then
-            local cell_q = math.max(1.0, hsz * 0.25)
-            local gw = math.max(8, math.min(256, math_floor(w / cell_q + 0.5)))
-            local gh = math.max(8, math.min(256, math_floor(h / cell_q + 0.5)))
-            local mname = "cache:aul2_fs_mask"
-            obj.clearbuffer(mname, gw, gh)
-            _abpx(obj,"scn_fs_prep@網点ディザ切@Aul2Box_Transition", mname, buf_a, {
-                t, ca_v, sa_v, hgrad, hlum, 0.0, 0.0, 0.0
-            }, "copy", "clamp")
-            local ok_g, ptr, pw, ph = pcall(obj.getpixeldata, mname, "rgba")
-            if ok_g and ptr and pw == gw and ph == gh then
-                _G._AUL2_PIX_PIN = ptr
-                local u8 = ffi.cast("uint8_t*", ptr)
-                local cur_row = ffi.new("float[?]", gw + 2)
-                local nxt_row = ffi.new("float[?]", gw + 2)
-                local k7, k3, k5, k1 = 7.0 / 16.0, 3.0 / 16.0, 5.0 / 16.0, 1.0 / 16.0
-                for y = 0, gh - 1 do
-                    for x = 0, gw - 1 do
-                        cur_row[x + 1] = u8[(y * gw + x) * 4] * (1.0 / 255.0) + nxt_row[x + 1]
-                        nxt_row[x + 1] = 0.0
-                    end
-                    if (y % 2) == 0 then
-                        for x = 0, gw - 1 do
-                            local old_v = cur_row[x + 1]
-                            local new_v = (old_v >= 0.5) and 1.0 or 0.0
-                            local err = old_v - new_v
-                            local out_b = (new_v > 0.5) and 255 or 0
-                            local idx = (y * gw + x) * 4
-                            u8[idx] = out_b; u8[idx + 1] = out_b; u8[idx + 2] = out_b; u8[idx + 3] = 255
-                            cur_row[x + 2] = cur_row[x + 2] + err * k7
-                            nxt_row[x]     = nxt_row[x]     + err * k3
-                            nxt_row[x + 1] = nxt_row[x + 1] + err * k5
-                            nxt_row[x + 2] = nxt_row[x + 2] + err * k1
-                        end
-                    else
-                        for x = gw - 1, 0, -1 do
-                            local old_v = cur_row[x + 1]
-                            local new_v = (old_v >= 0.5) and 1.0 or 0.0
-                            local err = old_v - new_v
-                            local out_b = (new_v > 0.5) and 255 or 0
-                            local idx = (y * gw + x) * 4
-                            u8[idx] = out_b; u8[idx + 1] = out_b; u8[idx + 2] = out_b; u8[idx + 3] = 255
-                            cur_row[x]     = cur_row[x]     + err * k7
-                            nxt_row[x + 2] = nxt_row[x + 2] + err * k3
-                            nxt_row[x + 1] = nxt_row[x + 1] + err * k5
-                            nxt_row[x]     = nxt_row[x]     + err * k1
-                        end
-                    end
-                end
-                obj.putpixeldata(mname, ptr, gw, gh, "rgba")
-                _G._AUL2_PIX_PIN = nil
-                _abpx(obj,"scn_fs_apply@網点ディザ切@Aul2Box_Transition", "object", { buf_a, buf_b, mname }, {
-                    0.0, 0.0, 0.0, 0.0
-                }, "copy", "dot")
-                fs_done = true
-            end
-        end
-    end
-    if not fs_done then
-        _abpx(obj,"scn_halftone_dither@網点ディザ切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
-            t, htype, hsz, ca_v, sa_v, hgrad, hlum, 0.0
-        }, "copy", "clamp")
-    end
-else
-    local lr, lg, lb = safe_hex_rgb(lm_col, 0.22, 0.74, 0.97)
-    _abpx(obj,"scn_luma_dissolve@網点ディザ切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
-        t,
-        clamp(lm_soft, 1.0, 100.0, 18.0) * 0.01,
-        math_floor(clamp(lm_src, 0, 2, 0)),
-        clamp(lm_glow, 0.0, 3.0, 0.45),
-        (lm_invert ~= 0) and 1.0 or 0.0,
-        lr, lg, lb
-    }, "copy", "clamp")
-end
-obj.draw()
-    end)(p1_tr_ease)
-end
-if family_mode == 2 then
-    return (function(sub_mode,tr_ease)
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local math_cos   = math.cos
-local math_floor = math.floor
-local math_pi    = math.pi
-local math_sin   = math.sin
-local DEG2RAD    = math_pi / 180.0
-
-local B = package and package.loaded and package.loaded.aul2box
-if type(B) ~= "table" then
-    local ok, mod = pcall(require, "aul2box")
-    if not ok and package and package.path then
-        local old = package.path
-        local paths = old
-        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
-        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
-        package.path = paths
-        ok, mod = pcall(require, "aul2box")
-        package.path = old
-    end
-    B = ok and type(mod)=="table" and mod or nil
-end
-
-local function clamp(x, lo, hi, def)
-    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
-    if not (x >= lo) then return lo end
-    if not (x <= hi) then return hi end
-    return x
-end
-
-local function safe_hex_rgb(col, dr, dg, db)
-    local c = clamp(col, 0, 16777215, -1)
-    if c < 0 then return dr, dg, db end
-    c = math_floor(c)
-    if B and type(B.hex_to_rgb) == "function" then return B.hex_to_rgb(c) end
-    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
-end
-
-local function apply_ease(u, ez)
-    if ease_mode ~= 0 and B and B.motion_ease then return clamp(B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2), 0.0, 1.0, u) end
-    u = clamp(u, 0.0, 1.0, 0.0)
-    if ez == 1 then return u * u * (3.0 - 2.0 * u)
-    elseif ez == 2 then return (B and B.ease_in_out_cubic) and B.ease_in_out_cubic(u) or (u < 0.5 and 4*u^3 or 1 - (-2*u+2)^3/2)
-    elseif ez == 3 then return (B and B.ease_in_out_quart) and B.ease_in_out_quart(u) or (u < 0.5 and 8*u^4 or 1 - (-2*u+2)^4/2)
-    elseif ez == 4 then return (B and B.ease_in_out_expo) and B.ease_in_out_expo(u) or u end
-    return u
-end
-
-local t = apply_ease(clamp(obj.getvalue("scenechange"), 0.0, 1.0, 0.5), math_floor(clamp(tr_ease, 0, 4, 2)))
-local w, h = obj.w, obj.h
-if not w or not h or w <= 0 or h <= 0 or t <= 1e-4 then obj.draw(); return end
-if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
-
-local buf_a, buf_b = "object", "framebuffer"
-
-local sm = math_floor(clamp(sub_mode, 0, 3, 0))
-if sm < 3 then
-    local sr, sg, sb = safe_hex_rgb(sht_col, 0.12, 0.16, 0.23)
-    _abpx(obj,"scn_shutter_iris@シャッター切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
-        w, h, t, sm,
-        math_floor(clamp(sht_blades, 3, 16, 6)),
-        clamp(sht_twist, -180.0, 180.0, 42.0) * DEG2RAD,
-        clamp(sht_feather, 0.0, 20.0, 1.5) * 0.01,
-        sr, sg, sb, 0.0, 0.0
-    }, "copy", "clamp")
-else
-    local rad = clamp(bld_angle, -180.0, 180.0, 35.0) * DEG2RAD
-    _abpx(obj,"scn_diag_blinds@シャッター切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
-        w, h, t,
-        math_floor(clamp(bld_count, 2, 80, 12)),
-        math_cos(rad), math_sin(rad),
-        clamp(bld_stagger, 0.0, 80.0, 25.0) * 0.01,
-        clamp(bld_feather, 0.0, 20.0, 1.2)
-    }, "copy", "clamp")
-end
-obj.draw()
-    end)(p2_sub_mode,p2_tr_ease)
-end
-if family_mode == 3 then
-    return (function(tr_ease)
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local math_floor = math.floor
-
-local B = package and package.loaded and package.loaded.aul2box
-if type(B) ~= "table" then
-    local ok, mod = pcall(require, "aul2box")
-    if not ok and package and package.path then
-        local old = package.path
-        local paths = old
-        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
-        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
-        package.path = paths
-        ok, mod = pcall(require, "aul2box")
-        package.path = old
-    end
-    B = ok and type(mod)=="table" and mod or nil
-end
-
-local function clamp(x, lo, hi, def)
-    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
-    if not (x >= lo) then return lo end
-    if not (x <= hi) then return hi end
-    return x
-end
-
-local function safe_hex_rgb(col, dr, dg, db)
-    local c = clamp(col, 0, 16777215, -1)
-    if c < 0 then return dr, dg, db end
-    c = math_floor(c)
-    if B and type(B.hex_to_rgb) == "function" then return B.hex_to_rgb(c) end
-    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
-end
-
-local function apply_ease(u, ez)
-    if ease_mode ~= 0 and B and B.motion_ease then return clamp(B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2), 0.0, 1.0, u) end
-    u = clamp(u, 0.0, 1.0, 0.0)
-    if ez == 1 then return u * u * (3.0 - 2.0 * u)
-    elseif ez == 2 then return (B and B.ease_in_out_cubic) and B.ease_in_out_cubic(u) or (u < 0.5 and 4*u^3 or 1 - (-2*u+2)^3/2)
-    elseif ez == 3 then return (B and B.ease_in_out_quart) and B.ease_in_out_quart(u) or (u < 0.5 and 8*u^4 or 1 - (-2*u+2)^4/2)
-    elseif ez == 4 then return (B and B.ease_in_out_expo) and B.ease_in_out_expo(u) or u end
-    return u
-end
-
-local t = apply_ease(clamp(obj.getvalue("scenechange"), 0.0, 1.0, 0.5), math_floor(clamp(tr_ease, 0, 4, 2)))
-local w, h = obj.w, obj.h
-if not w or not h or w <= 0 or h <= 0 or t <= 1e-4 then obj.draw(); return end
-if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
-
-local buf_a, buf_b = "object", "framebuffer"
-
-local br, bg, bb = safe_hex_rgb(cub_bg, 0.035, 0.05, 0.086)
-local ctype = math_floor(clamp(cub_type, 0, 9, 0) + 0.5)
-local fov_v = clamp(cub_fov, 0.2, 2.5, 1.0)
-local sh_v  = clamp(cub_shade, 0.0, 1.0, 0.45)
-local dir_s = (cub_dir ~= 0) and -1.0 or 1.0
-
-if ctype>=8 then
-    -- Rotate the cutting axis. Clip strips against the source rectangle
-    -- before wrapping them so their UVs never leave the image.
-    local a=math.rad(cub_angle)
-    local c,s=math.cos(a),math.sin(a)
-    local span=w*math.abs(c)+h*math.abs(s)
-    local strips=math.max(1,math.ceil(w/12.8))
-    local radius=cub_curve
-    local page=ctype==9
-    if dir_s<0 then
-        local cache="cache:__aul2_roll_incoming"
-        if not obj.copybuffer(cache,"framebuffer") then obj.draw(); return end
-        obj.draw()
-        if not obj.copybuffer("object",cache) then return end
-        t=1-t
-    end
-    local function curl(u)
-        local dt=math.max(0,t-u)
-        local theta=dt*span/radius
-        local dx=(span+3*radius)*dt
-        if page and theta>math.pi then return dx+radius*(theta-math.pi),-2*radius end
-        return dx-radius*math.sin(theta),radius*(math.cos(theta)-1)
-    end
-    local rect={{-w/2,-h/2},{w/2,-h/2},{w/2,h/2},{-w/2,h/2}}
-    for _,v in ipairs(rect) do v[3]=.5+(v[1]*c-v[2]*s)/span end
-    local function clip(poly,u,sgn)
-        local out={}
-        local prev=poly[#poly]
-        if not prev then return out end
-        local d=(prev[3]-u)*sgn
-        for _,v in ipairs(poly) do
-            local q=(v[3]-u)*sgn
-            if d*q<0 then
-                local r=d/(d-q)
-                out[#out+1]={prev[1]+r*(v[1]-prev[1]),prev[2]+r*(v[2]-prev[2]),u}
-            end
-            if q>=0 then out[#out+1]=v end
-            prev,d=v,q
-        end
-        return out
-    end
-    local batch={}
-    for i=strips,1,-1 do
-        local l,r=(i-1)/strips,i/strips
-        if not page and span*(t-l)>=radius*math.pi*1.5 then break end
-        local poly=clip(clip(rect,l,1),r,-1)
-        local x0,z0=curl(l)
-        local x1,z1=curl(r)
-        for k,v in ipairs(poly) do
-            local weight=(v[3]-l)*strips
-            local dx=x0+weight*(x1-x0)
-            poly[k]={v[1]+dx*c,v[2]-dx*s,z0+weight*(z1-z0),v[1]/w+.5,v[2]/h+.5}
-        end
-        for k=3,#poly do
-            local n=#batch
-            batch[n+1],batch[n+2],batch[n+3]=poly[1],poly[k-1],poly[k]
-        end
-    end
-    if #batch>0 then obj.drawpoly(batch,3,1) end
-    return
-elseif ctype <= 3 then
-    _abpx(obj,"scn_cube_swap_roll@3D回転切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
-        t, ctype, fov_v, sh_v, dir_s,
-        br, bg, bb
-    }, "copy", "clamp")
-else
-    local p0, p1, p2, p3 = 0.0, 0.0, 0.0, clamp(cub_roll_r, 4.0, 60.0, 18.0) * 0.01
-    if ctype == 4 then
-        p0 = math_floor(clamp(cub_sides, 3, 10, 6) + 0.5)
-    elseif ctype == 5 then
-        p0 = math_floor(clamp(cub_cols, 1, 16, 4) + 0.5)
-        p1 = math_floor(clamp(cub_rows, 1, 16, 3) + 0.5)
-        p2 = clamp(cub_stagger, 0.0, 85.0, 40.0) * 0.01
-    else
-        p0 = math_floor(clamp(cub_strips, 2, 32, 8) + 0.5)
-        p1 = clamp(cub_angle, -180.0, 180.0, 0.0) * (math.pi / 180.0)
-        p2 = clamp(cub_stagger2, 0.0, 85.0, 35.0) * 0.01
-    end
-    _abpx(obj,"scn_prism_grid_slide@3D回転切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
-        w, h, t, ctype - 4, fov_v, sh_v, dir_s,
-        br, bg, bb, p0, p1, p2, p3, 0.0, 0.0
-    }, "copy", "clamp")
-end
-obj.draw()
-    end)(p3_tr_ease)
-end
-if family_mode == 4 then
-    return (function(sub_mode,tr_ease)
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local math_cos   = math.cos
-local math_floor = math.floor
-local math_pi    = math.pi
-local math_sin   = math.sin
-local DEG2RAD    = math_pi / 180.0
-
-local B = package and package.loaded and package.loaded.aul2box
-if type(B) ~= "table" then
-    local ok, mod = pcall(require, "aul2box")
-    if not ok and package and package.path then
-        local old = package.path
-        local paths = old
-        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
-        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
-        package.path = paths
-        ok, mod = pcall(require, "aul2box")
-        package.path = old
-    end
-    B = ok and type(mod)=="table" and mod or nil
-end
-
-local function clamp(x, lo, hi, def)
-    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
-    if not (x >= lo) then return lo end
-    if not (x <= hi) then return hi end
-    return x
-end
-
-local function apply_ease(u, ez)
-    if ease_mode ~= 0 and B and B.motion_ease then return clamp(B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2), 0.0, 1.0, u) end
-    u = clamp(u, 0.0, 1.0, 0.0)
-    if ez == 1 then return u * u * (3.0 - 2.0 * u)
-    elseif ez == 2 then return (B and B.ease_in_out_cubic) and B.ease_in_out_cubic(u) or (u < 0.5 and 4*u^3 or 1 - (-2*u+2)^3/2)
-    elseif ez == 3 then return (B and B.ease_in_out_quart) and B.ease_in_out_quart(u) or (u < 0.5 and 8*u^4 or 1 - (-2*u+2)^4/2)
-    elseif ez == 4 then return (B and B.ease_in_out_expo) and B.ease_in_out_expo(u) or u end
-    return u
-end
-
-local t = apply_ease(clamp(obj.getvalue("scenechange"), 0.0, 1.0, 0.5), math_floor(clamp(tr_ease, 0, 4, 2)))
-local w, h = obj.w, obj.h
-if not w or not h or w <= 0 or h <= 0 or t <= 1e-4 then obj.draw(); return end
-if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
-
-local buf_a, buf_b = "object", "framebuffer"
-
-local sm = math_floor(clamp(sub_mode, 0, 6, 0) + 0.5)
-if sm == 0 then
-    _abpx(obj,"scn_mosaic_t@モザイク切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
-        w, h, t,
-        clamp(mos_max, 4.0, 256.0, 48.0),
-        (mos_aspect ~= 0) and 1.0 or 0.0,
-        clamp(mos_curve, 0.5, 4.0, 1.5),
-        0.0, 0.0, 0.0, 0.0, 0.0, 0.0
-    }, "copy", "clamp")
-elseif sm == 1 then
-    _abpx(obj,"scn_rect_tile@モザイク切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
-        t,
-        math_floor(clamp(rct_cols, 2, 64, 12)),
-        math_floor(clamp(rct_rows, 2, 64, 8)),
-        math_floor(clamp(rct_order, 0, 4, 2)),
-        math_floor(clamp(rct_style, 0, 2, 0)),
-        clamp(rct_stagger, 0.0, 90.0, 55.0) * 0.01,
-        math_floor(clamp(rct_seed, 1, 99999, 77)),
-        0.0
-    }, "copy", "clamp")
-elseif sm == 5 then
-    _abpx(obj,"scn_rand_line@モザイク切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
-        t,
-        math_floor(clamp(rln_count, 2, 300, 40)),
-        (rln_vert ~= 0) and 1.0 or 0.0,
-        clamp(rln_jitter, 0.0, 80.0, 40.0) * 0.01,
-        math_floor(clamp(rln_seed, 1, 99999, 123)),
-        0.0, 0.0, 0.0
-    }, "copy", "clamp")
-elseif sm == 6 then
-    local rad = clamp(chv_angle, -3600.0, 3600.0, 0.0) * DEG2RAD
-    _abpx(obj,"scn_chevron_t@モザイク切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
-        w, h, t,
-        clamp(chv_width, 5.0, 1000.0, 100.0),
-        math_cos(rad), math_sin(rad),
-        clamp(chv_tip, 0.0, 50.0, 35.0) * 0.01,
-        clamp(chv_height, 4.0, 400.0, 50.0)
-    }, "copy", "clamp")
-else
-    local rad = clamp(spl_angle, -180.0, 180.0, 0.0) * DEG2RAD
-    _abpx(obj,"scn_split_slide@モザイク切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
-        w, h, t,
-        math_floor(clamp(spl_count, 2, 64, 10)),
-        math_cos(rad), math_sin(rad),
-        clamp(spl_stagger, 0.0, 85.0, 35.0) * 0.01,
-        (spl_push ~= 0) and 1.0 or 0.0,
-        clamp(spl_shadow, 0.0, 1.0, 0.35),
-        0.0, 0.0, 0.0
-    }, "copy", "clamp")
-end
-obj.draw()
-    end)(p4_sub_mode,p4_tr_ease)
-end
-if family_mode == 5 then
-    return (function(sub_mode,tr_ease)
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local math_cos   = math.cos
-local math_floor = math.floor
-local math_pi    = math.pi
-local math_sin   = math.sin
-local DEG2RAD    = math_pi / 180.0
-
-local B = package and package.loaded and package.loaded.aul2box
-if type(B) ~= "table" then
-    local ok, mod = pcall(require, "aul2box")
-    if not ok and package and package.path then
-        local old = package.path
-        local paths = old
-        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
-        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
-        package.path = paths
-        ok, mod = pcall(require, "aul2box")
-        package.path = old
-    end
-    B = ok and type(mod)=="table" and mod or nil
-end
-
-local function clamp(x, lo, hi, def)
-    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
-    if not (x >= lo) then return lo end
-    if not (x <= hi) then return hi end
-    return x
-end
-
-local function safe_hex_rgb(col, dr, dg, db)
-    local c = clamp(col, 0, 16777215, -1)
-    if c < 0 then return dr, dg, db end
-    c = math_floor(c)
-    if B and type(B.hex_to_rgb) == "function" then return B.hex_to_rgb(c) end
-    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
-end
-
-local function apply_ease(u, ez)
-    if ease_mode ~= 0 and B and B.motion_ease then return B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) end
-    u = clamp(u, 0.0, 1.0, 0.0)
-    if ez == 1 then return u * u * (3.0 - 2.0 * u)
-    elseif ez == 2 then return (B and B.ease_in_out_cubic) and B.ease_in_out_cubic(u) or (u < 0.5 and 4*u^3 or 1 - (-2*u+2)^3/2)
-    elseif ez == 3 then return (B and B.ease_in_out_quart) and B.ease_in_out_quart(u) or (u < 0.5 and 8*u^4 or 1 - (-2*u+2)^4/2)
-    elseif ez == 4 then return (B and B.ease_in_out_expo) and B.ease_in_out_expo(u) or u end
-    return u
-end
-
-local raw = clamp(obj.getvalue("scenechange"), 0.0, 1.0, 0.5)
-local sm = math_floor(clamp(sub_mode, 0, 4, 0) + 0.5)
-local ez = math_floor(clamp(tr_ease, 0, 4, 2))
-local t, offset, motionTime, reboundSpeed
-if sm == 1 and B and B.whip_motion then
-    t, offset, motionTime, reboundSpeed = B.whip_motion(raw, function(u) return apply_ease(u, ez) end,
-        ease_mode == 1 and ease_id, whp_response, whp_kick, whp_tail, ease_mode == 2 and ease_slot, obj, true)
-else
-    t, offset = clamp(apply_ease(raw, ez), 0, 1, raw), 0
-end
-local w, h = obj.w, obj.h
-if not w or not h or w <= 0 or h <= 0 or (offset == 0 and t <= 1e-4) then obj.draw(); return end
-if not reboundSpeed and offset == 0 and t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
-
-local buf_a, buf_b = "object", "framebuffer"
-
-if sm == 0 then
-    _abpx(obj,"scn_organic_ripple@波紋と閃光切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
-        w, h, t,
-        0.5 + clamp(geo_cx, -50.0, 50.0, 0.0) * 0.01,
-        0.5 + clamp(geo_cy, -50.0, 50.0, 0.0) * 0.01,
-        clamp(geo_freq, 0.0, 24.0, 8.0),
-        clamp(geo_warp, 0.0, 1.5, 0.35),
-        clamp(geo_feather, 1.0, 60.0, 12.0) * 0.01,
-        clamp(geo_refract, 0.0, 1.0, 0.28),
-        math_floor(clamp(geo_seed, 1, 99999, 2026)),
-        0.0, 0.0
-    }, "copy", "clamp")
-elseif sm == 1 then
-    local rad = clamp(whp_angle, -180.0, 180.0, 0.0) * DEG2RAD
-    _abpx(obj,"scn_whip_warp@波紋と閃光切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
-        w, h, t,
-        math_floor(clamp(whp_type, 0, 3, 0)),
-        math_cos(rad), math_sin(rad),
-        clamp(whp_blur, 0.0, 2.0, 1.1),
-        clamp(whp_chroma, 0.0, 2.0, 0.55),
-        clamp(whp_zoom_amt, 0.2, 4.0, 1.6),
-        clamp(obj.frame, 0.0, 1e7, 0.0), offset, math.min(0.5, math.abs(reboundSpeed or 0) * 0.12)
-    }, "copy", "clamp")
-elseif sm == 2 then
-    local fr, fg, fb = safe_hex_rgb(fls_col, 1.0, 1.0, 1.0)
-    _abpx(obj,"scn_flash_blink@波紋と閃光切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
-        t,
-        math_floor(clamp(fls_type, 0, 2, 0)),
-        fr, fg, fb,
-        clamp(fls_pow, 0.5, 8.0, 3.0),
-        math_floor(clamp(fls_freq, 1, 24, 6)),
-        clamp(fls_chroma, 0.0, 1.0, 0.25),
-        (fls_soft ~= 0) and 1.0 or 0.0,
-        clamp(fls_accel, -80.0, 80.0, 0.0) * 0.01,
-        0.0, 0.0
-    }, "copy", "clamp")
-elseif sm == 3 then
-    local function backdrop(kind,path,layer,start)
-        local cache="cache:__aul2_scene_bg"
-        if kind==3 and B and B.external_map then return B.external_map(obj,layer,cache) end
-        if type(path)~="string" or path=="" then return end
-        if kind==1 and B and B.external_map then return B.external_map(obj,path,cache) end
-        if kind~=2 then return end
-        local source="cache:__aul2_scene_saved"
-        if not obj.copybuffer(source,"object") then return end
-        local ok,loaded=pcall(obj.load,"movie",path,math.max(0,(obj.time or 0)+(start or 0)))
-        local copied,success=false,false
-        if ok and loaded and obj.w>0 and obj.h>0 then copied,success=pcall(obj.copybuffer,cache,"object") end
-        assert(obj.copybuffer("object",source),"Could not restore scene")
-        if copied and success then return cache end
-    end
-    local background=dot_mat~=0 and backdrop(dot_mat,dot_path,dot_layer,dot_start) or nil
-    local bgr, bgg, bgb = safe_hex_rgb(dot_bg, 0.96, 0.45, 0.71)
-    local dtr, dtg, dtb = safe_hex_rgb(dot_col, 1.0, 1.0, 1.0)
-    local dang = clamp(dot_ang, -360.0, 360.0, 35.0) * DEG2RAD
-    if dot_classic~=0 then
-        local seed=math_floor(dot_seed)
-        local dx,dy=math_cos(dang),-math_sin(dang)
-        local diagonal=math.sqrt(w*w+h*h)
-        local approach=diagonal*.5*(1-clamp((t-.2)/.7,0,1,0))
-        local close=math.min(1,t/.3)
-        local start=dot_classic==1 and diagonal or w*.5
-        local u={w,h,t,0,bgr,bgg,bgb,background and 1 or 0,dtr,dtg,dtb,clamp((t-.5)/.42,0,1,0),
-            0,0,obj.rand(-w*6/11,w*6/11,seed,0),obj.rand(-h*6/11,h*6/11,seed,0),
-            -dx*approach,-dy*approach,start*(1-close)+obj.rand(300,400,seed,0)*.5*close,
-            150+(math.max(w,h)*2/3-150)*math.max(0,(t-.7)/.3)}
-        local speed=0
-        -- Cull before uploading. The seed sequence still includes off-screen dots.
-        for i=1,math.floor(dot_count)*10 do
-            speed=(dot_drift+obj.rand(0,math.abs(dot_ang),i,seed))*5
-            local x=obj.rand(-w*2,w*2,i,seed*3)+dx*t*speed
-            local y=obj.rand(-h*2,h*2,i,seed*7)+dy*t*speed
-            local r=obj.rand(100,400,i,seed*11)*.5
-            if math.abs(x)<=w*.5+r+1 and math.abs(y)<=h*.5+r+1 then
-                local k=#u
-                u[k+1],u[k+2],u[k+3],u[k+4]=x,y,r,(r+.5)^2
-                u[4]=u[4]+1
-            end
-        end
-        local slide=speed*math.max(0,(t-.2)/.8)
-        u[13],u[14]=dx*slide,dy*slide
-        for k=#u+1,1300 do u[k]=0 end
-        _abpx(obj,"scn_polka_classic@波紋と閃光切@Aul2Box_Transition","object",
-            {buf_a,buf_b,background or buf_b},u,"copy","clamp")
-        obj.draw()
-        return
-    end
-    _abpx(obj,"scn_polka_iris@波紋と閃光切@Aul2Box_Transition", "object", { buf_a, buf_b, background or buf_b }, {
-        w, h, t,
-        clamp(dot_count, 3.0, 32.0, 10.0),
-        clamp(dot_drift, -200.0, 200.0, 60.0),
-        clamp(dot_iris, 0.0, 100.0, 75.0) * 0.01,
-        bgr, bgg, bgb,
-        dtr, dtg, dtb,
-        math_floor(clamp(dot_seed, 1, 99999, 101)),
-        math_cos(dang), -math_sin(dang), background and 1.0 or 0.0
-    }, "copy", "clamp")
-else
-    _abpx(obj,"scn_multi_ripple@波紋と閃光切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
-        w, h, t,
-        math_floor(clamp(mr_count, 2, 15, 6) + 0.5),
-        clamp(mr_freq, 1.0, 30.0, 10.0),
-        clamp(mr_refract, 0.0, 1.0, 0.35),
-        clamp(mr_stagger, 0.0, 75.0, 45.0) * 0.01,
-        clamp(mr_feather, 1.0, 40.0, 10.0) * 0.01,
-        math_floor(clamp(mr_seed, 1, 99999, 303)),
-        0.0, 0.0, 0.0
-    }, "copy", "clamp")
-end
-obj.draw()
-    end)(p5_sub_mode,p5_tr_ease)
-end
-if family_mode == 6 then
-    return (function()
-local _abgpu = package and package.loaded and package.loaded.aul2box
-if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
-local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
-local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
-local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local B = package and package.loaded and package.loaded.aul2box
-if type(B) ~= "table" then
-    local ok, mod = pcall(require, "aul2box")
-    if not ok and package and package.path then
-        local old = package.path
-        local paths = old
-        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
-        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
-        package.path = paths
-        ok, mod = pcall(require, "aul2box")
-        package.path = old
-    end
-    B = ok and type(mod)=="table" and mod or nil
-end
-
-local function clamp(x, lo, hi, def)
-    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
-    if not (x >= lo) then return lo end
-    if not (x <= hi) then return hi end
-    return x
-end
-
--- Angle, travel, spin, zoom (stops), lens, distortion, twist, tile gain, RGB px, shutter, acceleration, optional stretch axis and FOV.
-local styles = {
-    { 180, 1.00,   0,  0.00, 1,  0.00,    0, 0.0,  0, 0.015, 1.6 },
-    {   0, 1.00,   0,  0.00, 1,  0.00,    0, 0.0,  0, 0.015, 1.6 },
-    { -90, 1.00,   0,  0.00, 1,  0.00,    0, 0.0,  0, 0.015, 1.6 },
-    {  90, 1.00,   0,  0.00, 1,  0.00,    0, 0.0,  0, 0.015, 1.6 },
-    { 180, 1.65, -10, -0.18, 1,  0.55,    0, 0.0,  9, 0.060, 3.2 },
-    {   0, 1.65,  10, -0.18, 1,  0.55,    0, 0.0,  9, 0.060, 3.2 },
-    { -35, 1.35,  28,  0.32, 2,  0.85,   18, 0.0, 14, 0.065, 3.0 },
-    {   0, 0.00,   0,  3.20, 3,  0.82,    0, 0.0, 12, 0.095, 2.7 },
-    {   0, 0.00,   0, -3.20, 2,  0.90,    0, 0.0, 12, 0.095, 2.7 },
-    {   0, 0.00, 180,  0.00, 1,  0.00,    0, 0.0,  3, 0.055, 2.2 },
-    {   0, 0.00,-180,  0.00, 1,  0.00,    0, 0.0,  3, 0.055, 2.2 },
-    {   0, 0.00, 270,  2.50, 1,  0.30,    0, 0.0, 10, 0.055, 2.8 },
-    {   0, 0.00,  45,  1.85, 3,  0.65,  310, 0.0, 14, 0.050, 2.2 },
-    {   0, 0.00, -45, -1.85, 2,  0.85, -310, 0.0, 14, 0.050, 2.2 },
-    {   0, 1.30,  -8,  0.00, 2,  1.00,    0, 0.0, 10, 0.075, 2.7 },
-    { 180, 2.50,   0,  0.00, 1, -0.30,    0, 2.0,  4, 0.025, 2.0 },
-    {   0, 0.00, 270,  0.40, 1,  0.20,   22, 3.0,  6, 0.020, 2.0 },
-    { -90, 1.40,   0, -0.30, 3,  0.45,    0, 0.0, 46, 0.080, 3.5 },
-    {   0, 0.00,   0,  0.00, 4,  0.70,    0, 0.0,  0, 0.040, 2.0, 0, 135 },
-    { 180, 1.20,  -4,  0.00, 4,  0.60,    0, 0.0,  7, 0.045, 2.6, 1, 140 },
-    {   0, 1.20,   4,  0.00, 4,  0.60,    0, 0.0,  7, 0.045, 2.6, 1, 140 },
-    {   0, 0.00,   0,  1.35, 4,  0.80,    0, 0.0,  9, 0.050, 2.3, 0, 145 },
-    {   0, 0.00, 180,  0.55, 4,  0.55,   15, 0.0,  5, 0.045, 2.4, 0, 125 }
-}
-local style = styles[1 + math.floor(clamp(ls_style, 0, #styles - 1, 4))]
-local raw = clamp(obj.getvalue("scenechange"), 0, 1, 0.5)
-local w, h = obj.w, obj.h
-if not w or not h or w < 1 or h < 1 or raw <= 0 then obj.draw(); return end
-if raw >= 1 then obj.load("framebuffer"); obj.draw(); return end
-
-local function camera_phase(u)
-    if ease_mode ~= 0 and B and B.motion_ease then
-        return B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
-    end
-    local speed = clamp(ls_speed, 0, 200, 100) * 0.01
-    local glide = ls_response == 3 and math.min(1, clamp(ls_kick, 0, 30, 8) * 0.125) or 0
-    -- A stronger centre pull for chained shots. Keep the linear end of the
-    -- speed slider, explicit easing curves and the non-glide presets intact.
-    local boost = 1 + glide * (0.55 + 1.35 * math.max(0, speed - 1)^2)
-    local k = 1 + (style[11] - 1) * speed * boost
-    local a, b = u ^ k, (1 - u) ^ k
-    local phase = a / (a + b)
-    return phase, k * phase * (1 - phase) / math.max(1e-9, u * (1 - u))
-end
-local t, offset, motionTime, reboundSpeed, glideRate
-if B and B.whip_motion then
-    t, offset, motionTime, reboundSpeed, glideRate = B.whip_motion(raw, camera_phase, ease_mode == 1 and ease_id,
-        ls_response, ls_kick, ls_tail, ease_mode == 2 and ease_slot, obj)
-else
-    t, offset, motionTime = clamp(camera_phase(raw), 0, 1, raw), 0, raw
-end
-local choice = math.floor(clamp(ls_lens, 0, 4, 0))
-local lens = choice == 0 and style[5] or choice
--- An elastic cut can finish while the lens is still moving.
-if not reboundSpeed and offset == 0 and lens ~= 4 then
-    if t <= 0 then obj.draw(); return end
-    if t >= 1 then obj.load("framebuffer"); obj.draw(); return end
-end
-
-local weight = clamp(ls_strength, 0, 200, 100) * 0.01
-if ls_signal and ls_signal > 0 and B and B.frame_audio_level then
-    local level = B.frame_audio_level(obj, ls_signal)
-    weight = math.min(2, weight * (1 + level * clamp(ls_boost, 0, 300, 100) * 0.01))
-end
-local recoil = math.min(0.5, math.abs(reboundSpeed or 0) * 0.12)
-local pulse = math.max((4 * t * (1 - t)) ^ 2, recoil)
-local angle = math.rad(style[1] + clamp(ls_angle, -180, 180, 0))
-local ax, ay = math.cos(angle), math.sin(angle)
-local distance = (style[2] + clamp(ls_dist, -300, 300, 0) * 0.01) * weight
-if distance < 0 then ax, ay, distance = -ax, -ay, -distance end
-local span = math.abs(ax) * w + math.abs(ay) * h
-local spin = math.rad(style[3] + clamp(ls_spin, -720, 720, 0)) * weight
-local zoom = clamp((style[4] + clamp(ls_zoom, -4, 4, 0)) * weight, -5, 5)
--- A radial-only preset has no travel, spin or zoom to rebound along.
-if motionTime == 1 and distance == 0 and spin == 0 and zoom == 0 then zoom = 1.5 * weight end
-local base = choice ~= 0 and style[6] == 0 and 0.6 or style[6]
-local adjust = clamp(ls_distort, -200, 200, 0) * 0.01
-local distortion = (base + adjust) * pulse * weight
-local halfFov = 1.28
-local dx, dy, stretchScale = 0, 0, 1
-if lens == 4 then
-    local automatic = choice == 0
-    local dir = automatic and style[12] or clamp(ls_axis, 0, 3, 0)
-    if dir == 1 then dx, dy = ax, ay
-    elseif dir == 2 then dx = 1
-    elseif dir == 3 then dy = 1 end
-    local clock = automatic and 0 or clamp(ls_clock, 0, 2, 0)
-    local envelope = 1
-    if clock ~= 2 then
-        local duration = automatic and 1 or clamp(ls_span, 1, 100, 100) * 0.01
-        local u = math.min(1, math.abs(2 * (clock == 1 and t or motionTime or raw) - 1) / duration)
-        envelope = math.max((1 - u*u)^2, recoil)
-        if automatic and glideRate and distance > 0 then
-            envelope = math.sqrt(envelope * pulse)
-        end
-    end
-    local fov = automatic and style[13] or clamp(ls_fov, 0, 175, 125)
-    local fit = automatic and 0 or clamp(ls_fit, 0, 100, 0) * 0.01
-    distortion = math.tan(math.rad(fov * 0.5)) * (1 + 0.5 * adjust)^2 * weight * envelope
-    halfFov = math.atan(distortion)
-    if halfFov > 1e-6 then stretchScale = 1 + fit * (distortion / halfFov - 1) end
-elseif lens > 1 then
-    if distortion < 0 then lens, distortion = 5 - lens, -distortion end
-    if distortion > 1 then
-        halfFov = math.min(1.5, math.atan(math.tan(halfFov) * distortion))
-        distortion = 1.0
-    end
-end
-local twist = math.rad(style[7] + clamp(ls_twist, -720, 720, 0)) * pulse * weight
-local tiles = math.max(0.125, 1.0 + (style[8] + clamp(ls_tile, -6, 8, 0)) * pulse * weight)
-local rgb = (style[9] + clamp(ls_rgb, -128, 128, 0)) * pulse * weight
--- Expose in camera space. A faster crossing needs a longer integration
--- arc, while adjacent shots must meet with clear first and last frames.
-local exposure = pulse
-if glideRate then
-    local edge = math.min(1, 8 * math.min(raw, 1 - raw))
-    exposure = math.min(2.5, glideRate / 2.25) * edge * edge * (3 - 2 * edge)
-end
-local shutter = ls_samples == 0 and 0 or math.min(0.32, style[10] * clamp(ls_trail, 0, 250, 100) * 0.01 * exposure)
-
-local a, b = "object", "framebuffer"
-_abpx(obj,"scn_lens_slide@レンズスライド@Aul2Box_Transition", "object", {a, b}, {
-    w, h, t, clamp(ls_blend, 0, 100, 10) * 0.005,
-    0.5 + clamp(ls_x, -50, 50, 0) * 0.01, 0.5 + clamp(ls_y, -50, 50, 0) * 0.01,
-    ax * span * distance / w, ay * span * distance / h,
-    ax, ay, math.min(1, distance), clamp(ls_edge, 0, 2, 0),
-    spin, zoom, twist, tiles,
-    lens, distortion, halfFov, math.tan(halfFov),
-    shutter, math.floor(clamp(ls_samples, 1, 32, 8)), rgb, math.min(1, weight),
-    offset, dx, dy, stretchScale
-}, "copy", "clamp")
-obj.draw()
-    end)()
+    return FX.tr_multiband(obj, B, buf_a, buf_b, {tr_ease=tr_ease,lp_shape=lp_shape,lp_angle=lp_angle,lp_feather=lp_feather,lp_mat=lp_mat,lp_path=lp_path,lp_start=lp_start,lp_layer=lp_layer,lp_cache=lp_cache,lp_base=lp_base,lp_post=lp_post,lp_front=lp_front,global=global,ease_mode=ease_mode,ease_pick=ease_pick,ease_id=ease_id,ease_slot=ease_slot,ease_x1=ease_x1,ease_y1=ease_y1,ease_x2=ease_x2,ease_y2=ease_y2}, "@多帯域切替@Aul2Box_Transition")
+elseif family_mode == 1 then
+    return FX.tr_halftone_dither(obj, B, buf_a, buf_b, {tr_ease=p1_tr_ease,sub_mode=sub_mode,htw_type=htw_type,htw_size=htw_size,htw_angle=htw_angle,htw_grad=htw_grad,htw_luma=htw_luma,lm_src=lm_src,lm_soft=lm_soft,lm_glow=lm_glow,lm_col=lm_col,lm_invert=lm_invert,ease_mode=ease_mode,ease_pick=ease_pick,ease_id=ease_id,ease_slot=ease_slot,ease_x1=ease_x1,ease_y1=ease_y1,ease_x2=ease_x2,ease_y2=ease_y2}, "@網点ディザ切@Aul2Box_Transition")
+elseif family_mode == 2 then
+    return FX.tr_shutter(obj, B, buf_a, buf_b, {sub_mode=p2_sub_mode,tr_ease=p2_tr_ease,sht_blades=sht_blades,sht_twist=sht_twist,sht_feather=sht_feather,sht_col=sht_col,bld_count=bld_count,bld_angle=bld_angle,bld_stagger=bld_stagger,bld_feather=bld_feather,ease_mode=ease_mode,ease_pick=ease_pick,ease_id=ease_id,ease_slot=ease_slot,ease_x1=ease_x1,ease_y1=ease_y1,ease_x2=ease_x2,ease_y2=ease_y2}, "@シャッター切@Aul2Box_Transition")
+elseif family_mode == 3 then
+    return FX.tr_cube3d(obj, B, buf_a, buf_b, {tr_ease=p3_tr_ease,cub_curve=cub_curve,max_ctype=9,cub_type=cub_type,cub_fov=cub_fov,cub_shade=cub_shade,cub_sides=cub_sides,cub_cols=cub_cols,cub_rows=cub_rows,cub_stagger=cub_stagger,cub_strips=cub_strips,cub_angle=cub_angle,cub_stagger2=cub_stagger2,cub_roll_r=cub_roll_r,cub_dir=cub_dir,cub_bg=cub_bg,ease_mode=ease_mode,ease_pick=ease_pick,ease_id=ease_id,ease_slot=ease_slot,ease_x1=ease_x1,ease_y1=ease_y1,ease_x2=ease_x2,ease_y2=ease_y2}, "@3D回転切替@Aul2Box_Transition")
+elseif family_mode == 4 then
+    return FX.tr_mosaic(obj, B, buf_a, buf_b, {sub_mode=p4_sub_mode,tr_ease=p4_tr_ease,mos_max=mos_max,mos_aspect=mos_aspect,mos_curve=mos_curve,rct_cols=rct_cols,rct_rows=rct_rows,rct_order=rct_order,rct_style=rct_style,rct_stagger=rct_stagger,rct_seed=rct_seed,spl_count=spl_count,spl_angle=spl_angle,spl_stagger=spl_stagger,spl_push=spl_push,spl_shadow=spl_shadow,rln_count=rln_count,rln_vert=rln_vert,rln_jitter=rln_jitter,rln_seed=rln_seed,chv_width=chv_width,chv_angle=chv_angle,chv_tip=chv_tip,chv_height=chv_height,ease_mode=ease_mode,ease_pick=ease_pick,ease_id=ease_id,ease_slot=ease_slot,ease_x1=ease_x1,ease_y1=ease_y1,ease_x2=ease_x2,ease_y2=ease_y2}, "@モザイク切替@Aul2Box_Transition")
+elseif family_mode == 5 then
+    return FX.tr_ripple_flash(obj, B, buf_a, buf_b, {sub_mode=p5_sub_mode,tr_ease=p5_tr_ease,dot_classic=dot_classic,dot_ang_max=360.0,geo_cx=geo_cx,geo_cy=geo_cy,geo_freq=geo_freq,geo_warp=geo_warp,geo_feather=geo_feather,geo_refract=geo_refract,geo_seed=geo_seed,whp_type=whp_type,whp_angle=whp_angle,whp_blur=whp_blur,whp_chroma=whp_chroma,whp_zoom_amt=whp_zoom_amt,whp_response=whp_response,whp_kick=whp_kick,whp_tail=whp_tail,fls_type=fls_type,fls_col=fls_col,fls_pow=fls_pow,fls_freq=fls_freq,fls_accel=fls_accel,fls_soft=fls_soft,fls_chroma=fls_chroma,dot_count=dot_count,dot_drift=dot_drift,dot_ang=dot_ang,dot_iris=dot_iris,dot_mat=dot_mat,dot_path=dot_path,dot_start=dot_start,dot_layer=dot_layer,dot_bg=dot_bg,dot_col=dot_col,dot_seed=dot_seed,mr_count=mr_count,mr_freq=mr_freq,mr_refract=mr_refract,mr_stagger=mr_stagger,mr_feather=mr_feather,mr_seed=mr_seed,ease_mode=ease_mode,ease_pick=ease_pick,ease_id=ease_id,ease_slot=ease_slot,ease_x1=ease_x1,ease_y1=ease_y1,ease_x2=ease_x2,ease_y2=ease_y2}, "@波紋と閃光切@Aul2Box_Transition")
+elseif family_mode == 6 then
+    return FX.tr_lens_slide(obj, B, buf_a, buf_b, {ls_style=ls_style,ls_strength=ls_strength,ls_speed=ls_speed,ls_blend=ls_blend,ls_response=ls_response,ls_kick=ls_kick,ls_tail=ls_tail,ls_angle=ls_angle,ls_dist=ls_dist,ls_spin=ls_spin,ls_zoom=ls_zoom,ls_lens=ls_lens,ls_distort=ls_distort,ls_fov=ls_fov,ls_axis=ls_axis,ls_fit=ls_fit,ls_clock=ls_clock,ls_span=ls_span,ls_twist=ls_twist,ls_x=ls_x,ls_y=ls_y,ls_edge=ls_edge,ls_tile=ls_tile,ls_rgb=ls_rgb,ls_samples=ls_samples,ls_trail=ls_trail,ls_signal=ls_signal,ls_boost=ls_boost,ease_mode=ease_mode,ease_pick=ease_pick,ease_id=ease_id,ease_slot=ease_slot,ease_x1=ease_x1,ease_y1=ease_y1,ease_x2=ease_x2,ease_y2=ease_y2}, "@レンズスライド@Aul2Box_Transition")
 end

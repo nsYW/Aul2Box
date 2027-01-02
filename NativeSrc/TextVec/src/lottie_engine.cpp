@@ -63,13 +63,16 @@ public:
         skip_ws();
         if (!parse_val(out, 0)) return false;
         skip_ws();
-        return true;
+        return m_p == m_n;
     }
 
 private:
+    static constexpr size_t kMaxJsonNodes = 262144;
+
     const std::string& m_s;
     size_t             m_n = 0;
     size_t             m_p = 0;
+    size_t             m_nodes = 0;
 
     void skip_ws() {
         while (m_p < m_n && (m_s[m_p] == ' ' || m_s[m_p] == '\t' || m_s[m_p] == '\r' || m_s[m_p] == '\n')) ++m_p;
@@ -160,7 +163,7 @@ private:
     }
 
     bool parse_val(JsonVal& out, int depth) {
-        if (depth > 64) return false;
+        if (depth > 64 || ++m_nodes > kMaxJsonNodes) return false;
         skip_ws();
         if (m_p >= m_n) return false;
         char c = m_s[m_p];
@@ -217,6 +220,10 @@ private:
             m_p += 4; out.type = JsonVal::Type::Null; return true;
         }
         if (c == '-' || (c >= '0' && c <= '9')) {
+            size_t scan = m_p;
+            if (m_s[scan] == '-') ++scan;
+            if (scan >= m_n || m_s[scan] < '0' || m_s[scan] > '9') return false;
+            if (m_s[scan] == '0' && scan + 1 < m_n && (m_s[scan + 1] == 'x' || m_s[scan + 1] == 'X')) return false;
             const char* start = m_s.c_str() + m_p;
             char* endp = nullptr;
             double v = std::strtod(start, &endp);
@@ -446,8 +453,10 @@ struct LottieTransform {
         Vec2 sc     = s.eval_v2(frame, { 100.0f, 100.0f });
         float rot   = r.eval_f(frame, 0.0f);
 
-        float sx = std::pow((std::max)(std::abs(sc.x) * 0.01f, 1e-4f), t_idx) * ((sc.x < 0.0f && (static_cast<int>(std::round(t_idx)) & 1)) ? -1.0f : 1.0f);
-        float sy = std::pow((std::max)(std::abs(sc.y) * 0.01f, 1e-4f), t_idx) * ((sc.y < 0.0f && (static_cast<int>(std::round(t_idx)) & 1)) ? -1.0f : 1.0f);
+        float sx = clamp_f(std::pow((std::max)(std::abs(sc.x) * 0.01f, 1e-4f), t_idx), 1e-4f, 1.0e4f) *
+                   ((sc.x < 0.0f && (static_cast<int>(std::llround(clamp_f(t_idx, -1e6f, 1e6f))) & 1)) ? -1.0f : 1.0f);
+        float sy = clamp_f(std::pow((std::max)(std::abs(sc.y) * 0.01f, 1e-4f), t_idx), 1e-4f, 1.0e4f) *
+                   ((sc.y < 0.0f && (static_cast<int>(std::llround(clamp_f(t_idx, -1e6f, 1e6f))) & 1)) ? -1.0f : 1.0f);
 
         return Mat2D::translate(pos.x * t_idx, pos.y * t_idx) *
                Mat2D::translate(anchor.x, anchor.y) *
@@ -615,6 +624,8 @@ LottieProp parse_prop(const JsonVal* j, std::initializer_list<float> def_vals) {
             item.hold = (kf.get("h") && kf.get("h")->as_int(0) != 0);
             p.keys.push_back(std::move(item));
         }
+        std::stable_sort(p.keys.begin(), p.keys.end(),
+                         [](const LottieKeyframe& a, const LottieKeyframe& b) { return a.t < b.t; });
     }
     return p;
 }
@@ -669,6 +680,8 @@ LottiePathProp parse_path_prop(const JsonVal* j) {
             pk.hold = (kf.get("h") && kf.get("h")->as_int(0) != 0);
             pp.keys.push_back(std::move(pk));
         }
+        std::stable_sort(pp.keys.begin(), pp.keys.end(),
+                         [](const LottiePathKeyframe& a, const LottiePathKeyframe& b) { return a.t < b.t; });
     }
     return pp;
 }
@@ -696,13 +709,20 @@ LottieTransform parse_transform(const JsonVal* ks) {
 }
 
 ColorRGBA parse_hex_color_lottie(const std::string& hex) noexcept {
-    if (hex.size() < 7 || hex[0] != '#') return ColorRGBA::from_srgb_u8(255, 255, 255, 255);
+    if (hex.empty() || hex[0] != '#') return ColorRGBA::from_srgb_u8(255, 255, 255, 255);
     auto nib = [](char c) -> int {
         if (c >= '0' && c <= '9') return c - '0';
         if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
         if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
         return 0;
     };
+    if (hex.size() == 4) {
+        uint8_t r = static_cast<uint8_t>(nib(hex[1]) * 17);
+        uint8_t g = static_cast<uint8_t>(nib(hex[2]) * 17);
+        uint8_t b = static_cast<uint8_t>(nib(hex[3]) * 17);
+        return ColorRGBA::from_srgb_u8(r, g, b, 255);
+    }
+    if (hex.size() < 7) return ColorRGBA::from_srgb_u8(255, 255, 255, 255);
     uint8_t r = static_cast<uint8_t>((nib(hex[1]) << 4) | nib(hex[2]));
     uint8_t g = static_cast<uint8_t>((nib(hex[3]) << 4) | nib(hex[4]));
     uint8_t b = static_cast<uint8_t>((nib(hex[5]) << 4) | nib(hex[6]));
@@ -1179,10 +1199,12 @@ void eval_shape_list(
     }
 
     if (!repeaters.empty() && !local_scene.shapes.empty()) {
+        static constexpr size_t kMaxRepeaterExpanded = 4096;
+        static constexpr size_t kMaxSceneShapes      = 16384;
         std::vector<VectorShape> current = std::move(local_scene.shapes);
         for (const LottieShapeItem* rp : repeaters) {
             int copies = clamp_i(static_cast<int>(std::llround(rp->rep_copies.eval_f(frame, 1.0f))), 0, 128);
-            if (copies <= 0) {
+            if (copies <= 0 || current.empty()) {
                 current.clear();
                 break;
             }
@@ -1190,10 +1212,11 @@ void eval_shape_list(
             float so     = clamp_f(rp->tr.so.eval_f(frame, 100.0f) * 0.01f, 0.0f, 1.0f);
             float eo     = clamp_f(rp->tr.eo.eval_f(frame, 100.0f) * 0.01f, 0.0f, 1.0f);
 
+            const size_t cap = (std::min)(current.size() * static_cast<size_t>(copies), kMaxRepeaterExpanded);
             std::vector<VectorShape> expanded;
-            expanded.reserve(current.size() * static_cast<size_t>(copies));
+            expanded.reserve(cap);
 
-            for (int step = 0; step < copies; ++step) {
+            for (int step = 0; step < copies && expanded.size() < kMaxRepeaterExpanded; ++step) {
                 int k = (rp->rep_comp == 2) ? step : (copies - 1 - step);
                 float t_idx = static_cast<float>(k) + offset;
                 float frac  = (copies > 1) ? (static_cast<float>(k) / static_cast<float>(copies - 1)) : 0.0f;
@@ -1202,6 +1225,7 @@ void eval_shape_list(
 
                 Mat2D copy_m = rp->tr.eval_repeater_copy(frame, t_idx);
                 for (const auto& src_sh : current) {
+                    if (expanded.size() >= kMaxRepeaterExpanded) break;
                     VectorShape dup = src_sh;
                     dup.transform = copy_m * dup.transform;
                     dup.opacity  *= copy_op;
@@ -1212,6 +1236,7 @@ void eval_shape_list(
         }
 
         for (auto& sh : current) {
+            if (out_scene.shapes.size() >= kMaxSceneShapes) break;
             sh.transform = xform * sh.transform;
             sh.opacity  *= group_op;
             if (!layer_clips.empty()) {
@@ -1267,7 +1292,8 @@ void evaluate_comp_layers(
     float                              parent_opacity,
     const std::vector<ClipContourRef>& inherited_clips,
     VectorScene&                       out_scene,
-    int                                comp_depth);
+    int                                comp_depth,
+    int                                mask_depth);
 
 void evaluate_single_layer(
     const LottieDocument&              doc,
@@ -1278,12 +1304,13 @@ void evaluate_single_layer(
     float                              parent_opacity,
     const std::vector<ClipContourRef>& inherited_clips,
     VectorScene&                       out_scene,
-    int                                comp_depth)
+    int                                comp_depth,
+    int                                mask_depth)
 {
     if (comp_depth > 16 || idx >= comp.layers.size()) return;
     const auto& layer = comp.layers[idx];
     if (layer.hd) return;
-    if (frame < layer.ip || frame > layer.op) return;
+    if (!std::isfinite(frame) || frame < layer.ip || frame > layer.op) return;
 
     float layer_op = 1.0f;
     Mat2D world_m  = parent_xform * resolve_layer_world(comp, idx, frame, layer_op);
@@ -1301,7 +1328,7 @@ void evaluate_single_layer(
         float mo = clamp_f(lm.o.eval_f(frame, 100.0f) * 0.01f, 0.0f, 1.0f);
         if (mo <= 1e-4f && !lm.inv && lm.op == ClipCombineOp::Add) continue;
 
-        if (mo < 0.995f && lm.op == ClipCombineOp::Add && !lm.inv) {
+        if (mo < 0.995f && lm.op == ClipCombineOp::Add && !lm.inv && mask_depth < 4) {
             has_alpha_mask = true;
             VectorShape ms{};
             ms.contours.push_back(std::move(c));
@@ -1321,7 +1348,7 @@ void evaluate_single_layer(
         }
     }
 
-    auto emit_layer_body = [&]() {
+    auto emit_layer_body = [&](int body_mask_depth) {
         if (layer.ty == 4) {
             LottieTrimState no_trim{};
             eval_shape_list(layer.shapes, frame, world_m, eff_op, no_trim, active_clips, out_scene, 0);
@@ -1349,6 +1376,7 @@ void evaluate_single_layer(
                 } else {
                     sub_frame = (frame - layer.st) / layer.sr;
                 }
+                if (!std::isfinite(sub_frame)) sub_frame = 0.0f;
                 std::vector<ClipContourRef> sub_clips = active_clips;
                 float cw = (layer.comp_w > 1e-3f) ? layer.comp_w : it->second.w;
                 float ch = (layer.comp_h > 1e-3f) ? layer.comp_h : it->second.h;
@@ -1359,22 +1387,22 @@ void evaluate_single_layer(
                     bc.op        = sub_clips.empty() ? ClipCombineOp::Add : ClipCombineOp::Intersect;
                     sub_clips.push_back(std::move(bc));
                 }
-                evaluate_comp_layers(doc, it->second, sub_frame, world_m, eff_op, sub_clips, out_scene, comp_depth + 1);
+                evaluate_comp_layers(doc, it->second, sub_frame, world_m, eff_op, sub_clips, out_scene, comp_depth + 1, body_mask_depth);
             }
         }
     };
 
-    if (has_alpha_mask && !alpha_mask_shapes.empty()) {
+    if (has_alpha_mask && !alpha_mask_shapes.empty() && mask_depth < 4) {
         VectorShape mb{}; mb.node_kind = ShapeNodeKind::MaskedGroupBegin; mb.mask_mode = MaskMode::Alpha;
         out_scene.shapes.push_back(std::move(mb));
-        emit_layer_body();
+        emit_layer_body(mask_depth + 1);
         VectorShape mm{}; mm.node_kind = ShapeNodeKind::MaskedGroupMatte; mm.mask_mode = MaskMode::Alpha;
         out_scene.shapes.push_back(std::move(mm));
         for (auto& ms : alpha_mask_shapes) out_scene.shapes.push_back(std::move(ms));
         VectorShape me{}; me.node_kind = ShapeNodeKind::MaskedGroupEnd; me.mask_mode = MaskMode::Alpha;
         out_scene.shapes.push_back(std::move(me));
     } else {
-        emit_layer_body();
+        emit_layer_body(mask_depth);
     }
 }
 
@@ -1386,9 +1414,10 @@ void evaluate_comp_layers(
     float                              parent_opacity,
     const std::vector<ClipContourRef>& inherited_clips,
     VectorScene&                       out_scene,
-    int                                comp_depth)
+    int                                comp_depth,
+    int                                mask_depth)
 {
-    if (comp_depth > 16 || comp.layers.empty()) return;
+    if (comp_depth > 16 || comp.layers.empty() || !std::isfinite(frame)) return;
 
     // Pre-identify layers consumed as Track Matte sources (either td > 0 or referenced by tt/tp)
     std::vector<bool> consumed_as_matte(comp.layers.size(), false);
@@ -1422,23 +1451,23 @@ void evaluate_comp_layers(
         if (frame < layer.ip || frame > layer.op) continue;
 
         int m_idx = matte_source_idx[idx];
-        if (layer.tt >= 1 && layer.tt <= 4 && m_idx >= 0) {
+        if (layer.tt >= 1 && layer.tt <= 4 && m_idx >= 0 && mask_depth < 4) {
             MaskMode mmode = static_cast<MaskMode>(layer.tt); // 1=Alpha, 2=InvAlpha, 3=Luma, 4=InvLuma
             VectorShape mb{}; mb.node_kind = ShapeNodeKind::MaskedGroupBegin; mb.mask_mode = mmode;
             out_scene.shapes.push_back(std::move(mb));
 
-            evaluate_single_layer(doc, comp, idx, frame, parent_xform, parent_opacity, inherited_clips, out_scene, comp_depth);
+            evaluate_single_layer(doc, comp, idx, frame, parent_xform, parent_opacity, inherited_clips, out_scene, comp_depth, mask_depth + 1);
 
             VectorShape mm{}; mm.node_kind = ShapeNodeKind::MaskedGroupMatte; mm.mask_mode = mmode;
             out_scene.shapes.push_back(std::move(mm));
 
             std::vector<ClipContourRef> no_clips;
-            evaluate_single_layer(doc, comp, static_cast<size_t>(m_idx), frame, parent_xform, 1.0f, no_clips, out_scene, comp_depth);
+            evaluate_single_layer(doc, comp, static_cast<size_t>(m_idx), frame, parent_xform, 1.0f, no_clips, out_scene, comp_depth, mask_depth + 1);
 
             VectorShape me{}; me.node_kind = ShapeNodeKind::MaskedGroupEnd; me.mask_mode = mmode;
             out_scene.shapes.push_back(std::move(me));
         } else {
-            evaluate_single_layer(doc, comp, idx, frame, parent_xform, parent_opacity, inherited_clips, out_scene, comp_depth);
+            evaluate_single_layer(doc, comp, idx, frame, parent_xform, parent_opacity, inherited_clips, out_scene, comp_depth, mask_depth);
         }
     }
 }
@@ -1527,8 +1556,11 @@ bool evaluate_lottie_scene(
     out_scene = VectorScene{};
     if (!doc.valid) return false;
 
+    const double safe_t   = safe_finite(time_sec, 0.0);
+    const double safe_spd = static_cast<double>(safe_finite_f(speed, 1.0f));
     float span = (std::max)(doc.op - doc.ip, 1.0f);
-    float raw_f = static_cast<float>(time_sec * static_cast<double>(speed) * static_cast<double>(doc.fr));
+    double raw_d = safe_t * safe_spd * static_cast<double>(doc.fr);
+    float raw_f = std::isfinite(raw_d) ? static_cast<float>(std::clamp(raw_d, -1.0e9, 1.0e9)) : 0.0f;
     float frame = doc.ip;
 
     if (loop_mode == 1) {
@@ -1541,6 +1573,7 @@ bool evaluate_lottie_scene(
         if (m < 0.0f) m += span;
         frame = doc.ip + m;
     }
+    if (!std::isfinite(frame)) frame = doc.ip;
 
     out_scene.view_x       = 0.0f;
     out_scene.view_y       = 0.0f;
@@ -1551,7 +1584,7 @@ bool evaluate_lottie_scene(
     out_scene.layer_count  = static_cast<int>(doc.root_comp.layers.size());
 
     std::vector<ClipContourRef> no_clips;
-    evaluate_comp_layers(doc, doc.root_comp, frame, Mat2D::identity(), 1.0f, no_clips, out_scene, 0);
+    evaluate_comp_layers(doc, doc.root_comp, frame, Mat2D::identity(), 1.0f, no_clips, out_scene, 0, 0);
 
     out_scene.valid = true;
     return true;

@@ -10,6 +10,7 @@
 
 local raw_type = type
 local pcall = pcall
+local select = select
 local tostring = tostring
 local tonumber = tonumber
 local setmetatable = setmetatable
@@ -67,9 +68,15 @@ local function smoothstep_safe(e0, e1, x)
     return t * t * (3.0 - 2.0 * t)
 end
 
+local _wrapped_targets = setmetatable({}, { __mode = "k" })
+
 local function host_obj(o)
-    if o ~= nil then return o end
-    return _G.obj
+    if o == nil then o = _G.obj end
+    if raw_type(o) == "table" then
+        local inner = _wrapped_targets[o]
+        if inner ~= nil then return inner end
+    end
+    return o
 end
 
 local function try_module(o, name)
@@ -177,10 +184,55 @@ end
 -- ============================================================================
 local fx = {}
 
+-- Match native sampling extents. Host fallbacks already grow the image.
+local function perfopt_margin(op,p)
+    if p.fix_size==true or p.fix_size==1 then return 0,0 end
+    if op=="blur" and not (p.keep_alpha==true or p.keep_alpha==1) then
+        local x=clamp_safe(p.radius_x or p.radius or 8,0,500)
+        local y=clamp_safe(p.radius_y or x,0,500)
+        if p.aspect~=nil then
+            local r,a=math_max(x,y),clamp_safe(p.aspect,-1,1)
+            x,y=r*(1+math_min(a,0)),r*(1-math_max(a,0))
+        end
+        return x*2,y*2
+    elseif op=="glow" and (tonumber(p.intensity) or 1)>0 and (tonumber(p.radius) or 16)>0 then
+        local r,a=2*clamp_safe(p.radius or 16,1,200)+2,clamp_safe(p.anamorphic or 0,-1,1)
+        return r*(1+math_max(0,a)*2),r*(1+math_max(0,-a)*2)
+    elseif op=="outline" then
+        local shadow=p.mode==1
+        local r=not shadow and (tonumber(p.alpha or p.intensity) or 1)>0 and clamp_safe(p.width or p.radius or 4,0,500) or 0
+        if (tonumber(p.shadow_alpha) or (shadow and (tonumber(p.alpha or p.intensity) or .75)) or 0)>0 then
+            local b=clamp_safe(p.shadow_blur or (shadow and (p.blur or p.softness)) or 0,0,500)*2
+            local d=shadow and 6 or 0
+            return math_max(r,b+math_abs(p.shadow_off_x or p.offset_x or d)),math_max(r,b+math_abs(p.shadow_off_y or p.offset_y or d))
+        end
+        return r,r
+    end
+    return 0,0
+end
+
 local function try_perfopt(o, op, params)
     local B = get_runtime()
     if not B or raw_type(B.opt) ~= "table" or raw_type(B.opt.gpu_fast) ~= "function" then
         return false, nil
+    end
+    local restore
+    if o and B.render and B.render.margins and B.render.expand_object then
+        local x,y=perfopt_margin(op,params)
+        if x>0 or y>0 then
+            local px,py=B.render.margins(o,x,y)
+            if px>0 or py>0 then
+                if not o.copybuffer or not B.opt.native or not B.opt.native(o) then return false,nil end
+                restore="cache:__aul2_sdk_prepad"
+                local saved,ok=pcall(o.copybuffer,restore,"object")
+                if not saved or ok==false then return false,nil end
+                local ax,ay=B.render.expand_object(o,px,py)
+                if ax<px or ay<py then
+                    o.copybuffer("object",restore)
+                    return false,nil
+                end
+            end
+        end
     end
     local prev_obj = _G.obj
     local swapped = (o ~= nil and o ~= prev_obj)
@@ -190,6 +242,7 @@ local function try_perfopt(o, op, params)
     if ok and ran and tag == "perfopt_native" then
         return true, extra
     end
+    if restore then o.copybuffer("object",restore) end
     return false, nil
 end
 
@@ -205,12 +258,13 @@ function fx.blur(o, radius, opts)
             radius_y = opts.radius_y,
             aspect = opts.aspect,
             fix_size = opts.fix_size,
+            keep_alpha = opts.keep_alpha==true or opts.keep_alpha==1,
         })
         if used then return true end
     end
     if o and raw_type(o.effect) == "function" then
         local aspect_pct = clamp_safe((opts.aspect or 0) * 100.0, -100, 100)
-        local fixed = (opts.fix_size == true or opts.fix_size == 1) and 1 or 0
+        local fixed = (opts.fix_size == true or opts.fix_size == 1 or opts.keep_alpha==true or opts.keep_alpha==1) and 1 or 0
         o.effect("ぼかし", "範囲", r, "縦横比", aspect_pct, "サイズ固定", fixed)
     end
     return false
@@ -225,7 +279,8 @@ function fx.glow(o, opts)
         local strength = clamp_safe((opts.intensity or 1.0) * 50.0, 0, 500)
         local diffuse = clamp_safe((opts.radius or 16.0) * 4.0, 0, 2000)
         local thresh = clamp_safe((opts.threshold or 0.75) * 100.0, 0, 100)
-        o.effect("発光", "強さ", strength, "拡散", diffuse, "しきい値", thresh)
+        local fixed = (opts.fix_size==true or opts.fix_size==1) and 1 or 0
+        o.effect("発光", "強さ", strength, "拡散", diffuse, "しきい値", thresh, "サイズ固定", fixed)
     end
     return false
 end
@@ -595,13 +650,13 @@ function mem.read(o, slot, dst)
     return ok and res ~= false
 end
 
-function mem.pingpong(buf_a, buf_b)
+function mem.pingpong(buf_a, buf_b, o)
     local B = get_runtime()
     if B and raw_type(B.opt) == "table" and raw_type(B.opt.PingPong) == "function" then
         return B.opt.PingPong(buf_a, buf_b)
     end
     local a, b = buf_a or "cache:aul2_sdk_pp0", buf_b or "cache:aul2_sdk_pp1"
-    local pp = { current = "object", _init_a = false, _init_b = false, _tpl = "object" }
+    local pp = { current = "object", _init_a = false, _init_b = false, _tpl = "object", _obj = o }
     function pp:begin(src)
         self.current = src or "object"
         self._tpl = self.current
@@ -610,18 +665,18 @@ function mem.pingpong(buf_a, buf_b)
         return self
     end
     function pp:pixelshader(name, constants, blend, sampler)
-        local o = host_obj(nil)
+        local ho = host_obj(self._obj)
         local dst = (self.current ~= a) and a or b
-        if dst == a and not self._init_a then o.copybuffer(a, self._tpl); self._init_a = true
-        elseif dst == b and not self._init_b then o.copybuffer(b, self._tpl); self._init_b = true end
-        o.pixelshader(name, dst, self.current, constants or {}, blend or "copy", sampler or "clamp")
+        if dst == a and not self._init_a then ho.copybuffer(a, self._tpl); self._init_a = true
+        elseif dst == b and not self._init_b then ho.copybuffer(b, self._tpl); self._init_b = true end
+        ho.pixelshader(name, dst, self.current, constants or {}, blend or "copy", sampler or "clamp")
         self.current = dst
         return dst
     end
     function pp:finish(target)
-        local o = host_obj(nil)
+        local ho = host_obj(self._obj)
         local dst = target or "object"
-        if self.current ~= dst then o.copybuffer(dst, self.current); self.current = dst end
+        if self.current ~= dst then ho.copybuffer(dst, self.current); self.current = dst end
         return dst
     end
     return pp
@@ -664,5 +719,165 @@ end
 sdk.engine = setmetatable({}, {
     __index = function(_, k) return resolve_engine(k) end
 })
+
+-- ============================================================================
+-- 7. sdk.wrap(obj[, opts]) — Transparent AviUtl2 `obj` Fusion Proxy
+-- ============================================================================
+local WrapMethods = {}
+
+function WrapMethods:blur(radius, opts) return fx.blur(host_obj(self), radius, opts) end
+function WrapMethods:glow(opts) return fx.glow(host_obj(self), opts) end
+function WrapMethods:outline(opts) return fx.outline(host_obj(self), opts) end
+function WrapMethods:chromakey(opts) return fx.chromakey(host_obj(self), opts) end
+function WrapMethods:noise(opts) return fx.noise(host_obj(self), opts) end
+function WrapMethods:resize(opts) return fx.resize(host_obj(self), opts) end
+function WrapMethods:stats(alpha_threshold) return fx.stats(host_obj(self), alpha_threshold) end
+function WrapMethods:quads(capacity) return batch.quads(host_obj(self), capacity) end
+function WrapMethods:camera() return scene.camera(host_obj(self)) end
+function WrapMethods:light(slot) return scene.light(host_obj(self), slot) end
+function WrapMethods:project(wx, wy, wz, cam) return scene.project(host_obj(self), wx, wy, wz, cam) end
+function WrapMethods:audio_level(band, source, layer) return audio.level(host_obj(self), band, source, layer) end
+function WrapMethods:bpm(source, layer) return audio.bpm(host_obj(self), source, layer) end
+function WrapMethods:publish(slot, src) return mem.publish(host_obj(self), slot, src) end
+function WrapMethods:read(slot, dst) return mem.read(host_obj(self), slot, dst) end
+function WrapMethods:pingpong(a, b) return mem.pingpong(a, b, host_obj(self)) end
+
+local function try_accel_effect(target, name, ...)
+    local n = select("#", ...)
+    if n < 2 or (n % 2) ~= 0 then return false end
+    if name == "ぼかし" then
+        local radius, aspect, fixed, glow
+        for i = 1, n, 2 do
+            local k, v = select(i, ...)
+            if not is_finite(v) then return false end
+            if k == "範囲" and radius == nil and v >= 0 and v <= 2000 then radius = v
+            elseif k == "縦横比" and aspect == nil and v >= -100 and v <= 100 then aspect = v
+            elseif k == "サイズ固定" and fixed == nil and (v == 0 or v == 1) then fixed = v
+            elseif k == "光の強さ" and glow == nil and v == 0 then glow = v
+            else return false end
+        end
+        if not radius or radius < 16 then return false end
+        return try_perfopt(target, "blur", {
+            radius = radius,
+            aspect = aspect and (aspect * 0.01) or nil,
+            fix_size = (fixed == 1),
+        })
+    elseif name == "発光" then
+        local strength, diffuse, thresh, fixed
+        for i = 1, n, 2 do
+            local k, v = select(i, ...)
+            if not is_finite(v) then return false end
+            if k == "強さ" and strength == nil and v >= 0 and v <= 500 then strength = v
+            elseif k == "拡散" and diffuse == nil and v >= 0 and v <= 2000 then diffuse = v
+            elseif k == "しきい値" and thresh == nil and v >= 0 and v <= 100 then thresh = v
+            elseif k == "サイズ固定" and fixed == nil and (v == 0 or v == 1) then fixed = v
+            else return false end
+        end
+        if not strength or not diffuse or strength <= 0 or diffuse <= 0 then return false end
+        return try_perfopt(target, "glow", {
+            intensity = strength / 50.0,
+            radius = diffuse * 0.25,
+            threshold = (thresh ~= nil) and (thresh * 0.01) or 0.75,
+            fix_size = (fixed == 1),
+        })
+    elseif name == "縁取り" then
+        local size, blur_v, col
+        for i = 1, n, 2 do
+            local k, v = select(i, ...)
+            if not is_finite(v) then return false end
+            if k == "サイズ" and size == nil and v >= 0 and v <= 500 then size = v
+            elseif k == "ぼかし" and blur_v == nil and v == 0 then blur_v = v
+            elseif k == "縁色の設定" and col == nil and v >= 0 and v <= 0xffffff then col = v
+            else return false end
+        end
+        if not size or size <= 0 then return false end
+        return try_perfopt(target, "outline", {
+            width = size,
+            color = col or 0xffffff,
+        })
+    elseif name == "クロマキー" then
+        local hue, sat, col
+        for i = 1, n, 2 do
+            local k, v = select(i, ...)
+            if not is_finite(v) then return false end
+            if k == "色相範囲" and hue == nil and v >= 0 and v <= 255 then hue = v
+            elseif k == "彩度範囲" and sat == nil and v >= 0 and v <= 255 then sat = v
+            elseif k == "色の設定" and col == nil and v >= 0 and v <= 0xffffff then col = v
+            else return false end
+        end
+        if hue ~= nil and sat ~= nil and math_abs(hue - sat) > 1e-6 then return false end
+        if hue == nil and sat == nil and col == nil then return false end
+        return try_perfopt(target, "chromakey", {
+            key_color = col or 0x00ff00,
+            tolerance = (hue or sat or 46) / 255.0,
+        })
+    elseif name == "ノイズ" then
+        local strength
+        for i = 1, n, 2 do
+            local k, v = select(i, ...)
+            if not is_finite(v) then return false end
+            if k == "強さ" and strength == nil and v >= 0 and v <= 100 then strength = v
+            else return false end
+        end
+        if not strength or strength <= 0 then return false end
+        return try_perfopt(target, "noise", {
+            strength = strength * 0.01,
+        })
+    end
+    return false
+end
+
+function sdk.unwrap(o)
+    return host_obj(o)
+end
+
+function sdk.wrap(o, opts)
+    local target = host_obj(o)
+    if raw_type(target) ~= "table" and raw_type(target) ~= "userdata" then
+        return target
+    end
+    local accel = (raw_type(opts) == "table" and opts.accelerate == true)
+    local accel_effect, accel_getoption
+    if accel then
+        accel_effect = function(name, ...)
+            if try_accel_effect(target, name, ...) then
+                return
+            end
+            if raw_type(target.effect) == "function" then
+                return target.effect(name, ...)
+            end
+        end
+        accel_getoption = function(key, ...)
+            if key == "camera_param" and raw_type(target.getoption) == "function" then
+                local ok_m, mode = pcall(target.getoption, "camera_mode")
+                if ok_m and mode == 2 then
+                    local cam = scene.camera(target)
+                    if raw_type(cam) == "table" and cam.editing == 1 then
+                        return cam
+                    end
+                end
+            end
+            if raw_type(target.getoption) == "function" then
+                return target.getoption(key, ...)
+            end
+        end
+    end
+    local proxy = {}
+    _wrapped_targets[proxy] = target
+    return setmetatable(proxy, {
+        __index = function(_, k)
+            if accel then
+                if k == "effect" then return accel_effect end
+                if k == "getoption" then return accel_getoption end
+            end
+            local fn = WrapMethods[k]
+            if fn ~= nil then return fn end
+            return target[k]
+        end,
+        __newindex = function(_, k, v)
+            target[k] = v
+        end,
+    })
+end
 
 return sdk

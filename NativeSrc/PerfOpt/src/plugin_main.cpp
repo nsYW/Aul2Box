@@ -63,6 +63,9 @@ static void reload_perfopt_settings() noexcept {
     g_perfopt_auto_evict.store(aev, std::memory_order_relaxed);
     g_perfopt_telemetry_hz.store(hz, std::memory_order_relaxed);
 
+    if (g_mem_gov) {
+        g_mem_gov->reset_poll_throttle();
+    }
     if (g_dock_panel) {
         g_dock_panel->update_refresh_rate(hz);
         g_dock_panel->request_repaint();
@@ -125,6 +128,7 @@ static void on_edit_menu(EDIT_SECTION* edit) {
 
 static void on_event_frame_or_scene(void* ) {
     try {
+        if (g_mem_gov) g_mem_gov->maybe_poll();
         if (g_prewarmer) g_prewarmer->on_frame_or_scene_changed();
     } catch (...) {
     }
@@ -361,7 +365,7 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             }
         }
 
-        sopt::log_info(L"PerfOpt: Registered PerfOpt v2.0 bus, 7 GPU filters (16 DXBC shaders), Dock Monitor, and Pre-Warmer");
+        sopt::log_info(L"PerfOpt: Registered PerfOpt v2.0 bus, 7 GPU filters (16 DXBC shaders), Memory Governor, and Pre-Warmer");
     } catch (...) {
         sopt::log_error(L"PerfOpt: RegisterPlugin threw an unexpected exception");
     }

@@ -112,29 +112,29 @@ static bool ray_vs_capsule(P2Vec o, P2Vec d, const P2Body& b, double tmax, doubl
 
     double t_c = 0.0; P2Vec n_c{};
     if (ray_vs_circle(o, d, p0, b.radius, best_t, t_c, n_c)) { hit = true; best_t = t_c; best_n = n_c; }
-    if (ray_vs_circle(o, d, p1, b.radius, best_t, t_c, n_c)) { hit = true; best_t = t_c; best_n = n_c; }
+    if (ray_vs_circle(o, d, p1, b.radius, best_t, t_c, n_c) && (!hit || t_c < best_t)) { hit = true; best_t = t_c; best_n = n_c; }
 
-    // Central shaft rectangle
+    // Central shaft rectangle (winding matches p2_out_normal(e) = (e.y, -e.x) pointing outward)
     P2Vec axis = p1 - p0;
     double alen = std::sqrt(p2_len2(axis));
     if (alen > 1e-9) {
         P2Vec u = axis * (1.0 / alen);
         P2Vec side{ -u.y * b.radius, u.x * b.radius };
         std::array<P2Vec, 8> rect{};
-        rect[0] = p0 - side;
-        rect[1] = p0 + side;
-        rect[2] = p1 + side;
-        rect[3] = p1 - side;
-        if (ray_vs_convex(o, d, rect, 4, best_t, t_c, n_c)) { hit = true; best_t = t_c; best_n = n_c; }
+        rect[0] = p0 + side;
+        rect[1] = p0 - side;
+        rect[2] = p1 - side;
+        rect[3] = p1 + side;
+        if (ray_vs_convex(o, d, rect, 4, best_t, t_c, n_c) && (!hit || t_c < best_t)) {
+            hit = true; best_t = t_c; best_n = n_c;
+        }
     }
     if (hit) { out_t = best_t; out_n = best_n; }
     return hit;
 }
 
 static inline double wrap_pi(double a) noexcept {
-    while (a >  PI_D) a -= TAU_D;
-    while (a < -PI_D) a += TAU_D;
-    return a;
+    return std::isfinite(a) ? std::remainder(a, TAU_D) : 0.0;
 }
 
 // 2. Exact Van den Berg (2011) RVO2 / ORCA Linear Programming Solver

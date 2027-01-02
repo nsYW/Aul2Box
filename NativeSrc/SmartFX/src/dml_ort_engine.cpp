@@ -636,16 +636,41 @@ int DmlOrtEngine::resolve_dml_adapter_locked(
     return 0;
 }
 
-void DmlOrtEngine::drain_d3d12_queue_locked() {
-    if (!m_d3d12_queue || !m_d3d12_fence || !m_fence_event) return;
+bool DmlOrtEngine::wait_fence_locked(uint64_t target_val) {
+    if (!m_d3d12_fence || !m_fence_event) return false;
+    const uint64_t completed = m_d3d12_fence->GetCompletedValue();
+    if (completed == UINT64_MAX) return false;
+    if (completed >= target_val) return true;
+    if (FAILED(m_d3d12_fence->SetEventOnCompletion(target_val, m_fence_event))) {
+        return false;
+    }
+    const DWORD wait_rc = WaitForSingleObject(m_fence_event, 5000);
+    if (wait_rc != WAIT_OBJECT_0) {
+        return false;
+    }
+    const uint64_t after = m_d3d12_fence->GetCompletedValue();
+    return after != UINT64_MAX && after >= target_val;
+}
+
+bool DmlOrtEngine::drain_d3d12_queue_locked() {
+    if (!m_d3d12_queue || !m_d3d12_fence || !m_fence_event) return true;
     const uint64_t wait_val = ++m_fence_val;
-    if (SUCCEEDED(m_d3d12_queue->Signal(m_d3d12_fence.Get(), wait_val))) {
-        if (m_d3d12_fence->GetCompletedValue() < wait_val) {
-            if (SUCCEEDED(m_d3d12_fence->SetEventOnCompletion(wait_val, m_fence_event))) {
-                WaitForSingleObject(m_fence_event, 5000);
+    if (FAILED(m_d3d12_queue->Signal(m_d3d12_fence.Get(), wait_val))) {
+        return false;
+    }
+    if (!wait_fence_locked(wait_val)) {
+        return false;
+    }
+    // Queue is completely idle: safe to release any previously quarantined dynamic outputs
+    if (m_api && m_api->ReleaseValue) {
+        for (auto& cs : m_sessions) {
+            for (OrtValue* v : cs->inflight_orphans) {
+                if (v) m_api->ReleaseValue(v);
             }
+            cs->inflight_orphans.clear();
         }
     }
+    return true;
 }
 
 void DmlOrtEngine::release_interop_channel_locked(SharedInteropChannel& ch) {
@@ -838,7 +863,9 @@ bool DmlOrtEngine::ensure_interop_channel_locked(
         return true;
     }
 
-    drain_d3d12_queue_locked();
+    if (!drain_d3d12_queue_locked()) {
+        return false;
+    }
     release_interop_channel_locked(ch);
 
     const uint64_t buf_bytes = align_up_u64(static_cast<uint64_t>(tex_w) * static_cast<uint64_t>(tex_h) * 4ULL, 256ULL);
@@ -976,18 +1003,16 @@ bool DmlOrtEngine::record_and_submit_d3d12_copy_locked(
     if (!m_d3d12_queue || !m_cmd_list || !src_res || !dst_res || tex_w == 0 || tex_h == 0) return false;
 
     const uint32_t slot = m_cmd_alloc_idx;
-    m_cmd_alloc_idx = (m_cmd_alloc_idx + 1u) % kCmdAllocSlots;
 
-    // Wait only if this ring command allocator is still executing on GPU
+    // Wait only if this ring command allocator is still executing on GPU; NEVER reset an in-flight allocator!
     const uint64_t prev_f = m_cmd_alloc_fences[slot];
-    if (prev_f > 0 && m_d3d12_fence->GetCompletedValue() < prev_f) {
-        if (SUCCEEDED(m_d3d12_fence->SetEventOnCompletion(prev_f, m_fence_event))) {
-            WaitForSingleObject(m_fence_event, 5000);
-        }
+    if (prev_f > 0 && !wait_fence_locked(prev_f)) {
+        return false;
     }
 
     if (FAILED(m_cmd_allocs[slot]->Reset())) return false;
     if (FAILED(m_cmd_list->Reset(m_cmd_allocs[slot].Get(), nullptr))) return false;
+    m_cmd_alloc_idx = (slot + 1u) % kCmdAllocSlots;
 
     auto push_barrier = [&](ID3D12Resource* r, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {
         if (before == after) return;
@@ -1041,31 +1066,96 @@ bool DmlOrtEngine::record_and_submit_d3d12_copy_locked(
     m_d3d12_queue->ExecuteCommandLists(1, lists);
 
     const uint64_t done_f = ++m_fence_val;
-    m_d3d12_queue->Signal(m_d3d12_fence.Get(), done_f);
+    if (FAILED(m_d3d12_queue->Signal(m_d3d12_fence.Get(), done_f))) {
+        // Fence signal failed: keep a sentinel value so this allocator won't be prematurely reused
+        m_cmd_alloc_fences[slot] = done_f;
+        return false;
+    }
     m_cmd_alloc_fences[slot] = done_f;
     return true;
 }
 
-void DmlOrtEngine::clear_recurrent_state_locked(RecurrentState& rs) {
+void DmlOrtEngine::release_recurrent_bundle_locked(RecurrentBundle& b) {
     if (m_api && m_api->ReleaseValue) {
-        for (auto*& v : rs.gpu_states) {
+        for (auto*& v : b.gpu_states) {
             if (v) {
                 m_api->ReleaseValue(v);
                 v = nullptr;
             }
         }
+    } else {
+        b.gpu_states.fill(nullptr);
     }
-    for (auto& b : rs.host_bytes)  b.clear();
-    for (auto& s : rs.host_shapes) s.clear();
+    for (auto& buf : b.host_bytes)  buf.clear();
+    for (auto& shp : b.host_shapes) shp.clear();
+    b.host_dtypes.fill(1);
+    b.has_gpu  = false;
+    b.has_host = false;
+}
+
+void DmlOrtEngine::clear_recurrent_slot_locked(RecurrentSlot& rs) {
+    release_recurrent_bundle_locked(rs.prev_state);
+    release_recurrent_bundle_locked(rs.curr_state);
+    rs.owner           = {};
     rs.last_frame      = -1000000;
     rs.last_w          = 0;
     rs.last_h          = 0;
     rs.last_scene_luma = -1.0f;
+    rs.last_tick       = 0;
     rs.valid           = false;
 }
 
+DmlOrtEngine::RecurrentSlot& DmlOrtEngine::find_recurrent_slot_locked(CachedSession& cs, const OrtOwnerKey& owner) {
+    RecurrentSlot* chosen = &cs.recurrent_slots[0];
+    for (auto& slot : cs.recurrent_slots) {
+        if (slot.valid && slot.owner == owner) {
+            return slot;
+        }
+        if (!slot.valid && chosen->valid) {
+            chosen = &slot;
+        } else if (slot.valid == chosen->valid && slot.last_tick < chosen->last_tick) {
+            chosen = &slot;
+        }
+    }
+    if (chosen->valid) {
+        clear_recurrent_slot_locked(*chosen);
+    }
+    chosen->owner = owner;
+    return *chosen;
+}
+
+TemporalRangeTracker& DmlOrtEngine::find_range_slot_locked(CachedSession& cs, const OrtOwnerKey& owner) {
+    TemporalRangeTracker* chosen = &cs.range_slots[0];
+    for (auto& slot : cs.range_slots) {
+        if (slot.valid && slot.owner == owner) {
+            return slot;
+        }
+        if (!slot.valid && chosen->valid) {
+            chosen = &slot;
+        } else if (slot.valid == chosen->valid && slot.last_tick < chosen->last_tick) {
+            chosen = &slot;
+        }
+    }
+    if (chosen->valid) {
+        chosen->reset();
+    }
+    chosen->owner = owner;
+    return *chosen;
+}
+
 void DmlOrtEngine::release_session_locked(CachedSession& cs) {
-    clear_recurrent_state_locked(cs.recurrent);
+    for (auto& rs : cs.recurrent_slots) {
+        clear_recurrent_slot_locked(rs);
+    }
+    for (auto& rt : cs.range_slots) {
+        rt.reset();
+    }
+    if (m_api && m_api->ReleaseValue) {
+        for (OrtValue* v : cs.inflight_orphans) {
+            if (v) m_api->ReleaseValue(v);
+        }
+    }
+    cs.inflight_orphans.clear();
     if (cs.dml_allocator && m_api && m_api->ReleaseAllocator) {
         m_api->ReleaseAllocator(cs.dml_allocator);
         cs.dml_allocator = nullptr;
@@ -1133,20 +1223,36 @@ DmlOrtEngine::CachedSession* DmlOrtEngine::get_or_create_session_locked(
         device_id = -1;
     }
 
+    const OrtEpKind req_ep = !want_dml
+        ? OrtEpKind::Cpu
+        : (can_dml1 ? OrtEpKind::Dml1 : OrtEpKind::Dml);
+
     ++m_tick;
+    // Separate requested_ep from actual_ep (V14):
+    // A cached session with requested_ep >= req_ep and actual_ep <= req_ep already tried
+    // everything up to req_ep and landed on the best achievable provider (e.g. Dml1->Dml or Dml1->Cpu),
+    // so subsequent frames reuse it cleanly without recreating sessions or wiping RVM state!
     for (auto& cs : m_sessions) {
         if (cs->key_path == model_path && cs->resolved_path == resolved_path &&
             cs->file_mtime == mtime && cs->file_size == fsize &&
-            cs->device_id == device_id && cs->using_dml == want_dml &&
-            cs->using_dml1 == can_dml1 && cs->prefer_fp16 == want_fp16 && cs->session) {
+            cs->device_id == device_id && cs->prefer_fp16 == want_fp16 &&
+            static_cast<uint8_t>(cs->requested_ep) >= static_cast<uint8_t>(req_ep) &&
+            static_cast<uint8_t>(cs->actual_ep) <= static_cast<uint8_t>(req_ep) &&
+            cs->session) {
             cs->last_tick = m_tick;
             return cs.get();
         }
     }
 
     for (auto it = m_sessions.begin(); it != m_sessions.end(); ) {
-        if ((*it)->key_path == model_path &&
-            ((*it)->using_dml != want_dml || (*it)->prefer_fp16 != want_fp16 || (*it)->using_dml1 == can_dml1)) {
+        const bool stale_file_or_cfg =
+            (*it)->resolved_path != resolved_path ||
+            (*it)->file_mtime != mtime ||
+            (*it)->file_size != fsize ||
+            (*it)->device_id != device_id ||
+            (*it)->prefer_fp16 != want_fp16 ||
+            (*it)->requested_ep == req_ep;
+        if ((*it)->key_path == model_path && stale_file_or_cfg) {
             release_session_locked(**it);
             it = m_sessions.erase(it);
         } else {
@@ -1175,24 +1281,28 @@ DmlOrtEngine::CachedSession* DmlOrtEngine::get_or_create_session_locked(
     release_status_locked(m_api->DisableMemPattern(opts));
     release_status_locked(m_api->SetSessionExecutionMode(opts, ORT_SEQUENTIAL));
 
-    bool using_dml1 = false;
+    OrtEpKind actual_ep = OrtEpKind::Cpu;
     if (want_dml) {
         if (can_dml1 && m_dml_api && m_dml_api->SessionOptionsAppendExecutionProvider_DML1 && m_dml_dev && m_d3d12_queue) {
             OrtStatus* dml1_st = m_dml_api->SessionOptionsAppendExecutionProvider_DML1(
                 opts, m_dml_dev.Get(), m_d3d12_queue.Get());
             if (!dml1_st) {
-                using_dml1 = true;
+                actual_ep = OrtEpKind::Dml1;
             } else {
                 release_status_locked(dml1_st);
             }
         }
-        if (!using_dml1 && m_h_directml && m_fn_append_dml) {
+        if (actual_ep == OrtEpKind::Cpu && m_h_directml && m_fn_append_dml) {
             OrtStatus* dml_st = m_fn_append_dml(opts, device_id);
-            if (dml_st) {
+            if (!dml_st) {
+                actual_ep = OrtEpKind::Dml;
+            } else {
                 release_status_locked(dml_st);
             }
         }
     }
+    const bool using_dml  = (actual_ep != OrtEpKind::Cpu);
+    const bool using_dml1 = (actual_ep == OrtEpKind::Dml1);
 
     OrtSession* sess = nullptr;
     st = m_api->CreateSession(m_env, resolved_path.c_str(), opts, &sess);
@@ -1234,7 +1344,9 @@ DmlOrtEngine::CachedSession* DmlOrtEngine::get_or_create_session_locked(
     entry->file_mtime    = mtime;
     entry->file_size     = fsize;
     entry->device_id     = device_id;
-    entry->using_dml     = want_dml;
+    entry->requested_ep  = req_ep;
+    entry->actual_ep     = actual_ep;
+    entry->using_dml     = using_dml;
     entry->using_dml1    = using_dml1;
     entry->prefer_fp16   = want_fp16;
     entry->last_tick     = m_tick;
@@ -1485,6 +1597,18 @@ bool DmlOrtEngine::run_model_gpu_zerocopy(
         return false;
     }
 
+    // V12: If the model requires a secondary input (RIFE img1 or LaMa mask), fail cleanly if not prepared!
+    if (cs->secondary_in_idx >= 0) {
+        const auto& sin = cs->inputs[static_cast<size_t>(cs->secondary_in_idx)];
+        const bool in1_fp16 = (sin.elem_type == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16);
+        const uint32_t sc = (std::max)(sec_c, 1u);
+        const uint32_t in1_elems = sc * in_h * in_w;
+        if (!has_secondary_in || !m_in_ch[1].d3d12_shared_tex || !m_in_ch[1].d3d12_dml_buf ||
+            !m_in_ch[1].dml_gpu_alloc || m_in_ch[1].elem_cap < in1_elems || m_in_ch[1].is_fp16 != in1_fp16) {
+            return false;
+        }
+    }
+
     // 1. GPU-side handoff from D3D11 -> D3D12 via shared Fence (ZERO CPU blocking readback!)
     const uint64_t d3d11_done_val = ++m_fence_val;
     if (FAILED(ctx4->Signal(m_d3d11_fence.Get(), d3d11_done_val))) {
@@ -1506,7 +1630,7 @@ bool DmlOrtEngine::run_model_gpu_zerocopy(
     }
     m_in_ch[0].dml_buf_state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
 
-    if (has_secondary_in && cs->secondary_in_idx >= 0 && m_in_ch[1].d3d12_shared_tex && m_in_ch[1].d3d12_dml_buf) {
+    if (cs->secondary_in_idx >= 0) {
         const auto& sin = cs->inputs[static_cast<size_t>(cs->secondary_in_idx)];
         const bool in1_fp16 = (sin.elem_type == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16);
         const uint32_t in1_elems = (std::max)(sec_c, 1u) * in_h * in_w;
@@ -1521,17 +1645,32 @@ bool DmlOrtEngine::run_model_gpu_zerocopy(
         m_in_ch[1].dml_buf_state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
     }
 
-    // 3. Check RVM recurrent continuity (auto-reset on frame jump, resolution change, or scene cut!)
+    // 3. Check RVM recurrent continuity per owner (V11: supports same-frame redraw via prev_state,
+    //    interleaved objects via per-owner slot, and resets only on real frame jump/res change/scene cut!)
+    enum class RecurrentStep : uint8_t { Reset = 0, Advance = 1, Redraw = 2 };
+    RecurrentStep rec_step = RecurrentStep::Reset;
+    RecurrentSlot* rec_slot = nullptr;
+    const RecurrentBundle* rec_in_bundle = nullptr;
     bool carried_recurrent = false;
     if (cs->archetype == ModelArchetype::RvmRecurrent) {
-        const bool frame_seq  = (extras.frame == cs->recurrent.last_frame + 1);
-        const bool res_match  = (cs->recurrent.last_w == in_w && cs->recurrent.last_h == in_h);
-        const bool scene_same = (extras.scene_luma_sig < 0.0f || cs->recurrent.last_scene_luma < 0.0f ||
-                                 std::abs(extras.scene_luma_sig - cs->recurrent.last_scene_luma) < 0.35f);
-        if (!cs->recurrent.valid || extras.reset_recurrent || !frame_seq || !res_match || !scene_same) {
-            clear_recurrent_state_locked(cs->recurrent);
-        } else {
-            carried_recurrent = true;
+        rec_slot = &find_recurrent_slot_locked(*cs, extras.owner);
+        const bool res_match  = (rec_slot->last_w == in_w && rec_slot->last_h == in_h);
+        const bool scene_same = (extras.scene_luma_sig < 0.0f || rec_slot->last_scene_luma < 0.0f ||
+                                 std::abs(extras.scene_luma_sig - rec_slot->last_scene_luma) < 0.35f);
+        if (rec_slot->valid && !extras.reset_recurrent && res_match) {
+            if (extras.frame == rec_slot->last_frame) {
+                rec_step = RecurrentStep::Redraw;
+                if (rec_slot->prev_state.has_gpu) {
+                    rec_in_bundle = &rec_slot->prev_state;
+                    carried_recurrent = true;
+                }
+            } else if (extras.frame == rec_slot->last_frame + 1 && scene_same) {
+                rec_step = RecurrentStep::Advance;
+                if (rec_slot->curr_state.has_gpu) {
+                    rec_in_bundle = &rec_slot->curr_state;
+                    carried_recurrent = true;
+                }
+            }
         }
     }
 
@@ -1571,7 +1710,11 @@ bool DmlOrtEngine::run_model_gpu_zerocopy(
             st = m_api->CreateTensorWithDataAsOrtValue(
                 m_dml_mem_info, m_in_ch[0].dml_gpu_alloc, bytes,
                 shape, 4, td.elem_type, &val);
-        } else if (static_cast<int>(i) == cs->secondary_in_idx && has_secondary_in && m_in_ch[1].dml_gpu_alloc) {
+        } else if (static_cast<int>(i) == cs->secondary_in_idx) {
+            if (!has_secondary_in || !m_in_ch[1].dml_gpu_alloc) {
+                cleanup_binding();
+                return false;
+            }
             const uint32_t sc = (std::max)(sec_c, 1u);
             const int64_t shape[4] = { 1, static_cast<int64_t>(sc), static_cast<int64_t>(in_h), static_cast<int64_t>(in_w) };
             const size_t bytes = static_cast<size_t>(sc) * static_cast<size_t>(in_h) * static_cast<size_t>(in_w) * elem_size_bytes(td.elem_type);
@@ -1580,8 +1723,8 @@ bool DmlOrtEngine::run_model_gpu_zerocopy(
                 shape, 4, td.elem_type, &val);
         } else if (td.role >= TensorRole::RecurrentIn0 && td.role <= TensorRole::RecurrentIn3) {
             const size_t ridx = static_cast<size_t>(td.role) - static_cast<size_t>(TensorRole::RecurrentIn0);
-            if (cs->recurrent.gpu_states[ridx]) {
-                val = cs->recurrent.gpu_states[ridx];
+            if (rec_in_bundle && rec_in_bundle->gpu_states[ridx]) {
+                val = rec_in_bundle->gpu_states[ridx];
                 own_val = false;
                 st = nullptr;
             } else {
@@ -1629,20 +1772,26 @@ bool DmlOrtEngine::run_model_gpu_zerocopy(
                 m_cpu_mem_info, temp_host_bufs.back().data(), temp_host_bufs.back().size(),
                 sh.data(), sh.size(), td.elem_type, &val);
         } else if (td.role == TensorRole::PointCoords) {
-            const float px = std::clamp(extras.prompt_x, 0.0f, 1.0f) * static_cast<float>(in_w);
-            const float py = std::clamp(extras.prompt_y, 0.0f, 1.0f) * static_cast<float>(in_h);
-            const bool has_box = (extras.prompt_box_w > 0.005f && extras.prompt_box_h > 0.005f);
+            // V08: When use_prompt == false, ignore coordinates/box completely and pass neutral SAM2 padding (0,0)
             std::vector<float> coords;
-            if (has_box) {
-                const float x0 = std::clamp(extras.prompt_x - extras.prompt_box_w * 0.5f, 0.0f, 1.0f) * static_cast<float>(in_w);
-                const float y0 = std::clamp(extras.prompt_y - extras.prompt_box_h * 0.5f, 0.0f, 1.0f) * static_cast<float>(in_h);
-                const float x1 = std::clamp(extras.prompt_x + extras.prompt_box_w * 0.5f, 0.0f, 1.0f) * static_cast<float>(in_w);
-                const float y1 = std::clamp(extras.prompt_y + extras.prompt_box_h * 0.5f, 0.0f, 1.0f) * static_cast<float>(in_h);
-                coords = { x0, y0, x1, y1 };
+            int64_t npts = 1;
+            if (extras.use_prompt) {
+                const float px = std::clamp(extras.prompt_x, 0.0f, 1.0f) * static_cast<float>(in_w);
+                const float py = std::clamp(extras.prompt_y, 0.0f, 1.0f) * static_cast<float>(in_h);
+                const bool has_box = (extras.prompt_box_w > 0.005f && extras.prompt_box_h > 0.005f);
+                if (has_box) {
+                    const float x0 = std::clamp(extras.prompt_x - extras.prompt_box_w * 0.5f, 0.0f, 1.0f) * static_cast<float>(in_w);
+                    const float y0 = std::clamp(extras.prompt_y - extras.prompt_box_h * 0.5f, 0.0f, 1.0f) * static_cast<float>(in_h);
+                    const float x1 = std::clamp(extras.prompt_x + extras.prompt_box_w * 0.5f, 0.0f, 1.0f) * static_cast<float>(in_w);
+                    const float y1 = std::clamp(extras.prompt_y + extras.prompt_box_h * 0.5f, 0.0f, 1.0f) * static_cast<float>(in_h);
+                    coords = { x0, y0, x1, y1 };
+                    npts = 2;
+                } else {
+                    coords = { px, py };
+                }
             } else {
-                coords = { px, py };
+                coords = { 0.0f, 0.0f };
             }
-            const int64_t npts = has_box ? 2 : 1;
             std::vector<int64_t> sh = (td.dims.size() == 3)
                 ? std::vector<int64_t>{ 1, (td.dims[1] > 0 ? td.dims[1] : npts), 2 }
                 : std::vector<int64_t>{ 1, npts, 2 };
@@ -1654,10 +1803,16 @@ bool DmlOrtEngine::run_model_gpu_zerocopy(
                 m_cpu_mem_info, temp_host_bufs.back().data(), temp_host_bufs.back().size(),
                 sh.data(), sh.size(), td.elem_type, &val);
         } else if (td.role == TensorRole::PointLabels) {
-            const bool has_box = (extras.prompt_box_w > 0.005f && extras.prompt_box_h > 0.005f);
-            std::vector<float> labels = has_box
-                ? std::vector<float>{ 2.0f, 3.0f } // SAM2 official top-left=2, bottom-right=3 box labels
-                : std::vector<float>{ extras.prompt_label >= 0.5f ? 1.0f : 0.0f };
+            // V08: When use_prompt == false, pass neutral SAM2 ignored/padding label (-1) so label/coords have zero effect!
+            std::vector<float> labels;
+            if (extras.use_prompt) {
+                const bool has_box = (extras.prompt_box_w > 0.005f && extras.prompt_box_h > 0.005f);
+                labels = has_box
+                    ? std::vector<float>{ 2.0f, 3.0f } // SAM2 official top-left=2, bottom-right=3 box labels
+                    : std::vector<float>{ extras.prompt_label >= 0.5f ? 1.0f : 0.0f };
+            } else {
+                labels = { -1.0f };
+            }
             const int64_t npts = static_cast<int64_t>(labels.size());
             std::vector<int64_t> sh = (td.dims.size() == 2)
                 ? std::vector<int64_t>{ 1, (td.dims[1] > 0 ? td.dims[1] : npts) }
@@ -1670,14 +1825,15 @@ bool DmlOrtEngine::run_model_gpu_zerocopy(
                 m_cpu_mem_info, temp_host_bufs.back().data(), temp_host_bufs.back().size(),
                 sh.data(), sh.size(), td.elem_type, &val);
         } else if (td.role == TensorRole::BoxPrompt) {
-            const float hw = (std::max)(extras.prompt_box_w * 0.5f, 0.1f);
-            const float hh = (std::max)(extras.prompt_box_h * 0.5f, 0.1f);
-            float box[4] = {
-                std::clamp(extras.prompt_x - hw, 0.0f, 1.0f) * static_cast<float>(in_w),
-                std::clamp(extras.prompt_y - hh, 0.0f, 1.0f) * static_cast<float>(in_h),
-                std::clamp(extras.prompt_x + hw, 0.0f, 1.0f) * static_cast<float>(in_w),
-                std::clamp(extras.prompt_y + hh, 0.0f, 1.0f) * static_cast<float>(in_h)
-            };
+            float box[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+            if (extras.use_prompt) {
+                const float hw = (std::max)(extras.prompt_box_w * 0.5f, 0.1f);
+                const float hh = (std::max)(extras.prompt_box_h * 0.5f, 0.1f);
+                box[0] = std::clamp(extras.prompt_x - hw, 0.0f, 1.0f) * static_cast<float>(in_w);
+                box[1] = std::clamp(extras.prompt_y - hh, 0.0f, 1.0f) * static_cast<float>(in_h);
+                box[2] = std::clamp(extras.prompt_x + hw, 0.0f, 1.0f) * static_cast<float>(in_w);
+                box[3] = std::clamp(extras.prompt_y + hh, 0.0f, 1.0f) * static_cast<float>(in_h);
+            }
             std::vector<int64_t> sh = { 1, 4 };
             temp_host_bufs.emplace_back();
             write_typed_values(temp_host_bufs.back(), td.elem_type, box, 4);
@@ -1867,14 +2023,20 @@ bool DmlOrtEngine::run_model_gpu_zerocopy(
                                 m_out_ch.d3d12_shared_tex.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COMMON,
                                 false, m_out_ch.packed_tex_w, orows);
                             if (copy_ok) {
-                                // Ensure GPU finishes reading ORT-owned dynamic allocation before ReleaseValue() returns it to ORT arena!
-                                drain_d3d12_queue_locked();
-                                // Cache exact observed shape so frame 1+ uses persistent zero-wait prebound BindOutput!
-                                cs->cached_in_w  = in_w;
-                                cs->cached_in_h  = in_h;
-                                cs->cached_out_c = out_c;
-                                cs->cached_out_w = out_w;
-                                cs->cached_out_h = out_h;
+                                // V13: Ensure GPU finishes reading ORT-owned dynamic allocation before ReleaseValue() returns it to ORT arena!
+                                if (!drain_d3d12_queue_locked()) {
+                                    // Quarantine in-flight dynamic output so ORT does not recycle it while GPU copy is still in flight
+                                    cs->inflight_orphans.push_back(bound_outs[i]);
+                                    bound_outs[i] = nullptr;
+                                    copy_ok = false;
+                                } else {
+                                    // Cache exact observed shape so frame 1+ uses persistent zero-wait prebound BindOutput!
+                                    cs->cached_in_w  = in_w;
+                                    cs->cached_in_h  = in_h;
+                                    cs->cached_out_c = out_c;
+                                    cs->cached_out_w = out_w;
+                                    cs->cached_out_h = out_h;
+                                }
                             }
                         } else {
                             release_status_locked(gs);
@@ -1905,18 +2067,29 @@ bool DmlOrtEngine::run_model_gpu_zerocopy(
     }
 
     // Update persistent RVM recurrent states only after GPU output succeeded!
-    if (got_any_rec) {
-        for (size_t r = 0; r < 4; ++r) {
-            if (cs->recurrent.gpu_states[r]) {
-                m_api->ReleaseValue(cs->recurrent.gpu_states[r]);
-            }
-            cs->recurrent.gpu_states[r] = next_rec[r];
+    if (got_any_rec && rec_slot) {
+        if (rec_step == RecurrentStep::Advance) {
+            release_recurrent_bundle_locked(rec_slot->prev_state);
+            rec_slot->prev_state = std::move(rec_slot->curr_state);
+            rec_slot->curr_state.gpu_states.fill(nullptr);
+            rec_slot->curr_state.has_gpu  = false;
+            rec_slot->curr_state.has_host = false;
+        } else if (rec_step == RecurrentStep::Redraw) {
+            // Preserve prev_state so repeated redraws of the same frame start from the exact same pre-frame state
+            release_recurrent_bundle_locked(rec_slot->curr_state);
+        } else {
+            release_recurrent_bundle_locked(rec_slot->prev_state);
+            release_recurrent_bundle_locked(rec_slot->curr_state);
         }
-        cs->recurrent.last_frame      = extras.frame;
-        cs->recurrent.last_w          = in_w;
-        cs->recurrent.last_h          = in_h;
-        cs->recurrent.last_scene_luma = extras.scene_luma_sig;
-        cs->recurrent.valid           = true;
+        rec_slot->curr_state.gpu_states = next_rec;
+        rec_slot->curr_state.has_gpu    = true;
+        rec_slot->owner                 = extras.owner;
+        rec_slot->last_frame            = extras.frame;
+        rec_slot->last_w                = in_w;
+        rec_slot->last_h                = in_h;
+        rec_slot->last_scene_luma       = extras.scene_luma_sig;
+        rec_slot->last_tick             = ++m_tick;
+        rec_slot->valid                 = true;
     }
 
     // 7. GPU-side handoff from D3D12 -> D3D11 via shared Fence (ZERO CPU blocking wait!)
@@ -1943,6 +2116,7 @@ bool DmlOrtEngine::run_model_gpu_zerocopy(
     out_res.archetype                = cs->archetype;
 
     m_last_run_zerocopy.store(true, std::memory_order_relaxed);
+    m_last_active_ep.store(static_cast<uint32_t>(cs->actual_ep), std::memory_order_relaxed);
     return true;
 }
 
@@ -1975,14 +2149,28 @@ bool DmlOrtEngine::run_model_cpu_fallback(
     CachedSession* cs = get_or_create_session_locked(model_path, d3d_dev, false);
     if (!cs || !cs->session || !m_api || !m_cpu_mem_info) return false;
 
-    // RVM recurrent state continuity check
+    // V11: RVM recurrent state continuity per owner with prev_state for same-frame redraws
+    enum class RecurrentStep : uint8_t { Reset = 0, Advance = 1, Redraw = 2 };
+    RecurrentStep rec_step = RecurrentStep::Reset;
+    RecurrentSlot* rec_slot = nullptr;
+    const RecurrentBundle* rec_in_bundle = nullptr;
     if (cs->archetype == ModelArchetype::RvmRecurrent) {
-        const bool frame_seq  = (extras.frame == cs->recurrent.last_frame + 1);
-        const bool res_match  = (cs->recurrent.last_w == in_w && cs->recurrent.last_h == in_h);
-        const bool scene_same = (extras.scene_luma_sig < 0.0f || cs->recurrent.last_scene_luma < 0.0f ||
-                                 std::abs(extras.scene_luma_sig - cs->recurrent.last_scene_luma) < 0.35f);
-        if (!cs->recurrent.valid || extras.reset_recurrent || !frame_seq || !res_match || !scene_same) {
-            clear_recurrent_state_locked(cs->recurrent);
+        rec_slot = &find_recurrent_slot_locked(*cs, extras.owner);
+        const bool res_match  = (rec_slot->last_w == in_w && rec_slot->last_h == in_h);
+        const bool scene_same = (extras.scene_luma_sig < 0.0f || rec_slot->last_scene_luma < 0.0f ||
+                                 std::abs(extras.scene_luma_sig - rec_slot->last_scene_luma) < 0.35f);
+        if (rec_slot->valid && !extras.reset_recurrent && res_match) {
+            if (extras.frame == rec_slot->last_frame) {
+                rec_step = RecurrentStep::Redraw;
+                if (rec_slot->prev_state.has_host) {
+                    rec_in_bundle = &rec_slot->prev_state;
+                }
+            } else if (extras.frame == rec_slot->last_frame + 1 && scene_same) {
+                rec_step = RecurrentStep::Advance;
+                if (rec_slot->curr_state.has_host) {
+                    rec_in_bundle = &rec_slot->curr_state;
+                }
+            }
         }
     }
 
@@ -2008,6 +2196,11 @@ bool DmlOrtEngine::run_model_cpu_fallback(
         if (static_cast<int>(i) == cs->primary_in_idx) {
             const int64_t sh[4] = { 1, static_cast<int64_t>(in_c), static_cast<int64_t>(in_h), static_cast<int64_t>(in_w) };
             const size_t cnt = static_cast<size_t>(in_c) * in_h * in_w;
+            const size_t need_bytes = cnt * (primary_in_fp16 ? sizeof(uint16_t) : sizeof(float));
+            if (primary_in_byte_size < need_bytes) {
+                cleanup_inputs();
+                return false;
+            }
             if (td.elem_type == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16 && primary_in_fp16) {
                 st = m_api->CreateTensorWithDataAsOrtValue(
                     m_cpu_mem_info, const_cast<void*>(primary_in_bytes), cnt * sizeof(uint16_t),
@@ -2032,10 +2225,16 @@ bool DmlOrtEngine::run_model_cpu_fallback(
                     m_cpu_mem_info, host_bufs.back().data(), host_bufs.back().size(),
                     sh, 4, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &val);
             }
-        } else if (static_cast<int>(i) == cs->secondary_in_idx && secondary_in_bytes && secondary_in_byte_size > 0) {
+        } else if (static_cast<int>(i) == cs->secondary_in_idx) {
+            // V12: Required secondary input (RIFE img1 or LaMa mask) must be present; never feed silent zeros!
             const uint32_t sc = (std::max)(sec_c, 1u);
             const int64_t sh[4] = { 1, static_cast<int64_t>(sc), static_cast<int64_t>(in_h), static_cast<int64_t>(in_w) };
             const size_t cnt = static_cast<size_t>(sc) * in_h * in_w;
+            const size_t need_bytes = cnt * (secondary_in_fp16 ? sizeof(uint16_t) : sizeof(float));
+            if (!secondary_in_bytes || secondary_in_byte_size < need_bytes) {
+                cleanup_inputs();
+                return false;
+            }
             if (td.elem_type == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16 && secondary_in_fp16) {
                 st = m_api->CreateTensorWithDataAsOrtValue(
                     m_cpu_mem_info, const_cast<void*>(secondary_in_bytes), cnt * sizeof(uint16_t),
@@ -2062,11 +2261,14 @@ bool DmlOrtEngine::run_model_cpu_fallback(
             }
         } else if (td.role >= TensorRole::RecurrentIn0 && td.role <= TensorRole::RecurrentIn3) {
             const size_t ridx = static_cast<size_t>(td.role) - static_cast<size_t>(TensorRole::RecurrentIn0);
-            if (!cs->recurrent.host_bytes[ridx].empty() && !cs->recurrent.host_shapes[ridx].empty()) {
+            if (rec_in_bundle && !rec_in_bundle->host_bytes[ridx].empty() && !rec_in_bundle->host_shapes[ridx].empty()) {
                 st = m_api->CreateTensorWithDataAsOrtValue(
-                    m_cpu_mem_info, cs->recurrent.host_bytes[ridx].data(), cs->recurrent.host_bytes[ridx].size(),
-                    cs->recurrent.host_shapes[ridx].data(), cs->recurrent.host_shapes[ridx].size(),
-                    cs->recurrent.host_dtypes[ridx], &val);
+                    m_cpu_mem_info,
+                    const_cast<uint8_t*>(rec_in_bundle->host_bytes[ridx].data()),
+                    rec_in_bundle->host_bytes[ridx].size(),
+                    rec_in_bundle->host_shapes[ridx].data(),
+                    rec_in_bundle->host_shapes[ridx].size(),
+                    rec_in_bundle->host_dtypes[ridx], &val);
             } else {
                 std::vector<int64_t> sh = td.dims.empty() ? std::vector<int64_t>{ 1, 1, 1, 1 } : td.dims;
                 size_t elems = 1;
@@ -2105,18 +2307,27 @@ bool DmlOrtEngine::run_model_cpu_fallback(
                 m_cpu_mem_info, host_bufs.back().data(), host_bufs.back().size(),
                 sh.data(), sh.size(), td.elem_type, &val);
         } else if (td.role == TensorRole::PointCoords) {
-            const float px = std::clamp(extras.prompt_x, 0.0f, 1.0f) * static_cast<float>(in_w);
-            const float py = std::clamp(extras.prompt_y, 0.0f, 1.0f) * static_cast<float>(in_h);
-            const bool has_box = (extras.prompt_box_w > 0.005f && extras.prompt_box_h > 0.005f);
-            std::vector<float> coords = has_box
-                ? std::vector<float>{
-                    std::clamp(extras.prompt_x - extras.prompt_box_w * 0.5f, 0.0f, 1.0f) * static_cast<float>(in_w),
-                    std::clamp(extras.prompt_y - extras.prompt_box_h * 0.5f, 0.0f, 1.0f) * static_cast<float>(in_h),
-                    std::clamp(extras.prompt_x + extras.prompt_box_w * 0.5f, 0.0f, 1.0f) * static_cast<float>(in_w),
-                    std::clamp(extras.prompt_y + extras.prompt_box_h * 0.5f, 0.0f, 1.0f) * static_cast<float>(in_h)
+            // V08: When use_prompt == false, pass neutral SAM2 padding (0,0) ignoring coordinates/box
+            std::vector<float> coords;
+            int64_t npts = 1;
+            if (extras.use_prompt) {
+                const float px = std::clamp(extras.prompt_x, 0.0f, 1.0f) * static_cast<float>(in_w);
+                const float py = std::clamp(extras.prompt_y, 0.0f, 1.0f) * static_cast<float>(in_h);
+                const bool has_box = (extras.prompt_box_w > 0.005f && extras.prompt_box_h > 0.005f);
+                if (has_box) {
+                    coords = {
+                        std::clamp(extras.prompt_x - extras.prompt_box_w * 0.5f, 0.0f, 1.0f) * static_cast<float>(in_w),
+                        std::clamp(extras.prompt_y - extras.prompt_box_h * 0.5f, 0.0f, 1.0f) * static_cast<float>(in_h),
+                        std::clamp(extras.prompt_x + extras.prompt_box_w * 0.5f, 0.0f, 1.0f) * static_cast<float>(in_w),
+                        std::clamp(extras.prompt_y + extras.prompt_box_h * 0.5f, 0.0f, 1.0f) * static_cast<float>(in_h)
+                    };
+                    npts = 2;
+                } else {
+                    coords = { px, py };
                 }
-                : std::vector<float>{ px, py };
-            const int64_t npts = has_box ? 2 : 1;
+            } else {
+                coords = { 0.0f, 0.0f };
+            }
             std::vector<int64_t> sh = { 1, (td.dims.size() == 3 && td.dims[1] > 0) ? td.dims[1] : npts, 2 };
             coords.resize(static_cast<size_t>(sh[0] * sh[1] * sh[2]), 0.0f);
             host_bufs.emplace_back();
@@ -2125,10 +2336,16 @@ bool DmlOrtEngine::run_model_cpu_fallback(
                 m_cpu_mem_info, host_bufs.back().data(), host_bufs.back().size(),
                 sh.data(), sh.size(), td.elem_type, &val);
         } else if (td.role == TensorRole::PointLabels) {
-            const bool has_box = (extras.prompt_box_w > 0.005f && extras.prompt_box_h > 0.005f);
-            std::vector<float> labels = has_box
-                ? std::vector<float>{ 2.0f, 3.0f }
-                : std::vector<float>{ extras.prompt_label >= 0.5f ? 1.0f : 0.0f };
+            // V08: When use_prompt == false, pass neutral SAM2 ignored/padding label (-1)
+            std::vector<float> labels;
+            if (extras.use_prompt) {
+                const bool has_box = (extras.prompt_box_w > 0.005f && extras.prompt_box_h > 0.005f);
+                labels = has_box
+                    ? std::vector<float>{ 2.0f, 3.0f }
+                    : std::vector<float>{ extras.prompt_label >= 0.5f ? 1.0f : 0.0f };
+            } else {
+                labels = { -1.0f };
+            }
             const int64_t npts = static_cast<int64_t>(labels.size());
             std::vector<int64_t> sh = { 1, (td.dims.size() == 2 && td.dims[1] > 0) ? td.dims[1] : npts };
             labels.resize(static_cast<size_t>(sh[0] * sh[1]), -1.0f);
@@ -2138,14 +2355,15 @@ bool DmlOrtEngine::run_model_cpu_fallback(
                 m_cpu_mem_info, host_bufs.back().data(), host_bufs.back().size(),
                 sh.data(), sh.size(), td.elem_type, &val);
         } else if (td.role == TensorRole::BoxPrompt) {
-            const float hw = (std::max)(extras.prompt_box_w * 0.5f, 0.1f);
-            const float hh = (std::max)(extras.prompt_box_h * 0.5f, 0.1f);
-            float box[4] = {
-                std::clamp(extras.prompt_x - hw, 0.0f, 1.0f) * static_cast<float>(in_w),
-                std::clamp(extras.prompt_y - hh, 0.0f, 1.0f) * static_cast<float>(in_h),
-                std::clamp(extras.prompt_x + hw, 0.0f, 1.0f) * static_cast<float>(in_w),
-                std::clamp(extras.prompt_y + hh, 0.0f, 1.0f) * static_cast<float>(in_h)
-            };
+            float box[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+            if (extras.use_prompt) {
+                const float hw = (std::max)(extras.prompt_box_w * 0.5f, 0.1f);
+                const float hh = (std::max)(extras.prompt_box_h * 0.5f, 0.1f);
+                box[0] = std::clamp(extras.prompt_x - hw, 0.0f, 1.0f) * static_cast<float>(in_w);
+                box[1] = std::clamp(extras.prompt_y - hh, 0.0f, 1.0f) * static_cast<float>(in_h);
+                box[2] = std::clamp(extras.prompt_x + hw, 0.0f, 1.0f) * static_cast<float>(in_w);
+                box[3] = std::clamp(extras.prompt_y + hh, 0.0f, 1.0f) * static_cast<float>(in_h);
+            }
             std::vector<int64_t> sh = { 1, 4 };
             host_bufs.emplace_back();
             write_typed_values(host_bufs.back(), td.elem_type, box, 4);
@@ -2200,6 +2418,7 @@ bool DmlOrtEngine::run_model_cpu_fallback(
 
     bool got_primary = false;
     bool got_rec     = false;
+    RecurrentBundle next_host_rec{};
 
     for (size_t i = 0; i < out_vals.size(); ++i) {
         OrtValue* ov = out_vals[i];
@@ -2230,10 +2449,11 @@ bool DmlOrtEngine::run_model_cpu_fallback(
         if (role >= TensorRole::RecurrentOut0 && role <= TensorRole::RecurrentOut3) {
             const size_t ridx = static_cast<size_t>(role) - static_cast<size_t>(TensorRole::RecurrentOut0);
             const size_t nbytes = oelem * elem_size_bytes(oet);
-            cs->recurrent.host_bytes[ridx].resize(nbytes);
-            std::memcpy(cs->recurrent.host_bytes[ridx].data(), raw_ptr, nbytes);
-            cs->recurrent.host_shapes[ridx] = std::move(odims);
-            cs->recurrent.host_dtypes[ridx] = oet;
+            next_host_rec.host_bytes[ridx].resize(nbytes);
+            std::memcpy(next_host_rec.host_bytes[ridx].data(), raw_ptr, nbytes);
+            next_host_rec.host_shapes[ridx] = std::move(odims);
+            next_host_rec.host_dtypes[ridx] = oet;
+            next_host_rec.has_host = true;
             got_rec = true;
             continue;
         }
@@ -2251,15 +2471,17 @@ bool DmlOrtEngine::run_model_cpu_fallback(
             const size_t expected = static_cast<size_t>(out_c) * out_h * out_w;
             const size_t copy_n   = (std::min)(expected, oelem);
 
+            auto& range_tracker = find_range_slot_locked(*cs, extras.owner);
             if (oet == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16) {
                 out_is_fp16 = true;
                 out_packed_bytes.assign(align_up_u64(expected * sizeof(uint16_t), 4ULL), 0u);
                 std::memcpy(out_packed_bytes.data(), raw_ptr, copy_n * sizeof(uint16_t));
                 float p02 = 0.0f, p98 = 1.0f;
                 compute_robust_percentiles_fp16(reinterpret_cast<const uint16_t*>(out_packed_bytes.data()), copy_n, p02, p98);
-                cs->range_tracker.update(extras.frame, p02, p98, 0.15f, extras.reset_recurrent);
-                out_p02 = cs->range_tracker.ema_low;
-                out_p98 = cs->range_tracker.ema_high;
+                range_tracker.update(extras.frame, out_w, out_h, p02, p98, 0.15f, extras.reset_recurrent);
+                range_tracker.last_tick = ++m_tick;
+                out_p02 = range_tracker.ema_low;
+                out_p98 = range_tracker.ema_high;
                 got_primary = true;
             } else if (oet == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT) {
                 out_is_fp16 = false;
@@ -2269,9 +2491,10 @@ bool DmlOrtEngine::run_model_cpu_fallback(
                                           reinterpret_cast<float*>(out_packed_bytes.data()), copy_n, rmin, rmax);
                 float p02 = rmin, p98 = rmax;
                 compute_robust_percentiles_fp32(reinterpret_cast<const float*>(out_packed_bytes.data()), copy_n, rmin, rmax, p02, p98);
-                cs->range_tracker.update(extras.frame, p02, p98, 0.15f, extras.reset_recurrent);
-                out_p02 = cs->range_tracker.ema_low;
-                out_p98 = cs->range_tracker.ema_high;
+                range_tracker.update(extras.frame, out_w, out_h, p02, p98, 0.15f, extras.reset_recurrent);
+                range_tracker.last_tick = ++m_tick;
+                out_p02 = range_tracker.ema_low;
+                out_p98 = range_tracker.ema_high;
                 got_primary = true;
             }
         }
@@ -2279,15 +2502,33 @@ bool DmlOrtEngine::run_model_cpu_fallback(
 
     cleanup_outputs();
 
-    if (got_rec) {
-        cs->recurrent.last_frame      = extras.frame;
-        cs->recurrent.last_w          = in_w;
-        cs->recurrent.last_h          = in_h;
-        cs->recurrent.last_scene_luma = extras.scene_luma_sig;
-        cs->recurrent.valid           = true;
+    if (got_primary && got_rec && rec_slot) {
+        if (rec_step == RecurrentStep::Advance) {
+            release_recurrent_bundle_locked(rec_slot->prev_state);
+            rec_slot->prev_state = std::move(rec_slot->curr_state);
+            rec_slot->curr_state.gpu_states.fill(nullptr);
+            rec_slot->curr_state.has_gpu  = false;
+            rec_slot->curr_state.has_host = false;
+        } else if (rec_step == RecurrentStep::Redraw) {
+            release_recurrent_bundle_locked(rec_slot->curr_state);
+        } else {
+            release_recurrent_bundle_locked(rec_slot->prev_state);
+            release_recurrent_bundle_locked(rec_slot->curr_state);
+        }
+        rec_slot->curr_state      = std::move(next_host_rec);
+        rec_slot->owner           = extras.owner;
+        rec_slot->last_frame      = extras.frame;
+        rec_slot->last_w          = in_w;
+        rec_slot->last_h          = in_h;
+        rec_slot->last_scene_luma = extras.scene_luma_sig;
+        rec_slot->last_tick       = ++m_tick;
+        rec_slot->valid           = true;
     }
 
-    m_last_run_zerocopy.store(false, std::memory_order_relaxed);
+    if (got_primary) {
+        m_last_run_zerocopy.store(false, std::memory_order_relaxed);
+        m_last_active_ep.store(static_cast<uint32_t>(cs->actual_ep), std::memory_order_relaxed);
+    }
     return got_primary;
 }
 

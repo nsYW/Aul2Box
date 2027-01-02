@@ -121,7 +121,7 @@ extern "C" bool Aul2Box_PluginControl(int cmd, int arg, wchar_t* out_buf, int ou
             static constexpr const wchar_t* kQual[] = { L"Fast", L"Balanced", L"Cinema" };
             const bool en   = scomp::g_compkit_enabled.load(std::memory_order_relaxed);
             const int  q    = std::clamp(scomp::g_compkit_flow_quality.load(std::memory_order_relaxed), 0, 2);
-            const int  cmb  = scomp::g_compkit_flow_cache_mb.load(std::memory_order_relaxed);
+            const int  cmb  = std::clamp(scomp::g_compkit_flow_cache_mb.load(std::memory_order_relaxed), 32, 512);
             const bool fp16 = scomp::g_compkit_use_fp16.load(std::memory_order_relaxed);
             wchar_t buf[160] = {};
             swprintf_s(buf, L"%s | Flow %s | %s | %d MB",

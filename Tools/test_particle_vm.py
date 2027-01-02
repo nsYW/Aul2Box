@@ -51,7 +51,7 @@ def install(vm):
             p_speed,p_accel,p_dir,p_spread=260,extra and -145 or 0,-180,240
             pj_rot,pj_sc,pj_alp=extra and 50 or 0,extra and 35 or 0,extra and 60 or 0
             pj_life,pj_grav,pj_wind=extra and 80 or 0,extra and 40 or 0,extra and 70 or 0
-            g_points,g_source,g_radius,g_size,g_rate,g_total=1,shape+1,160,6,n,n
+            g_points,g_source,g_radius,g_size,g_rate,g_total,g_count=1,shape+1,160,6,n,n,65536
             g_sx,g_sy,g_mid_size,g_gain,g_end,g_vortex,g_turb,g_attract,g_rot=100,100,100,1,100,0,0,0,0
             g_steps,g_blur,g_yaw,g_lumasize=1,0,0,0
             obj.frame,obj.time=math.floor(time*60),time
@@ -153,7 +153,7 @@ def install(vm):
             route(branch)
             local got,m=frame()
             if branch=='fast' and expected==1 then assert(curl_calls==0,'unexpected Script2 curl call') end
-            assert(calls==expected,'dispatch '..calls..' expected '..expected)
+            assert(calls==expected,'dispatch '..calls..' expected '..expected..' shape '..tostring(ep_shape)..' count '..tostring(p_count))
             assert(n==m,'alive '..n..' vs '..m)
             local fields=0
             for i=1,n do
@@ -348,6 +348,9 @@ def run(vm, core, bridge, timed):
                 return compare('fast',1)
             """))
     total += int(check(vm, "config(1,600,2,1,1,1,false); path(0); sample_points=true; return compare('fast',0)"))
+    # A real PathBus sample needs the script path even though the hidden
+    # selector with polar or explicit waypoints above is VM-compatible.
+    total += int(check(vm, "config(1,600,2,1,1,1,false); path(6); ep_polar=0; return compare('fast',0)"))
     # Cover every AVX2 tail and changes in active lanes from age, stops and kills.
     for n in (*range(32, 40), 599, 600, 601, 1499, 1500, 1501, 2999, 3000):
         for mods in ("curl()", "curl() collision(-1)", "curl(1200,.1) path(7)", "curl(5,.0005) target(2,0)",

@@ -109,6 +109,10 @@ void mock_reg_clear_cache(void (*fn)(EDIT_SECTION*)) { g_host_state.clear_cache_
 struct MockModCall {
     std::vector<double> num_args;
     std::unordered_map<std::string, double> field;
+    std::unordered_map<std::string, std::string> str_field;
+    bool                force_table = false;
+    bool                table_str_for_numbers = true;
+    mutable std::string str_tmp;
     int                 res_int = 0;
     bool                res_bool = false;
     std::string         last_error;
@@ -126,7 +130,7 @@ double mock_get_param_double(int idx) {
 }
 bool mock_get_param_boolean(int idx) { return mock_get_param_int(idx) != 0; }
 PARAM_TYPE mock_get_param_type(int idx) {
-    if (idx == 0 && !g_call.field.empty()) return PARAM_TYPE::TABLE;
+    if (idx == 0 && (g_call.force_table || !g_call.field.empty() || !g_call.str_field.empty())) return PARAM_TYPE::TABLE;
     if (idx >= 0 && idx < static_cast<int>(g_call.num_args.size())) return PARAM_TYPE::NUMBER;
     return PARAM_TYPE::NONE;
 }
@@ -145,8 +149,36 @@ SCRIPT_MODULE_PARAM make_mock_mod_param() {
     p.get_param_double      = &mock_get_param_double;
     p.get_param_boolean     = &mock_get_param_boolean;
     p.get_param_type        = &mock_get_param_type;
-    p.get_param_table_double = [](int, LPCSTR k) -> double { return g_call.field[k]; };
-    p.get_param_table_int = [](int, LPCSTR k) -> int { return static_cast<int>(g_call.field[k]); };
+    p.get_param_table_double = [](int, LPCSTR k) -> double {
+        if (!k) return 0.0;
+        auto it = g_call.field.find(k);
+        return (it != g_call.field.end()) ? it->second : 0.0;
+    };
+    p.get_param_table_int = [](int, LPCSTR k) -> int {
+        if (!k) return 0;
+        auto it = g_call.field.find(k);
+        return (it != g_call.field.end()) ? static_cast<int>(it->second) : 0;
+    };
+    p.get_param_table_boolean = [](int, LPCSTR k) -> bool {
+        if (!k) return false;
+        auto it = g_call.field.find(k);
+        return (it != g_call.field.end()) ? (it->second != 0.0) : false;
+    };
+    p.get_param_table_string = [](int, LPCSTR k) -> LPCSTR {
+        if (!k) return nullptr;
+        auto sit = g_call.str_field.find(k);
+        if (sit != g_call.str_field.end()) return sit->second.c_str();
+        if (g_call.table_str_for_numbers) {
+            auto nit = g_call.field.find(k);
+            if (nit != g_call.field.end()) {
+                char buf[64] = {};
+                std::snprintf(buf, sizeof(buf), "%.17g", nit->second);
+                g_call.str_tmp = buf;
+                return g_call.str_tmp.c_str();
+            }
+        }
+        return nullptr;
+    };
     p.push_result_int       = &mock_push_result_int;
     p.push_result_boolean   = &mock_push_result_boolean;
     p.push_result_table_int = &mock_push_result_table_int;
@@ -207,26 +239,62 @@ void upload_fp16(ID3D11DeviceContext* ctx, ID3D11Texture2D* tex, uint32_t w, uin
     ctx->UpdateSubresource(tex, 0, nullptr, halfs.data(), w * 8u, 0);
 }
 
-std::vector<Pixel4f> readback_fp16(ID3D11DeviceContext* ctx, ID3D11Texture2D* tex, ID3D11Texture2D* staging, uint32_t w, uint32_t h) {
+int g_failures = 0;
+#define CHECK(cond, msg) do { \
+    if (!(cond)) { \
+        std::printf("  [FAIL] %s\n", msg); \
+        ++g_failures; \
+    } else { \
+        std::printf("  [PASS] %s\n", msg); \
+    } \
+} while (0)
+
+bool try_readback_fp16(ID3D11DeviceContext* ctx, ID3D11Texture2D* tex, ID3D11Texture2D* staging,
+                       uint32_t w, uint32_t h, std::vector<Pixel4f>& out) {
+    out.clear();
+    if (!ctx || !tex || !staging || w == 0u || h == 0u) return false;
     ctx->CopyResource(staging, tex);
     D3D11_MAPPED_SUBRESOURCE map{};
-    std::vector<Pixel4f> out(static_cast<size_t>(w) * h);
-    if (SUCCEEDED(ctx->Map(staging, 0, D3D11_MAP_READ, 0, &map))) {
-        const auto* base = static_cast<const uint8_t*>(map.pData);
-        for (uint32_t y = 0; y < h; ++y) {
-            const auto* row = reinterpret_cast<const uint16_t*>(base + static_cast<size_t>(y) * map.RowPitch);
-            for (uint32_t x = 0; x < w; ++x) {
-                out[static_cast<size_t>(y) * w + x] = {
-                    half_to_float(row[x * 4 + 0]),
-                    half_to_float(row[x * 4 + 1]),
-                    half_to_float(row[x * 4 + 2]),
-                    half_to_float(row[x * 4 + 3])
-                };
-            }
+    HRESULT hr = ctx->Map(staging, 0, D3D11_MAP_READ, 0, &map);
+    if (FAILED(hr) || !map.pData) {
+        return false;
+    }
+    out.resize(static_cast<size_t>(w) * h);
+    const auto* base = static_cast<const uint8_t*>(map.pData);
+    for (uint32_t y = 0; y < h; ++y) {
+        const auto* row = reinterpret_cast<const uint16_t*>(base + static_cast<size_t>(y) * map.RowPitch);
+        for (uint32_t x = 0; x < w; ++x) {
+            out[static_cast<size_t>(y) * w + x] = {
+                half_to_float(row[x * 4 + 0]),
+                half_to_float(row[x * 4 + 1]),
+                half_to_float(row[x * 4 + 2]),
+                half_to_float(row[x * 4 + 3])
+            };
         }
-        ctx->Unmap(staging, 0);
+    }
+    ctx->Unmap(staging, 0);
+    return true;
+}
+
+std::vector<Pixel4f> readback_fp16(ID3D11DeviceContext* ctx, ID3D11Texture2D* tex, ID3D11Texture2D* staging, uint32_t w, uint32_t h) {
+    std::vector<Pixel4f> out;
+    if (!try_readback_fp16(ctx, tex, staging, w, h, out)) {
+        std::printf("  [FAIL] readback_fp16: ID3D11DeviceContext::Map failed\n");
+        ++g_failures;
     }
     return out;
+}
+
+float max_rgba_diff(const std::vector<Pixel4f>& a, const std::vector<Pixel4f>& b) {
+    if (a.empty() || a.size() != b.size()) return std::numeric_limits<float>::infinity();
+    float mx = 0.0f;
+    for (size_t i = 0; i < a.size(); ++i) {
+        mx = (std::max)(mx, std::abs(a[i].r - b[i].r));
+        mx = (std::max)(mx, std::abs(a[i].g - b[i].g));
+        mx = (std::max)(mx, std::abs(a[i].b - b[i].b));
+        mx = (std::max)(mx, std::abs(a[i].a - b[i].a));
+    }
+    return mx;
 }
 
 struct ImageStats {
@@ -284,21 +352,30 @@ struct GpuTimer {
         ctx->End(t_start.Get());
     }
 
+    bool poll_query_with_timeout(ID3D11DeviceContext* ctx, ID3D11Asynchronous* query, void* dst, UINT bytes, ULONGLONG timeout_ms) {
+        const ULONGLONG deadline = GetTickCount64() + timeout_ms;
+        for (;;) {
+            HRESULT hr = ctx->GetData(query, dst, bytes, 0);
+            if (hr == S_OK) return true;
+            if (FAILED(hr)) return false;
+            if (GetTickCount64() >= deadline) return false;
+            Sleep(0);
+        }
+    }
+
     double end_ms(ID3D11DeviceContext* ctx) {
         ctx->End(t_end.Get());
         ctx->End(disjoint.Get());
         ctx->Flush();
 
         D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj{};
-        while (ctx->GetData(disjoint.Get(), &dj, sizeof(dj), 0) == S_FALSE) {
-            Sleep(0);
-        }
         UINT64 ts0 = 0, ts1 = 0;
-        while (ctx->GetData(t_start.Get(), &ts0, sizeof(ts0), 0) == S_FALSE) {
-            Sleep(0);
-        }
-        while (ctx->GetData(t_end.Get(), &ts1, sizeof(ts1), 0) == S_FALSE) {
-            Sleep(0);
+        if (!poll_query_with_timeout(ctx, disjoint.Get(), &dj, sizeof(dj), 5000ULL) ||
+            !poll_query_with_timeout(ctx, t_start.Get(), &ts0, sizeof(ts0), 5000ULL) ||
+            !poll_query_with_timeout(ctx, t_end.Get(), &ts1, sizeof(ts1), 5000ULL)) {
+            std::printf("  [FAIL] GpuTimer::GetData timed out or failed\n");
+            ++g_failures;
+            return -1.0;
         }
         if (dj.Disjoint || dj.Frequency == 0 || ts1 < ts0) return -1.0;
         return static_cast<double>(ts1 - ts0) * 1000.0 / static_cast<double>(dj.Frequency);
@@ -310,16 +387,6 @@ struct GpuTimer {
         disjoint.Reset();
     }
 };
-
-int g_failures = 0;
-#define CHECK(cond, msg) do { \
-    if (!(cond)) { \
-        std::printf("  [FAIL] %s\n", msg); \
-        ++g_failures; \
-    } else { \
-        std::printf("  [PASS] %s\n", msg); \
-    } \
-} while (0)
 
 }
 
@@ -391,6 +458,12 @@ int wmain(int argc, wchar_t** argv) {
 
     CHECK(fn_req && fn_log && fn_cfg && fn_cache && fn_init && fn_uninit && fn_reg && fn_aov,
           "All 7 official .aux2 lifecycle exports + Aul2Box_GetAovMeta resolved");
+    if (!fn_req || !fn_log || !fn_cfg || !fn_cache || !fn_init || !fn_uninit || !fn_reg || !fn_aov) {
+        FreeLibrary(hmod);
+        raw_ctx->Release();
+        raw_dev->Release();
+        return 1;
+    }
     CHECK(fn_req() == 2003500, "RequiredVersion() == 2003500");
 
     LOG_HANDLE mock_logger{ &mock_log_msg, &mock_log_msg, &mock_log_msg, &mock_log_msg, &mock_log_msg };
@@ -434,6 +507,14 @@ int wmain(int argc, wchar_t** argv) {
     auto fn_mpm   = find_mod_fn(L"prepare_mpm_2d");
     auto fn_clr   = find_mod_fn(L"clear_cache");
     CHECK(fn_caps && fn_pt && fn_cl && fn_fs && fn_mpm && fn_clr, "Resolved all 6 ParticleFX script module functions");
+    if (!f_pt || !f_ld || !f_cl || !f_fs || !f_mpm || !f_disp ||
+        !fn_caps || !fn_pt || !fn_cl || !fn_fs || !fn_mpm || !fn_clr || !g_host_state.clear_cache_fn) {
+        fn_uninit();
+        FreeLibrary(hmod);
+        raw_ctx->Release();
+        raw_dev->Release();
+        return 1;
+    }
 
     {
         g_call = MockModCall{};
@@ -603,16 +684,13 @@ int wmain(int argc, wchar_t** argv) {
         dispatch_token(tok5b, hd_tex.Get(), kHdW, kHdH, 5, 5.0 / 60.0);
         auto f5_same = readback_fp16(raw_ctx, hd_tex.Get(), hd_staging.Get(), kHdW, kHdH);
 
-        float max_err_16 = 0.0f, max_err_5 = 0.0f, max_err_same = 0.0f;
-        for (size_t i = 0; i < f5_orig.size(); ++i) {
-            max_err_16   = (std::max)(max_err_16,   std::abs(f16_orig[i].r - f16_scrub[i].r));
-            max_err_5    = (std::max)(max_err_5,    std::abs(f5_orig[i].r  - f5_scrub[i].r));
-            max_err_same = (std::max)(max_err_same, std::abs(f5_orig[i].r  - f5_same[i].r));
-        }
-        std::printf("  [INFO]  Determinism max_err: scrub(18->16 snap)=%.6f | scrub(16->5 rewind)=%.6f | same-frame=%.6f\n",
+        const float max_err_16   = max_rgba_diff(f16_orig, f16_scrub);
+        const float max_err_5    = max_rgba_diff(f5_orig, f5_scrub);
+        const float max_err_same = max_rgba_diff(f5_orig, f5_same);
+        std::printf("  [INFO]  Determinism max_rgba_err: scrub(18->16 snap)=%.6f | scrub(16->5 rewind)=%.6f | same-frame=%.6f\n",
                     max_err_16, max_err_5, max_err_same);
         CHECK(max_err_16 < 1e-4f && max_err_5 < 1e-4f && max_err_same < 1e-4f,
-              "262K GPU Particles deterministic backward-scrub (snapshot + rewind) & same-frame re-render (<1e-4)");
+              "262K GPU Particles deterministic backward-scrub (snapshot + rewind) & same-frame re-render RGBA (<1e-4)");
 
         // 1,048,576 (FULL 1M) GPU Particles Stress & Hardware Benchmark @ 1920x1080 HDR FP16
         auto enqueue_1m = [&](bool reset_flag) -> int {
@@ -658,13 +736,10 @@ int wmain(int argc, wchar_t** argv) {
         int tok_1m_scrub = enqueue_1m(false);
         dispatch_token(tok_1m_scrub, hd_tex.Get(), kHdW, kHdH, 16, 16.0 / 60.0);
         auto f16_1m_scrub = readback_fp16(raw_ctx, hd_tex.Get(), hd_staging.Get(), kHdW, kHdH);
-        float max_err_1m_snap = 0.0f;
-        for (size_t i = 0; i < f16_1m_orig.size(); ++i) {
-            max_err_1m_snap = (std::max)(max_err_1m_snap, std::abs(f16_1m_orig[i].r - f16_1m_scrub[i].r));
-        }
-        std::printf("  [INFO]  1M Compressed GPU Snapshot Ring scrub(18->16) max_err=%.6f\n", max_err_1m_snap);
+        const float max_err_1m_snap = max_rgba_diff(f16_1m_orig, f16_1m_scrub);
+        std::printf("  [INFO]  1M Compressed GPU Snapshot Ring scrub(18->16) max_rgba_err=%.6f\n", max_err_1m_snap);
         CHECK(max_err_1m_snap < 1e-4f,
-              "1,048,576 (1M) GPU Particles compressed snapshot ring restored frame 16 bit-accurately (<1e-4)");
+              "1,048,576 (1M) GPU Particles compressed snapshot ring restored frame 16 bit-accurately RGBA (<1e-4)");
     }
 
     {
@@ -736,6 +811,41 @@ int wmain(int argc, wchar_t** argv) {
         const auto links=draw_field(90);
         CHECK(analyze_hdr(faces,.01f).lit_px>300 && analyze_hdr(links,.01f).lit_px>300 && !matches(faces,links),
               "Faces and links render independently with point output disabled");
+        // Fixed 128x128 GetColor lattice: cardinal edges span 8 px, face
+        // diagonals span sqrt(128). Sweep reach without changing the image.
+        // Odd samples per cell yield an unambiguous centre at (4+8i, 4+8j).
+        field["sample_columns"]=48; field["count"]=48*48;
+        auto graph_energy=[&](double range,bool face) {
+            field["reach"]=range;
+            field["face_opacity"]=face ? .6 : 0.;
+            field["edge_opacity"]=face ? 0. : 1.;
+            double sum=0;
+            for (const auto& pixel : draw_field(90)) sum+=pixel.a;
+            return sum;
+        };
+        for (bool face : {false,true}) {
+            const double limit=face ? std::sqrt(128.) : 8.;
+            const double full=graph_energy(2.*limit,face);
+            const double mid=graph_energy(limit/.775,face);
+            const double near_end=graph_energy(limit/.96,face);
+            const double gone=graph_energy(limit*.98,face);
+            std::printf("  graph opacity %s: %.5f %.5f %.5f %.5f\n",face ? "facet":"edge",full,mid,near_end,gone);
+            CHECK(full>1. && mid>.15*full && mid<.85*full && near_end>0. &&
+                  near_end<.1*full && gone==0.,
+                  face ? "Facet fades on its longest edge" : "Edge fades before reach");
+            field["net_feather"]=.10;
+            // At this reach diagonal links are already out of range.
+            // Compare with the same topology, not the twice-as-wide graph.
+            CHECK(graph_energy(limit/.775,face)>1.65*mid, "Narrower fade brightens links and facets");
+            field["net_feather"]=.45;
+            field["net_guard"]=1; field["net_w"]=512; field["net_h"]=512;
+            CHECK(graph_energy(2.*limit,face)==0., "Centred keep-clear region covers the lattice");
+            field["net_x"]=512;
+            CHECK(std::abs(graph_energy(2.*limit,face)-full)<.001, "Moving keep-clear away restores the graph");
+            field["net_guard"]=0; field["net_x"]=0;
+        }
+        field["sample_columns"]=64; field["count"]=4096;
+        field["reach"]=65; field["edge_opacity"]=1;
         field["points"]=1; field["face_opacity"]=.5; field["release"]=1;
         field["rate"]=1500; field["batch"]=8; field["speed"]=25;
         const auto forward=draw_field(68);
@@ -1139,14 +1249,9 @@ int wmain(int argc, wchar_t** argv) {
                     auto seq=grab();
                     go(0);go(target);
                     auto jump=grab();
-                    float mx=0;double sum=0;
-                    for(size_t i=0;i<seq.size();++i){
-                        float d=std::abs(seq[i].r-jump[i].r);
-                        mx=(std::max)(mx,d);
-                        sum+=d;
-                    }
-                    std::printf("MPM seq vs jump f%d max_R=%.8f mae_R=%.8f\n",target,mx,sum/seq.size());
-                    CHECK(mx < 0.01f, "MPM replay past old catch-up cap");
+                    const float mx = max_rgba_diff(seq, jump);
+                    std::printf("MPM seq vs jump f%d max_RGBA=%.8f\n", target, mx);
+                    CHECK(mx < 0.01f, "MPM replay past old catch-up cap (RGBA)");
                 }
             }
 
@@ -1176,14 +1281,11 @@ int wmain(int argc, wchar_t** argv) {
             int tok_scrub = enqueue_mpm(sim_id, 16384.0, false);
             dispatch_token(tok_scrub, sm_tex.Get(), kSmW, kSmH, 16, 16.0 / 60.0);
             auto f16_scrub = readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
-            float max_scrub_err = 0.0f;
-            for (size_t i = 0; i < f16_img.size(); ++i) {
-                max_scrub_err = (std::max)(max_scrub_err, std::abs(f16_img[i].r - f16_scrub[i].r));
-            }
-            std::printf("  [INFO]  MLS-MPM %-22s: lit_px=%zu, max_rgb=%.2f, motion=%.4f, scrub_err=%.6f, non_finite=%d\n",
+            const float max_scrub_err = max_rgba_diff(f16_img, f16_scrub);
+            std::printf("  [INFO]  MLS-MPM %-22s: lit_px=%zu, max_rgb=%.2f, motion=%.4f, scrub_rgba_err=%.6f, non_finite=%d\n",
                         mat_names[mat], st18.lit_px, st18.max_rgb, motion_diff, max_scrub_err, st18.non_finite);
             CHECK(st18.non_finite == 0 && st18.lit_px > 500 && motion_diff > 0.01 && max_scrub_err < 1e-4f,
-                  (std::string("MLS-MPM [") + mat_names[mat] + "] finite continuum motion + exact backward-scrub determinism").c_str());
+                  (std::string("MLS-MPM [") + mat_names[mat] + "] finite continuum motion + exact backward-scrub RGBA determinism").c_str());
         }
 
         // Live 65,536-particle 1080p Hardware GPU Benchmark (Snow/Clay 2x2 SVD plasticity!)
@@ -1284,11 +1386,21 @@ int wmain(int argc, wchar_t** argv) {
 
     {
         std::printf("\n--- TEST 5: Direct User-Facing .auf2 Plugins (5 FLAG_USERDATA Filters) ---\n");
+        g_host_state.clear_cache_fn(nullptr);
+        auto get_sims_and_vram = [&](int& sims_out, int& vram_out) {
+            g_call = MockModCall{};
+            fn_caps(&mp);
+            sims_out = g_call.res_table_int["active_particle_sims"];
+            vram_out = g_call.res_table_int["vram_used_kb"];
+        };
+
+        // M21: Create f_pt, f_ld, f_mpm all with the SAME raw effect_id=501 so destroying
+        // salted instances must free their own sim without leaking or killing raw id 501!
         void* ud_pt  = f_pt->func_create(501);
-        void* ud_ld  = f_ld->func_create(504);
+        void* ud_ld  = f_ld->func_create(501);
         void* ud_cl  = f_cl->func_create(502);
         void* ud_fs  = f_fs->func_create(503);
-        void* ud_mpm = f_mpm->func_create(505);
+        void* ud_mpm = f_mpm->func_create(501);
         CHECK(ud_pt && ud_ld && ud_cl && ud_fs && ud_mpm, "All 5 user-facing filters created FLAG_USERDATA instances");
 
         std::vector<Pixel4f> col_in(kSmW * kSmH, { 0.8f, 0.3f, 0.9f, 1.0f });
@@ -1310,12 +1422,36 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(f_mpm->func_proc_video(&fpv), "Direct 'ParticleFX GPU 2D MLS-MPM' executed");
         fpv.userdata = nullptr;
 
+        int sims_all = 0, vram_all = 0;
+        get_sims_and_vram(sims_all, vram_all);
+        CHECK(sims_all == 3 && vram_all > 0,
+              "M21: Particles, Layer Dissolve, and MLS-MPM sharing effect_id=501 created 3 distinct active sims");
+
+        f_ld->func_destroy(501, ud_ld);
+        int sims_after_ld = 0, vram_after_ld = 0;
+        get_sims_and_vram(sims_after_ld, vram_after_ld);
+        CHECK(sims_after_ld == 2 && vram_after_ld < vram_all,
+              "M21: Destroying Layer Dissolve released its salted sim & VRAM without disturbing effect_id=501");
+
+        f_mpm->func_destroy(501, ud_mpm);
+        int sims_after_mpm = 0, vram_after_mpm = 0;
+        get_sims_and_vram(sims_after_mpm, vram_after_mpm);
+        CHECK(sims_after_mpm == 1 && vram_after_mpm < vram_after_ld,
+              "M21: Destroying MLS-MPM released its salted sim & VRAM while raw Particles sim 501 survived");
+
+        // Verify surviving raw Particles sim 501 still renders cleanly!
+        fpv.userdata = ud_pt;
+        obj.frame = 3; obj.time = 0.05;
+        CHECK(f_pt->func_proc_video(&fpv), "M21: Surviving Particles instance (effect_id=501) still renders after salted destroys");
+        fpv.userdata = nullptr;
+
         f_pt->func_destroy(501, ud_pt);
-        f_ld->func_destroy(504, ud_ld);
         f_cl->func_destroy(502, ud_cl);
         f_fs->func_destroy(503, ud_fs);
-        f_mpm->func_destroy(505, ud_mpm);
-        CHECK(true, "Destroyed all 5 FLAG_USERDATA instances cleanly");
+        int sims_final = 0, vram_final = 0;
+        get_sims_and_vram(sims_final, vram_final);
+        CHECK(sims_final == 0 && vram_final < vram_after_mpm,
+              "M21: Destroying final Particles instance dropped active_particle_sims to 0");
     }
 
     {
@@ -1339,10 +1475,20 @@ int wmain(int argc, wchar_t** argv) {
         ComPtr<ID3D11RasterizerState> after_rs;
         raw_ctx->RSGetState(after_rs.GetAddressOf());
 
-        ID3D11UnorderedAccessView* bound_uav = nullptr;
-        ID3D11ShaderResourceView*  bound_srv = nullptr;
-        raw_ctx->CSGetUnorderedAccessViews(0, 1, &bound_uav);
-        raw_ctx->CSGetShaderResources(0, 1, &bound_srv);
+        ID3D11UnorderedAccessView* bound_uavs[8] = {};
+        ID3D11ShaderResourceView*  bound_cs_srvs[8] = {};
+        ID3D11ShaderResourceView*  bound_vs_srvs[4] = {};
+        ID3D11ShaderResourceView*  bound_ps_srvs[6] = {};
+        raw_ctx->CSGetUnorderedAccessViews(0, 8, bound_uavs);
+        raw_ctx->CSGetShaderResources(0, 8, bound_cs_srvs);
+        raw_ctx->VSGetShaderResources(0, 4, bound_vs_srvs);
+        raw_ctx->PSGetShaderResources(0, 6, bound_ps_srvs);
+
+        bool io_clean = true;
+        for (auto*& u : bound_uavs)    { if (u) { io_clean = false; u->Release(); u = nullptr; } }
+        for (auto*& s : bound_cs_srvs) { if (s) { io_clean = false; s->Release(); s = nullptr; } }
+        for (auto*& s : bound_vs_srvs) { if (s) { io_clean = false; s->Release(); s = nullptr; } }
+        for (auto*& s : bound_ps_srvs) { if (s) { io_clean = false; s->Release(); s = nullptr; } }
 
         bool state_ok =
             vp_cnt == 1 && after_vp.TopLeftX == 7.0f && after_vp.TopLeftY == 11.0f &&
@@ -1350,15 +1496,791 @@ int wmain(int argc, wchar_t** argv) {
             after_bs.Get() == sentinel_bs.Get() && after_mask == 0x00FF00FFu &&
             after_ds.Get() == sentinel_ds.Get() && after_sref == 42u &&
             after_rs.Get() == sentinel_rs.Get() &&
-            bound_uav == nullptr && bound_srv == nullptr;
+            io_clean;
 
-        if (bound_uav) bound_uav->Release();
-        if (bound_srv) bound_srv->Release();
-        CHECK(state_ok, "Extended D3D11StateGuard restored VP/RTV/BS/DS/RS & unbound all CS SRVs/UAVs");
+        CHECK(state_ok, "M39: Extended D3D11StateGuard restored VP/RTV/BS/DS/RS & unbound CS UAV[0..7]/SRV[0..7], VS SRV[0..3], PS SRV[0..5]");
     }
 
     {
-        std::printf("\n--- TEST 7: clear_cache + UninitializePlugin() + Zero COM Leak & Debug Layer Audit ---\n");
+        std::printf("\n--- TEST 7: M22-M39 Regression & Hardening Suite ---\n");
+        auto fn_status = find_mod_fn(L"dispatch_status");
+        CHECK(fn_status != nullptr, "Resolved dispatch_status script module function");
+
+        // M39: Verify readback_fp16 / try_readback_fp16 explicitly fails on unmappable texture (never silent zeros)
+        {
+            ComPtr<ID3D11Texture2D> non_cpu_tex;
+            D3D11_TEXTURE2D_DESC ntd{};
+            ntd.Width = kSmW; ntd.Height = kSmH; ntd.MipLevels = 1; ntd.ArraySize = 1;
+            ntd.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; ntd.SampleDesc.Count = 1;
+            ntd.Usage = D3D11_USAGE_DEFAULT; ntd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            CHECK(SUCCEEDED(raw_dev->CreateTexture2D(&ntd, nullptr, non_cpu_tex.GetAddressOf())),
+                  "M39: Created non-CPU-readable DEFAULT texture for negative Map test");
+
+            ComPtr<ID3D11InfoQueue> iq_neg;
+            bool pushed_filter = false;
+            if (debug_layer && SUCCEEDED(raw_dev->QueryInterface(IID_PPV_ARGS(iq_neg.GetAddressOf())))) {
+                D3D11_MESSAGE_SEVERITY deny_sev[] = { D3D11_MESSAGE_SEVERITY_ERROR };
+                D3D11_INFO_QUEUE_FILTER flt{};
+                flt.DenyList.NumSeverities  = 1;
+                flt.DenyList.pSeverityList  = deny_sev;
+                if (SUCCEEDED(iq_neg->PushStorageFilter(&flt))) pushed_filter = true;
+            }
+            std::vector<Pixel4f> dummy_out;
+            bool mapped_default = try_readback_fp16(raw_ctx, sm_tex.Get(), non_cpu_tex.Get(), kSmW, kSmH, dummy_out);
+            if (pushed_filter && iq_neg) iq_neg->PopStorageFilter();
+
+            CHECK(!mapped_default && dummy_out.empty(),
+                  "M39: try_readback_fp16 explicitly detects Map failure instead of returning zero image");
+            std::vector<Pixel4f> a_img(4, { 0.5f, 0.5f, 0.5f, 1.0f });
+            std::vector<Pixel4f> b_img(4, { 0.5f, 0.5f, 0.5f, 0.5f });
+            CHECK(max_rgba_diff(a_img, b_img) > 0.4f,
+                  "M39: max_rgba_diff detects alpha-only differences");
+        }
+
+        // M26: AOV metadata channel validation & invalidation after clear_cache
+        {
+            g_call = MockModCall{};
+            g_call.num_args = {
+                960.0, 2048.0, 2.0, 0.0, 0.0, 1.0, 0.0,
+                0.0, 0.0, 0.0, 0.0, 0.0, 0.05, 1.5,
+                static_cast<double>(0xFFFFFF), static_cast<double>(0xFFFFFF),
+                0.0, 0.0, 0.0, 5.5, 1.0, 0.0, 5.0, 100.0, 0.0, -2.0, 0.5, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0
+            };
+            fn_pt(&mp);
+            dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, 0, 0.0);
+            Aul2AovMeta meta{};
+            meta.struct_size = static_cast<uint32_t>(sizeof(meta));
+            const bool ch0_ok = fn_aov(aul2box_bus::kAovChannelDepth, &meta);
+            const bool ch1_ok = fn_aov(1u, &meta);
+            const bool ch9_ok = fn_aov(99u, &meta);
+            g_host_state.clear_cache_fn(nullptr);
+            const bool ch0_after_clear = fn_aov(aul2box_bus::kAovChannelDepth, &meta);
+            CHECK(ch0_ok && !ch1_ok && !ch9_ok && !ch0_after_clear,
+                  "M26: Aul2Box_GetAovMeta validates channel 0 only and invalidates on clear_cache");
+        }
+
+        // M27 / X01: Unified queue TTL boundaries (255, 256 alive; 257, 511, 512 expired)
+        if (fn_status) {
+            auto push_dummy_pt = [&]() -> int {
+                g_call = MockModCall{};
+                g_call.num_args = {
+                    961.0, 256.0, 0.0, 0.0, 0.0, 1.0, 0.0,
+                    0.0, 0.0, 0.0, 0.0, 0.0, 0.05, 1.0,
+                    static_cast<double>(0xFFFFFF), static_cast<double>(0xFFFFFF),
+                    0.0, 0.0, 0.0, 5.5, 0.5, 0.0, 5.0, 101.0, 0.0, -2.0, 0.5, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0
+                };
+                fn_pt(&mp);
+                return g_call.res_int;
+            };
+            auto query_tok = [&](int tok) -> int {
+                g_call = MockModCall{};
+                g_call.num_args = { static_cast<double>(tok) };
+                fn_status(&mp);
+                return g_call.res_int;
+            };
+
+            // 256 subsequent enqueues -> still alive!
+            int tok_256 = push_dummy_pt();
+            for (int i = 0; i < 256; ++i) push_dummy_pt();
+            dispatch_token(tok_256, sm_tex.Get(), kSmW, kSmH, 0, 0.0);
+            const int st_256 = query_tok(tok_256);
+
+            // 257 subsequent enqueues -> expired!
+            int tok_257 = push_dummy_pt();
+            for (int i = 0; i < 257; ++i) push_dummy_pt();
+            dispatch_token(tok_257, sm_tex.Get(), kSmW, kSmH, 0, 0.0);
+            const int st_257 = query_tok(tok_257);
+
+            // 511 and 512 subsequent enqueues -> expired!
+            int tok_511 = push_dummy_pt();
+            for (int i = 0; i < 511; ++i) push_dummy_pt();
+            dispatch_token(tok_511, sm_tex.Get(), kSmW, kSmH, 0, 0.0);
+            const int st_511 = query_tok(tok_511);
+
+            int tok_512 = push_dummy_pt();
+            for (int i = 0; i < 512; ++i) push_dummy_pt();
+            dispatch_token(tok_512, sm_tex.Get(), kSmW, kSmH, 0, 0.0);
+            const int st_512 = query_tok(tok_512);
+
+            g_call = MockModCall{};
+            fn_caps(&mp);
+            const int pend = g_call.res_table_int["queue_pending"];
+            CHECK(st_256 == aul2_dispatch::submitted &&
+                  st_257 == aul2_dispatch::unavailable &&
+                  st_511 == aul2_dispatch::unavailable &&
+                  st_512 == aul2_dispatch::unavailable &&
+                  pend <= 257,
+                  "M27/X01: Queue TTL keeps 256th alive and expires 257th/511th/512th consistently with pending_count");
+        }
+
+        // M22: Host framerate consistency (30 / 60 / 120 fps produce same displacement over 1.0 s)
+        {
+            auto measure_centroid_y = [&](const std::vector<Pixel4f>& img) -> double {
+                double wy = 0.0, wsum = 0.0;
+                for (uint32_t y = 0; y < kSmH; ++y) {
+                    for (uint32_t x = 0; x < kSmW; ++x) {
+                        const auto& px = img[static_cast<size_t>(y) * kSmW + x];
+                        double w = static_cast<double>(px.r + px.g + px.b);
+                        wy += w * static_cast<double>(y);
+                        wsum += w;
+                    }
+                }
+                return (wsum > 1e-6) ? (wy / wsum) : -1.0;
+            };
+
+            auto run_pt_fps = [&](int sim_id, int fps) -> double {
+                scene.rate = fps; scene.scale = 1;
+                for (int fr = 0; fr <= fps; ++fr) {
+                    g_call = MockModCall{};
+                    // Pure gravity=1.8, init_speed=0, drag=0, curl=0, attractor=0, point burst at origin
+                    g_call.num_args = {
+                        static_cast<double>(sim_id), 2048.0, 0.0, 0.0, 0.0, 1.0, 0.0,
+                        1.8, 0.0, 0.0, 0.0, 0.0, 0.06, 2.0,
+                        static_cast<double>(0xFFFFFF), static_cast<double>(0xFFFFFF),
+                        0.0, 0.0, 0.0, 6.0, 0.1, 0.0, 10.0, 777.0, 0.0, -5.0, 0.5, 0.0, 0.0, 0.0,
+                        (fr == 0) ? 1.0 : 0.0, 0.0, 1.0
+                    };
+                    fn_pt(&mp);
+                    dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, fr, static_cast<double>(fr) / fps);
+                }
+                return measure_centroid_y(readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH));
+            };
+            const double pt_y30  = run_pt_fps(962, 30);
+            const double pt_y60  = run_pt_fps(963, 60);
+            const double pt_y120 = run_pt_fps(964, 120);
+            std::printf("  [M22] Particles 1s gravity centroid Y: 30fps=%.2f 60fps=%.2f 120fps=%.2f\n", pt_y30, pt_y60, pt_y120);
+            CHECK(pt_y30 > 70.0 && std::abs(pt_y30 - pt_y60) < 1.5 && std::abs(pt_y120 - pt_y60) < 1.5,
+                  "M22: Script-dispatched stateful particles match 1s displacement across 30/60/120 fps");
+
+            auto run_mpm_fps = [&](int sim_id, int fps) -> double {
+                scene.rate = fps; scene.scale = 1;
+                for (int fr = 0; fr <= fps / 2; ++fr) { // 0.5s free-fall
+                    g_call = MockModCall{};
+                    g_call.num_args = {
+                        static_cast<double>(sim_id), 4096.0, 0.0, 0.0,
+                        1.5, 1.0, 0.1, 35.0, 1.1, 1.5,
+                        static_cast<double>(0xFFFFFF), static_cast<double>(0xFFFFFF),
+                        888.0, 0.0, 0.0, 0.0, 0.0, (fr == 0) ? 1.0 : 0.0, 0.0, 0.0, 128.0
+                    };
+                    fn_mpm(&mp);
+                    dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, fr, static_cast<double>(fr) / fps);
+                }
+                return measure_centroid_y(readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH));
+            };
+            const double mpm_y30  = run_mpm_fps(965, 30);
+            const double mpm_y60  = run_mpm_fps(966, 60);
+            const double mpm_y120 = run_mpm_fps(967, 120);
+            scene.rate = 60; scene.scale = 1;
+            std::printf("  [M22] MPM 0.5s gravity centroid Y: 30fps=%.2f 60fps=%.2f 120fps=%.2f\n", mpm_y30, mpm_y60, mpm_y120);
+            CHECK(mpm_y60 > 50.0 && std::abs(mpm_y30 - mpm_y60) < 2.5 && std::abs(mpm_y120 - mpm_y60) < 2.5,
+                  "M22: Script-dispatched MPM 2D matches 0.5s displacement across 30/60/120 fps");
+        }
+
+        // M23: Changing gravity / substeps on a paused frame triggers clean recomputation (no stale zero-step cache)
+        {
+            auto run_pt_g = [&](int sim_id, int fr, double grav, bool rst) {
+                g_call = MockModCall{};
+                g_call.num_args = {
+                    static_cast<double>(sim_id), 2048.0, 0.0, 0.0, 0.0, 1.0, 0.0,
+                    grav, 0.0, 0.0, 0.0, 0.0, 0.06, 2.0,
+                    static_cast<double>(0xFFFFFF), static_cast<double>(0xFFFFFF),
+                    0.0, 0.0, 0.0, 6.0, 0.15, 0.0, 10.0, 555.0, 0.0, -5.0, 0.5, 0.0, 0.0, 0.0,
+                    rst ? 1.0 : 0.0, 0.0, 1.0
+                };
+                fn_pt(&mp);
+                dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, fr, static_cast<double>(fr) / 60.0);
+                return readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+            };
+            auto pt_f20_g0 = run_pt_g(968, 20, 0.0, true);
+            // Same sim_id, same paused frame 20, reset=false, but gravity changed to 8.0!
+            auto pt_f20_g8_paused = run_pt_g(968, 20, 8.0, false);
+            // Compare with cold jump on fresh sim_id 969
+            auto pt_f20_g8_cold = run_pt_g(969, 20, 8.0, true);
+            CHECK(max_rgba_diff(pt_f20_g0, pt_f20_g8_paused) > 0.25f &&
+                  max_rgba_diff(pt_f20_g8_paused, pt_f20_g8_cold) < 1e-4f,
+                  "M23: Particles invalidate state cache when gravity changes on a paused frame and match cold jump");
+
+            auto run_mpm_p = [&](int sim_id, int fr, double gy, double ss, bool rst) {
+                g_call = MockModCall{};
+                g_call.num_args = {
+                    static_cast<double>(sim_id), 4096.0, 0.0, 0.0,
+                    gy, 1.0, 0.1, 35.0, 1.1, 1.5,
+                    static_cast<double>(0xFFFFFF), static_cast<double>(0xFFFFFF),
+                    556.0, 0.0, 0.0, 0.0, ss, rst ? 1.0 : 0.0, 0.0, 0.0, 128.0
+                };
+                fn_mpm(&mp);
+                dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, fr, static_cast<double>(fr) / 60.0);
+                return readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+            };
+            auto mpm_f15_g0 = run_mpm_p(970, 15, 0.0, 8.0, true);
+            auto mpm_f15_g8_paused = run_mpm_p(970, 15, 8.0, 16.0, false);
+            auto mpm_f15_g8_cold   = run_mpm_p(971, 15, 8.0, 16.0, true);
+            CHECK(max_rgba_diff(mpm_f15_g0, mpm_f15_g8_paused) > 0.2f &&
+                  max_rgba_diff(mpm_f15_g8_paused, mpm_f15_g8_cold) < 1e-4f,
+                  "M23: MPM 2D invalidates state cache when gravity/substeps change on a paused frame and matches cold jump");
+        }
+
+        // M28: Explicit pure black 0 (0x000000) preserved in Lua table params (matching positional args)
+        {
+            // Particles: col_a=0, col_b=0 via table (both string-present and has_* flag!) vs positional 0, 0
+            auto run_pt_tbl = [&](bool use_has_flag) {
+                g_call = MockModCall{};
+                g_call.num_args = { 0 };
+                g_call.table_str_for_numbers = !use_has_flag;
+                g_call.field = {
+                    {"sim_id", 972}, {"count", 4096}, {"emitter_shape", 2}, {"attractor_type", 0},
+                    {"curl_strength", 0}, {"curl_freq", 0.75}, {"attractor_force", 0}, {"vortex_strength", 0},
+                    {"drag", 0.35}, {"shape_mode", 1}, {"blend_mode", 0},
+                    {"particle_size", 0.06}, {"hdr_intensity", 2.0},
+                    {"cam_yaw", 0.0}, {"cam_pitch", 12.0}, {"cam_orbit_speed", 18.0}, {"cam_dist", 6.2},
+                    {"emit_radius", 1.6}, {"init_speed", 0.65}, {"life_sec", 6.0}, {"seed", 1337},
+                    {"col_a", 0}, {"col_b", 0}, {"clear_bg", 1}, {"reset", 1}
+                };
+                if (use_has_flag) {
+                    g_call.field["has_col_a"] = 1;
+                    g_call.field["has_col_b"] = 1;
+                }
+                fn_pt(&mp);
+                dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, 0, 0.0);
+                return readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+            };
+            auto pt_blk_tbl = run_pt_tbl(false);
+            auto pt_blk_has = run_pt_tbl(true);
+            g_call = MockModCall{};
+            g_call.num_args = {
+                973.0, 4096.0, 2.0, 0.0, 0.0, 0.75, 0.0,
+                0.0, 0.0, 0.35, 1.0, 0.0, 0.06, 2.0,
+                0.0, 0.0, 0.0, 12.0, 18.0, 6.2,
+                1.6, 0.65, 6.0, 1337.0, 0.0, -2.0, 0.65, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0
+            };
+            fn_pt(&mp);
+            dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, 0, 0.0);
+            auto pt_blk_pos = readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+            // Also check omitted colors keep non-black defaults
+            g_call = MockModCall{};
+            g_call.num_args = { 0 };
+            g_call.field = {
+                {"sim_id", 974}, {"count", 4096}, {"emitter_shape", 2}, {"attractor_type", 0},
+                {"curl_strength", 0}, {"curl_freq", 0.75}, {"attractor_force", 0}, {"vortex_strength", 0},
+                {"drag", 0.35}, {"shape_mode", 1}, {"blend_mode", 0},
+                {"particle_size", 0.06}, {"hdr_intensity", 2.0},
+                {"cam_yaw", 0.0}, {"cam_pitch", 12.0}, {"cam_orbit_speed", 18.0}, {"cam_dist", 6.2},
+                {"emit_radius", 1.6}, {"init_speed", 0.65}, {"life_sec", 6.0}, {"seed", 1337},
+                {"clear_bg", 1}, {"reset", 1}
+            };
+            fn_pt(&mp);
+            dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, 0, 0.0);
+            auto pt_def_tbl = readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+            CHECK(max_rgba_diff(pt_blk_tbl, pt_blk_pos) < 1e-4f &&
+                  max_rgba_diff(pt_blk_has, pt_blk_pos) < 1e-4f &&
+                  max_rgba_diff(pt_blk_tbl, pt_def_tbl) > 0.25f,
+                  "M28: Particles table col_a/col_b=0 matches positional black and differs from default colors");
+
+            // Clouds: sun_color=0, sky_color=0 via table vs positional 0, 0
+            g_call = MockModCall{};
+            g_call.num_args = { 0 };
+            g_call.field = {
+                {"coverage", 0.55}, {"density", 1.35}, {"sun_azimuth", 35.0}, {"sun_elevation", 26.0},
+                {"sun_intensity", 3.4}, {"silver_lining", 0.75}, {"wind_speed", 1.0},
+                {"cloud_bottom", 450.0}, {"cloud_top", 1350.0}, {"march_steps", 32},
+                {"sun_color", 0}, {"sky_color", 0}, {"has_sun_color", 1}, {"has_sky_color", 1}
+            };
+            fn_cl(&mp);
+            dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, 0, 0.0);
+            auto cl_blk_tbl = readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+            g_call = MockModCall{};
+            g_call.num_args = {
+                0.55, 1.35, 35.0, 26.0, 3.4, 0.75, 1.0,
+                450.0, 1350.0, 32.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+            };
+            fn_cl(&mp);
+            dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, 0, 0.0);
+            auto cl_blk_pos = readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+            CHECK(max_rgba_diff(cl_blk_tbl, cl_blk_pos) < 1e-4f,
+                  "M28: Clouds table sun_color/sky_color=0 matches positional black");
+
+            // Fog light_color=0 via table vs positional 0
+            upload_fp16(raw_ctx, sm_tex.Get(), kSmW, kSmH, std::vector<Pixel4f>(kSmW * kSmH, { 0, 0, 0, 0 }));
+            g_call = MockModCall{};
+            g_call.num_args = { 0 };
+            g_call.field = {
+                {"mode", 3}, {"fog_density", 0.6}, {"godray_intensity", 2.0},
+                {"light_color", 0}, {"has_light_color", 1}, {"composite_src", 0}, {"use_ext_depth", 0}
+            };
+            fn_fs(&mp);
+            dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, 1, 0.0);
+            auto st_fog_blk = analyze_hdr(readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH), 0.01f);
+            CHECK(st_fog_blk.non_finite == 0 && st_fog_blk.max_rgb < 1e-4f,
+                  "M28: Fog table light_color=0 preserves pure black instead of default warm light");
+
+            // MPM col_a=0, col_b=0 via table vs positional 0
+            g_call = MockModCall{};
+            g_call.num_args = { 0 };
+            g_call.field = {
+                {"sim_id", 975}, {"count", 4096}, {"material", 3}, {"emitter_shape", 0},
+                {"col_a", 0}, {"col_b", 0}, {"has_col_a", 1}, {"has_col_b", 1},
+                {"grid_res", 128}, {"reset", 1}
+            };
+            fn_mpm(&mp);
+            dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, 0, 0.0);
+            auto mpm_blk_tbl = readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+            g_call = MockModCall{};
+            g_call.num_args = {
+                976.0, 4096.0, 3.0, 0.0, 2.2, 1.0, 0.15, 35.0, 1.0, 1.6,
+                0.0, 0.0, 1337.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 128.0
+            };
+            fn_mpm(&mp);
+            dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, 0, 0.0);
+            auto mpm_blk_pos = readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+            CHECK(max_rgba_diff(mpm_blk_tbl, mpm_blk_pos) < 1e-4f,
+                  "M28: MPM 2D table col_a/col_b=0 matches positional black");
+        }
+
+        // M29: Changing life_lut invalidates stale contact solver residuals
+        {
+            auto make_lut_str = [](float speed_val) {
+                std::string s;
+                s.reserve(2048);
+                for (int i = 0; i < 65; ++i) {
+                    char row[64] = {};
+                    std::snprintf(row, sizeof(row), "1,1,1,1,1,%.3f%s", speed_val, (i < 64) ? ";" : "");
+                    s += row;
+                }
+                return s;
+            };
+            const std::string lut_fast = make_lut_str(2.0f);
+            const std::string lut_zero = make_lut_str(0.0f);
+
+            auto run_lut_contact = [&](int sim_id, const std::string& lut_s, bool rst) {
+                g_call = MockModCall{};
+                g_call.num_args = { 0 };
+                g_call.field = {
+                    {"field_engine", 1}, {"sim_id", static_cast<double>(sim_id)}, {"count", 256},
+                    {"seed", 42}, {"source", 2}, {"radius", 12}, {"life_sec", 4.0}, {"time", 0.5},
+                    {"speed", 180.0}, {"spread", 6.28}, {"size", 6.0}, {"opacity", 1.0}, {"points", 1},
+                    {"hdr_intensity", 1.0}, {"clear_bg", 1}, {"release", 1.0},
+                    {"collision_steps", 2}, {"collision_radius", 6.0}, {"restitution", 0.8},
+                    {"col_a", 0xFFFFFF}, {"col_b", 0xFFFFFF}, {"reset", rst ? 1.0 : 0.0}
+                };
+                g_call.str_field["life_lut"] = lut_s;
+                fn_pt(&mp);
+                dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, 30, 0.5);
+                return readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+            };
+            auto c_fast = run_lut_contact(977, lut_fast, true);
+            // Reuse SAME sim_id=977 with reset=false, only changing life_lut speed to 0!
+            auto c_zero_reused = run_lut_contact(977, lut_zero, false);
+            // Fresh sim_id=978 from scratch with zero speed LUT
+            auto c_zero_fresh  = run_lut_contact(978, lut_zero, true);
+            CHECK(max_rgba_diff(c_fast, c_zero_reused) > 0.1f &&
+                  max_rgba_diff(c_zero_reused, c_zero_fresh) < 1e-4f,
+                  "M29: Changing life_lut invalidates field contact solver residuals and matches fresh simulation");
+        }
+
+        // M30 & M39: Spatial flag includes child_motion 6/12 & extra_motion 4 + real back-to-front color order sorting
+        {
+            // First verify real back-to-front sorting using 2 overlapping semi-transparent particles at different Z!
+            // Using source=0 (GetColor) with 2 columns, luma_z separates white-ish vs dimmer or red vs blue:
+            // Better: 2-pixel source where left=Red (luma=0.2126) and right=Blue (luma=0.0722),
+            // radius=0, scale_x=0.001 so both land at center (64,64) with size=40, opacity=0.6, blend_mode=1!
+            // With luma_z > 0: Red has larger +Z (farther), Blue has smaller Z (closer) -> Blue drawn on top -> B > R!
+            // With luma_z < 0: Red has smaller Z (closer), Blue has larger +Z (farther) -> Red drawn on top -> R > B!
+            std::vector<Pixel4f> two_col(kSmW * kSmH, { 0, 0, 0, 0 });
+            for (uint32_t y = 0; y < kSmH; ++y) {
+                for (uint32_t x = 0; x < kSmW; ++x) {
+                    two_col[y * kSmW + x] = (x < kSmW / 2) ? Pixel4f{ 1.0f, 0.0f, 0.0f, 1.0f } : Pixel4f{ 0.0f, 0.0f, 1.0f, 1.0f };
+                }
+            }
+            auto render_z_order = [&](double luma_z) {
+                upload_fp16(raw_ctx, sm_tex.Get(), kSmW, kSmH, two_col);
+                g_call = MockModCall{};
+                g_call.num_args = { 0 };
+                g_call.field = {
+                    {"field_engine", 1}, {"sim_id", 979}, {"count", 2}, {"seed", 1}, {"source", 0},
+                    {"sampling", 0}, {"sample_columns", 2}, {"scale_x", 0.001}, {"scale_y", 0.001},
+                    {"luma_z", luma_z}, {"size", 40.0}, {"opacity", 0.6}, {"points", 1},
+                    {"hdr_intensity", 1.0}, {"blend_mode", 1}, {"clear_bg", 1},
+                    {"life_sec", 5.0}, {"time", 1.0}, {"release", 0.0}
+                };
+                fn_pt(&mp);
+                dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, 1, 1.0);
+                auto img = readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+                return img[64u * kSmW + 64u];
+            };
+            const Pixel4f blue_front = render_z_order(+120.0);
+            const Pixel4f red_front  = render_z_order(-120.0);
+            std::printf("  [M39] Back-to-front sort center: blue_front=(R=%.3f,B=%.3f) red_front=(R=%.3f,B=%.3f)\n",
+                        blue_front.r, blue_front.b, red_front.r, red_front.b);
+            CHECK(blue_front.b > blue_front.r * 1.4f && red_front.r > red_front.b * 1.4f,
+                  "M39: GPU Radix Sort produces real back-to-front alpha compositing order (front color dominates)");
+
+            // M30: child_motion 6, 12 and extra_motion 4 with depth=0, luma_z=0, collision=0, influence=0 must enable sorting!
+            auto ctrl = reinterpret_cast<aul2box_ctrl::PluginControlFn>(GetProcAddress(hmod, "Aul2Box_PluginControl"));
+            wchar_t tmp_root[MAX_PATH] = {};
+            GetTempPathW(MAX_PATH, tmp_root);
+            std::wstring cfg_dir = std::wstring(tmp_root) + L"aul2box_m30_" + std::to_wstring(GetCurrentProcessId());
+            CreateDirectoryW(cfg_dir.c_str(), nullptr);
+            CONFIG_HANDLE iso_cfg{};
+            iso_cfg.app_data_path = cfg_dir.c_str();
+            aul2box_ctrl::set_app_data_path(cfg_dir.c_str());
+            fn_cfg(&iso_cfg);
+
+            auto run_m30_case = [&](int child_m, int extra_m, bool sort_on) {
+                if (ctrl) {
+                    aul2box_ctrl::write_setting(aul2box_ctrl::kPluginParticleFX, 3, sort_on ? 1 : 0);
+                    ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+                }
+                g_call = MockModCall{};
+                g_call.num_args = { 0 };
+                g_call.field = {
+                    {"field_engine", 1}, {"sim_id", 980}, {"count", 256}, {"seed", 77}, {"source", 1},
+                    {"depth", 0}, {"luma_z", 0}, {"collision_steps", 0}, {"ef_kind", 0}, {"points", 1},
+                    {"child_motion", static_cast<double>(child_m)}, {"extra_motion", static_cast<double>(extra_m)},
+                    {"child_amplitude", 24.0}, {"child_frequency", 4.0},
+                    {"life_sec", 2.0}, {"stagger", 0.8}, {"time", 0.75}, {"speed", 0.0},
+                    {"size", 32.0}, {"opacity", 0.65}, {"hdr_intensity", 1.0}, {"blend_mode", 1},
+                    {"col_a", 0xFF2020}, {"col_b", 0x2040FF}, {"clear_bg", 1}
+                };
+                fn_pt(&mp);
+                dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, 10, 1.1);
+                return readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+            };
+            const float diff_cm6  = max_rgba_diff(run_m30_case(6, 0, true),  run_m30_case(6, 0, false));
+            const float diff_cm12 = max_rgba_diff(run_m30_case(12, 0, true), run_m30_case(12, 0, false));
+            const float diff_em4  = max_rgba_diff(run_m30_case(0, 4, true),  run_m30_case(0, 4, false));
+            const float diff_flat = max_rgba_diff(run_m30_case(0, 0, true),  run_m30_case(0, 0, false));
+            if (ctrl) {
+                aul2box_ctrl::reset_plugin_defaults(aul2box_ctrl::kPluginParticleFX);
+                ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+            }
+            DeleteFileW((cfg_dir + L"\\Aul2Box\\settings.ini").c_str());
+            RemoveDirectoryW((cfg_dir + L"\\Aul2Box").c_str());
+            RemoveDirectoryW(cfg_dir.c_str());
+            std::printf("  [M30] Sort vs Unsorted max_rgba_diff: cm6=%.4f cm12=%.4f em4=%.4f flat=%.6f\n",
+                        diff_cm6, diff_cm12, diff_em4, diff_flat);
+            CHECK(diff_cm6 > 0.01f && diff_cm12 > 0.05f && diff_em4 > 0.05f && diff_flat < 1e-5f,
+                  "M30: child_motion 6/12 & extra_motion 4 trigger GPU depth sorting while planar fast path stays unsorted");
+        }
+
+        // M31: Auto-orbit camera historical step accuracy (sequential 0..18 == cold jump 0->18)
+        {
+            std::vector<Pixel4f> asym(kSmW * kSmH, { 0, 0, 0, 0 });
+            for (uint32_t y = 24; y < 80; ++y)
+                for (uint32_t x = 16; x < 52; ++x)
+                    asym[y * kSmW + x] = { 1.0f, 0.4f, 0.1f, 1.0f };
+            auto run_orbit = [&](int sim_id, int fr, bool rst) {
+                upload_fp16(raw_ctx, sm_tex.Get(), kSmW, kSmH, asym);
+                g_call = MockModCall{};
+                g_call.num_args = {
+                    static_cast<double>(sim_id), 8192.0, 4.0, 0.0, 0.0, 1.0, 0.0,
+                    0.0, 0.0, 0.1, 0.0, 0.0, 0.05, 1.5,
+                    static_cast<double>(0xFFFFFF), static_cast<double>(0xFFFFFF),
+                    0.0, 0.0, 120.0, 5.0,
+                    0.2, 0.1, 0.25, 3131.0, 0.0, -5.0, 0.5, 0.0, 0.0, 0.0,
+                    rst ? 1.0 : 0.0, 0.0, 1.0
+                };
+                fn_pt(&mp);
+                dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, fr, static_cast<double>(fr) / 60.0);
+                return readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+            };
+            std::vector<Pixel4f> seq_orbit;
+            for (int fr = 0; fr <= 18; ++fr) seq_orbit = run_orbit(981, fr, fr == 0);
+            auto jump_orbit = run_orbit(982, 18, true);
+            const float orbit_err = max_rgba_diff(seq_orbit, jump_orbit);
+            std::printf("  [M31] Auto-orbit seq vs jump f18 max_rgba_err=%.6f\n", orbit_err);
+            CHECK(orbit_err < 1e-3f,
+                  "M31: Auto-orbit camera uses exact per-step timestamp basis during catch-up (seq == cold jump)");
+        }
+
+        // M32: 65535/65536/65537/131072 stacked MPM particles on one pixel NEVER wrap 32-bit fixed-point to black!
+        {
+            constexpr uint32_t kMpmW = 512, kMpmH = 512;
+            ComPtr<ID3D11Texture2D> m512_tex, m512_stg;
+            CHECK(create_fp16_pair(raw_dev, kMpmW, kMpmH, m512_tex, m512_stg), "M32: Created 512x512 FP16 test texture");
+            std::vector<Pixel4f> one_px(static_cast<size_t>(kMpmW) * kMpmH, { 0, 0, 0, 0 });
+            one_px[256u * kMpmW + 256u] = { 32.0f, 0.0f, 0.0f, 1.0f };
+
+            bool all_red_ok = true;
+            for (uint32_t cnt : { 65535u, 65536u, 65537u, 131072u }) {
+                upload_fp16(raw_ctx, m512_tex.Get(), kMpmW, kMpmH, one_px);
+                g_call = MockModCall{};
+                g_call.num_args = {
+                    static_cast<double>(983 + (cnt & 3u)), static_cast<double>(cnt), 0.0, 3.0,
+                    0.0, 1.0, 0.1, 35.0, 3.0, 1.0,
+                    static_cast<double>(0xFFFFFF), static_cast<double>(0xFFFFFF),
+                    3232.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 128.0
+                };
+                fn_mpm(&mp);
+                dispatch_token(g_call.res_int, m512_tex.Get(), kMpmW, kMpmH, 0, 0.0);
+                auto img = readback_fp16(raw_ctx, m512_tex.Get(), m512_stg.Get(), kMpmW, kMpmH);
+                const Pixel4f c = img[256u * kMpmW + 256u];
+                std::printf("  [M32] MPM stacked count=%u center=(R=%.3f, G=%.3f, B=%.3f, A=%.3f)\n",
+                            cnt, c.r, c.g, c.b, c.a);
+                if (!std::isfinite(c.r) || c.r < 0.5f || c.r < c.g * 3.0f || c.a < 0.5f) {
+                    all_red_ok = false;
+                }
+            }
+            CHECK(all_red_ok,
+                  "M32: 65535/65536/65537/131072 stacked HDR red MPM particles never wrap to black");
+        }
+
+        // M33: Screen-space obstacle collision normal transformed into world space works identically at yaw=0 and yaw=±90°
+        {
+            // Right half opaque obstacle (x >= 64), left half transparent
+            std::vector<Pixel4f> wall(kSmW * kSmH, { 0, 0, 0, 0 });
+            for (uint32_t y = 0; y < kSmH; ++y)
+                for (uint32_t x = 64; x < kSmW; ++x)
+                    wall[y * kSmW + x] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+            auto run_obs_yaw = [&](int sim_id, double yaw_deg, bool use_obs) {
+                for (int fr = 0; fr <= 24; ++fr) {
+                    upload_fp16(raw_ctx, sm_tex.Get(), kSmW, kSmH, wall);
+                    g_call = MockModCall{};
+                    g_call.num_args = {
+                        static_cast<double>(sim_id), 4096.0, 2.0, 0.0, 0.0, 1.0, 0.0,
+                        0.0, 0.0, 0.0, 0.0, 0.0, 0.05, 1.8,
+                        static_cast<double>(0xFFFFFF), static_cast<double>(0xFFFFFF),
+                        yaw_deg, 0.0, 0.0, 5.0,
+                        0.4, 2.2, 6.0, 3333.0, 0.0, -5.0, 0.9, use_obs ? 1.0 : 0.0, 0.0, 0.0,
+                        (fr == 0) ? 1.0 : 0.0, 0.0, 1.0
+                    };
+                    fn_pt(&mp);
+                    dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, fr, static_cast<double>(fr) / 60.0);
+                }
+                auto img = readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+                double left_e = 0.0, right_e = 0.0;
+                for (uint32_t y = 0; y < kSmH; ++y) {
+                    for (uint32_t x = 0; x < kSmW; ++x) {
+                        double e = img[y * kSmW + x].r;
+                        if (x < 64) left_e += e; else right_e += e;
+                    }
+                }
+                return left_e / (std::max)(left_e + right_e, 1e-6);
+            };
+            const double frac_no = run_obs_yaw(986, 0.0, false);
+            const double frac0   = run_obs_yaw(987, 0.0, true);
+            const double fracp90 = run_obs_yaw(988, 90.0, true);
+            const double fracm90 = run_obs_yaw(989, -90.0, true);
+            std::printf("  [M33] Obstacle bounce left-fraction: no_obs=%.3f | yaw=0 -> %.3f | +90 -> %.3f | -90 -> %.3f\n",
+                        frac_no, frac0, fracp90, fracm90);
+            CHECK(frac0 > frac_no + 0.08 && fracp90 > frac_no + 0.08 && fracm90 > frac_no + 0.08 &&
+                  std::abs(fracp90 - frac0) < 0.04 && std::abs(fracm90 - frac0) < 0.04,
+                  "M33: Screen-space obstacle collision bounces consistently at yaw=0°, +90°, -90°");
+        }
+
+        // M34: Bound transparent (alpha=0) source layer spawns zero particles in Layer Dissolve & MPM Layer Melt
+        {
+            std::vector<Pixel4f> empty_layer(kSmW * kSmH, { 0, 0, 0, 0 });
+            upload_fp16(raw_ctx, sm_tex.Get(), kSmW, kSmH, empty_layer);
+            g_call = MockModCall{};
+            g_call.num_args = {
+                990.0, 8192.0, 4.0, 0.0, 0.2, 1.0, 0.0,
+                0.0, 0.0, 0.2, 0.0, 1.0, 0.06, 2.0,
+                static_cast<double>(0x38CCFF), static_cast<double>(0xFF3A88),
+                0.0, 0.0, 0.0, 5.0, 0.5, 0.1, 0.2, 3434.0, 0.0, -5.0, 0.5, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0
+            };
+            fn_pt(&mp);
+            dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, 0, 0.0);
+            auto st_pt_empty = analyze_hdr(readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH), 1e-4f);
+
+            upload_fp16(raw_ctx, sm_tex.Get(), kSmW, kSmH, empty_layer);
+            g_call = MockModCall{};
+            g_call.num_args = {
+                991.0, 8192.0, 0.0, 3.0, 2.0, 1.0, 0.1, 35.0, 1.2, 1.5,
+                static_cast<double>(0x38CCFF), static_cast<double>(0xFF3A88),
+                3435.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 128.0
+            };
+            fn_mpm(&mp);
+            dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, 0, 0.0);
+            auto st_mpm_empty = analyze_hdr(readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH), 1e-4f);
+
+            CHECK(st_pt_empty.lit_px == 0 && st_pt_empty.max_rgb == 0.0f &&
+                  st_mpm_empty.lit_px == 0 && st_mpm_empty.max_rgb == 0.0f,
+                  "M34: Valid all-transparent source layer does not fabricate gradient particles in Layer Dissolve or MPM");
+        }
+
+        // M35, M36, M37: Unified depth range metadata, 1px cloud occluder, fog along-ray distance & alpha
+        {
+            wchar_t exe_dir[MAX_PATH] = {};
+            GetModuleFileNameW(nullptr, exe_dir, MAX_PATH);
+            std::wstring bridge_path(exe_dir);
+            size_t slash = bridge_path.find_last_of(L"\\/");
+            bridge_path = (slash != std::wstring::npos) ? bridge_path.substr(0, slash + 1) : L"";
+            bridge_path += L"depth_bridge\\SmartFX.aux2";
+
+            HMODULE h_bridge = LoadLibraryW(bridge_path.c_str());
+            CHECK(h_bridge != nullptr, "M35/36/37: Loaded SmartFX depth test bridge");
+            if (h_bridge) {
+                using FnSetDepth = void (*)(ID3D11ShaderResourceView*, uint32_t, uint32_t, float, float, uint64_t);
+                auto fn_set_depth = reinterpret_cast<FnSetDepth>(GetProcAddress(h_bridge, "TestBridge_SetDepthSRV"));
+                auto make_depth_srv = [&](const std::vector<float>& vals, ComPtr<ID3D11Texture2D>& dtex, ComPtr<ID3D11ShaderResourceView>& dsrv) {
+                    D3D11_TEXTURE2D_DESC dtd{};
+                    dtd.Width = kSmW; dtd.Height = kSmH; dtd.MipLevels = 1; dtd.ArraySize = 1;
+                    dtd.Format = DXGI_FORMAT_R32_FLOAT; dtd.SampleDesc.Count = 1;
+                    dtd.Usage = D3D11_USAGE_IMMUTABLE; dtd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                    D3D11_SUBRESOURCE_DATA init{ vals.data(), kSmW * sizeof(float), 0 };
+                    return SUCCEEDED(raw_dev->CreateTexture2D(&dtd, &init, dtex.ReleaseAndGetAddressOf())) &&
+                           SUCCEEDED(raw_dev->CreateShaderResourceView(dtex.Get(), nullptr, dsrv.ReleaseAndGetAddressOf()));
+                };
+
+                if (fn_set_depth) {
+                    // M35: near=0.5, far=10.0, uniform d=0.5 -> linear z=5.25 across field & fire!
+                    ComPtr<ID3D11Texture2D> d_half_tex, d_near_tex, d_zero_tex;
+                    ComPtr<ID3D11ShaderResourceView> d_half_srv, d_near_srv, d_zero_srv;
+                    make_depth_srv(std::vector<float>(kSmW * kSmH, 0.5f), d_half_tex, d_half_srv);
+                    make_depth_srv(std::vector<float>(kSmW * kSmH, 0.9f), d_near_tex, d_near_srv);
+                    make_depth_srv(std::vector<float>(kSmW * kSmH, 0.0f), d_zero_tex, d_zero_srv);
+
+                    fn_set_depth(d_half_srv.Get(), kSmW, kSmH, 0.5f, 10.0f, 10ULL);
+                    auto eval_field_depth = [&](double plane_d) {
+                        g_call = MockModCall{};
+                        g_call.num_args = { 0 };
+                        g_call.field = {
+                            {"field_engine", 1}, {"sim_id", 992}, {"count", 16}, {"seed", 1}, {"source", 1},
+                            {"size", 32.0}, {"opacity", 1.0}, {"points", 1}, {"hdr_intensity", 1.0}, {"clear_bg", 1},
+                            {"col_a", 0xFFFFFF}, {"col_b", 0xFFFFFF}, {"life_sec", 5.0}, {"time", 1.0},
+                            {"occlusion", 1}, {"plane_depth", plane_d}, {"depth_softness", 0.0}
+                        };
+                        fn_pt(&mp);
+                        dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, 1, 1.0);
+                        return analyze_hdr(readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH), 0.05f);
+                    };
+                    auto f_front = eval_field_depth(4.0); // 4.0 < 5.25 -> visible
+                    auto f_back  = eval_field_depth(6.0); // 6.0 > 5.25 -> occluded
+                    fn_set_depth(d_zero_srv.Get(), kSmW, kSmH, 0.5f, 10.0f, 11ULL);
+                    auto f_bg_sentinel = eval_field_depth(6.0); // d=0 sentinel -> unoccluded!
+
+                    // Fire plume sits around z=3.6 (t in 2.6..4.6): z=5.25 behind -> visible; z=1.45 in front -> occluded
+                    fn_set_depth(d_half_srv.Get(), kSmW, kSmH, 0.5f, 10.0f, 12ULL);
+                    auto eval_fire_depth = [&]() {
+                        g_call = MockModCall{};
+                        g_call.num_args = { 0.0, 3800.0, 1.0, 1.8, 3.8, 1.0, 1.0, 1.35, 32.0, 0.0, 0.0, 0.5,
+                                            0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0 };
+                        fn_fs(&mp);
+                        dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, 1, 0.5);
+                        return analyze_hdr(readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH), 0.05f);
+                    };
+                    auto fire_behind = eval_fire_depth();
+                    fn_set_depth(d_near_srv.Get(), kSmW, kSmH, 0.5f, 10.0f, 13ULL);
+                    auto fire_occl   = eval_fire_depth();
+                    CHECK(f_front.lit_px > 200 && f_back.lit_px == 0 && f_bg_sentinel.lit_px > 200 &&
+                          fire_behind.lit_px > 200 && fire_occl.lit_px == 0,
+                          "M35: Unified external depth near/far (0.5..10.0) & zero-depth sentinel consistent across Field and Fire");
+
+                    // M36: 1px foreground occluder at BOTH even (x=64) and odd (x=69) positions blocks clouds at 70% cloud-bottom Z
+                    std::vector<float> thin_occ(kSmW * kSmH, 0.0f);
+                    // At y=20, cloud_bottom=1000m -> z_bot=1.487km -> 70% = 1.041 -> d_norm=(10-1.041)/9.5=0.943
+                    for (uint32_t y = 8; y < 48; ++y) {
+                        thin_occ[y * kSmW + 64u] = 0.943f; // even X
+                        thin_occ[y * kSmW + 69u] = 0.943f; // odd X
+                    }
+                    ComPtr<ID3D11Texture2D> d_thin_tex;
+                    ComPtr<ID3D11ShaderResourceView> d_thin_srv;
+                    make_depth_srv(thin_occ, d_thin_tex, d_thin_srv);
+                    fn_set_depth(d_thin_srv.Get(), kSmW, kSmH, 0.5f, 10.0f, 14ULL);
+                    g_call = MockModCall{};
+                    g_call.num_args = {
+                        0.85, 2.5, 20.0, 30.0, 4.0, 0.8, 0.5,
+                        1000.0, 2000.0, 48.0, 0.0, 0.0, 0.0,
+                        static_cast<double>(0xFFFFFF), static_cast<double>(0x4488FF), 0.5, 0.0, 0.0, 0.0, 1.0
+                    };
+                    fn_cl(&mp);
+                    dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, 2, 0.5);
+                    auto cl_img = readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+                    const float a_even_occ  = cl_img[20u * kSmW + 64u].a;
+                    const float a_odd_occ   = cl_img[20u * kSmW + 69u].a;
+                    const float a_neighbor  = cl_img[20u * kSmW + 63u].a;
+                    std::printf("  [M36] 1px Cloud occluder alpha: even(64)=%.4f odd(69)=%.4f open(63)=%.4f\n",
+                                a_even_occ, a_odd_occ, a_neighbor);
+                    CHECK(a_even_occ == 0.0f && a_odd_occ == 0.0f && a_neighbor > 0.5f,
+                          "M36: 1px foreground occluder at 70% cloud-bottom depth blocks clouds at both even and odd pixels");
+
+                    // M37: Fog along-ray distance (corner >= center optical depth on equal-depth plane) + premul alpha
+                    fn_set_depth(d_half_srv.Get(), kSmW, kSmH, 0.5f, 10.0f, 15ULL);
+                    upload_fp16(raw_ctx, sm_tex.Get(), kSmW, kSmH, std::vector<Pixel4f>(kSmW * kSmH, { 0, 0, 0, 0 }));
+                    g_call = MockModCall{};
+                    g_call.num_args = { 0 };
+                    g_call.field = {
+                        {"mode", 3}, {"fog_density", 0.8}, {"height_falloff", 0.05}, {"godray_intensity", 0.0},
+                        {"turbulence", 0.0}, {"light_color", 0xFFFFFF}, {"composite_src", 0}, {"use_ext_depth", 1}
+                    };
+                    fn_fs(&mp);
+                    dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, 1, 0.0);
+                    auto fog_plane = readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+                    const float a_center = fog_plane[64u * kSmW + 64u].a;
+                    const float a_edge   = fog_plane[64u * kSmW + 2u].a; // same y=64 so identical height_falloff, smaller rd.z -> longer path!
+                    std::printf("  [M37] Equal-depth fog alpha: center=%.4f edge=%.4f\n", a_center, a_edge);
+
+                    // Premultiplied alpha check: src=(0.2,0.2,0.2,0.5), black light, no godrays, composite=1
+                    upload_fp16(raw_ctx, sm_tex.Get(), kSmW, kSmH, std::vector<Pixel4f>(kSmW * kSmH, { 0.2f, 0.2f, 0.2f, 0.5f }));
+                    g_call = MockModCall{};
+                    g_call.num_args = { 0 };
+                    g_call.field = {
+                        {"mode", 3}, {"fog_density", 1.2}, {"height_falloff", 0.05}, {"godray_intensity", 0.0},
+                        {"turbulence", 0.0}, {"light_color", 0}, {"has_light_color", 1},
+                        {"composite_src", 1}, {"use_ext_depth", 1}
+                    };
+                    fn_fs(&mp);
+                    dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, 1, 0.0);
+                    auto fog_comp = readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+                    const Pixel4f fc = fog_comp[64u * kSmW + 64u];
+                    const float trans_est = fc.r / 0.2f;
+                    const float expected_a = 1.0f - (1.0f - 0.5f) * trans_est;
+                    std::printf("  [M37] Premul fog over src.a=0.5: out=(R=%.4f, A=%.4f), T=%.4f, expected_A=%.4f\n",
+                                fc.r, fc.a, trans_est, expected_a);
+                    CHECK(a_edge > a_center + 0.02f &&
+                          trans_est < 0.9f && fc.a > 0.55f && std::abs(fc.a - expected_a) < 0.015f,
+                          "M37: Fog converts axial Z to along-ray distance (edge > center) and computes exact premul alpha");
+
+                    fn_set_depth(nullptr, 0, 0, 0.0f, 0.0f, 0ULL);
+                }
+                FreeLibrary(h_bridge);
+            }
+        }
+
+        // M38: Planck blackbody spectrum includes lambda^-5 (6500 K has neutral/bluish B/R > 1.0, monotonic with T)
+        {
+            auto fire_pass = [&](double temp_k, double emit_boost) {
+                upload_fp16(raw_ctx, sm_tex.Get(), kSmW, kSmH, std::vector<Pixel4f>(kSmW * kSmH, { 0, 0, 0, 0 }));
+                g_call = MockModCall{};
+                g_call.num_args = { 1.0, temp_k, 0.1, 0.8, emit_boost, 0.0, 1.0, 0.05, 32.0, 0.0, 0.0, 0.0 };
+                fn_fs(&mp);
+                dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, 0, 0.0);
+                return readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+            };
+            // Subtract pure smoke scattering (emission_boost=0) to isolate exact blackbody emission!
+            auto smoke_only = fire_pass(3200.0, 0.0);
+            auto fire_br_ratio = [&](double temp_k) -> double {
+                auto img = fire_pass(temp_k, 16.0);
+                float max_r = 0.0f;
+                for (size_t i = 0; i < img.size(); ++i) {
+                    max_r = (std::max)(max_r, (std::max)(0.0f, img[i].r - smoke_only[i].r));
+                }
+                double sum_r = 0.0, sum_b = 0.0;
+                for (size_t i = 0; i < img.size(); ++i) {
+                    float er = (std::max)(0.0f, img[i].r - smoke_only[i].r);
+                    float eb = (std::max)(0.0f, img[i].b - smoke_only[i].b);
+                    if (er >= max_r * 0.75f && er > 1e-4f) {
+                        sum_r += er;
+                        sum_b += eb;
+                    }
+                }
+                return (sum_r > 1e-6) ? (sum_b / sum_r) : 0.0;
+            };
+            const double br_1800 = fire_br_ratio(1800.0);
+            const double br_3200 = fire_br_ratio(3200.0);
+            const double br_6500 = fire_br_ratio(6500.0);
+            std::printf("  [M38] Pure blackbody core B/R ratio: 1800K=%.3f | 3200K=%.3f | 6500K=%.3f\n",
+                        br_1800, br_3200, br_6500);
+            CHECK(br_1800 > 0.0 && br_1800 < 0.12 &&
+                  br_3200 > br_1800 * 3.0 && br_3200 < 0.50 &&
+                  br_6500 > 1.05 && br_6500 < 1.50,
+                  "M38: Planck blackbody spectrum includes lambda^-5 (1800K red -> 3200K warm -> 6500K bluish B/R~1.3)");
+        }
+    }
+
+    {
+        std::printf("\n--- TEST 8: clear_cache + UninitializePlugin() + Zero COM Leak & Debug Layer Audit ---\n");
         g_call = MockModCall{};
         fn_caps(&mp);
         int vram_before = g_call.res_table_int["vram_used_kb"];

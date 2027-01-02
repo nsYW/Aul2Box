@@ -963,7 +963,33 @@ function WarpCore.accumulate_stage(obj, slot, stage_kind, params)
     local ok_d = dispatch_pixel(obj, shader_name, buf, { prev_tex, aux_tex, mask_tex }, consts, "copy", "clamp", false)
 
     rec.valid = ok_d
-    if ok_d then rec.stages = (rec.stages or 0) + 1 end
+    if ok_d then
+        rec.stages = (rec.stages or 0) + 1
+        -- The packed field stores 0.5 + displacement/max_range. Its range
+        -- is a conservative bound even for an externally supplied flow map.
+        -- Keep the bound in UV units across all stages, without a GPU readback.
+        local cap=rec.max_range*.5
+        local ax,ay=cap,cap
+        local gain=math_abs(strength)
+        if kind==0 then
+            local x=math_max(math_abs(center_u),math_abs(1-center_u))
+            local y=math_max(math_abs(center_v),math_abs(1-center_v))
+            local r2=(x*w/h)^2+y*y
+            local f=r2*(gain+math_abs(scale_v)*r2)
+            ax,ay=x*f,y*f
+        elseif kind==2 then
+            ax,ay=.12*gain*h/w,.12*gain
+        elseif kind==3 then
+            local r=.43*radius_v*(math_abs(angle_r+strength*2.5)+.65*math_abs(scale_v))
+            ax,ay=r*h/w,r
+        elseif kind==5 and (track_rot==0 or strength==0) and (track_scale==1 or strength==0) then
+            ax,ay=gain*math_abs(track_dx),gain*math_abs(track_dy)
+        elseif gain==0 then
+            ax,ay=0,0
+        end
+        rec.reach_x=math_min(cap,(rec.reach_x or 0)+ax)
+        rec.reach_y=math_min(cap,(rec.reach_y or 0)+ay)
+    end
     rec.last_stage = kind
     rec.stamp = stamp
     rec.scene = scene
@@ -1005,6 +1031,18 @@ function WarpCore.resolve(obj, slot, opts)
         edge_mode, chroma, amount, preview,
         has_uv, 0.0, 0.0, 0.0
     }
+    if has_uv>0 and preview==0 and edge_mode==0 and amount~=0 and target=="object" and src=="object"
+        and opts.fix_size~=true and opts.fix_size~=1 then
+        local B=get_aul2box()
+        local scale=math_abs(amount)*(1+.08*chroma)
+        local dx,dy=(rec.reach_x or mr*.5)*scale*w,(rec.reach_y or mr*.5)*scale*h
+        if (dx>0 or dy>0) and B and B.render and B.render.canvas_pixel then
+            local guard=sampler_mode==0 and 1 or 3
+            return B.render.canvas_pixel(obj,shader_name,{src,uv_buf},consts,"clip",
+                dx>0 and dx+guard or 0,dy>0 and dy+guard or 0,not is_final)~=false
+        end
+    end
+    consts[13],consts[14],consts[15],consts[16]=0,0,0,0
     return dispatch_pixel(obj, shader_name, target, { src, uv_buf }, consts, "copy", smp_str, is_final)
 end
 

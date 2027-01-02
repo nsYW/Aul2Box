@@ -1,6 +1,3 @@
-; Aul2Box_Pack Modular Suite v1.0.0 — English Localization & Tooltips
-; UTF-8 without BOM, LF
-
 [Language]
 Information=Aul2Box_Pack Modular Script Suite v1.0.0 English Localization Pack (28 Files / 202 Sub-Scripts + Full Tooltips)
 SubLanguage=Default
@@ -729,6 +726,11 @@ S字=S curve
 なし=None
 マスク強度=Mask Strength
 マスク反転=Invert Mask
+軌跡の参照=Trajectory source
+速度差分=Velocity difference
+描画軌跡=Drawing trajectory
+カメラと描画軌跡=Camera and drawing trajectory
+露光視点槽=Exposure view slot
 
 [Tips.動感ブラー@Aul2Box_Blur]
 音声同期ブラー=Audio-driven directional blur
@@ -3382,6 +3384,7 @@ effect.name=Track easing combining velocity-influence ramps, high-precision cubi
 除外間隔=First 1, last 5 and stride 2 skip midpoints 1, 3 and 5.
 
 [間引と音連動@Aul2Box_Ease]
+旧音声連動=Legacy audio link
 間引と音連動@Aul2Box_Ease=Step & Audio
 動作種=Mode
 コマ落=Posterize
@@ -4937,6 +4940,12 @@ effect.name=Generates procedural ink and paint splatters with smooth-min (smin) 
 中央ばね=Spring in middle
 最後に切替=Hold until the end
 
+飛行方向=Flight Mode
+平面方向=2D Plane
+奥から手前へ=Screen In → Out
+手前から奥へ=Screen Out → In
+3D自由方向=Free 3D Direction
+上下仰角=Elevation Pitch
 [Tips.紙飛行機@Aul2Box_GFX]
 effect.name=Generates gliding 3D folded paper airplanes and tumbling multicolored confetti particles with air turbulence.
 画面幅=Adjusts Width for Paper & Confetti (range: 64 to 4096, default: 1280).
@@ -4973,6 +4982,8 @@ effect.name=Generates gliding 3D folded paper airplanes and tumbling multicolore
 飛行角度=Rotates the flight travel direction across 360 degrees.
 機体回転=Adjusts 3D roll and spin rotation speed during flight.
 
+飛行方向=3D flight trajectory mode (2D Plane / Depth Outward / Depth Inward / Free 3D Direction).
+上下仰角=Vertical flight pitch angle (-85° to +85°) in Free 3D Direction mode.
 [スマート矢印@Aul2Box_GFX]
 スマート矢印@Aul2Box_GFX=Path & Smart Arrow
 画面幅=Width
@@ -6171,6 +6182,7 @@ SFシアン星芒=Sci-Fi Cyan Starburst
 背景出力=Background Mode
 透過(そのまま合成)=Transparent (Direct Composite)
 黒背景(加算向け)=Black Background (For Add/Screen)
+輪郭で遮蔽=Clip to occluder silhouette
 
 [Tips.レンズフレア光源@Aul2Box_GFX]
 effect.name=A transparent flare. Drag the yellow handle for the light and the blue one for the lens center. Try Add or Screen over footage.
@@ -6182,6 +6194,7 @@ effect.name=A transparent flare. Drag the yellow handle for the light and the bl
 遮蔽方法=Mesh3D depth requires a model drawn earlier under the same camera. Missing depth leaves the flare visible.
 反応する信号=Modulate the flare using volume, bass, beats or local background luma. Use negative boost to dim it.
 背景出力=Transparent mode composites cleanly over video in Normal blend; Black Background is intended for Add/Screen blending.
+輪郭で遮蔽=Along with source dimming, block each flare pixel using the selected layer’s alpha or luminance.
 
 [光学と質感@Aul2Box_GFX]
 光学と質感@Aul2Box_GFX=Optical & Tex
@@ -10379,6 +10392,7 @@ EWA=EWA Filter
 右中心%=Right Pivot %
 下中心%=Bottom Pivot %
 左中心%=Left Pivot %
+左右の遠近%=Perspective tilt (%)
 
 [Tips.四点透視@Aul2Box_Lens]
 effect.name=Normalized DLT homography four-corner perspective warp and per-edge stretch mode with CR5/Lanczos3/RGSS/EWA resampling and analytical 1px edge anti-aliasing.
@@ -10401,6 +10415,7 @@ effect.name=Normalized DLT homography four-corner perspective warp and per-edge 
 右中心%=Vertical pivot offset (-100% to 100%) when scaling the right edge.
 下中心%=Horizontal pivot offset (-100% to 100%) when scaling the bottom edge.
 左中心%=Vertical pivot offset (-100% to 100%) when scaling the left edge.
+左右の遠近%=Positive values enlarge the left edge and shrink the right. At zero only the four pins determine the shape.
 
 [等角変形@Aul2Box_Lens]
 等角変形@Aul2Box_Lens=Conformal Warp
@@ -11172,10 +11187,38 @@ UV保存槽（0で名前）=UV slot (0 uses name)
 なし=None
 マスク強度=Mask Strength
 マスク反転=Invert Mask
+翼端の遅れ%=Wingtip lag (%)
+胴体の幅%=Body width (%)
+片翼の分割数=Segments per wing
+羽ばたき位相=Flap phase (°)
 
+曲線エンベロープ=Curve Envelope
+包絡形状=Envelope shape
+アーチ=Arch
+S字曲線=S bend
+くびれ=Pinch
+扇形=Fan
+手動8点=8 handles
+共有パスに沿う=Follow shared path
+包絡パス槽=Path slot
+帯の太さ%=Strip width %
+曲がり量%=Bend %
+制御点を表示=Show handles
+上側の制御点=Upper handles
+下側の制御点=Lower handles
+包絡アニメ=Envelope motion
+往復再生=Ping-pong
+変形して停止=Bend and hold
+元に戻して停止=Restore and hold
+手動進行=Manual progress
+包絡進行%=Envelope progress %
+片道秒数=One-way time (s)
+左右の時間差%=Left-right delay %
+緩急スロット（0 自動）=Ease slot (0 auto)
+弧長で均等配置=Even spacing by arc length
 [Tips.伸縮と変形@Aul2Box_Lens]
-effect.name=Unifies 5 geometric warps: per-edge stretch, GPU rotating kaleidoscope, 3D butterfly wings, audio polygon warp, and 360 mirror.
-変形種=Select Warp Mode for Stretch & Kaleid: Edge Stretch / Spin Kaleid / 3D Wings / Audio Poly / 360 Mirror.
+effect.name=Per-edge stretch, rotating kaleidoscope, 3D butterfly, audio polygon, directional mirror and curve envelope.
+変形種=For Curve Envelope, drag four handles on each edge or follow a shared path. Set manual progress to 100% to edit the final shape.
 上辺率=Adjusts Top Scale for Stretch & Kaleid (range: -400 to 400, default: 100).
 右辺率=Adjusts Right Scale for Stretch & Kaleid (range: -400 to 400, default: 100).
 下辺率=Adjusts Bot Scale for Stretch & Kaleid (range: -400 to 400, default: 100).
@@ -11235,6 +11278,10 @@ effect.name=Unifies 5 geometric warps: per-edge stretch, GPU rotating kaleidosco
 マスクバス槽=Reads MaskBus slot 1-16 to restrict this effect to a masked region.
 マスク強度=Adjusts the strength of the effect mask (0-100%).
 マスク反転=Inverts the effect mask region.
+翼端の遅れ%=Delays motion towards the tip by up to a quarter cycle at 100%. At zero flap speed, the manual angle track is delayed by up to 250 ms.
+胴体の幅%=Width of the rigid central strip as a percentage of image width.
+片翼の分割数=Use one segment for a rigid wing or more for a smooth bend.
+羽ばたき位相=Offsets the flap cycle. Set two birds 180 degrees apart for opposite strokes.
 
 [風揺れ布@Aul2Box_Lens]
 風揺れ布@Aul2Box_Lens=Wind & Flag 3D
@@ -13190,6 +13237,7 @@ PBRアンカー=Enables draggable interactive anchor handles on the preview canv
 PBR_AgX調=Toggles AgX Tone on or off for Optical Flare.
 
 [3D光源@Aul2Box_Light]
+光源運動槽=Light motion slot
 向け先レイヤー（0で槽）=Aim at layer (0 uses slot)
 3D光源@Aul2Box_Light=3D Light (Layer)
 光源種=Light Type
@@ -14722,6 +14770,13 @@ WipeCenter=Wipe Center
 中央ばね=Spring in middle
 最後に切替=Hold until the end
 
+輝度マップ元=Luma Map Source
+現在の画像=Current Image
+外部画像ファイル=External Image File
+別レイヤー=Other Layer
+マスクバス槽=MaskBus Slot
+輝度マップ画像=Luma Map Image
+参照レイヤー=Reference Layer
 [Tips.解析ワイプ@Aul2Box_Mask]
 effect.name=Smoothly reveals or hides objects with 5 analytically anti-aliased wipes: diagonal, clock, fan, radial blinds, and luma.
 種類=Select diagonal wipe and enable blinds. Set 8 slats and 50% progress for half open. 0° gives vertical slats, 90° horizontal. Set stagger to 0 for simultaneous movement.
@@ -14782,6 +14837,10 @@ WipeCenter=Grouped Wipe Center parameters for Analytic Wipe.
 輝度の方向成分%=Directional gradient %
 円ごとに後続効果=Apply following effects per disk
 
+輝度マップ元=Choose luma map source for Luma Wipe (Current Image / External File / Layer / MaskBus Slot).
+マスクバス槽=MaskBus slot (1–16) to sample as the luma wipe map.
+輝度マップ画像=External image file used as the luma wipe map.
+参照レイヤー=Timeline layer number sampled as the luma wipe map.
 [特殊クリップ@Aul2Box_Mask]
 特殊クリップ@Aul2Box_Mask=Special Clip
 クリップ種=Clip Type
@@ -18901,7 +18960,7 @@ BPM参照レイヤー=Follow the audio or video on this timeline layer, numbered
 
 [粒子本体@Aul2Box_Particle]
 二方向と極座標格子=Dual emission and polar grid
-粒子本体@Aul2Box_Particle=Hunyuan Particles
+粒子本体@Aul2Box_Particle=Wanxiang Particles
 粒子数=Part Count
 寿命(秒)=Life (s)
 発生時間=Emit Time
@@ -19013,6 +19072,7 @@ BPM参照レイヤー=Follow the audio or video on this timeline layer, numbered
 一点放出=Point emitter
 矩形面=Rectangle
 螺旋面=Spiral
+単位・剛体=Follow units and bodies
 放出範囲=Emitter radius
 発生中心X=Emitter X
 発生中心Y=Emitter Y
@@ -19118,13 +19178,20 @@ Mesh3Dの環境=Mesh3D environment
 終了粗さ%=End roughness %
 終了金属度%=End metallic %
 環境回転=Environment rotation (°)
-粒子間の衝突=Particle collisions
-粒子間衝突を有効化=Enable interparticle collisions
-衝突半径=Contact radius (px)
+粒子間の衝突=Particle Forces and Collisions
+粒子間衝突を有効化=Interaction
+衝突のみ=Collisions Only
+引力=Attraction
+斥力=Repulsion
+近距離で反発・遠距離で吸引=Repel Near, Attract Far
+引力＋衝突=Attraction + Collisions
+斥力＋衝突=Repulsion + Collisions
+近距離で反発・遠距離で吸引＋衝突=Repel Near, Attract Far + Collisions
+衝突半径=Base Radius (px)
 反発係数%=Restitution (%)
 接触摩擦%=Friction (%)
-衝突の分割数=Collision substeps
-衝突履歴=Collision history
+衝突の分割数=Physics Substeps
+衝突履歴=Physics History
 自動参照=Automatic lookup
 元動画とキーフレーム=Source video and keyframes
 キーフレームのみ=Keyframes only
@@ -19430,36 +19497,41 @@ PathBus経路=PathBus Path
 影響場半径=Field Radius
 振れ幅=Swing Amp
 周波数=Frequency
+3段階で調整=Three Stages
+火花の減速=Slowing Sparks
+煙の拡散=Spreading Smoke
+瞬間バースト=Burst
+回転の反転=Spin Reversal
 
 [Tips.粒子本体@Aul2Box_Particle]
 二方向と極座標格子=Dual emission and polar grid
-effect.name=By default, a single emitter continuously draws points over the source. Image sprites keep their original colors. Enable links and faces separately as needed.
+effect.name=Continuously emit the current image as particles. Choose a lifetime preset and optionally enable lines and triangle faces.
 粒子数=Use 1 to 3000 media sprites.
-寿命(秒)=Adjusts Life (s) for Hunyuan Particles (range: 0.2 to 20, default: 3.0).
-発生時間=Adjusts Emit Time for Hunyuan Particles (range: 0 to 12, default: 1.5).
-初速=Adjusts Init Speed for Hunyuan Particles (range: 0 to 2400, default: 260).
-射出角=Adjusts Emit Angle for Hunyuan Particles (range: -180 to 180, default: -90).
-拡散角=Adjusts Spread Angle for Hunyuan Particles (range: 0 to 360, default: 120).
-発生形=Select Emit Shape for Hunyuan Particles: Point / Box / Sphere / Ring / Line / Full Frame.
-発生半径=Adjusts Emit Radius for Hunyuan Particles (range: 0 to 1600, default: 160).
-基本拡大=Adjusts Base Scale for Hunyuan Particles (range: 5 to 300, default: 60).
+寿命(秒)=Adjusts Life (s) for Wanxiang Particles (range: 0.2 to 20, default: 3.0).
+発生時間=Adjusts Emit Time for Wanxiang Particles (range: 0 to 12, default: 1.5).
+初速=Adjusts Init Speed for Wanxiang Particles (range: 0 to 2400, default: 260).
+射出角=Adjusts Emit Angle for Wanxiang Particles (range: -180 to 180, default: -90).
+拡散角=Adjusts Spread Angle for Wanxiang Particles (range: 0 to 360, default: 120).
+発生形=Select Emit Shape for Wanxiang Particles: Point / Box / Sphere / Ring / Line / Full Frame.
+発生半径=Adjusts Emit Radius for Wanxiang Particles (range: 0 to 1600, default: 160).
+基本拡大=Adjusts Base Scale for Wanxiang Particles (range: 5 to 300, default: 60).
 同時発生=Emit 1 to 24 particles together per burst.
 事前時間=Time elapsed before the first frame. Defaults to 1 second.
-凍結開始=Adjusts Freeze Beg for Hunyuan Particles (range: 0 to 60, default: 0).
-凍結終了=Adjusts Freeze End for Hunyuan Particles (range: 0 to 60, default: 0).
-終了消滅=Toggles End Vanish on or off for Hunyuan Particles.
+凍結開始=Adjusts Freeze Beg for Wanxiang Particles (range: 0 to 60, default: 0).
+凍結終了=Adjusts Freeze End for Wanxiang Particles (range: 0 to 60, default: 0).
+終了消滅=Toggles End Vanish on or off for Wanxiang Particles.
 シード=Seed from 0 to 9999, default 1337. For numbered images, use 0 to select images randomly by the original particle birth index.
 待機合成=Combine emission, links, facets and child animation here. Expressions and advanced sprite stacks handle up to 3,000 live particles. Only legacy external chains need Particle Output.
-余白=Adjusts Padding for Hunyuan Particles (range: 0 to 1200, default: 320).
+余白=Adjusts Padding for Wanxiang Particles (range: 0 to 1200, default: 320).
 放出パターン=Continuous replaces expired particles. One shot stops emitting after the emission interval.
-加速度=Adjusts Accel for Hunyuan Particles (range: -1200 to 1200, default: 0).
-速度ばらつき=Adjusts Speed Spread for Hunyuan Particles (range: 0 to 100, default: 45).
-寿命ばらつき=Adjusts Life Spread for Hunyuan Particles (range: 0 to 100, default: 0).
-拡大ばらつき=Adjusts Scale Spread for Hunyuan Particles (range: 0 to 100, default: 0).
-透明ばらつき=Adjusts Alpha Spread for Hunyuan Particles (range: 0 to 100, default: 0).
-回転ばらつき=Adjusts Spin Spread for Hunyuan Particles (range: 0 to 100, default: 0).
-重力ばらつき=Adjusts Gravity Spread for Hunyuan Particles (range: 0 to 100, default: 0).
-風力ばらつき=Adjusts Wind Spread for Hunyuan Particles (range: 0 to 100, default: 0).
+加速度=Adjusts Accel for Wanxiang Particles (range: -1200 to 1200, default: 0).
+速度ばらつき=Adjusts Speed Spread for Wanxiang Particles (range: 0 to 100, default: 45).
+寿命ばらつき=Adjusts Life Spread for Wanxiang Particles (range: 0 to 100, default: 0).
+拡大ばらつき=Adjusts Scale Spread for Wanxiang Particles (range: 0 to 100, default: 0).
+透明ばらつき=Adjusts Alpha Spread for Wanxiang Particles (range: 0 to 100, default: 0).
+回転ばらつき=Adjusts Spin Spread for Wanxiang Particles (range: 0 to 100, default: 0).
+重力ばらつき=Adjusts Gravity Spread for Wanxiang Particles (range: 0 to 100, default: 0).
+風力ばらつき=Adjusts Wind Spread for Wanxiang Particles (range: 0 to 100, default: 0).
 動きの緩急=Internal timing
 緩急方式=Remaps the effect clock. Use object tracks for overall motion and keep the original timing for synchronization.
 元の動き=Original motion
@@ -19510,7 +19582,7 @@ effect.name=By default, a single emitter continuously draws points over the sour
 収束点Y=Attractor Y
 収束点=Attractor
 寿命と色=Life and color
-色とサイズの補間=Three keys add color and size at 50% of each particle’s life. Smooth interpolation eases into and out of each key.
+色とサイズの補間=Sparks, smoke, burst and spin reversal work on their own. Add Wanxiang Particle Lifetime and Forces first to customize the original curve.
 2点リニア=Two keys, linear
 2点スムーズ=Two keys, smooth
 3点リニア=Three keys, linear
@@ -19590,9 +19662,9 @@ Mesh3Dの環境=Mesh3D environment
 終了粗さ%=End roughness %
 終了金属度%=End metallic %
 環境回転=Environment rotation (°)
-粒子間の衝突=Particle collisions
-粒子間衝突を有効化=Playback and seeking rebuild contacts over the same time window. Particle count, seed and substeps use the current settings.
-衝突半径=Contact radius (px)
+粒子間の衝突=Particles from one emitter can attract or repel each other at a distance and bounce on contact.
+粒子間衝突を有効化=Forces act on nearby particles. Choose a mode ending in + Collisions to resolve contacts too.
+衝突半径=Particles touch at twice the base radius. The default force range is 16 times the radius.
 反発係数%=Restitution (%)
 接触摩擦%=Friction (%)
 衝突の分割数=Increase substeps if fast particles pass through each other. Cells above 1,024 particles spread around their center of mass before pairwise contact resolution.
@@ -19748,7 +19820,7 @@ LFO波=LFO Wave
 時間倍率=Adjusts Time Scale for Particle Time (range: 0 to 400, default: 100).
 周期Hz=Adjusts Freq (Hz) for Particle Time (range: 0.05 to 10, default: 0.8).
 曲線時間=Adjusts Curve Dur for Particle Time (range: 0.2 to 30, default: 3.0).
-粒子出力=Pipeline terminator rendering queued Hunyuan Particles + modifiers with depth sorting, sub-animations, and blend modes.
+粒子出力=Pipeline terminator rendering queued Wanxiang Particles + modifiers with depth sorting, sub-animations, and blend modes.
 子アニメ=Pick one of 18 animations. Combine it with an extra motion and an animation file.
 なし=None
 振動=Vibrate
@@ -19832,7 +19904,7 @@ LFO波=LFO Wave
 画素の寿命色列=Multi-stop color ramp tinted over sampled pixel particles across their lifetime.
 影響場設定(種別・槽・強度・半径)={mode(0:Off/1:Slot/2:Sphere), slot(1-8), strength%, radius_px} linking spatial Effect Fields to particles.
 PathBus経路=PathBus Path
-影響場=Field Mode
+影響場=Sample a published field or the built-in sphere at each particle.
 オフ=Off
 影響場バス=Effect Field Bus
 中心球状場=Center Sphere Field
@@ -20680,7 +20752,7 @@ Z深度=Adjusts Z Depth for Grid Particles (range: 0 to 1200, default: 180).
 
 [Tips.粒子出力@Aul2Box_Particle]
 二方向と極座標格子=Dual emission and polar grid
-effect.name=Pipeline terminator rendering queued Hunyuan Particles + modifiers with depth sorting, sub-animations, and blend modes.
+effect.name=Pipeline terminator rendering queued Wanxiang Particles + modifiers with depth sorting, sub-animations, and blend modes.
 子アニメ=Pick one of 18 animations. Combine it with an extra motion and an animation file.
 振れ幅=Adjusts Swing Amp for Particle Output (range: 0 to 200, default: 40).
 周波数=Adjusts Frequency for Particle Output (range: 0.5 to 30, default: 6.0).
@@ -20931,6 +21003,13 @@ effect.name=Modulates particle simulation time via LFO waves, accel/decel curves
 曲線時間・進行秒=Duration or progress (s)
 
 [2D剛体@Aul2Box_Physics2D]
+衝突連携=Collision link
+運動出力槽=Motion output
+最小衝突速度=Min impact speed
+衝突記録=Record impact
+最初の衝突=First impact
+最新の衝突=Latest impact
+衝突入力槽=Collision input
 地形の過去の軌道を読む=Read terrain track history
 2D剛体@Aul2Box_Physics2D=2D Rigid Body
 物理モード=Physics Mode
@@ -20940,6 +21019,12 @@ XPBDクロス布flag=XPBD Cloth Flag
 XPBD軟体スクイッシュ=XPBD Soft Squish
 剛体設定=Rigid Opts
 物理場ID=World ID
+物理単位=Physics units
+自動（前段の単位）=Auto (inherit units)
+文字ごと=Characters
+偏旁・部品ごと=Radicals and parts
+筆画ごと=Strokes
+入力画像のまま=Keep input intact
 剛体種別=Body Type
 動的=Dynamic
 静的=Static
@@ -21002,7 +21087,7 @@ XPBD共通=XPBD Common
 下地描画=Draw Ground
 下地色=Ground Color
 下地不透明%=Ground Alpha %
-形状分割との連動=Object Split+ Integration
+形状分割との連動=Text Units and Fragments
 破片の衝突形状=Piece Collider
 自動近似=Automatic Proxy
 剛体設定を使用=Use Body Settings
@@ -21038,14 +21123,19 @@ Alpha輪郭自動フィット=Auto Alpha Convex Hull
 剛性・バネ係数=Stiffness / Spring K
 減衰率=Damping
 モーター速度=Motor Speed
+親の速度継承%=Inherit parent speed (%)
+電荷(±)=Charge (±)
+磁場偏向(度/秒)=Magnetic bend (°/s)
+放出粒子の質量=Emitted particle mass
 
 [Tips.2D剛体@Aul2Box_Physics2D]
 地形の過去の軌道を読む=Sample previous orbit and rotation parameters per frame. Reading up to 1800 frames takes additional time.
 effect.name=Unified 2D physics engine combining multi-layer 2D rigid-body simulation with XPBD Voronoi shatter, XPBD cloth flag simulation, and XPBD soft-body squish deformation.
 物理モード=Select 2D physics mode: 2D Rigid Body Sim, XPBD Voronoi Shatter, XPBD Cloth Flag, or XPBD Soft-Body Squish.
 物理場ID=Shared 2D Physics World ID linking 2D Rigid Body layers to their Physics World manager.
+物理単位=Auto reuses units from the preceding effect. For plain text, choose characters, radicals or strokes. Touching parts may merge during image segmentation. Keep input intact skips further splitting.
 剛体種別=Select Body Type for 2D Rigid Body: Dynamic / Static / Kinematic.
-衝突形状=Select Collider for 2D Rigid Body: Rectangle / Circle / Round Rect / Capsule / Triangle.
+衝突形状=Rectangle, circle, rounded box, capsule, triangle or auto alpha hull. Each alpha hull approximates one unit with up to 12 vertices.
 自動寸法=Toggles Auto Size on or off for 2D Rigid Body.
 判定倍率=Adjusts Hitbox Scale for 2D Rigid Body (range: 10 to 300, default: 100).
 判定幅=Adjusts Hitbox W for 2D Rigid Body (range: 4 to 4096, default: 120).
@@ -21090,13 +21180,13 @@ effect.name=Unified 2D physics engine combining multi-layer 2D rigid-body simula
 下地描画=Toggles Draw Ground on or off for 2D Rigid Body.
 下地色=Sets the Ground Color used by 2D Rigid Body.
 下地不透明%=Adjusts Ground Alpha % for 2D Rigid Body (range: 0 to 100, default: 85).
-形状分割との連動=Object Split+ Integration
+形状分割との連動=Text Units and Fragments
 破片の衝突形状=Apply after Object Split+. Automatic colliders use circles for triangles and complex outlines.
 自動近似=Automatic Proxy
 剛体設定を使用=Use Body Settings
 従来の配置=Legacy Layout
-破片の放射速度=Radial Launch Speed
-破片の自転ばらつき=Spin Variation
+破片の放射速度=Applies to characters, components, strokes and fragments. Positive speeds spread them out. Negative speeds pull them toward the center.
+破片の自転ばらつき=Adds a random initial spin in degrees per second to each unit.
 二重楕円=Dual elliptical motion
 公転基準角=Orbit angle
 公転偏心X=Orbit offset X
@@ -21118,6 +21208,9 @@ effect.name=Unified 2D physics engine combining multi-layer 2D rigid-body simula
 剛性・バネ係数=Controls joint rigidity or spring stiffness.
 減衰率=Controls spring or joint oscillation damping.
 モーター速度=Target angular velocity for Revolute Motor or linear drive for Piston.
+親の速度継承%=Adds the parent’s XY and Z rotation rates at release. Separate letters and strokes also inherit tangential velocity.
+電荷(±)=Set a charge on both bodies. Like signs repel, opposites attract. The larger magnetic radius sets the range.
+磁場偏向(度/秒)=Velocity turn rate at mass 1 and charge +100. Reverse the charge or field to turn the other way.
 
 [2D物理場@Aul2Box_PhysicsWorld]
 一括設定=Body overrides
@@ -25690,6 +25783,13 @@ RGB別抽出=Toggles Per-RGB Edge on or off for Line & Sketch.
 隙間補正=Gap Fix
 背景原画=Source BG
 
+ピクセル影%=Pixel Shadow %
+影の長さpx=Shadow Length px
+影の色=Shadow Color
+区間ランダム分割%=Random Span Break %
+区間シフト%=Span Cycle %
+境界フェザーpx=Span Feather px
+自由角度=Free Angle
 [Tips.ピクセル整列@Aul2Box_Stylize]
 effect.name=Fast Oklab pixel sorting plus Voronoi crystal mosaic, fractal facets, tiled web, and beveled honeycomb cells.
 種類=Select Mode for Pixel Sort Cell: Pixel Sort / Fractal Cell / Tile Web / Voronoi / Honeycomb.
@@ -25711,6 +25811,13 @@ effect.name=Fast Oklab pixel sorting plus Voronoi crystal mosaic, fractal facets
 隙間補正=Adjusts Gap Fix for Pixel Sort Cell (range: 0 to 50, default: 0).
 背景原画=Toggles Source BG on or off for Pixel Sort Cell.
 
+ピクセル影%=Casts directional AE-style drop shadow along and beneath sorted pixel spans (0 = off).
+影の長さpx=Falloff length of the pixel shadow in pixels.
+影の色=Tint color of the cast pixel shadow.
+区間ランダム分割%=Deterministically splits long sorted spans into organic varied lengths.
+区間シフト%=Cyclically rolls pixels inside each sorted span (like AE Cycle).
+境界フェザーpx=Softens hard start/end transitions of sorted spans.
+自由角度=Additional arbitrary sort angle in degrees.
 [デジタル崩壊@Aul2Box_Stylize]
 デジタル崩壊@Aul2Box_Stylize=Digital Glitch
 方式=Mode
@@ -26268,6 +26375,9 @@ LED設定=LED Settings
 中央ばね=Spring in middle
 最後に切替=Hold until the end
 
+ドット形状=LED Cell Shape
+角丸RGB画素=Rounded RGB Pixels
+円形ドット=Circular Dots
 [Tips.VHSテープ@Aul2Box_Stylize]
 effect.name=Physically inspired NTSC YIQ VHS tape degradation (chroma bleed, tracking skew, noise) plus LED/CRT pixel-grid displays.
 種類=Select Mode for VHS & LED Retro: NTSC VHS / LED Style.
@@ -26304,6 +26414,7 @@ effect.name=Physically inspired NTSC YIQ VHS tape degradation (chroma bleed, tra
 緩急Y2=X sets time. Y sets progress and may overshoot the 0–1 range.
 曲線プリセット=Numbers match the existing preset IDs. Preview in the Bézier curve editor.
 
+ドット形状=Select LED display pixel cell shape (Rounded RGB Subpixels / Circular Dots).
 [クラフト加工@Aul2Box_Stylize]
 クラフト加工@Aul2Box_Stylize=Craft Stylize
 種類=Mode
@@ -27826,6 +27937,16 @@ TA空間場@Aul2Box_Text=Spatial Effect Field
 カメラ焦点=Camera focus
 配信スロットID=Broadcast Slot ID
 プレビュー表示=Show Gradient Gizmo
+直方体=Box
+円柱=Cylinder
+トーラス=Torus
+半幅=Half Width
+半高さ=Half Height
+半奥行き=Half Depth
+管半径=Tube Radius
+立体場を反転=Invert Volume
+場の配信のみ=Publish Only
+連動遅延秒=Linked Delay (s)
 
 [Tips.TA空間場@Aul2Box_Text]
 合成モードをプレビュー=Show the original Japanese blend label and color swatch on the last character during preview only.
@@ -27840,9 +27961,9 @@ TA空間場@Aul2Box_Text=Spatial Effect Field
 連続文字数=Number of consecutive letters sharing one color.
 旧パレット補間=Interpolate RGB channels in the original palette order, rounding each channel down to a whole number.
 指定番号 (1始まり)=Count from 1. Use 5 for the first five characters, "3,12" for characters 3 through 12, or {1,4,6} for individual characters. Leave blank to use the start and count.
-effect.name=Unifies 5 3D spatial text effectors (spherical ripple, point/line/plane, 3D noise, ring focus, radial shadow) with 4 per-character Oklab colorizers and a single-pass combined field+color mode.
+effect.name=Eight spatial fields vary the effect by position. Combine with per-character coloring or publish to delay, text, clones and particles.
 カテゴリ=Select operating category: 3D Spatial Field, Per-Character Color & Gradient, or single-pass Field + Color.
-場種別=Select Field Type for TA 3D Fields: Sphere Wave / Pt/Ln/Plane / 3D Noise / Ring Focus / Radial Shad.
+場種別=Choose spherical ripple, point/line/plane, 3D noise, ring focus, radial shadow, box, cylinder or torus.
 影響範囲=Adjusts Field Rad for TA 3D Fields (range: 10 to 4000, default: 260).
 フェード=Adjusts Fade for TA 3D Fields (range: 1 to 3000, default: 120).
 影響強度=Adjusts Field Str for TA 3D Fields (range: -500 to 500, default: 100).
@@ -27922,8 +28043,15 @@ effect.name=Unifies 5 3D spatial text effectors (spherical ripple, point/line/pl
 焦点前の色=Near color
 焦点後の色=Far color
 カメラ焦点=Camera focus
-配信スロットID=Slot index (1-8) broadcast to Text Animator, Cloner, Fracture, Split, and Particle systems.
+配信スロットID=Select a slot from 1–8 and publish before a reader in the same scene and frame.
 プレビュー表示=Draws a translucent falloff gradient heatmap, boundary rings, crosshair, and direction arrow during preview only (auto-hidden on export).
+場の配信のみ=Leave this object unchanged and publish the field to later effects reading the same slot.
+立体場を反転=Swap the weights inside and outside the volume.
+連動遅延秒=Time offset scaled by field weight. Negative values reverse the offset.
+管半径=Radius of the tube around the ring.
+半幅=Distance from the center to the boundary along X.
+半高さ=Distance from the center to the boundary along Y.
+半奥行き=Distance from the center to the boundary along Z.
 
 [切抜枠文字@Aul2Box_Text]
 切抜枠文字@Aul2Box_Text=Cutout Box Text
@@ -31690,6 +31818,13 @@ TR変数の接尾辞=TR variable suffix
 GVA変数名を表示=Show GVA variable names
 取得後にGVAを解除=Clear GVA after capture
 旧VTの保存番号=Legacy VT group
+指定層の数値項目=Numeric parameter on selected layer
+目標槽の画面X=Target screen X
+目標槽の画面Y=Target screen Y
+目標槽の倍率%=Target scale %
+目標槽の回転=Target rotation
+参照エフェクト名=Source effect name
+参照項目名=Source parameter name
 
 [Tips.レイヤ連動駆動@Aul2Box_LayerBus]
 パネル画像を固定=Hold the current panel image while control values and linked objects keep updating. Turn off and on to recapture.
@@ -32367,6 +32502,8 @@ TV開閉=TV On/Off
 図形の成長=Shape growth
 扇の開閉=Sector sweep
 多点カーブ制御=Multi-point curve
+時間で自動再生=Auto Play by Time
+進行度(%)=Progress (%)
 経過秒数（負で退場）=Duration (− for exit)
 加減速の指数=Easing power
 減速のみ=Ease out
@@ -32652,6 +32789,8 @@ effect.name=Set columns to 1 for horizontal strips or rows to 1 for vertical str
 緩急X2=X sets time. Y sets progress and may overshoot the 0–1 range.
 緩急Y2=X sets time. Y sets progress and may overshoot the 0–1 range.
 曲線プリセット=Numbers match the existing preset IDs. Preview in the Bézier curve editor.
+時間で自動再生=Automatically plays from clip start/end when enabled; disable to scrub or keyframe manually via Progress (%).
+進行度(%)=Manual animation progress (0% = initial offset state, 100% = settled state).
 経過秒数（負で退場）=Positive for entrance, negative for exit, zero to disable. Entrance starts at base plus change.
 加減速の指数=Easing power
 標準の緩急=Choosing a curve under Motion easing overrides this setting.
@@ -33304,6 +33443,8 @@ BounceOut=BounceOut
 両端ばね=Spring at both ends
 中央ばね=Spring in middle
 最後に切替=Hold until the end
+TA空間場スロット=Spatial Effect Field
+空間場スロット=Spatial Field Slot
 
 [Tips.文字アニメーション@Aul2Box_Text]
 行の散開設定=Enter X and Y range (%), spin rate, enable rotation (0 or 1), then scale variation (%).
@@ -33522,7 +33663,7 @@ BPM参照レイヤー=Follow the audio or video on this timeline layer, numbered
 遅延数値ABC=Array {valA, valB, valC} broadcast per character with delay.
 ビートバネ設定=Second-order spring {freq, damping, response} for text beat.
 影響場モード=How timeline progression combines with the spatial influence field (Off / Multiply / Add / Field Only).
-場形状=Select the 93 influence field shape: Sphere Ripple, Point/Line, 3D Curl Noise, Ring Focus, Camera DOF, or Audio Beat.
+場形状=Choose a local field or a published spatial field.
 場半径=Effective radius (px) or noise spatial scale of the influence field (range: 10 to 4000, default: 280).
 減衰幅=Smooth falloff transition width of the influence field (range: 1 to 2000, default: 140).
 場強度=Overall field intensity multiplier (%); negative values reverse displacement (range: -300 to 300, default: 100).
@@ -33543,6 +33684,7 @@ BPM参照レイヤー=Follow the audio or video on this timeline layer, numbered
 間隔・交互ステップ=Groups units by stride (2+) for odd/even alternating flips and interleaved timing.
 ランダム幅(位置/回転/拡大/遅延)=4-element table {pos_px, rot_deg, scale_pct, delay_pct} adding deterministic per-unit variation to all presets.
 初期拡縮XY(%)=Table {sx%, sy%} or {sx%, sy%, start_alpha%} for independent X/Y squash-and-stretch entrance.
+空間場スロット=Match the publisher slot to sample the field at each unit.
 
 [ベジェ曲線エディタ@Aul2Box_Spline]
 ベジェ曲線エディタ@Aul2Box_Spline=Bézier Curve Editor
@@ -33980,6 +34122,11 @@ effect.name=Choose a slide, whip pan, zoom, spin or swirl. Tune distortion, tile
 連動信号=Detects audio automatically without an Audio Bus. Downbeats and bars assume four beats per bar. Pitch uses the current mix.
 
 [複合トランジション@Aul2Box_Transition]
+追従目標を結ぶ=Match tracked subjects
+前の目標枠=Outgoing target
+次の目標枠=Incoming target
+倍率と傾きを合わせる=Match zoom and roll
+経路の曲がり(%)=Path bend (%)
 処理済みの前後景=Processed scene layers
 元背景スロット=Original background slot
 処理後の背景スロット=Processed background slot
@@ -34442,8 +34589,27 @@ RGB引き伸ばし=RGB Vertical Whip
 両端ばね=Spring at both ends
 中央ばね=Spring in middle
 最後に切替=Hold until the end
+注目点マッチ=Match focal points
+前の注目点=Outgoing focus
+左上の区画=Top left tile
+右上の区画=Top right tile
+左下の区画=Bottom left tile
+右下の区画=Bottom right tile
+自由な位置=Custom position
+前の焦点X(%)=Outgoing focus X (%)
+前の焦点Y(%)=Outgoing focus Y (%)
+次の焦点X(%)=Incoming focus X (%)
+次の焦点Y(%)=Incoming focus Y (%)
+接続倍率=Match zoom
+接続回転(度)=Match roll (degrees)
+重なり時間(%)=Overlap (%)
+シャッター開角(度)=Shutter angle (degrees)
 
 [Tips.複合トランジション@Aul2Box_Transition]
+前の目標枠=Read a tracked target from this scene and frame. Missing targets use the manual focal points.
+次の目標枠=Read a tracked target from this scene and frame. Missing targets use the manual focal points.
+倍率と傾きを合わせる=When both targets are valid, their scale ratio and shortest roll difference override manual settings.
+経路の曲がり(%)=Zero gives a straight path. Change the sign to reverse the bend.
 処理済みの前後景=Composite shared images from this scene and frame. Missing inputs use the regular transition.
 元背景スロット=Background saved before the transition.
 処理後の背景スロット=Background saved after applying subsequent effects.
@@ -34716,6 +34882,15 @@ RGBずれの補正=RGB Split Offset (px)
 境界アクセント色=Color of the leading-edge accent border.
 層間ドロップ影=Soft cast drop shadow from each leading edge.
 スライド反転=Flip travel direction while preserving Scene A to B.
+前の注目点=Choose a tile in a 2×2 grid or a custom point to match the next shot.
+接続倍率=Use 2 to push from a quadrant to full screen.
+接続回転(度)=Rotate the shot around its focus.
+重なり時間(%)=Percentage of transition time spent blending the shots.
+シャッター開角(度)=Set to 0 for no blur. Positive values sample six transforms of the current images without reading adjacent frames.
+前の焦点X(%)=Outgoing focus. Top left is 0%, bottom right is 100%.
+前の焦点Y(%)=Outgoing focus. Top left is 0%, bottom right is 100%.
+次の焦点X(%)=Incoming focus. Top left is 0%, bottom right is 100%.
+次の焦点Y(%)=Incoming focus. Top left is 0%, bottom right is 100%.
 
 [音声ビジュアライザー@Aul2Box_Spectrum]
 緯線式の球上粒子=Latitude sphere particles
@@ -37299,6 +37474,13 @@ fBm=fBm
 中央ばね=Spring in middle
 最後に切替=Hold until the end
 
+輝度マップ元=Luma Map Source
+現在の画像=Current Image
+外部画像ファイル=External Image File
+別レイヤー=Other Layer
+マスクバス槽=MaskBus Slot
+輝度マップ画像=Luma Map Image
+参照レイヤー=Reference Layer
 [Tips.マスクと切り抜き@Aul2Box_Mask]
 effect.name=Switch types to show their controls. Settings for other types are retained.
 効果の種類=Switch types to show their controls. Settings for other types are retained.
@@ -37579,6 +37761,10 @@ WipeCenter=Grouped Wipe Center parameters for Analytic Wipe.
 時計・扇形=Unified radial clock wipe and symmetric sector wipe mode.
 両側扇開き=Enable for symmetric sector opening from the center angle; disable for classic single-arm clock wipe.
 
+輝度マップ元=Choose luma map source for Luma Wipe (Current Image / External File / Layer / MaskBus Slot).
+マスクバス槽=MaskBus slot (1–16) to sample as the luma wipe map.
+輝度マップ画像=External image file used as the luma wipe map.
+参照レイヤー=Timeline layer number sampled as the luma wipe map.
 [信号グリッチ@Aul2Box_Stylize]
 信号グリッチ@Aul2Box_Stylize=Digital Glitches
 効果の種類=Effect type
@@ -38001,6 +38187,16 @@ PCG形状=PCG Glitch Shape
 両端ばね=Spring at both ends
 中央ばね=Spring in middle
 最後に切替=Hold until the end
+ピクセル影%=Pixel Shadow %
+影の長さpx=Shadow Length px
+影の色=Shadow Color
+区間ランダム分割%=Random Span Break %
+区間シフト%=Span Cycle %
+境界フェザーpx=Span Feather px
+自由角度=Free Angle
+ドット形状=LED Cell Shape
+角丸RGB画素=Rounded RGB Pixels
+円形ドット=Circular Dots
 [Tips.信号グリッチ@Aul2Box_Stylize]
 effect.name=Switch types to show their controls. Settings for other types are retained.
 効果の種類=Switch types to show their controls. Settings for other types are retained.
@@ -38145,6 +38341,14 @@ PCG形状=Choose horizontal scan bands, multi-scale 2D rectangular block displac
 マスク強度=Adjusts the strength of the effect mask (0-100%).
 マスク反転=Inverts the effect mask region.
 
+ピクセル影%=Casts directional AE-style drop shadow along and beneath sorted pixel spans (0 = off).
+影の長さpx=Falloff length of the pixel shadow in pixels.
+影の色=Tint color of the cast pixel shadow.
+区間ランダム分割%=Deterministically splits long sorted spans into organic varied lengths.
+区間シフト%=Cyclically rolls pixels inside each sorted span (like AE Cycle).
+境界フェザーpx=Softens hard start/end transitions of sorted spans.
+自由角度=Additional arbitrary sort angle in degrees.
+ドット形状=Select LED display pixel cell shape (Rounded RGB Subpixels / Circular Dots).
 [アートスタイル@Aul2Box_Stylize]
 アートスタイル@Aul2Box_Stylize=Art Styles
 効果の種類=Effect type
@@ -39638,6 +39842,37 @@ Z変調=Adjusts Mod Z for Audio React (range: -500 to 500, default: 0).
 追加値2=Extra value 2
 
 [Effect]
+液体マット@Aul2Box_Contour=Liquid Matte
+輪郭モーフ@Aul2Box_Contour=Contour Morph
+頂点パッチ@Aul2Box_Contour=Vertex Patch
+ベジェ輪郭@Aul2Box_Contour=Bézier Contour
+複合輪郭@Aul2Box_Contour=Compound Contour
+曲面投影@Aul2Box_Projection=Surface Projection
+濃度順描画@Aul2Box_Projection=Channel Reveal
+運動リンク@Aul2Box_Projection=Motion Link
+奥行きリンク@Aul2Box_Projection=Depth Link
+双極子場@Aul2Box_Projection=Dipole field
+集光線束@Aul2Box_Projection=Converging rays
+焦点光粒@Aul2Box_Projection=Defocused lights
+楕円弧@Aul2Box_Projection=Elliptical arc
+超楕円@Aul2Box_Projection=Superellipse
+陰関数曲面@Aul2Box_Projection=Implicit surfaces
+二画面レンズ合成@Aul2Box_Projection=Dual-slot lens slide
+光点分布@Aul2Box_Projection=Light field
+波面グリッド@Aul2Box_Projection=Wave grid
+三角網面@Aul2Box_Projection=Triangular mesh
+放射図案@Aul2Box_Projection=Radial pattern
+階調平面@Aul2Box_Projection=Gradient plane
+街区投影@Aul2Box_Projection=City blocks
+水中散乱@Aul2Box_Projection=Underwater scattering
+球面材質@Aul2Box_Projection=Sphere material
+帯図形@Aul2Box_Projection=Strip shape
+斜版印刷@Aul2Box_Projection=Skew print
+法線反射@Aul2Box_Projection=Normal reflections
+支点連鎖@Aul2Box_Physics2D=Pivot chain
+脈動変形@Aul2Box_Projection=Pulse deformation
+面粒子モーフ@Aul2Box_Particle=Surface particle morph
+回転粒子殻@Aul2Box_Projection=Rotating dust shell
 スマート補間@Aul2Box_Ease=Smart Midpoint Interp
 分離軸と空間曲線@Aul2Box_Motion=Separate Axis & Spatial Curve
 独立遅延@Aul2Box_Motion=Individual Delay
@@ -39795,7 +40030,8 @@ UI基本図形@Aul2Box_GFX=UI Primitives
 パズル組替@Aul2Box_Motion=Puzzle & Burst
 弾幕と追向@Aul2Box_Motion=Barrage & Aim
 Trackingライン適用@Aul2Box_Motion=Tracking Line FX (Easy & Attach)
-粒子本体@Aul2Box_Particle=Hunyuan Particles
+粒子本体@Aul2Box_Particle=Wanxiang Particles
+万象粒子の寿命@Aul2Box_Particle=Wanxiang Particle Lifetime and Forces
 発生パス@Aul2Box_Particle=Emit Path Mod
 寿命と表裏@Aul2Box_Particle=Life & Flip Mod
 回転と向@Aul2Box_Particle=Spin & Aim Mod
@@ -40192,6 +40428,14 @@ PathBusスロット=PathBus Slot (0: Built-in Anchors)
 両端ばね=Spring at both ends
 中央ばね=Spring in middle
 最後に切替=Hold until the end
+TA空間場スロット=Spatial Effect Field
+空間場スロット=Spatial Field Slot
+外部パス槽(9-32)=External Path Slot (9-32)
+外部パス槽ID=External Path Slot ID
+内蔵曲線補間=Built-in Curve Mode
+滑らか通過(CR)=Smooth Pass (Catmull-Rom)
+3次ベジェ=Cubic Bezier
+直線折線=Linear Polyline
 
 [Tips.統一クローン配列@Aul2Box_Layout3D]
 配置種別=Selects the clone distribution layout (Linear, 3D Grid, Radial Ring, 3D Helix, Fibonacci Sphere, PathBus Spline, or Random Scatter).
@@ -40232,7 +40476,7 @@ PathBusスロット=0 edits 3D path anchors directly on canvas; 1–32 reads a s
 全体回転Y=Rotates the entire clone array around Y (degrees).
 全体回転Z=Rotates the entire clone array around Z (degrees).
 影響場モード=Select Spatial Influence Field effector combine mode. 0 disables.
-影響場形状=Selects the Spatial evaluator shape (Sphere Ripple, Point/Line/Plane, 3D Curl/fBm, Ring Focus, Camera DOF, Audio Beat/Band, Modulator Bus, or MaskBus).
+影響場形状=Choose a local field or a published spatial field.
 参照バス槽=Bus slot index (1–32) used for Audio, Modulator Bus, or MaskBus field shapes.
 影響半径=Primary radius of the influence field (or focal distance for Camera DOF).
 減衰幅=Smooth transition falloff distance outside the field radius.
@@ -40262,6 +40506,13 @@ PathBusスロット=0 edits 3D path anchors directly on canvas; 1–32 reads a s
 遅延フレーム歩進=Per-clone frame delay step for video echo and animated pose stagger (0 = off).
 遅延対象=Choose whether clone delay affects time-delayed video frames, animated pose cascade, or both.
 経路ソース=Choose the path source: Built-in Bezier Path uses draggable canvas anchors; External Path Slots 1-8 read shared curves published by Smart Arrow or Spline on another layer.
+空間場スロット=Match the publisher slot to sample the field at each unit.
+外部パス槽(9-32)=External Path Slot (9-32)
+外部パス槽ID=External Path Slot ID
+内蔵曲線補間=Built-in Curve Mode
+滑らか通過(CR)=Smooth Pass (Catmull-Rom)
+3次ベジェ=Cubic Bezier
+直線折線=Linear Polyline
 
 [マスクバス発行@Aul2Box_Mask]
 マスクバス発行@Aul2Box_Mask=Mask & SDF Bus
@@ -40707,9 +40958,19 @@ effect.name=Standalone 3D spatial light custom object. Publishes live 3D positio
 バネ追従=Spring Follow
 親スロット(0:自身)=Parent Slot (0:Self)
 グループ回転=Group Orbit
+遅延場スロット=Delay Field Slot
+場の使い方=Field Mode
+場で順序を決める=Order by Field
+順序に乗算=Multiply Original Order
+場の影響度%=Field Influence (%)
+場の内外を反転=Invert Field
 
 [Tips.独立遅延@Aul2Box_Motion]
-effect.name=Per-character and split-piece time delay with spring follow. Stack freely with Echo Trails in any order.
+effect.name=Offset the timing of characters, strokes, pieces or clones. A published field can control their order.
+遅延場スロット=0 disables the field. Slots 1–8 sample a published field at each unit.
+場の使い方=Use field weights as timing or multiply the original delay by them.
+場の影響度%=Blend from the original order to the selected field mode.
+場の内外を反転=Invert the weight before calculating the delay.
 
 [集中線@Aul2Box_GFX]
 集中線@Aul2Box_GFX=Speedlines
@@ -40789,7 +41050,50 @@ FPS(0で分割数)=Target posterize FPS when > 0; uses step count when 0.
 丸め=Quantization rounding mode.
 
 
+[かんたんカメラ@Aul2Box_Camera]
+曲線スロット連動=Shared curve
+緩急スロット=Curve slot
+かんたんカメラ@Aul2Box_Camera=Quick Camera
+ショット=Shot
+寄る=Push in
+引く=Pull back
+回り込む=Arc around target
+一周する=Full orbit
+クレーン上昇=Crane up
+横を通過=Truck past
+ドリーズーム=Dolly zoom
+螺旋で接近=Spiral in
+移動量%=Travel %
+加減速=Timing
+ゆっくり発着=Ease in and out
+一定ペース=Linear progress
+急発進と急停止=Whip
+余韻を残す=Fast start, long settle
+弾んで止まる=Overshoot and settle
+左右を反転=Mirror horizontally
+逆再生する=Reverse time
+進行度を指定=Control progress manually
+進行度%=Progress %
+
+[Tips.かんたんカメラ@Aul2Box_Camera]
+緩急スロット=Use the same slot as a Bézier editor evaluated before the camera and cut.
+effect.name=Animate from the current camera and target over the camera control object's duration.
+ショット=Select a shot and play. Dolly zoom keeps the target plane at the same projected size.
+移動量%=0 preserves the input. A full orbit makes one turn at 100 and two at 200.
+加減速=Choose how the shot starts and settles.
+左右を反転=Mirror lateral travel, orbit direction and bank.
+逆再生する=Run the shot backwards.
+進行度を指定=Animate progress to place holds and speed changes.
+進行度%=0 starts the move, 100 finishes it.
+
 [空間曲線カメラ@Aul2Box_Camera]
+視点出力スロット=Camera output slot
+曲線スロット連動=Shared curve
+緩急スロット=Curve slot
+経路の速度=Path speed
+中間点の時刻を優先=Use waypoint times
+全経路を等速で通過=Constant speed along path
+始点と終点だけ減速=Ease only at path ends
 空間曲線カメラ@Aul2Box_Camera=Spatial Curve Camera
 空間パス補間=Spatial Path Curve
 無効(直線)=Off (Linear)
@@ -40868,8 +41172,20 @@ Z遅延%=Z Time Offset %
 両端ばね=Spring at both ends
 中央ばね=Spring in middle
 元の動き=Original motion
+速度と加速度をつなぐ=Continuous speed and acceleration
+目標先読み(ms)=Target look-ahead (ms)
+共通シャッタ角=Shared shutter angle
+PathBusカメラ軌道直結=Direct PathBus Camera Paths
+カメラ本体パス槽=Camera Body Path Slot
+目標点パス槽=Camera Target Path Slot
+時間で自動進行=Auto Advance by Time
+パス進行%=Path Progress %
+発行位置を加算=Add Publisher Offset
+追従遅延バネ(0:即時)=Follow Spring Lag (0:Zero-Lag)
 
 [Tips.空間曲線カメラ@Aul2Box_Camera]
+緩急スロット=Use the same slot as a Bézier editor evaluated before the camera and cut.
+経路の速度=Distance modes retime waypoints by arc length. Per-axis easing or delay takes priority.
 effect.name=Smooths camera keyframe motion along 3D spatial curves (Catmull-Rom, TCB Bezier, B-Spline) with separate XYZ axis easing/delay, path auto-orient with turn banking, and stackable null-rig orbit/dolly/roll/FOV controls.
 空間パス補間=Selects the 3D spatial path interpolation between camera keyframes.
 曲線張り=Adjusts Tension for TCB Bezier mode.
@@ -40890,6 +41206,14 @@ Z遅延%=Offsets Z axis timing within the segment (-50% to +50%).
 ロール回転=Additive camera roll rotation.
 距離ズーム%=Relative dolly distance scaling to target.
 画角オフセット=Additive camera field-of-view offset.
+目標先読み(ms)=Aim ahead of a moving target. Set to 0 to track its current position.
+PathBusカメラ軌道直結=Direct PathBus Camera Paths
+カメラ本体パス槽=Camera Body Path Slot
+目標点パス槽=Camera Target Path Slot
+時間で自動進行=Auto Advance by Time
+パス進行%=Path Progress %
+発行位置を加算=Add Publisher Offset
+追従遅延バネ(0:即時)=Follow Spring Lag (0:Zero-Lag)
 
 [ぷよ弾性アニメ@Aul2Box_Motion]
 ぷよ弾性アニメ@Aul2Box_Motion=Puyo Squash & Stretch
@@ -41794,6 +42118,28 @@ effect.name=Animate pixel samples, free particles or a luma mesh. Draw points, l
 透明判定を反転=Invert alpha test
 タイルに元色を使う=Sample tile color
 タイルの色=Tile color
+[連続ベジェ@Aul2Box_Ease]
+連続ベジェ@Aul2Box_Ease=Multi-segment Bézier
+中間点の使い方=Waypoint role
+自動で通過=Smooth through points
+各点で停止=Stop at every point
+ハンドル2点ずつ=Two handles per span (cubic)
+ハンドル1点ずつ=One handle per span (quadratic)
+自動通過の両端=Auto mode endpoints
+ゆっくり発着=Ease in and out
+速度を保つ=Keep speed
+ゆっくり始動=Ease in only
+ゆっくり停止=Ease out only
+中点無視の設定番号=Skip rule slot (0 off)
+速度と加速度をつなぐ=Continuous speed and acceleration
+最短角で回転(度)=Shortest rotation (degrees)
+
+[Tips.連続ベジェ@Aul2Box_Ease]
+effect.name=Build a piecewise Bézier from the parameter's own waypoints. No publisher is required.
+中間点の使い方=For cubic spans, place start, handle, handle, end. The end starts the next span. A short tail becomes quadratic or linear.
+自動通過の両端=Only affects smooth-through mode. Handles determine speed in manual spans.
+中点無視の設定番号=Use 1–16 to apply a skip rule before constructing the curve. 0 keeps all points.
+
 [スマート補間@Aul2Box_Ease]
 スマート補間@Aul2Box_Ease=Smart Midpoint Interp
 補間モード=Interp Mode
@@ -42235,6 +42581,10 @@ BPM同期MAD@Aul2Box_Audio=BPM Sync
 モザイク打ち=Pixel Punch
 分身エコー=Beat Echo
 ミラー開閉=Mirror Split
+4窓リレー=Four-Panel Relay
+主窓と裏拍コーナー=Main View + Offbeat Corners
+列ごとにクローズアップ=Column Close-Ups
+2色刷りローテーション=Duotone Cycle
 プリセット強度%=Preset Strength %
 拍速・同期設定=BPM & Sync
 BPM取得源=BPM Source
@@ -42287,9 +42637,767 @@ BPM取得源=BPM Source
 
 [Tips.BPM同期MAD@Aul2Box_Audio]
 effect.name=Sync flips, squash and stretch, color changes and split screens to the beat.
-音MADプリセット=Choose one of 19 OtoMAD / YTPMV presets. Custom uses only the settings below.
+音MADプリセット=Choose one of 23 OtoMAD / YTPMV presets. Custom uses only the settings below.
 BPM取得源=Auto uses the audio beat first, then the timeline grid, then 128 BPM.
-音声レイヤー=Read the audio or video on this layer. If no beat is detected, use the timeline grid.
+音声レイヤー=Follow the selected audio or video clip’s start offset, playback speed and loop range. Falls back to the timeline grid if no beat is found.
 位相補正(ms)=Positive values delay the effect. Negative values advance it.
-画面パターン=Layer a pattern over any motion. Beat Echo overlays offset copies of the current frame.
+画面パターン=Layer a pattern over any motion. Beat Echo and split views reuse the current frame. Offbeat corners pulse halfway through each selected interval.
 音符間隔=Musical subdivision from 4-beat bars down to 16th notes and triplets.
+
+[万象粒子の寿命@Aul2Box_Particle]
+運動連携=Motion link
+運動入力槽=Motion input
+放出連携=Emission link
+衝突で単発=Burst on impact
+位置を追従=Follow position
+衝突後の遅延秒=Impact delay (s)
+法線方向に放出=Emit along normal
+万象粒子の寿命@Aul2Box_Particle=Wanxiang Particle Lifetime and Forces
+3段階で調整=Three Stages
+火花の減速=Slowing Sparks
+煙の拡散=Spreading Smoke
+瞬間バースト=Burst
+回転の反転=Spin Reversal
+寿命の変化=Over Lifetime
+寿命プリセット=Lifetime Preset
+変化なし=No Adjustment
+変化の中間点%=Middle Stage (%)
+誕生のサイズ倍率%=Birth Size (%)
+誕生の不透明度%=Birth Opacity (%)
+誕生の速度倍率%=Birth Speed (%)
+誕生の追加自転°/秒=Birth Extra Spin (°/s)
+中間のサイズ倍率%=Middle Size (%)
+中間の不透明度%=Middle Opacity (%)
+中間の速度倍率%=Middle Speed (%)
+中間の追加自転°/秒=Middle Extra Spin (°/s)
+消滅のサイズ倍率%=End Size (%)
+消滅の不透明度%=End Opacity (%)
+消滅の速度倍率%=End Speed (%)
+消滅の追加自転°/秒=End Extra Spin (°/s)
+粒子間の作用を調整=Particle Forces
+本体の作用設定を調整=Override Range and Strength
+作用範囲（半径の倍率）=Range (× Radius)
+粒子間の引力=Attraction (px/s²)
+粒子間の斥力=Repulsion (px/s²)
+距離フェード幅%=Distance fade %
+線と面の退避%=Keep clear %
+退避中心X=Keep clear X
+退避中心Y=Keep clear Y
+退避中心=Keep clear center
+退避幅=Keep clear width
+退避高さ=Keep clear height
+線と面の見せ方=Network fade & clearance
+
+[Tips.万象粒子の寿命@Aul2Box_Particle]
+effect.name=Place immediately before Wanxiang Particles on the same object. Choose No Adjustment for Lifetime Preset to change forces alone.
+寿命プリセット=Choose Three Stages to edit the birth, middle and end values.
+変化の中間点%=Middle stage as a percentage of each particle's lifespan.
+誕生のサイズ倍率%=Scale relative to the original size.
+誕生の不透明度%=Multiplies the original opacity.
+誕生の速度倍率%=Multiplies movement speed.
+誕生の追加自転°/秒=Adds degrees per second. Negative values spin the other way.
+中間のサイズ倍率%=Scale relative to the original size.
+中間の不透明度%=Multiplies the original opacity.
+中間の速度倍率%=Multiplies movement speed.
+中間の追加自転°/秒=Adds degrees per second. Negative values spin the other way.
+消滅のサイズ倍率%=Scale relative to the original size.
+消滅の不透明度%=Multiplies the original opacity.
+消滅の速度倍率%=Multiplies movement speed.
+消滅の追加自転°/秒=Adds degrees per second. Negative values spin the other way.
+本体の作用設定を調整=Choose attraction or repulsion on the emitter first, then set the range and strength here.
+作用範囲（半径の倍率）=Multiplies the base radius. A larger range can increase the number of neighbors to process.
+粒子間の引力=How strongly nearby particles pull each other together.
+粒子間の斥力=How strongly nearby particles push each other apart.
+距離フェード幅%=Fade over this last percentage of the maximum distance. Facets use their longest edge.
+線と面の退避%=Fade whole links and facets near the ellipse without moving or hiding the dots.
+退避中心X=Pixel offset from the object center.
+退避中心Y=Pixel offset from the object center.
+退避幅=Ellipse diameter in pixels. The outer 40% of the radius eases back to full strength.
+退避高さ=Ellipse diameter in pixels. The outer 40% of the radius eases back to full strength.
+
+[液体マット@Aul2Box_Contour]
+液体マット@Aul2Box_Contour=Liquid Matte
+チョークpx=Choke (px)
+融合半径px=Merge radius (px)
+しきい値%=Threshold %
+輪郭ぼかしpx=Edge softness (px)
+余白自動拡張=Auto padding
+対称に複製=Symmetric pair
+中心間隔=Center spacing
+方向=Direction
+
+[輪郭モーフ@Aul2Box_Contour]
+輪郭モーフ@Aul2Box_Contour=Contour Morph
+処理=Mode
+閉じた輪郭の変形=Morph closed paths
+パスを追従=Follow path
+開始スロット=Start slot
+終了スロット=End slot
+出力スロット=Output slot
+進行度%=Progress %
+対応位置%=Point offset %
+標本数=Samples
+弾性伸縮%=Elastic stretch %
+伸縮方向=Stretch axis
+塗り色=Fill color
+塗り不透明度=Fill opacity
+線幅px=Stroke width (px)
+線の色=Stroke color
+余白自動拡張=Auto padding
+周回速度=Laps per second
+
+[頂点パッチ@Aul2Box_Contour]
+剥離進行%=Release %
+頂点パッチ@Aul2Box_Contour=Vertex Patch
+頂点数=Vertex count
+三角形=Triangle
+四角形=Quadrilateral
+AX=AX
+AY=AY
+頂点A=Vertex A
+BX=BX
+BY=BY
+頂点B=Vertex B
+CX=CX
+CY=CY
+頂点C=Vertex C
+DX=DX
+DY=DY
+頂点D=Vertex D
+塗り色=Fill color
+終端色=End color
+塗り不透明度=Fill opacity
+線幅px=Stroke width (px)
+線の色=Stroke color
+出力スロット=Output slot
+余白自動拡張=Auto padding
+面座標を共有=Share face coordinates
+
+[ベジェ輪郭@Aul2Box_Contour]
+ベジェ輪郭@Aul2Box_Contour=Bézier Contour
+節点数=Knot count
+パスを閉じる=Closed path
+ハンドル=Handles
+左右対称=Mirrored
+個別調整=Independent
+直線=Linear
+ハンドル倍率%=Handle scale %
+区間分割数=Steps per segment
+アンカー表示=Show anchors
+節点座標=Knots
+出力ハンドル=Outgoing handles
+入力ハンドル=Incoming handles
+塗り色=Fill color
+塗り不透明度=Fill opacity
+線幅px=Stroke width (px)
+線の色=Stroke color
+出力スロット=Output slot
+パス発行のみ=Publish path only
+余白自動拡張=Auto padding
+トリム開始%=Trim Start %
+トリム終了%=Trim End %
+
+[複合輪郭@Aul2Box_Contour]
+複合輪郭@Aul2Box_Contour=Compound Contour
+輪郭A=Path A
+輪郭B=Path B
+演算B=Operation B
+合体=Union
+型抜き=Subtract
+交差=Intersect
+中マド=Exclude (XOR)
+輪郭C=Path C
+演算C=Operation C
+輪郭D=Path D
+演算D=Operation D
+塗り方=Fill mode
+単色=Solid
+元画像を切り抜く=Mask source
+塗り色=Fill color
+マスク発行槽=Mask output
+余白自動拡張=Auto padding
+
+[曲面投影@Aul2Box_Projection]
+曲面投影@Aul2Box_Projection=Surface Projection
+投影=Projection
+平面=Planar
+対数極座標=Log-polar
+球面=Spherical
+中心X=Center X
+中心Y=Center Y
+倍率%=Scale %
+方位角=Azimuth
+水平位相=Horizontal phase
+垂直位相=Vertical phase
+横繰返し=Horizontal repeats
+縦繰返し=Vertical repeats
+湾曲=Bend
+波の数=Wave count
+波の位相=Wave phase
+ねじれ=Twist
+端の処理=Border
+繰返し=Repeat
+反転=Mirror
+透明=Transparent
+中心ぼかし%=Center softness %
+陰影%=Shading %
+光の方向=Light angle
+緯度=Latitude
+
+[濃度順描画@Aul2Box_Projection]
+濃度順描画@Aul2Box_Projection=Channel Reveal
+順序マップ=Order channel
+輝度=Luma
+赤=Red
+緑=Green
+青=Blue
+アルファ=Alpha
+進行度%=Progress %
+境界幅%=Edge width %
+明部から=Bright first
+ゼロを除外=Skip zeros
+着色=Recolor
+開始色=Start color
+終了色=End color
+
+[運動リンク@Aul2Box_Projection]
+運動リンク@Aul2Box_Projection=Motion Link
+運動ソース=Motion source
+現在の物件=This object
+パス上の点=Point on path
+運動スロット=Motion slot
+接触点=Contact point
+衝撃応答=Impact response
+運動入力槽=Motion input
+パス入力槽=Path input
+パス位置%=Path position %
+周回速度=Laps per second
+個別時間差秒=Delay per item (s)
+発行位置を加算=Add source position
+向きも追従=Follow orientation
+衝撃移動px=Kick distance (px)
+振動数Hz=Frequency (Hz)
+減衰時間秒=Decay (s)
+追従率%=Follow %
+入力なしで隠す=Hide if missing
+運動出力槽=Motion output
+追従目標槽=Camera target
+影響場出力槽=Field output
+影響半径=Field radius
+接続点表示=Show link point
+画面目標の子=Child of screen target
+親目標槽=Parent target slot
+親基準X=Parent origin X
+親基準Y=Parent origin Y
+親基準=Parent origin
+親倍率を継承=Inherit parent scale
+3D姿勢追従=3D Pose Follow
+2D回転のみ(既定)=2D Z-Rotation Only (Default)
+3D接線向き(自動バンク)=3D Tangent + Bank
+3D接線逆向き=3D Tangent Reverse
+バンク角=Bank Angle
+先読み%=Look-ahead %
+
+[奥行きリンク@Aul2Box_Projection]
+奥行きリンク@Aul2Box_Projection=Depth Link
+遮蔽入力槽=Occluder input
+遮蔽出力槽=Occluder output
+奥行き補正=Depth bias
+焦点運動槽=Focus motion slot
+焦点ぼけ上限px=Max blur (px)
+焦点範囲=Focus range
+照明入力槽=Light input
+受光量%=Light mix %
+照明半径=Light radius
+投影深度槽=Projection depth slot
+
+[双極子場@Aul2Box_Projection]
+双極子場@Aul2Box_Projection=Dipole field
+描画幅=Width
+描画高=Height
+時間倍率=Time scale
+時間オフセット=Time offset
+発光量=Intensity
+正極X=Positive X
+正極Y=Positive Y
+正極=Positive pole
+負極X=Negative X
+負極Y=Negative Y
+負極=Negative pole
+場の密度=Field density
+線幅px=Line width (px)
+極の半径=Pole radius
+等電位線=Equipotential lines
+配色A=Color A
+配色B=Color B
+正極目標槽=Positive pole target slot
+負極目標槽=Negative pole target slot
+
+[集光線束@Aul2Box_Projection]
+集光線束@Aul2Box_Projection=Converging rays
+描画幅=Width
+描画高=Height
+時間倍率=Time scale
+時間オフセット=Time offset
+発光量=Intensity
+焦点X=Focus X
+焦点Y=Focus Y
+焦点=Focus
+傾き=Angle
+線数=Strands
+広がり=Spread
+振幅=Amplitude
+収束距離=Convergence distance
+長さ=Length
+配色A=Color A
+配色B=Color B
+焦点目標槽=Focus target slot
+
+[焦点光粒@Aul2Box_Projection]
+焦点光粒@Aul2Box_Projection=Defocused lights
+描画幅=Width
+描画高=Height
+時間倍率=Time scale
+時間オフセット=Time offset
+発光量=Intensity
+焦点X=Focus X
+焦点Y=Focus Y
+焦点=Focus
+密度=Density
+粒径=Size
+焦点深度=Focus depth
+ぼけ幅=Defocus range
+前進速度=Travel speed
+乱数種=Seed
+配色A=Color A
+配色B=Color B
+
+[楕円弧@Aul2Box_Projection]
+楕円弧@Aul2Box_Projection=Elliptical arc
+描画幅=Width
+描画高=Height
+時間倍率=Time scale
+時間オフセット=Time offset
+発光量=Intensity
+中心X=Center X
+中心Y=Center Y
+中心=Center
+半径X=Radius X
+半径Y=Radius Y
+傾き=Angle
+開始角=Start angle
+描画角=Sweep angle
+線幅px=Line width (px)
+破線数=Dashes
+占有率=Duty cycle
+位相=Phase
+発光半径=Glow radius
+配色A=Color A
+配色B=Color B
+軌道入力槽=Orbit input slot
+視点入力スロット=View input slot
+中心運動槽=Center motion slot
+中心Z=Center Z
+軌道傾斜=Orbital inclination
+面内回転=In-plane rotation
+投影補正X=Projection offset X
+投影補正Y=Projection offset Y
+投影補正=Projection offset
+前後分割=Depth split
+全周=Entire orbit
+奥側=Far side
+手前側=Near side
+運動出力槽=Motion output slot
+公転角=Orbital angle
+遮蔽入力槽=Occlusion input slot
+
+[超楕円@Aul2Box_Projection]
+超楕円@Aul2Box_Projection=Superellipse
+描画幅=Width
+描画高=Height
+時間倍率=Time scale
+時間オフセット=Time offset
+発光量=Intensity
+半径X=Radius X
+半径Y=Radius Y
+指数=Exponent
+面分割=Facets
+面の強さ=Facet contrast
+色の境界=Color front
+内径比=Inner ratio
+輪郭光=Rim light
+配色A=Color A
+配色B=Color B
+
+[光点分布@Aul2Box_Projection]
+光点分布@Aul2Box_Projection=Light field
+種類=Pattern
+浮遊=Drift
+放射=Radial
+点描螺旋=Spiral dots
+格子=Grid
+気泡=Bubbles
+描画幅=Canvas width
+描画高=Canvas height
+時間倍率=Time scale
+時間オフセット=Time offset
+密度=Density
+粒径=Diameter
+出現率=Coverage
+発光量=Glow
+中心X=Center X
+中心Y=Center Y
+旋回=Twist
+移動速度=Speed
+配色A=Color A
+配色B=Color B
+
+[波面グリッド@Aul2Box_Projection]
+波面グリッド@Aul2Box_Projection=Wave grid
+種類=Pattern
+波面=Wave
+網点=Halftone
+波束=Beam
+曲線群=Curves
+織物=Fabric
+等高線=Contours
+描画幅=Canvas width
+描画高=Canvas height
+時間倍率=Time scale
+時間オフセット=Time offset
+振幅=Amplitude
+周波数=Frequency
+高さ=Height
+位相=Phase
+間隔=Spacing
+太さ=Thickness
+奥行き=Depth
+反射率=Reflectance
+配色A=Color A
+配色B=Color B
+
+[三角網面@Aul2Box_Projection]
+三角網面@Aul2Box_Projection=Triangular mesh
+描画幅=Canvas width
+描画高=Canvas height
+時間倍率=Time scale
+時間オフセット=Time offset
+密度=Density
+移動X=Offset X
+移動Y=Offset Y
+傾き=Tilt
+面濃度=Face gain
+線濃度=Edge gain
+点濃度=Point gain
+うねり=Undulation
+配色A=Color A
+配色B=Color B
+
+[放射図案@Aul2Box_Projection]
+放射図案@Aul2Box_Projection=Radial pattern
+種類=Pattern
+星形=Star
+切子=Facets
+輪郭=Outline
+多重線=Multiple lines
+光暈=Halo
+楕円=Ellipse
+電場=Field
+放出=Burst
+描画幅=Canvas width
+描画高=Canvas height
+時間倍率=Time scale
+時間オフセット=Time offset
+半径=Radius
+くぼみ=Indent
+芒数=Points
+内径比=Inner ratio
+線幅px=Stroke px
+重なり=Layers
+回転差=Angle step
+明るさ=Brightness
+配色A=Color A
+配色B=Color B
+
+[階調平面@Aul2Box_Projection]
+階調平面@Aul2Box_Projection=Gradient plane
+種類=Pattern
+直線=Linear
+折返し=Mirrored
+楕円=Ellipse
+放射=Radial
+描画幅=Canvas width
+描画高=Canvas height
+時間倍率=Time scale
+時間オフセット=Time offset
+角度=Angle
+中心X=Center X
+中心Y=Center Y
+勾配幅=Ramp width
+粒状%=Grain %
+繰返し=Repeats
+周辺減光=Vignette
+ガンマ=Gamma
+配色A=Color A
+配色B=Color B
+
+[街区投影@Aul2Box_Projection]
+街区投影@Aul2Box_Projection=City blocks
+描画幅=Canvas width
+描画高=Canvas height
+時間倍率=Time scale
+時間オフセット=Time offset
+視点X=Camera X
+視点Y=Camera Y
+視点Z=Camera Z
+焦点距離=Focal length
+建物高=Building height
+道幅=Street width
+乱数種=Seed
+霧=Fog
+配色A=Color A
+配色B=Color B
+俯仰角=Pitch
+方位角=Yaw
+光量=Light intensity
+
+[水中散乱@Aul2Box_Projection]
+水中散乱@Aul2Box_Projection=Underwater scattering
+描画幅=Canvas width
+描画高=Canvas height
+時間倍率=Time scale
+時間オフセット=Time offset
+光源X=Light X
+光源Y=Light Y
+光量=Light intensity
+屈折量=Refraction
+波の密度=Wave density
+傾き=Tilt
+吸収量=Absorption
+海底=Seabed
+配色A=Color A
+配色B=Color B
+
+[球面材質@Aul2Box_Projection]
+球面材質@Aul2Box_Projection=Sphere material
+種類=Pattern
+地表=Terrain
+岩石=Rock
+熱対流=Convection
+火炎=Flame
+大気=Atmosphere
+描画幅=Canvas width
+描画高=Canvas height
+時間倍率=Time scale
+時間オフセット=Time offset
+半径=Radius
+自転角=Spin angle
+軸傾斜=Axial tilt
+細かさ=Detail
+光の方向=Light direction
+縁光=Rim light
+発光量=Glow
+雲量=Clouds
+配色A=Color A
+配色B=Color B
+
+[帯図形@Aul2Box_Projection]
+帯図形@Aul2Box_Projection=Strip shape
+種類=Pattern
+短冊=Bar
+折れ線=Elbow
+光跡=Light trail
+描画幅=Canvas width
+描画高=Canvas height
+時間倍率=Time scale
+時間オフセット=Time offset
+横幅=Width
+縦幅=Height
+丸み=Corner radius
+折り長さ=Elbow length
+押出X=Extrusion X
+押出Y=Extrusion Y
+先細り=Taper
+光粒=Sparks
+配色A=Color A
+配色B=Color B
+
+[斜版印刷@Aul2Box_Projection]
+斜版印刷@Aul2Box_Projection=Skew print
+時間倍率=Time scale
+時間オフセット=Time offset
+傾斜=Slant
+濃度%=Ink %
+乱数種=Seed
+点間隔=Dot spacing
+変化回数=Changes per second
+無地色率%=Solid color %
+塗り比=Fill ratio
+角度=Angle
+配色A=Color A
+配色B=Color B
+内部輪郭px=Inside stroke px
+網点濃度%=Halftone %
+
+[法線反射@Aul2Box_Projection]
+法線反射@Aul2Box_Projection=Normal reflections
+時間倍率=Time scale
+時間オフセット=Time offset
+方位角=Yaw
+俯仰角=Pitch
+視野角=Field of view
+光沢=Gloss
+反射率=Reflectance
+縁光=Rim light
+色速度=Hue speed
+露出=Exposure
+配色A=Color A
+配色B=Color B
+環境入力槽=Environment input slot
+環境反射率%=Environment reflectance %
+環境回転=Environment rotation
+照明入力槽=Light input slot
+受光量%=Light reception %
+スタジオ照明=Studio lighting
+パール=Pearl
+棚灯=High-contrast studio
+
+[回転粒子殻@Aul2Box_Projection]
+回転粒子殻@Aul2Box_Projection=Rotating dust shell
+描画幅=Canvas width
+描画高=Canvas height
+時間倍率=Time scale
+時間オフセット=Time offset
+横半径=Horizontal radius
+縦半径=Vertical radius
+方位角=Yaw
+傾き=Tilt
+密度=Density
+点の太さ=Point size
+集束=Concentration
+乱流=Turbulence
+配色A=Color A
+配色B=Color B
+
+[支点連鎖@Aul2Box_Physics2D]
+支点連鎖@Aul2Box_Physics2D=Pivot chain
+先頭レイヤー=First layer (striker)
+追従番号=Follow index (-1 auto)
+追従率%=Follow %
+先頭レイヤーで設定=Configure on first layer
+連鎖数=Body count
+板の高さ=Body height
+板の厚さ=Body thickness
+球の半径=Ball radius
+初速度px毎秒=Initial speed (px/s)
+重力px毎秒毎秒=Gravity (px/s²)
+球質量比=Ball/body mass ratio
+反発=Restitution
+角減衰=Angular damping
+
+[脈動変形@Aul2Box_Projection]
+脈動変形@Aul2Box_Projection=Pulse deformation
+支点X=Pivot X
+支点Y=Pivot Y
+支点=Pivot
+軸方向=Axis angle
+周波数Hz=Frequency (Hz)
+周期オフセット=Phase (cycles)
+影響半径=Influence radius
+収縮率%=Contraction %
+軸伸び%=Axial stretch %
+伝播遅延秒=Propagation delay (s)
+後流振幅px=Wake amplitude (px)
+反動px=Recoil (px)
+余白自動拡張=Auto padding
+
+[面粒子モーフ@Aul2Box_Particle]
+面粒子モーフ@Aul2Box_Particle=Surface particle morph
+面の先頭レイヤー=First patch layer
+面数=Triangle count
+粒子数=Particle count
+配置シード=Layout seed
+剥離進行%=Release %
+粒径px=Particle diameter (px)
+配色A=Color A
+配色B=Color B
+軌道半径=Orbit radius
+軌道傾斜=Inclination
+公転角=Orbit angle
+雲の傾き=Cloud tilt
+散開距離=Scatter distance
+軌道の厚み%=Orbit thickness %
+目標パススロット=Target path slot
+収束進行%=Convergence %
+目標倍率%=Target scale %
+目標角度=Target angle
+内側分布%=Interior spread %
+収束点X=Focus X
+収束点Y=Focus Y
+収束点=Focus point
+投影面を参照=Use projected faces
+[陰関数曲面@Aul2Box_Projection]
+陰関数曲面@Aul2Box_Projection=Implicit surfaces
+描画幅=Width
+描画高=Height
+曲面の種類=Surface family
+波形球=Ribbed sphere
+直交円環=Orthogonal rings
+組紐=Twisted braid
+波形円環=Wavy torus
+積層円環=Stacked rings
+出力形式=Output mode
+法線=View normals
+拡散色=Diffuse shaded
+輪郭マスク=Silhouette mask
+主半径=Major radius
+管半径=Tube radius
+管半径差=Tube step
+変位の高さ=Displacement
+変位の周波数=Frequency
+変位の位相=Phase
+半径差=Radius step
+中心球半径=Core radius
+段の片側数=Side count
+段間隔=Spacing
+回転X=Rotate X
+回転Y=Rotate Y
+回転Z=Rotate Z
+視野角=FOV
+視点距離=Camera distance
+探索回数=Ray steps
+配色A=Color A
+
+[二画面レンズ合成@Aul2Box_Projection]
+二画面レンズ合成@Aul2Box_Projection=Dual-slot lens slide
+画面A槽=Slot A
+画面B槽=Slot B
+進行%=Progress %
+境界幅%=Edge width %
+移送X=Travel X
+移送Y=Travel Y
+境界角度=Wipe angle
+境界の傾き=Wipe slope
+端処理=Edge mode
+鏡面=Mirror
+反復=Repeat
+端延長=Clamp
+回転角=Spin angle
+ズーム段数=Zoom stops
+渦角度=Swirl angle
+レンズの種類=Lens type
+なし=None
+放射=Radial
+広角=Wide
+逆広角=Inverse wide
+方向伸縮=Directional stretch
+歪曲量=Distortion
+視野角=FOV
+伸縮方向=Stretch mode
+角度指定=Custom axis
+伸縮軸=Stretch axis
+露光幅=Exposure
+サンプル=Samples
+色分離px=RGB split px
+基準点X%=Pivot X %
+基準点Y%=Pivot Y %

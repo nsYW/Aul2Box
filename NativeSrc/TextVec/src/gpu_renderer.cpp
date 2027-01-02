@@ -72,7 +72,7 @@ uint64_t fnv1a_bytes(const void* data, size_t len) noexcept {
 }
 
 uint32_t float_to_bits(float v) noexcept {
-    if (std::abs(v) < 1e-7f) v = 0.0f;
+    if (!std::isfinite(v) || std::abs(v) < 1e-7f) v = 0.0f;
     uint32_t u = 0;
     std::memcpy(&u, &v, sizeof(u));
     return u;
@@ -175,7 +175,7 @@ bool VectorGpuRenderer::parse_or_get_svg_text_cpu(const std::string& svg_text, V
     {
         std::lock_guard<std::mutex> lk(m_cpu_mtx);
         auto it = m_svg_text_cache.find(h);
-        if (it != m_svg_text_cache.end() && it->second.scene.valid) {
+        if (it != m_svg_text_cache.end() && it->second.scene.valid && it->second.source == svg_text) {
             it->second.tick = ++m_cpu_tick;
             out_scene = it->second.scene;
             return true;
@@ -194,7 +194,7 @@ bool VectorGpuRenderer::parse_or_get_svg_text_cpu(const std::string& svg_text, V
             }
             m_svg_text_cache.erase(oldest);
         }
-        m_svg_text_cache[h] = CachedInlineSvg{ h, ++m_cpu_tick, parsed };
+        m_svg_text_cache[h] = CachedInlineSvg{ h, ++m_cpu_tick, svg_text, parsed };
     }
     out_scene = std::move(parsed);
     return true;
@@ -437,6 +437,11 @@ bool VectorGpuRenderer::ensure_render_targets_locked(uint32_t width, uint32_t he
     }
     release_rt_resources_locked();
 
+    auto fail_rt = [&]() -> bool {
+        release_rt_resources_locked();
+        return false;
+    };
+
     D3D11_TEXTURE2D_DESC td{};
     td.Width            = width;
     td.Height           = height;
@@ -447,8 +452,8 @@ bool VectorGpuRenderer::ensure_render_targets_locked(uint32_t width, uint32_t he
     td.Usage            = D3D11_USAGE_DEFAULT;
     td.BindFlags        = D3D11_BIND_RENDER_TARGET;
     if (m_msaa_samples == 1) td.BindFlags |= D3D11_BIND_SHADER_RESOURCE;
-    if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_msaa_color.GetAddressOf()))) return false;
-    if (FAILED(m_device->CreateRenderTargetView(m_msaa_color.Get(), nullptr, m_msaa_color_rtv.GetAddressOf()))) return false;
+    if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_msaa_color.GetAddressOf()))) return fail_rt();
+    if (FAILED(m_device->CreateRenderTargetView(m_msaa_color.Get(), nullptr, m_msaa_color_rtv.GetAddressOf()))) return fail_rt();
 
     D3D11_TEXTURE2D_DESC dsd{};
     dsd.Width            = width;
@@ -459,8 +464,8 @@ bool VectorGpuRenderer::ensure_render_targets_locked(uint32_t width, uint32_t he
     dsd.SampleDesc.Count = m_msaa_samples;
     dsd.Usage            = D3D11_USAGE_DEFAULT;
     dsd.BindFlags        = D3D11_BIND_DEPTH_STENCIL;
-    if (FAILED(m_device->CreateTexture2D(&dsd, nullptr, m_msaa_ds.GetAddressOf()))) return false;
-    if (FAILED(m_device->CreateDepthStencilView(m_msaa_ds.Get(), nullptr, m_msaa_dsv.GetAddressOf()))) return false;
+    if (FAILED(m_device->CreateTexture2D(&dsd, nullptr, m_msaa_ds.GetAddressOf()))) return fail_rt();
+    if (FAILED(m_device->CreateDepthStencilView(m_msaa_ds.Get(), nullptr, m_msaa_dsv.GetAddressOf()))) return fail_rt();
 
     m_rt_width  = width;
     m_rt_height = height;
@@ -485,7 +490,8 @@ struct VectorGpuRenderer::ResolveScratch {
             if (lease.acquire(device, width, height, format)) {
                 if (local.texture) {
                     local = {};
-                    renderer.m_rt_bytes -= uint64_t(width) * height * 8;
+                    const uint64_t bytes = uint64_t(width) * height * 8;
+                    renderer.m_rt_bytes -= (std::min)(renderer.m_rt_bytes, bytes);
                 }
                 texture = lease->texture;
                 srv = lease->srv;
@@ -635,9 +641,14 @@ bool VectorGpuRenderer::ensure_mtsdf_atlas_locked() {
         td.SampleDesc.Count = 1;
         td.Usage            = D3D11_USAGE_DEFAULT;
         td.BindFlags        = D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_SHADER_RESOURCE;
-        if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_mtsdf_raw_tile.ReleaseAndGetAddressOf()))) return false;
-        if (FAILED(m_device->CreateUnorderedAccessView(m_mtsdf_raw_tile.Get(), nullptr, m_mtsdf_raw_uav.ReleaseAndGetAddressOf()))) return false;
-        if (FAILED(m_device->CreateShaderResourceView(m_mtsdf_raw_tile.Get(), nullptr, m_mtsdf_raw_srv.ReleaseAndGetAddressOf()))) return false;
+        if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_mtsdf_raw_tile.ReleaseAndGetAddressOf())) ||
+            FAILED(m_device->CreateUnorderedAccessView(m_mtsdf_raw_tile.Get(), nullptr, m_mtsdf_raw_uav.ReleaseAndGetAddressOf())) ||
+            FAILED(m_device->CreateShaderResourceView(m_mtsdf_raw_tile.Get(), nullptr, m_mtsdf_raw_srv.ReleaseAndGetAddressOf()))) {
+            m_mtsdf_raw_srv.Reset();
+            m_mtsdf_raw_uav.Reset();
+            m_mtsdf_raw_tile.Reset();
+            return false;
+        }
     }
 
     const bool need_atlas_alloc = (!m_mtsdf_atlas || !m_mtsdf_atlas_uav || !m_mtsdf_atlas_srv);
@@ -652,9 +663,15 @@ bool VectorGpuRenderer::ensure_mtsdf_atlas_locked() {
         td.SampleDesc.Count = 1;
         td.Usage            = D3D11_USAGE_DEFAULT;
         td.BindFlags        = D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_SHADER_RESOURCE;
-        if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_mtsdf_atlas.ReleaseAndGetAddressOf()))) return false;
-        if (FAILED(m_device->CreateUnorderedAccessView(m_mtsdf_atlas.Get(), nullptr, m_mtsdf_atlas_uav.ReleaseAndGetAddressOf()))) return false;
-        if (FAILED(m_device->CreateShaderResourceView(m_mtsdf_atlas.Get(), nullptr, m_mtsdf_atlas_srv.ReleaseAndGetAddressOf()))) return false;
+        if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_mtsdf_atlas.ReleaseAndGetAddressOf())) ||
+            FAILED(m_device->CreateUnorderedAccessView(m_mtsdf_atlas.Get(), nullptr, m_mtsdf_atlas_uav.ReleaseAndGetAddressOf())) ||
+            FAILED(m_device->CreateShaderResourceView(m_mtsdf_atlas.Get(), nullptr, m_mtsdf_atlas_srv.ReleaseAndGetAddressOf()))) {
+            m_mtsdf_atlas_srv.Reset();
+            m_mtsdf_atlas_uav.Reset();
+            m_mtsdf_atlas.Reset();
+            m_atlas_bytes = 0;
+            return false;
+        }
     }
 
     m_atlas_tile_size = desired_tile;
@@ -720,15 +737,19 @@ bool VectorGpuRenderer::ensure_seg_buf_locked(size_t seg_count) {
     bd.CPUAccessFlags      = D3D11_CPU_ACCESS_WRITE;
     bd.MiscFlags           = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
     bd.StructureByteStride = sizeof(MtsdfSegmentGPU);
-    if (FAILED(m_device->CreateBuffer(&bd, nullptr, m_seg_buf.ReleaseAndGetAddressOf()))) return false;
+    ComPtr<ID3D11Buffer> new_buf;
+    if (FAILED(m_device->CreateBuffer(&bd, nullptr, new_buf.GetAddressOf()))) return false;
 
     D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
     sd.Format              = DXGI_FORMAT_UNKNOWN;
     sd.ViewDimension       = D3D11_SRV_DIMENSION_BUFFER;
     sd.Buffer.FirstElement = 0;
     sd.Buffer.NumElements  = static_cast<UINT>(cap);
-    if (FAILED(m_device->CreateShaderResourceView(m_seg_buf.Get(), &sd, m_seg_srv.ReleaseAndGetAddressOf()))) return false;
+    ComPtr<ID3D11ShaderResourceView> new_srv;
+    if (FAILED(m_device->CreateShaderResourceView(new_buf.Get(), &sd, new_srv.GetAddressOf()))) return false;
 
+    m_seg_buf = std::move(new_buf);
+    m_seg_srv = std::move(new_srv);
     m_seg_cap = cap;
     return true;
 }
@@ -958,7 +979,7 @@ bool VectorGpuRenderer::render_vector_mesh_buffers_locked(
         }
         if (batch.cmd == BatchCmd::ClipWriteAdd || batch.cmd == BatchCmd::ClipWriteSub || batch.cmd == BatchCmd::ClipWriteIntersect) {
             if (batch.index_count < 3) continue;
-            if (!bind_clip_cb()) continue;
+            if (!bind_clip_cb()) return false;
             ID3D11DepthStencilState* ds_state = (batch.cmd == BatchCmd::ClipWriteIntersect)
                 ? m_ds_clip_intersect.Get() : m_ds_clip_write.Get();
             ctx->OMSetDepthStencilState(ds_state, batch.clip_ref_val);
@@ -1025,7 +1046,7 @@ bool VectorGpuRenderer::render_vector_mesh_buffers_locked(
             cbd.stop_offsets[i >> 2][i & 3] = st.offset;
         }
 
-        if (!update_cb(ctx, m_cb_vec.Get(), &cbd, sizeof(cbd))) continue;
+        if (!update_cb(ctx, m_cb_vec.Get(), &cbd, sizeof(cbd))) return false;
         ctx->DrawIndexed(batch.index_count, batch.index_offset, 0);
         ++out_draws;
     }
@@ -1139,7 +1160,7 @@ bool VectorGpuRenderer::bake_mtsdf_glyph_locked(
 
     const uint32_t tile_sz  = m_atlas_tile_size;
     const float    px_range = active_mtsdf_px_range(tile_sz);
-    const uint32_t groups   = tile_sz / 8u;
+    const uint32_t groups   = (tile_sz + 7u) / 8u;
 
     // PASS A: Analytical 4-Channel MTSDF Compute Generator -> tile_sz x tile_sz m_mtsdf_raw_tile
     {
@@ -1430,18 +1451,18 @@ bool VectorGpuRenderer::render_mtsdf_text_locked(
     };
 
     std::vector<GlyphVertexGPU> verts;
-    auto draw_pass_range = [&](uint32_t pass_mode, float dx, float dy, bool inc_col, size_t b0, size_t b1) {
+    auto draw_pass_range = [&](uint32_t pass_mode, float dx, float dy, bool inc_col, size_t b0, size_t b1) -> bool {
         build_quad_verts_range(b0, b1, dx, dy, inc_col, verts);
-        if (verts.empty()) return;
+        if (verts.empty()) return true;
         size_t bytes = verts.size() * sizeof(GlyphVertexGPU);
-        if (!ensure_glyph_vb_locked(bytes)) return;
+        if (!ensure_glyph_vb_locked(bytes)) return false;
         D3D11_MAPPED_SUBRESOURCE mv{};
-        if (FAILED(ctx->Map(m_glyph_vb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mv))) return;
+        if (FAILED(ctx->Map(m_glyph_vb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mv))) return false;
         std::memcpy(mv.pData, verts.data(), bytes);
         ctx->Unmap(m_glyph_vb.Get(), 0);
 
         cbd.pass_params[0] = static_cast<float>(pass_mode);
-        if (!update_cb(ctx, m_cb_mtsdf_draw.Get(), &cbd, sizeof(cbd))) return;
+        if (!update_cb(ctx, m_cb_mtsdf_draw.Get(), &cbd, sizeof(cbd))) return false;
 
         UINT stride = sizeof(GlyphVertexGPU);
         UINT offset = 0;
@@ -1449,6 +1470,7 @@ bool VectorGpuRenderer::render_mtsdf_text_locked(
         ctx->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
         ctx->Draw(static_cast<UINT>(verts.size()), 0);
         ++out_draws;
+        return true;
     };
 
     struct PassDesc { uint32_t mode; float dx; float dy; };
@@ -1467,7 +1489,7 @@ bool VectorGpuRenderer::render_mtsdf_text_locked(
         bake_batch_range(br.first, br.second);
         bind_mtsdf_draw_pipeline();
         for (const auto& ps : passes) {
-            draw_pass_range(ps.mode, ps.dx, ps.dy, true, br.first, br.second);
+            if (!draw_pass_range(ps.mode, ps.dx, ps.dy, true, br.first, br.second)) return false;
         }
     }
 
@@ -1657,29 +1679,31 @@ bool VectorGpuRenderer::render(ID3D11Texture2D* target_tex, const VectorRequest&
                     } else {
                         CBBlitMask cbm{};
                         cbm.blit_mode[0] = 0u;
-                        update_cb(ctx.Get(), m_cb_blit_mask.Get(), &cbm, sizeof(cbm));
+                        if (!update_cb(ctx.Get(), m_cb_blit_mask.Get(), &cbm, sizeof(cbm))) {
+                            ok = false;
+                        } else {
+                            ID3D11RenderTargetView* rtv_arr[1] = { dst_rtv.Get() };
+                            ctx->OMSetRenderTargets(1, rtv_arr, nullptr);
+                            D3D11_VIEWPORT vp{ 0.0f, 0.0f, static_cast<float>(target_desc.Width), static_cast<float>(target_desc.Height), 0.0f, 1.0f };
+                            ctx->RSSetViewports(1, &vp);
+                            ctx->RSSetState(m_rs_msaa.Get());
+                            ctx->OMSetDepthStencilState(m_ds_none.Get(), 0);
+                            const float bf[4] = { 0, 0, 0, 0 };
+                            ctx->OMSetBlendState(m_bs_opaque.Get(), bf, 0xFFFFFFFFu);
 
-                        ID3D11RenderTargetView* rtv_arr[1] = { dst_rtv.Get() };
-                        ctx->OMSetRenderTargets(1, rtv_arr, nullptr);
-                        D3D11_VIEWPORT vp{ 0.0f, 0.0f, static_cast<float>(target_desc.Width), static_cast<float>(target_desc.Height), 0.0f, 1.0f };
-                        ctx->RSSetViewports(1, &vp);
-                        ctx->RSSetState(m_rs_msaa.Get());
-                        ctx->OMSetDepthStencilState(m_ds_none.Get(), 0);
-                        const float bf[4] = { 0, 0, 0, 0 };
-                        ctx->OMSetBlendState(m_bs_opaque.Get(), bf, 0xFFFFFFFFu);
-
-                        ctx->IASetInputLayout(nullptr);
-                        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-                        ctx->VSSetShader(m_vs_fullscreen.Get(), nullptr, 0);
-                        ctx->PSSetShader(m_ps_blit.Get(), nullptr, 0);
-                        ID3D11Buffer* cbm_arr[1] = { m_cb_blit_mask.Get() };
-                        ctx->PSSetConstantBuffers(0, 1, cbm_arr);
-                        ID3D11ShaderResourceView* src_srv[1] = { readable };
-                        ID3D11SamplerState*       src_smp[1] = { m_samp_linear_clamp.Get() };
-                        ctx->PSSetShaderResources(0, 1, src_srv);
-                        ctx->PSSetSamplers(0, 1, src_smp);
-                        ctx->Draw(3, 0);
-                        ++draw_calls;
+                            ctx->IASetInputLayout(nullptr);
+                            ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                            ctx->VSSetShader(m_vs_fullscreen.Get(), nullptr, 0);
+                            ctx->PSSetShader(m_ps_blit.Get(), nullptr, 0);
+                            ID3D11Buffer* cbm_arr[1] = { m_cb_blit_mask.Get() };
+                            ctx->PSSetConstantBuffers(0, 1, cbm_arr);
+                            ID3D11ShaderResourceView* src_srv[1] = { readable };
+                            ID3D11SamplerState*       src_smp[1] = { m_samp_linear_clamp.Get() };
+                            ctx->PSSetShaderResources(0, 1, src_srv);
+                            ctx->PSSetSamplers(0, 1, src_smp);
+                            ctx->Draw(3, 0);
+                            ++draw_calls;
+                        }
                     }
                 }
             } else {
@@ -1692,8 +1716,10 @@ bool VectorGpuRenderer::render(ID3D11Texture2D* target_tex, const VectorRequest&
     const double cpu_us  = std::chrono::duration<double, std::micro>(t_cpu_end - t_cpu_start).count();
     uint64_t mask_bytes = 0;
     for (const auto& ml : m_mask_layers) mask_bytes += ml.bytes;
+    const uint64_t seg_bytes = static_cast<uint64_t>(m_seg_cap) * sizeof(MtsdfSegmentGPU);
     const double vram_kb = static_cast<double>(m_rt_bytes + mask_bytes + m_atlas_bytes +
-                                               m_static_mesh_bytes + m_vec_vb_cap + m_vec_ib_cap + m_glyph_vb_cap) / 1024.0;
+                                               m_static_mesh_bytes + m_vec_vb_cap + m_vec_ib_cap +
+                                               m_glyph_vb_cap + seg_bytes) / 1024.0;
     aul2box_bus::report_gpu_metrics("TextVec", cpu_us, m_gpu_timer.last_ms(), vram_kb, draw_calls, 0);
 
     return ok;
@@ -1717,7 +1743,8 @@ uint64_t VectorGpuRenderer::evict_memory(bool hard) {
 
     if (hard) {
         for (const auto& ml : m_mask_layers) freed += ml.bytes;
-        freed += m_rt_bytes + m_atlas_bytes + m_vec_vb_cap + m_vec_ib_cap + m_glyph_vb_cap;
+        freed += m_rt_bytes + m_atlas_bytes + m_vec_vb_cap + m_vec_ib_cap + m_glyph_vb_cap +
+                 static_cast<uint64_t>(m_seg_cap) * sizeof(MtsdfSegmentGPU);
         release_rt_resources_locked();
         atlas_reset_lru_locked();
         m_mtsdf_atlas_srv.Reset();
@@ -1742,7 +1769,7 @@ uint64_t VectorGpuRenderer::evict_memory(bool hard) {
             if (!local.texture) continue;
             const uint64_t bytes = uint64_t(m_rt_width) * m_rt_height * 8;
             freed += bytes;
-            m_rt_bytes -= bytes;
+            m_rt_bytes -= (std::min)(m_rt_bytes, bytes);
             local = {};
         }
         size_t trim = m_atlas_map.size() / 2;
@@ -1789,6 +1816,7 @@ void VectorGpuRenderer::apply_settings() {
         m_atlas_tile_size = desired_tile;
         m_atlas_grid      = kMtsdfAtlasSize / desired_tile;
         m_atlas_slots     = (std::min)(m_atlas_grid * m_atlas_grid, kMaxAtlasSlots);
+        m_atlas_bytes     = m_mtsdf_atlas ? (static_cast<uint64_t>(kMtsdfAtlasSize) * kMtsdfAtlasSize * 8ULL) : 0ULL;
         atlas_reset_lru_locked();
         m_pending_flush.store(true, std::memory_order_release);
     } else {
@@ -1817,7 +1845,8 @@ uint64_t VectorGpuRenderer::vram_used_bytes() const noexcept {
     uint64_t mask_bytes = 0;
     for (const auto& ml : m_mask_layers) mask_bytes += ml.bytes;
     return m_rt_bytes + mask_bytes + m_atlas_bytes + m_static_mesh_bytes +
-           m_vec_vb_cap + m_vec_ib_cap + m_glyph_vb_cap;
+           m_vec_vb_cap + m_vec_ib_cap + m_glyph_vb_cap +
+           static_cast<uint64_t>(m_seg_cap) * sizeof(MtsdfSegmentGPU);
 }
 
 int VectorGpuRenderer::msaa_sample_count() const noexcept {

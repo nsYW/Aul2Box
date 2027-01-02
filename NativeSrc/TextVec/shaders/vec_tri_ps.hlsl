@@ -20,6 +20,7 @@ float sv_get_stop_offset(uint idx) {
 }
 
 float sv_apply_spread(float t, uint spread_mode) {
+    if (!sv_isfinite1(t)) t = 0.0;
     if (spread_mode == 1u) {
         float m = abs(fmod(t, 2.0));
         return (m > 1.0) ? (2.0 - m) : m;
@@ -54,9 +55,9 @@ float4 sv_eval_gradient(float t, uint count) {
 }
 
 float4 psmain(VecVSOut pin) : SV_Target {
-    uint paint_mode  = (uint)(g_paint_params.x + 0.5);
-    uint stop_count  = (uint)(g_paint_params.y + 0.5);
-    uint spread_mode = (uint)(g_paint_params.z + 0.5);
+    uint paint_mode  = (uint)(max(g_paint_params.x, 0.0) + 0.5);
+    uint stop_count  = (uint)(max(g_paint_params.y, 0.0) + 0.5);
+    uint spread_mode = (uint)(max(g_paint_params.z, 0.0) + 0.5);
 
     float4 paint = g_solid_color;
 

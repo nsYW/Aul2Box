@@ -1146,8 +1146,12 @@ local function save_bmp_rgba(data, pw, ph, out_path, is_32bpp)
     local fh = io.open(out_path, "wb")
     if not fh then return false end
     _G._AUL2_PIX_PIN = data
+    local function write_ok(...)
+        local res, err = fh:write(...)
+        if not res then error(err or "write failed", 0) end
+    end
     local ok_w = pcall(function()
-        fh:write(hdr)
+        write_ok(hdr)
         local src = ffi.cast("const uint8_t*", data)
         local row_buf = ffi.new("uint8_t[?]", row_stride)
         for y = ph - 1, 0, -1 do
@@ -1171,12 +1175,12 @@ local function save_bmp_rgba(data, pw, ph, out_path, is_32bpp)
                 end
                 for p = pw * 3, row_stride - 1 do row_buf[p] = 0 end
             end
-            fh:write(ffi.string(row_buf, row_stride))
+            write_ok(ffi.string(row_buf, row_stride))
         end
     end)
     _G._AUL2_PIX_PIN = nil
-    fh:close()
-    return ok_w
+    local ok_c, closed = pcall(fh.close, fh)
+    return ok_w and ok_c and closed ~= nil and closed ~= false
 end
 
 local function save_jpg_rgba(data, pw, ph, out_path, quality)
@@ -1275,23 +1279,27 @@ local function save_jpg_rgba(data, pw, ph, out_path, quality)
     local fh = io.open(out_path, "wb")
     if not fh then return false end
     _G._AUL2_PIX_PIN = data
+    local function write_ok(...)
+        local res, err = fh:write(...)
+        if not res then error(err or "write failed", 0) end
+    end
     local ok_w = pcall(function()
-        fh:write("\255\216")
-        fh:write("\255\224\000\016JFIF\000\001\001\000\000\001\000\001\000\000")
-        fh:write("\255\219" .. u16_be(67) .. "\000" .. tbl_str(qy))
-        fh:write("\255\219" .. u16_be(67) .. "\001" .. tbl_str(qc))
-        fh:write("\255\192" .. u16_be(17) .. "\008" .. u16_be(ph) .. u16_be(pw) .. "\003\001\017\000\002\017\001\003\017\001")
-        fh:write(dht_seg(0x00, DC_Y_BITS, DC_Y_VALS))
-        fh:write(dht_seg(0x10, AC_Y_BITS, AC_Y_VALS))
-        fh:write(dht_seg(0x01, DC_C_BITS, DC_C_VALS))
-        fh:write(dht_seg(0x11, AC_C_BITS, AC_C_VALS))
-        fh:write("\255\218" .. u16_be(12) .. "\003\001\000\002\017\003\017\000\063\000")
+        write_ok("\255\216")
+        write_ok("\255\224\000\016JFIF\000\001\001\000\000\001\000\001\000\000")
+        write_ok("\255\219" .. u16_be(67) .. "\000" .. tbl_str(qy))
+        write_ok("\255\219" .. u16_be(67) .. "\001" .. tbl_str(qc))
+        write_ok("\255\192" .. u16_be(17) .. "\008" .. u16_be(ph) .. u16_be(pw) .. "\003\001\017\000\002\017\001\003\017\001")
+        write_ok(dht_seg(0x00, DC_Y_BITS, DC_Y_VALS))
+        write_ok(dht_seg(0x10, AC_Y_BITS, AC_Y_VALS))
+        write_ok(dht_seg(0x01, DC_C_BITS, DC_C_VALS))
+        write_ok(dht_seg(0x11, AC_C_BITS, AC_C_VALS))
+        write_ok("\255\218" .. u16_be(12) .. "\003\001\000\002\017\003\017\000\063\000")
 
         local src = ffi.cast("const uint8_t*", data)
         local out_buf, ob_n = {}, 0
         local bit_acc, bit_cnt = 0, 0
         local function flush_out()
-            if ob_n > 0 then fh:write(table.concat(out_buf, "", 1, ob_n)); ob_n = 0 end
+            if ob_n > 0 then write_ok(table.concat(out_buf, "", 1, ob_n)); ob_n = 0 end
         end
         local function put_bits(val, nbits)
             bit_acc = bit_acc * (2 ^ nbits) + val
@@ -1382,11 +1390,11 @@ local function save_jpg_rgba(data, pw, ph, out_path, quality)
         end
         if bit_cnt > 0 then put_bits((2 ^ (8 - bit_cnt)) - 1, 8 - bit_cnt) end
         flush_out()
-        fh:write("\255\217")
+        write_ok("\255\217")
     end)
     _G._AUL2_PIX_PIN = nil
-    fh:close()
-    return ok_w
+    local ok_c, closed = pcall(fh.close, fh)
+    return ok_w and ok_c and closed ~= nil and closed ~= false
 end
 
 if op >= 2 then
@@ -1457,9 +1465,12 @@ else
                 local function perm_at(cycle_n, pos_n)
                     local deck = {}
                     for k = 1, nf do deck[k] = k - 1 end
-                    local s_v = (cycle_n + 1) * 1664525 + 1013904223
+                    local s_v = (((cycle_n + 1) % 2147483647) * 48271 + 12345) % 2147483647
+                    if s_v <= 0 then s_v = 1 end
+                    s_v = (s_v * 48271) % 2147483647
+                    s_v = (s_v * 48271) % 2147483647
                     for k = nf, 2, -1 do
-                        s_v = (s_v * 1103515245 + 12345) % 2147483648
+                        s_v = (s_v * 48271) % 2147483647
                         local j = (s_v % k) + 1
                         deck[k], deck[j] = deck[j], deck[k]
                     end
@@ -2570,9 +2581,12 @@ else
         local function shuf_deck(c_n)
             local dk = {}
             for k = 1, pool_n do dk[k] = k end
-            local s_v = (c_n + 1) * 1664525 + sd * 1013904223
+            local s_v = ((((c_n + 1) % 2147483647) * 48271) % 2147483647 + (((sd + 1) % 2147483647) * 16807) % 2147483647) % 2147483647
+            if s_v <= 0 then s_v = 1 end
+            s_v = (s_v * 48271) % 2147483647
+            s_v = (s_v * 48271) % 2147483647
             for k = pool_n, 2, -1 do
-                s_v = (s_v * 1103515245 + 12345) % 2147483648
+                s_v = (s_v * 48271) % 2147483647
                 local j = (s_v % k) + 1
                 dk[k], dk[j] = dk[j], dk[k]
             end

@@ -127,13 +127,13 @@ def probe_lazy():
     try:
         ok, msg = vm.run("local B=assert(loadstring([====[" + core + "]====]))()\n" + """
 local calls = 0
-package.loaded["aul2_lib.particle_rt"] = function()
+package.loaded["aul2_lib.text_anim"] = function()
     calls = calls+1
     error("test initializer failed")
 end
 local function lookup() return B.text_beat end
 local first = pcall(lookup)
-package.loaded["aul2_lib.particle_rt"] = function(b)
+package.loaded["aul2_lib.text_anim"] = function(b)
     calls = calls+1
     b.text_beat = function() end
 end
@@ -241,14 +241,14 @@ def report():
         "恢复搜索路径后再使用缓动，移除永久追加路径和重复加载。")
     add(f"- 检查 {where('aul2box.lua','local function _load_submod(')} 的初始化顺序。"
         "初次审查时，在调用初始化函数前就设置了加载完成标志。"
-        "隔离 LuaJIT 中让 `particle_rt` 首次初始化抛错，第二次换成成功实现，"
+        "隔离 LuaJIT 中让 `text_anim` 首次初始化抛错，第二次换成成功实现，"
         "读取 `B.text_beat` 得到 `first=false retry=true result=nil calls=1`。"
         "已修复。失败时恢复入口及加载状态，复测得到 first=false retry=true result=function calls=2。")
-    add(f"- 文字动画 {where('particle_rt.lua','function B.text_anim(')}、网格绘制 {where('particle_rt.lua','function B.draw_mesh_pbr(')}"
-        f" 和环形频谱 {where('particle_rt.lua','function B.ring_spectrum(')} 都在同一粒子模块。"
-        "首次调用其中一项就会加载整个模块。先按文本动画、网格、音频测冷启动，再决定分库边界。")
-    add(f"- {where('aul2box.lua','local function quat_rot(')} 与 {where('particle_rt.lua','local function quat_rot(')}"
-        " 保留相同的短四元数旋转实现。可复用 `B.quat_rotate`，先核对参数顺序、坐标系和是否归一化。\n")
+    add(f"- 懒加载子库已按职责拆分：文字动画 {where('text_anim.lua','function B.text_anim(')}、"
+        f"网格绘制 {where('mesh_shapes.lua','function B.draw_mesh_pbr(')}、"
+        f"环形频谱 {where('audio_rt.lua','function B.ring_spectrum(')} 与粒子运行库 "
+        f"{where('particle_rt.lua','function B.particle_integrate_pass2(')} 各自独立按需加载。")
+    add(f"- 核心四元数旋转已收口到 `B.quat_rotate`（{where('aul2box.lua','local function quat_rotate(')}）。\n")
     add("## 建议的精简顺序\n")
     add("|顺序|精简点|回归要求|")
     add("|---|---|---|")

@@ -48,8 +48,14 @@
 --hide@cl_phase:cl_layout==6
 --select@cl_plane:基準面=0,XY面=0,XZ面=1,YZ面=2
 --hide@cl_plane:cl_layout~=2
---select@cl_path_slot:経路ソース=0,内蔵ベジェ経路(画面アンカー)=0,外部パス槽 1=1,外部パス槽 2=2,外部パス槽 3=3,外部パス槽 4=4,外部パス槽 5=5,外部パス槽 6=6,外部パス槽 7=7,外部パス槽 8=8
+--select@cl_path_slot:経路ソース=0,内蔵ベジェ経路(画面アンカー)=0,外部パス槽 1=1,外部パス槽 2=2,外部パス槽 3=3,外部パス槽 4=4,外部パス槽 5=5,外部パス槽 6=6,外部パス槽 7=7,外部パス槽 8=8,外部パス槽(9-32)=9
 --hide@cl_path_slot:cl_layout~=5
+--track@cl_path_slot_id:外部パス槽ID,1,32,9,1
+--hide@cl_path_slot_id:cl_layout~=5
+--hide@cl_path_slot_id:cl_path_slot~=9
+--select@cl_path_interp:内蔵曲線補間=0,滑らか通過(CR)=0,3次ベジェ=1,直線折線=2
+--hide@cl_path_interp:cl_layout~=5
+--hide@cl_path_interp:cl_path_slot~=0
 --track@cl_path_n:内蔵経路点数,2,8,4,1
 --hide@cl_path_n:cl_layout~=5
 --hide@cl_path_n:cl_path_slot~=0
@@ -90,15 +96,21 @@
 --trackgroup@cl_g_rx,cl_g_ry,cl_g_rz:全体回転
 --group@grp_cl_f93:空間影響場エフェクタ,false
 --select@cl_f_mode:影響場モード=0,無効=0,乗算適用=1,加算適用=2,影響場のみ=3,減算適用=4,最大値=5
---select@cl_f_shape:影響場形状=0,球波紋=0,点・線・平面=1,3Dカールノイズ=2,円環フォーカス=3,カメラDOF焦点=4,音声ビート帯域=5,モジュレータ槽=6,マスクバス槽=7
+--select@cl_f_shape:影響場形状=0,球波紋=0,点・線・平面=1,3Dカールノイズ=2,円環フォーカス=3,カメラDOF焦点=4,音声ビート帯域=5,モジュレータ槽=6,マスクバス槽=7,TA空間場スロット=8
 --hide@cl_f_shape:cl_f_mode==0
 --track@cl_f_slot:参照バス槽,1,32,1,1
 --hide@cl_f_slot:cl_f_mode==0
 --hide@cl_f_slot:cl_f_shape<5
+--hide@cl_f_slot:cl_f_shape==8
+--track@cl_f_ta_slot:空間場スロット,1,8,1,1
+--hide@cl_f_ta_slot:cl_f_mode==0
+--hide@cl_f_ta_slot:cl_f_shape~=8
 --track@cl_f_rad:影響半径,1,4000,300,1
 --hide@cl_f_rad:cl_f_mode==0
+--hide@cl_f_rad:cl_f_shape==8
 --track@cl_f_fade:減衰幅,0,4000,150,1
 --hide@cl_f_fade:cl_f_mode==0
+--hide@cl_f_fade:cl_f_shape==8
 --track@cl_f_str:影響強度%,0,300,100,0.1
 --hide@cl_f_str:cl_f_mode==0
 --check@cl_f_inv:影響反転,0
@@ -107,6 +119,7 @@
 --hide@cl_f_ease:cl_f_mode==0
 --value@cl_fpos:影響中心3D,{0,0,0}
 --hide@cl_fpos:cl_f_mode==0
+--hide@cl_fpos:cl_f_shape==8
 --track@cl_f_ox:場オフセットX,-2000,2000,0,0.1
 --hide@cl_f_ox:cl_f_mode==0
 --track@cl_f_oy:場オフセットY,-2000,2000,-120,0.1
@@ -140,7 +153,7 @@
 --select@cl_mask_comb:マスク合成=1,ベースのみ=0,乗算=1,加算=2,マスクのみ=3,減算=4,最大=5
 --check@cl_mask_inv:マスク反転,0
 
-local function _ensure_script_paths()
+local function _collect_script_dirs()
     local dirs, seen = {}, {}
     local function add_dir(p)
         if type(p) ~= "string" or p == "" then return end
@@ -159,18 +172,21 @@ local function _ensure_script_paths()
         local ok_sp, sp = pcall(obj.getinfo, "script_path")
         if ok_sp and type(sp) == "string" then add_dir(sp) end
     end
-    local cur = package.path or ""
-    for i = 1, #dirs do
-        local pat = dirs[i] .. "\\?.lua"
+    return dirs
+end
+
+local _cl_dirs = _collect_script_dirs()
+local _old_pkg_path = package and package.path or nil
+if _old_pkg_path and #_cl_dirs > 0 then
+    local cur = _old_pkg_path
+    for i = 1, #_cl_dirs do
+        local pat = _cl_dirs[i] .. "\\?.lua"
         if not cur:find(pat, 1, true) then
             cur = pat .. ";" .. cur
         end
     end
     package.path = cur
-    return dirs
 end
-
-local _cl_dirs = _ensure_script_paths()
 local _ok_b, B = pcall(require, "aul2box")
 local obj = (_ok_b and type(B) == "table" and B.bind) and B.bind(obj) or obj
 local PC = nil
@@ -196,10 +212,11 @@ if not PC then
         end
     end
 end
+if _old_pkg_path ~= nil then package.path = _old_pkg_path end
 if not PC or not PC.Cloner then return end
 
 if type(cl_fpos) ~= "table" then cl_fpos = { 0, 0, 0 } end
-if cl_f_mode ~= 0 and type(obj.setanchor) == "function" then
+if cl_f_mode ~= 0 and cl_f_shape ~= 8 and type(obj.setanchor) == "function" then
     obj.setanchor("cl_fpos", 1, "xyz", "color", 0xf472b6)
 end
 
@@ -255,83 +272,15 @@ if cl_layout == 5 and (cl_path_slot or 0) <= 0 then
         ctrl_pts[k] = { src_pts[b + 1], src_pts[b + 2], src_pts[b + 3] }
     end
     if PC.PathBus and type(PC.PathBus.build) == "function" then
-        local_path = PC.PathBus.build(ctrl_pts, { closed = (cl_path_loop ~= 0), curve_type = "catmull", obj = obj })
+        local ctype = (cl_path_interp == 1 and "bezier") or (cl_path_interp == 2 and "polyline") or "catmull"
+        local_path = PC.PathBus.build(ctrl_pts, { closed = (cl_path_loop ~= 0), curve_type = ctype, obj = obj })
     end
 end
 
--- Stacked @独立遅延 coupling via _G._AUL2_BUS.cloner_delay_override[scene_id .. ":" .. layer]
-local eff_count = (cl_layout == 1)
-    and math.min(
-        math.max(1, math.floor((tonumber(cl_nx) or 4) + 0.5))
-        * math.max(1, math.floor((tonumber(cl_ny) or 3) + 0.5))
-        * math.max(1, math.floor((tonumber(cl_nz) or 1) + 0.5)),
-        2048
-    )
-    or math.max(1, math.floor((tonumber(cl_count) or 8) + 0.5))
+local eff_path_slot = (cl_path_slot == 9) and cl_path_slot_id or cl_path_slot
 
-local eff_delay_f = tonumber(cl_delay_f) or 0.0
-local eff_delay_mode = tonumber(cl_delay_mode) or 0
-local eff_d_order = tonumber(cl_d_order) or 0
-local eff_sp_freq = tonumber(cl_sp_freq) or 0.0
-local eff_d_seed = tonumber(cl_seed) or 1
-local eff_rand_f = 0.0
-if eff_delay_f <= 1e-4 then
-    local bus = _G._AUL2_BUS
-    local ov_map = (type(bus) == "table") and bus.cloner_delay_override or nil
-    if type(ov_map) == "table" then
-        local sc_id = math.floor((tonumber(obj and obj.scene_id) or 0) + 0.5)
-        local ly_id = math.floor((tonumber(obj and obj.layer) or 0) + 0.5)
-        local lkey = tostring(sc_id) .. ":" .. tostring(ly_id)
-        local ov = ov_map[lkey] or ov_map[tostring(obj and obj.scene_id or 0) .. ":" .. tostring(obj and obj.layer or 0)]
-        local cur_f = tonumber(obj and obj.frame) or 0
-        if type(ov) == "table" and (type(ov.frame) ~= "number" or ov.frame ~= ov.frame or math.abs(cur_f - ov.frame) <= 2) then
-            local fps = math.max(1.0, tonumber(obj and obj.framerate) or 60.0)
-            local signed_v
-            local step_f
-            if math.floor((tonumber(ov.span) or 0) + 0.5) == 1 then
-                signed_v = tonumber(ov.total) or 0.6
-                step_f = math.abs(signed_v) * fps / math.max(1, eff_count - 1)
-            else
-                signed_v = tonumber(ov.delay_ms) or 60.0
-                step_f = math.abs(signed_v) * 0.001 * fps
-            end
-            if step_f < 0.0 then step_f = 0.0 elseif step_f > 30.0 then step_f = 30.0 end
-            if step_f > 1e-4 then
-                eff_delay_f = step_f
-                eff_delay_mode = 0
-                local o = math.floor((tonumber(ov.order) or 0) + 0.5)
-                local mapped = 0
-                if o == 0 then mapped = 0
-                elseif o == 1 then mapped = 1
-                elseif o == 2 or o == 8 or o == 9 or o == 10 then mapped = 2
-                elseif o == 3 then mapped = 3
-                elseif o == 4 or o == 12 then mapped = 4
-                else mapped = 0 end
-                local rev = (ov.rev == true or (tonumber(ov.rev) or 0) >= 0.5)
-                if signed_v < 0.0 then rev = not rev end
-                if rev then
-                    if mapped == 0 then mapped = 1
-                    elseif mapped == 1 then mapped = 0
-                    elseif mapped == 2 then mapped = 3
-                    elseif mapped == 3 then mapped = 2 end
-                end
-                eff_d_order = mapped
-                local spr = tonumber(ov.spr) or 0.0
-                if spr > 0.0 and eff_sp_freq <= 1e-4 then
-                    eff_sp_freq = 1.5 + (math.min(100.0, spr) / 100.0) * 4.5
-                end
-                if type(ov.seed) == "number" and ov.seed == ov.seed then
-                    eff_d_seed = math.floor(ov.seed + 0.5)
-                end
-                local r_ms = math.max(0.0, tonumber(ov.rand) or 0.0)
-                if r_ms > 1e-4 then
-                    eff_rand_f = math.min(30.0, r_ms * 0.001 * fps)
-                end
-            end
-        end
-    end
-end
-
+-- Resolve the independent delay once in Cloner.compute_transforms,
+-- after the final clone count and before sampling the field for each clone.
 local fpos = (type(cl_fpos) == "table") and cl_fpos or { 0, 0, 0 }
 local cfg = {
     layout = cl_layout,
@@ -351,7 +300,7 @@ local cfg = {
     phase_deg = cl_phase,
     plane_axis = cl_plane,
     path = local_path,
-    path_slot = cl_path_slot,
+    path_slot = eff_path_slot,
     trim0 = (cl_trim0 or 0) * 0.01,
     trim1 = (cl_trim1 or 100) * 0.01,
     path_offset = (cl_path_off or 0) * 0.01,
@@ -369,20 +318,19 @@ local cfg = {
     rot_x = cl_g_rx, rot_y = cl_g_ry, rot_z = cl_g_rz,
     progress = (cl_prog or 100) * 0.01,
     delay = (cl_delay or 0) * 0.01,
-    delay_order = eff_d_order,
-    delay_seed = eff_d_seed,
-    spring_freq = eff_sp_freq,
+    delay_order = cl_d_order,
+    delay_seed = cl_seed,
+    spring_freq = cl_sp_freq,
     spring_zeta = cl_sp_zeta,
-    clone_delay_f = eff_delay_f,
-    clone_delay_rand_f = eff_rand_f,
-    clone_delay_mode = eff_delay_mode,
+    clone_delay_f = cl_delay_f,
+    clone_delay_mode = cl_delay_mode,
     mask_slot = cl_mask_slot,
     mask_combine = cl_mask_comb,
     mask_invert = cl_mask_inv,
     field = {
         mode = cl_f_mode,
         shape = cl_f_shape,
-        slot = cl_f_slot,
+        slot = (cl_f_shape==8) and cl_f_ta_slot or cl_f_slot,
         radius = cl_f_rad,
         falloff = cl_f_fade,
         strength = (cl_f_str or 100) * 0.01,
@@ -397,7 +345,7 @@ local cfg = {
     },
 }
 
-local items = PC.Cloner.compute_transforms(obj, cfg)
+local items, eff_delay_f, eff_delay_mode = PC.Cloner.compute_transforms(obj, cfg)
 PC.Cloner.draw(obj, items, {
     hide_empty = true,
     gpu_batch = false,
@@ -889,7 +837,7 @@ if orb_mode >= 3 then
                     if c and obj.copybuffer("object", c) ~= false then return end
                     if not B.load_material(obj, s) then
                         saved[s] = orig
-                        obj.copybuffer("object", orig)
+                        if obj.copybuffer("object", orig) == false then error("Cannot restore prism source") end
                         return
                     end
                     local px_n = (obj.w or w) * (obj.h or h)
@@ -909,7 +857,7 @@ if orb_mode >= 3 then
                 if #verts > 0 then obj.drawpoly(verts, 4, 1) end
             end)
             B._prism_depth = nest
-            obj.copybuffer("object", orig)
+            if obj.copybuffer("object", orig) == false then error("Cannot restore prism source") end
             if not ok_s then error(err_s, 0) end
         end)()
     end
@@ -936,15 +884,17 @@ local TWO_PI     = math_pi * 2.0
 local DEG2RAD    = math_pi / 180.0
 local RAD2DEG    = 180.0 / math_pi
 
-if not _G._aul2box_paths_added and obj and obj.getinfo then
+local ok_sc, B = pcall(require, "aul2box")
+if (not ok_sc or raw_type(B) ~= "table") and package and type(package.path) == "string" and obj and obj.getinfo then
     local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
     if sp ~= "" then
         local parent = sp:gsub("\\[^\\]+$", "")
-        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
-        _G._aul2box_paths_added = true
+        local old_p = package.path
+        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. old_p
+        ok_sc, B = pcall(require, "aul2box")
+        package.path = old_p
     end
 end
-local ok_sc, B = pcall(require, "aul2box")
 if not ok_sc or raw_type(B) ~= "table" then B = nil end
 
 local function safe_num(v, def)
@@ -2020,7 +1970,7 @@ if cam_lock_rot == 1 then
         if ok then obj[axis]=safe_num(obj[axis],0)-safe_num(angle,0) end
     end
 end
-if pub_on ~= 0 then
+if pub_on ~= 0 and pub_on ~= false then
     local bus = _G._AUL2_BUS
     if type(bus) ~= "table" then
         bus = {}
@@ -2051,6 +2001,7 @@ if pub_on ~= 0 then
     local ord  = (same_src and type(prev.order) == "table") and prev.order or {}
     local hd   = (same_src and type(prev.head) == "number") and prev.head or 1
     local tl   = (same_src and type(prev.tail) == "number") and prev.tail or 1
+    local z_sc = safe_num(obj.zoom, 1.0)
     local rec = {
         x = safe_num(obj.x, 0.0) + safe_num(obj.ox, 0.0) + safe_clamp(off_x, -5000.0, 5000.0, 0.0),
         y = safe_num(obj.y, 0.0) + safe_num(obj.oy, 0.0) + safe_clamp(off_y, -5000.0, 5000.0, 0.0),
@@ -2058,6 +2009,10 @@ if pub_on ~= 0 then
         rx = safe_num(obj.rx, 0.0),
         ry = safe_num(obj.ry, 0.0),
         rz = safe_num(obj.rz, 0.0),
+        sx = safe_num(obj.sx, 1.0) * z_sc,
+        sy = safe_num(obj.sy, 1.0) * z_sc,
+        sz = safe_num(obj.sz, 1.0) * z_sc,
+        zoom = z_sc,
         frame = fr,
         frame_abs = frame_abs,
         scene_id = scene_id,
@@ -2078,11 +2033,23 @@ if pub_on ~= 0 then
     local entry = {
         x = rec.x, y = rec.y, z = rec.z,
         rx = rec.rx, ry = rec.ry, rz = rec.rz,
+        sx = rec.sx, sy = rec.sy, sz = rec.sz, zoom = rec.zoom,
         frame = fr, frame_s = fr_s, frame_abs = frame_abs, published_frame = frame_abs,
         scene_id = scene_id, layer = layer, src_id = src_id, batch = batch,
         reference = is_ref, fps = fps, latest_frame = frame_abs,
         history = hist, order = ord, head = hd, tail = tl
     }
+    local linked,L=pcall(require,"aul2_lib.shot_link")
+    if linked then L.publish_point(obj,global,slot,entry) end
+    local ok_al,AL=pcall(require,"aul2_lib.anchor_link")
+    if ok_al and type(AL)=="table" and type(AL.publish_3d)=="function" then
+        AL.publish_3d(obj,slot,{
+            x=rec.x, y=rec.y, z=rec.z,
+            rx=rec.rx, ry=rec.ry, rz=rec.rz,
+            sx=rec.sx, sy=rec.sy, sz=rec.sz,
+            global=global
+        })
+    end
     scene_tbl[slot] = entry
     if not is_ref and scene_id == 0 then
         bus.cam_targets[slot] = entry
@@ -2472,15 +2439,17 @@ local DEG2RAD    = math_pi / 180.0
 local RAD2DEG    = 180.0 / math_pi
 local GOLDEN_ANGLE = math_pi * (3.0 - math_sqrt(5.0))
 
-if not _G._aul2box_paths_added and obj and obj.getinfo then
+local ok_sc, B = pcall(require, "aul2box")
+if (not ok_sc or raw_type(B) ~= "table") and package and type(package.path) == "string" and obj and obj.getinfo then
     local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
     if sp ~= "" then
         local parent = sp:gsub("\\[^\\]+$", "")
-        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
-        _G._aul2box_paths_added = true
+        local old_p = package.path
+        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. old_p
+        ok_sc, B = pcall(require, "aul2box")
+        package.path = old_p
     end
 end
-local ok_sc, B = pcall(require, "aul2box")
 if not ok_sc or raw_type(B) ~= "table" then B = nil end
 if (layout == 7 or layout == 8 or layout == 9) and not B then return end
 if layout == 7 then
@@ -3570,9 +3539,6 @@ local n_anc = (mode == 0) and 3 or ((mode == 1 or mode == 3) and 4 or ((mode == 
 if raw_type(bz_pts) ~= "table" then
     bz_pts = { -300, 80, 0, -120, -160, 0, 120, -160, 0, 300, 80, 0 }
 end
-if raw_type(obj.setanchor) == "function" then
-    pcall(obj.setanchor, "bz_pts", n_anc, "xyz", "line")
-end
 
 local z1 = safe_num(bz_z1, -2000.0, 2000.0, 0.0)
 local z2 = safe_num(bz_z2, -2000.0, 2000.0, 0.0)
@@ -3621,17 +3587,45 @@ if mode == 4 then
     kf_lin_x = safe_gv("x", cur_t, x0 + (x3 - x0) * kf_u)
     kf_lin_y = safe_gv("y", cur_t, y0 + (y3 - y0) * kf_u)
     kf_lin_z = safe_gv("z", cur_t, z0 + (z3k - z0) * kf_u)
-    local h1x = safe_num(bz_pts[1], -8000.0, 8000.0, -120.0)
-    local h1y = safe_num(bz_pts[2], -8000.0, 8000.0, -160.0)
-    local h1z = safe_num(bz_pts[3], -8000.0, 8000.0, 0.0)
-    local h2x = safe_num(bz_pts[4], -8000.0, 8000.0, 120.0)
-    local h2y = safe_num(bz_pts[5], -8000.0, 8000.0, -160.0)
-    local h2z = safe_num(bz_pts[6], -8000.0, 8000.0, 0.0)
+    -- Midpoint-anchored symmetric handles so setanchor gizmos align 1:1 with preview guides
+    -- and untouched mode==1 default {-300,80,0,-120,-160,0} is never injected as huge offsets.
+    local mx, my, mz = (x0 + x3) * 0.5, (y0 + y3) * 0.5, (z0 + z3k) * 0.5
+    local def_kf = {
+        (x0 - x3) / 6.0, (y0 - y3) / 6.0 - 120.0, (z0 - z3k) / 6.0,
+        (x3 - x0) / 6.0, (y3 - y0) / 6.0 - 120.0, (z3k - z0) / 6.0,
+    }
+    local function is_untouched_m1_default(t)
+        if raw_type(t) ~= "table" or #t < 6 then return true end
+        return math_abs(safe_num(t[1], -1e9, 1e9, 0.0) + 300.0) < 1e-3
+           and math_abs(safe_num(t[2], -1e9, 1e9, 0.0) - 80.0) < 1e-3
+           and math_abs(safe_num(t[3], -1e9, 1e9, 0.0)) < 1e-3
+           and math_abs(safe_num(t[4], -1e9, 1e9, 0.0) + 120.0) < 1e-3
+           and math_abs(safe_num(t[5], -1e9, 1e9, 0.0) + 160.0) < 1e-3
+           and math_abs(safe_num(t[6], -1e9, 1e9, 0.0)) < 1e-3
+    end
+    if raw_type(obj.setanchor) == "function" then
+        local sv_ox, sv_oy, sv_oz = obj.ox, obj.oy, obj.oz
+        obj.ox = (sv_ox or 0.0) + (mx - kf_lin_x)
+        obj.oy = (sv_oy or 0.0) + (my - kf_lin_y)
+        obj.oz = (sv_oz or 0.0) + (mz - kf_lin_z)
+        pcall(obj.setanchor, "bz_pts", n_anc, "xyz", "line", def_kf)
+        obj.ox, obj.oy, obj.oz = sv_ox, sv_oy, sv_oz
+    end
+    local use_def = is_untouched_m1_default(bz_pts)
+    local h1x = use_def and def_kf[1] or safe_num(bz_pts[1], -8000.0, 8000.0, def_kf[1])
+    local h1y = use_def and def_kf[2] or safe_num(bz_pts[2], -8000.0, 8000.0, def_kf[2])
+    local h1z = use_def and def_kf[3] or safe_num(bz_pts[3], -8000.0, 8000.0, def_kf[3])
+    local h2x = use_def and def_kf[4] or safe_num(bz_pts[4], -8000.0, 8000.0, def_kf[4])
+    local h2y = use_def and def_kf[5] or safe_num(bz_pts[5], -8000.0, 8000.0, def_kf[5])
+    local h2z = use_def and def_kf[6] or safe_num(bz_pts[6], -8000.0, 8000.0, def_kf[6])
     pts[1] = { x0, y0, z0 + z1 }
-    pts[2] = { x0 + (x3 - x0) * 0.3333 + h1x, y0 + (y3 - y0) * 0.3333 + h1y, z0 + (z3k - z0) * 0.3333 + h1z + z2 }
-    pts[3] = { x0 + (x3 - x0) * 0.6667 + h2x, y0 + (y3 - y0) * 0.6667 + h2y, z0 + (z3k - z0) * 0.6667 + h2z + z2 }
+    pts[2] = { mx + h1x, my + h1y, mz + h1z + z2 }
+    pts[3] = { mx + h2x, my + h2y, mz + h2z + z2 }
     pts[4] = { x3, y3, z3k + z3 }
 else
+    if raw_type(obj.setanchor) == "function" then
+        pcall(obj.setanchor, "bz_pts", n_anc, "xyz", "line")
+    end
     for i = 1, n_anc do
         local b = (i - 1) * 3
         local px = safe_num(bz_pts[b + 1], -8000.0, 8000.0, -300.0 + (i - 1) * (600.0 / math_max(1, n_anc - 1)))
@@ -3653,7 +3647,8 @@ local function eval_raw(u)
         local z = a * p0[3] + b * p1[3] + c * p2[3]
         local dx = 2.0 * mt * (p1[1] - p0[1]) + 2.0 * u * (p2[1] - p1[1])
         local dy = 2.0 * mt * (p1[2] - p0[2]) + 2.0 * u * (p2[2] - p1[2])
-        return x, y, z, dx, dy
+        local dz = 2.0 * mt * (p1[3] - p0[3]) + 2.0 * u * (p2[3] - p1[3])
+        return x, y, z, dx, dy, dz
     elseif mode == 1 or mode == 3 or mode == 4 then
         local mt = 1.0 - u
         local mt2, u2 = mt * mt, u * u
@@ -3664,7 +3659,8 @@ local function eval_raw(u)
         local z = a * p0[3] + b * p1[3] + c * p2[3] + d * p3[3]
         local dx = 3.0 * mt2 * (p1[1] - p0[1]) + 6.0 * mt * u * (p2[1] - p1[1]) + 3.0 * u2 * (p3[1] - p2[1])
         local dy = 3.0 * mt2 * (p1[2] - p0[2]) + 6.0 * mt * u * (p2[2] - p1[2]) + 3.0 * u2 * (p3[2] - p2[2])
-        return x, y, z, dx, dy
+        local dz = 3.0 * mt2 * (p1[3] - p0[3]) + 6.0 * mt * u * (p2[3] - p1[3]) + 3.0 * u2 * (p3[3] - p2[3])
+        return x, y, z, dx, dy, dz
     else
         local segs = n_anc - 1
         local su = u * segs
@@ -3686,7 +3682,8 @@ local function eval_raw(u)
         local z = a * p1[3] + b * c1z + c * c2z + d * p2[3]
         local dx = 3.0 * mt2 * (c1x - p1[1]) + 6.0 * mt * t * (c2x - c1x) + 3.0 * t2 * (p2[1] - c2x)
         local dy = 3.0 * mt2 * (c1y - p1[2]) + 6.0 * mt * t * (c2y - c1y) + 3.0 * t2 * (p2[2] - c2y)
-        return x, y, z, dx, dy
+        local dz = 3.0 * mt2 * (c1z - p1[3]) + 6.0 * mt * t * (c2z - c1z) + 3.0 * t2 * (p2[3] - c2z)
+        return x, y, z, dx, dy, dz
     end
 end
 
@@ -3763,7 +3760,38 @@ elseif motion then
 end
 
 local u_eval = arc_on and arc_to_u(s_eval) or math_max(0.0, math_min(1.0, s_eval))
-local ex, ey, ez, edx, edy = eval_raw(u_eval)
+local ex, ey, ez, edx, edy, edz = eval_raw(u_eval)
+edz = edz or 0.0
+local function apply_tangent_orient()
+    local d2 = edx * edx + edy * edy + edz * edz
+    if not tan_on or d2 <= 1e-6 then return end
+    if math_abs(edz) <= 1e-6 then
+        obj.rz = (obj.rz or 0.0) + math_atan2(edy, edx) * RAD2DEG * char_aff
+        return
+    end
+    local inv_d = 1.0 / math_sqrt(d2)
+    local tx_v, ty_v, tz_v = edx * inv_d, edy * inv_d, edz * inv_d
+    local sy_v = math_max(-1.0, math_min(1.0, -tz_v))
+    local ry_deg = math.asin(sy_v) * RAD2DEG
+    local rx_deg, rz_deg = 0.0, 0.0
+    if math_abs(sy_v) < 0.99999 then
+        rz_deg = math_atan2(ty_v, tx_v) * RAD2DEG
+        -- Horizon-aligned local +Y (down in AviUtl2) projected orthogonal to tangent
+        local rux, ruy, ruz = 0.0, 1.0, 0.0
+        if math_abs(ty_v) > 0.95 then rux, ruy, ruz = 0.0, 0.0, 1.0 end
+        local d_ut = rux * tx_v + ruy * ty_v + ruz * tz_v
+        local nx_v, ny_v, nz_v = rux - d_ut * tx_v, ruy - d_ut * ty_v, ruz - d_ut * tz_v
+        local nl = math_sqrt(nx_v * nx_v + ny_v * ny_v + nz_v * nz_v)
+        if nl > 1e-6 then
+            nx_v, ny_v, nz_v = nx_v / nl, ny_v / nl, nz_v / nl
+            local bz_v = tx_v * ny_v - ty_v * nx_v
+            rx_deg = math_atan2(nz_v, bz_v) * RAD2DEG
+        end
+    end
+    obj.rx = (obj.rx or 0.0) + rx_deg * char_aff
+    obj.ry = (obj.ry or 0.0) + ry_deg * char_aff
+    obj.rz = (obj.rz or 0.0) + rz_deg * char_aff
+end
 if mode == 4 then
     ex = ex - kf_lin_x
     ey = ey - kf_lin_y
@@ -3822,15 +3850,11 @@ if guide_on and not is_saving and math_floor(safe_num(obj.index, 0, 100000, 0)) 
     end
     if gvn >= 4 then obj.drawpoly(gverts, 4, 1.0) end
     obj.ox, obj.oy, obj.oz = target_ox, target_oy, target_oz
-    if tan_on and (edx * edx + edy * edy > 1e-6) then
-        obj.rz = (obj.rz or 0.0) + math_atan2(edy, edx) * RAD2DEG * char_aff
-    end
+    apply_tangent_orient()
     obj.draw()
 else
     obj.ox, obj.oy, obj.oz = target_ox, target_oy, target_oz
-    if tan_on and (edx * edx + edy * edy > 1e-6) then
-        obj.rz = (obj.rz or 0.0) + math_atan2(edy, edx) * RAD2DEG * char_aff
-    end
+    apply_tangent_orient()
 end
 
 @連番配列

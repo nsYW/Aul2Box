@@ -98,16 +98,41 @@ void ThreadPool::run_job(Job* job) noexcept {
     }
 }
 
+void ThreadPool::stop_locked() noexcept {
+    std::vector<std::thread> to_join;
+    {
+        std::lock_guard lk(mtx_);
+        stopping_ = true;
+        worker_count_.store(0, std::memory_order_release);
+        for (Job* j : queue_) {
+            if (j) j->in_queue = false;
+        }
+        queue_.clear();
+        to_join.swap(workers_);
+    }
+    cv_work_.notify_all();
+    cv_done_.notify_all();
+    for (auto& t : to_join) {
+        if (t.joinable()) t.join();
+    }
+}
+
 void ThreadPool::start(uint32_t num_threads) {
-    stop();
+    std::lock_guard life_lk(lifecycle_mtx_);
+    stop_locked();
     uint32_t n = std::clamp<uint32_t>(num_threads, 1u, 32u);
     uint32_t worker_cnt = (n > 1u) ? (n - 1u) : 0u;
-    stopping_ = false;
-    queue_.clear();
-    workers_.reserve(worker_cnt);
+    {
+        std::lock_guard lk(mtx_);
+        stopping_ = false;
+        queue_.clear();
+        workers_.reserve(worker_cnt);
+    }
     try {
+        std::vector<std::thread> spawned;
+        spawned.reserve(worker_cnt);
         for (uint32_t i = 0; i < worker_cnt; ++i) {
-            workers_.emplace_back([this]() {
+            spawned.emplace_back([this]() {
                 while (true) {
                     Job* job = nullptr;
                     {
@@ -139,30 +164,26 @@ void ThreadPool::start(uint32_t num_threads) {
                 }
             });
         }
+        {
+            std::lock_guard lk(mtx_);
+            workers_.swap(spawned);
+            worker_count_.store(static_cast<uint32_t>(workers_.size()), std::memory_order_release);
+        }
     } catch (...) {
-        stop();
+        stop_locked();
         throw;
     }
 }
 
 void ThreadPool::stop() noexcept {
-    {
-        std::lock_guard lk(mtx_);
-        stopping_ = true;
-        queue_.clear();
-    }
-    cv_work_.notify_all();
-    cv_done_.notify_all();
-    for (auto& t : workers_) {
-        if (t.joinable()) t.join();
-    }
-    workers_.clear();
+    std::lock_guard life_lk(lifecycle_mtx_);
+    stop_locked();
 }
 
 void ThreadPool::parallel_for(int count, int grain, const std::function<void(int, int)>& fn) {
     if (count <= 0) return;
     grain = std::max(1, grain);
-    if (workers_.empty() || count <= grain) {
+    if (count <= grain || worker_count_.load(std::memory_order_acquire) == 0) {
         fn(0, count);
         return;
     }
@@ -175,14 +196,19 @@ void ThreadPool::parallel_for(int count, int grain, const std::function<void(int
     job.active_workers = 1; // caller counts as active
     job.in_queue = true;
 
+    bool fallback_serial = false;
     {
         std::lock_guard lk(mtx_);
-        if (stopping_) {
-            fn(0, count);
-            return;
+        if (stopping_ || workers_.empty()) {
+            fallback_serial = true;
+        } else {
+            queue_.push_back(&job);
+            if (waiting_helpers_ > 0) cv_done_.notify_all();
         }
-        queue_.push_back(&job);
-        if (waiting_helpers_ > 0) cv_done_.notify_all();
+    }
+    if (fallback_serial) {
+        fn(0, count);
+        return;
     }
     cv_work_.notify_all();
 
@@ -199,9 +225,11 @@ void ThreadPool::parallel_for(int count, int grain, const std::function<void(int
         --job.active_workers;
 
         // While waiting for workers on our job, help execute any other queued jobs
-        // (eliminates deadlock on nested parallel_for AND maximizes multi-caller throughput!)
+        // (eliminates deadlock on nested parallel_for AND maximizes multi-caller throughput!).
+        // Never treat stopping_ as an unconditional wakeup while active_workers > 0, or
+        // the caller would spin holding mtx_ and deadlock workers trying to decrement active_workers.
         while (job.active_workers > 0) {
-            Job* helper = pick_job_locked();
+            Job* helper = stopping_ ? nullptr : pick_job_locked();
             if (helper) {
                 lk.unlock();
                 run_job(helper);
@@ -217,10 +245,9 @@ void ThreadPool::parallel_for(int count, int grain, const std::function<void(int
             } else {
                 ++waiting_helpers_;
                 cv_done_.wait(lk, [&]() {
-                    return job.active_workers == 0 || !queue_.empty() || stopping_;
+                    return job.active_workers == 0 || (!stopping_ && !queue_.empty());
                 });
                 --waiting_helpers_;
-                if (stopping_ && job.active_workers == 0) break;
             }
         }
     }
@@ -234,7 +261,7 @@ static void meta_gc(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_BEGIN
     if (!p || !p->userdata) return;
     uint64_t raw = reinterpret_cast<uintptr_t>(p->userdata);
-    g_handles.destroy(static_cast<double>(raw));
+    g_handles.release_wrap_ref(static_cast<double>(raw));
     AU2_ABI_END(p)
 }
 
@@ -256,11 +283,18 @@ static META_METHOD_FUNCTION g_handle_meta[] = {
 void mod_wrap_handle(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_BEGIN
     double h = param_dbl(p, 0, -1.0);
-    if (!g_handles.is_valid(h)) { p->set_error("aul2box_core: cannot wrap invalid handle"); return; }
     if (host_has_meta_table(p)) {
+        if (!g_handles.add_wrap_ref(h)) {
+            p->set_error("aul2box_core: cannot wrap invalid handle");
+            return;
+        }
         uint64_t raw = static_cast<uint64_t>(h);
         p->push_result_meta_table(g_handle_meta, reinterpret_cast<void*>(static_cast<uintptr_t>(raw)));
     } else {
+        if (!g_handles.is_valid(h)) {
+            p->set_error("aul2box_core: cannot wrap invalid handle");
+            return;
+        }
         p->push_result_double(h);
     }
     AU2_ABI_END(p)
@@ -319,11 +353,33 @@ void mod_set_ram_budget(SCRIPT_MODULE_PARAM* p) {
 
 void mod_purge_cache(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_BEGIN
-    int kind_i = param_int(p, 0, 0);
-    HandleKind k = (kind_i > 0 && kind_i <= static_cast<int>(HandleKind::MAX_KIND))
-        ? static_cast<HandleKind>(kind_i)
-        : HandleKind::Invalid;
-    size_t freed = g_handles.purge(k);
+    bool has_arg = (p != nullptr && p->get_param_num != nullptr && p->get_param_num() > 0);
+    if (has_arg && host_has_param_type(p)) {
+        PARAM_TYPE t = p->get_param_type(0);
+        if (t == PARAM_TYPE::NIL || t == PARAM_TYPE::NONE) {
+            has_arg = false;
+        } else if (t != PARAM_TYPE::NUMBER) {
+            p->push_result_double(0.0);
+            return;
+        }
+    }
+    size_t freed = 0;
+    if (!has_arg) {
+        freed = g_handles.purge();
+    } else {
+        double kind_d = (p->get_param_double != nullptr)
+            ? p->get_param_double(0)
+            : static_cast<double>(param_int(p, 0, -1));
+        if (!std::isfinite(kind_d) || std::floor(kind_d) != kind_d) {
+            freed = 0;
+        } else if (kind_d == 0.0) {
+            freed = g_handles.purge();
+        } else if (kind_d >= 1.0 && kind_d <= static_cast<double>(HandleKind::MAX_KIND)) {
+            freed = g_handles.purge(static_cast<HandleKind>(static_cast<int>(kind_d)));
+        } else {
+            freed = 0;
+        }
+    }
     p->push_result_double(static_cast<double>(freed));
     AU2_ABI_END(p)
 }
@@ -415,6 +471,7 @@ static SCRIPT_MODULE_FUNCTION g_functions[] = {
     { L"xpbd_fracture_voronoi",     mod_xpbd_fracture_voronoi },
     { L"xpbd_step_frame",           mod_xpbd_step_frame },
     { L"xpbd_get_rigid",            mod_xpbd_get_rigid },
+    { L"xpbd_get_rigid_poly",       mod_xpbd_get_rigid_poly },
     { L"xpbd_get_cloth_verts",      mod_xpbd_get_cloth_verts },
     { L"xpbd_state_hash",           mod_xpbd_state_hash },
 

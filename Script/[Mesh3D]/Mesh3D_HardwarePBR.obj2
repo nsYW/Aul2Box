@@ -12,8 +12,9 @@
 --hide@motion_file:model_type~=5
 --file@hdri_file:HDRI Map (.hdr/.exr)
 --select@ground_mode:Ground Mode=1,Off=0,Solid PBR Floor=1,Shadow Catcher (Alpha)=2
---select@shading_mode:Shading Mode=0,Hardware 4xMSAA PBR=0,HDR Wireframe=1,World Normals=2,Linear Depth=3,UV Checker=4,Shadow Mask=5
+--select@shading_mode:Shading Mode=0,Hardware 4xMSAA PBR=0,HDR Wireframe=1,World Normals=2,Linear Depth=3,UV Checker=4,Shadow Mask=5,Iridescent Studio=6
 --group:Transform & Animation,true
+--check@normalize:Auto Normalize,1
 --track@tx:Model X,-20,20,0,0.01
 --track@ty:Model Y,-20,20,0,0.01
 --track@tz:Model Z,-20,20,0,0.01
@@ -31,17 +32,17 @@
 --track@morph_weight:Morph Weight,0,1,0,0.01
 --hide@morph_weight:model_type~=5
 --group:Camera & AviUtl2 Sync,true
+--track@view_slot:View Slot,0,32,0,1
+--check@view_pose:Orientation Only,0
 --check@sync_camera:Sync AviUtl2 Camera,true
 --check@host_mesh:Draw Mesh in AviUtl2,true
 --hide@host_mesh:sync_camera==0
 --track@cam_scale:Camera Scale (px/u),16,2048,256,1
---hide@cam_scale:sync_camera==0
 --track@cam_yaw:Orbit Yaw,-360,360,25,0.5
 --hide@cam_yaw:sync_camera~=0
 --track@cam_pitch:Orbit Pitch,-85,85,18,0.5
 --hide@cam_pitch:sync_camera~=0
 --track@cam_dist:Camera Dist,0.5,50,4.2,0.05
---hide@cam_dist:sync_camera~=0
 --track@cam_fov:FOV (deg),10,120,45,0.5
 --hide@cam_fov:sync_camera~=0
 --group:PBR Material,true
@@ -137,6 +138,7 @@ local req = {
     width               = w,
     height              = h,
     model_type          = use_external and 5 or ((model_type == 5) and 0 or model_type),
+    no_normalize        = (normalize==0 or normalize==false) and 1 or 0,
     model_path          = use_external and model_file or "",
     motion_path         = has_vmd and motion_file or "",
     hdri_path           = has_hdri and hdri_file or "",
@@ -189,7 +191,27 @@ local req = {
     exposure_ev         = exposure_ev,
 }
 
-if B and B.mesh_camera then B.mesh_camera(obj,req) end
+-- Off-screen viewport. Do not apply a second projection to objects
+-- that are already being projected by a native camera.
+local lens=B and B.bus and B.bus.read_view and B.bus.read_view(obj,global,view_slot)
+if lens and obj.getoption("camera_mode")==0 then
+    local x,y,z=lens[1]-lens[4],lens[5]-lens[2],lens[6]-lens[3]
+    local dist=math.sqrt(x*x+y*y+z*z)
+    if dist>.001 then
+        req.host_mesh,req.sync_camera=false,false
+        req.use_explicit_cam=true
+        req.cam_roll=lens[7]
+        if view_pose==true or view_pose==1 then
+            local scale=cam_dist/dist
+            req.cam_x,req.cam_y,req.cam_z=x*scale,y*scale,z*scale
+            req.target_x,req.target_y,req.target_z=0,0,0
+        else
+            req.cam_x,req.cam_y,req.cam_z=lens[1]/cam_scale,-lens[2]/cam_scale,-lens[3]/cam_scale
+            req.target_x,req.target_y,req.target_z=lens[4]/cam_scale,-lens[5]/cam_scale,-lens[6]/cam_scale
+            req.cam_fov=math.deg(2*math.atan(obj.screen_h/(2*lens[8])))
+        end
+    end
+elseif B and B.mesh_camera then B.mesh_camera(obj,req) end
 local tok = s3d.prepare_render(params(req))
 if type(tok) == "number" and tok > 0 then
     if not B.render.submit(obj, "mesh3d", s3d, tok, prepareStart, true) then error("Mesh3D dispatch unavailable") end

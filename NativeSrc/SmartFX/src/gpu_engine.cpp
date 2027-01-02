@@ -94,7 +94,7 @@ struct alignas(16) CBMatting {
     float    prompt_x;
     float    prompt_y;
     float    prompt_radius;
-    float    pad0;
+    float    prompt_label;
 };
 static_assert(sizeof(CBMatting) == 64 && sizeof(CBMatting) % 16 == 0);
 
@@ -140,8 +140,8 @@ struct alignas(16) CBOrtBridge {
     float    box_y0;
     float    box_x1;
     float    box_y1;
-    float    pad0;
-    float    pad1;
+    float    interp_t;
+    uint32_t ema_slot;
     float    pad2;
 };
 static_assert(sizeof(CBOrtBridge) == 128 && sizeof(CBOrtBridge) % 16 == 0);
@@ -170,7 +170,10 @@ class ScopedKeyedMutex {
 public:
     explicit ScopedKeyedMutex(IDXGIKeyedMutex* km) noexcept : m_km(km) {
         if (m_km) {
-            m_acquired = SUCCEEDED(m_km->AcquireSync(0, 5000));
+            // V13: AcquireSync returns WAIT_TIMEOUT (0x102) or WAIT_ABANDONED (0x80),
+            // both of which satisfy SUCCEEDED(hr) despite NOT owning the mutex!
+            const HRESULT hr = m_km->AcquireSync(0, 5000);
+            m_acquired = (hr == S_OK);
         }
     }
     ~ScopedKeyedMutex() noexcept { release(); }
@@ -344,7 +347,7 @@ bool GpuEngine::get_aov_meta(uint32_t channel_id, Aul2AovMeta* out_meta) const {
     out_meta->frame_id    = surf->frame_id;
     out_meta->width       = surf->width;
     out_meta->height      = surf->height;
-    uint32_t flags        = aul2box_bus::kAovFlagValid | aul2box_bus::kAovFlagLinearDepth;
+    uint32_t flags        = aul2box_bus::kAovFlagValid;
     if (m_shared_depth.valid && m_shared_depth.srv)   flags |= aul2box_bus::kAovFlagHasDepth;
     if (m_shared_normal.valid && m_shared_normal.srv) flags |= aul2box_bus::kAovFlagHasNormal;
     if (m_shared_matte.valid && m_shared_matte.srv)   flags |= aul2box_bus::kAovFlagHasMatte;
@@ -408,7 +411,7 @@ void GpuEngine::clear_transient_buffers_locked() {
     release_staging_ring_locked(m_staging_in[1]);
     release_staging_ring_locked(m_staging_out);
     for (auto& slot : m_history) drop_history_locked(slot);
-    m_depth_ema_last_frame = -1000000;
+    for (auto& es : m_depth_ema_slots) es = {};
 }
 
 void GpuEngine::clear_vram_pool_locked() {
@@ -550,15 +553,25 @@ bool GpuEngine::ensure_device_locked(ID3D11Device* dev) {
         return false;
     }
 
-    // 16-byte GPU EMA depth percentile state buffer: float4(ema_low, ema_high, inv_range, valid_flag)
+    // GPU range state buffer (17 float4 elements):
+    //   [2*s + 0] = Depth EMA current range for slot s (s in 0..7): float4(ema_low, ema_high, inv_range, valid)
+    //   [2*s + 1] = Depth EMA pre-frame range for slot s (idempotent same-frame redraws)
+    //   [16]      = Matte whole-tensor min/max: float4(rmin, rmax, 0, valid)
     {
-        const float init_ema[4] = { 0.0f, 1.0f, 1.0f, 0.0f };
+        constexpr uint32_t kNumRangeElems = kDepthEmaSlots * 2u + 1u;
+        float init_ema[kNumRangeElems * 4u];
+        for (uint32_t i = 0; i < kNumRangeElems; ++i) {
+            init_ema[i * 4u + 0u] = 0.0f;
+            init_ema[i * 4u + 1u] = 1.0f;
+            init_ema[i * 4u + 2u] = 1.0f;
+            init_ema[i * 4u + 3u] = 0.0f;
+        }
         D3D11_BUFFER_DESC ebd{};
         ebd.ByteWidth           = sizeof(init_ema);
         ebd.Usage               = D3D11_USAGE_DEFAULT;
         ebd.BindFlags           = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
         ebd.MiscFlags           = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-        ebd.StructureByteStride = sizeof(init_ema);
+        ebd.StructureByteStride = sizeof(float) * 4u;
         D3D11_SUBRESOURCE_DATA init_d{ init_ema, 0, 0 };
         if (FAILED(dev->CreateBuffer(&ebd, &init_d, m_depth_ema_buf.GetAddressOf()))) {
             release_device_resources_locked();
@@ -568,12 +581,12 @@ bool GpuEngine::ensure_device_locked(ID3D11Device* dev) {
         esrv.Format              = DXGI_FORMAT_UNKNOWN;
         esrv.ViewDimension       = D3D11_SRV_DIMENSION_BUFFER;
         esrv.Buffer.FirstElement = 0;
-        esrv.Buffer.NumElements  = 1;
+        esrv.Buffer.NumElements  = kNumRangeElems;
         D3D11_UNORDERED_ACCESS_VIEW_DESC euav{};
         euav.Format              = DXGI_FORMAT_UNKNOWN;
         euav.ViewDimension       = D3D11_UAV_DIMENSION_BUFFER;
         euav.Buffer.FirstElement = 0;
-        euav.Buffer.NumElements  = 1;
+        euav.Buffer.NumElements  = kNumRangeElems;
         if (FAILED(dev->CreateShaderResourceView(m_depth_ema_buf.Get(), &esrv, m_depth_ema_srv.GetAddressOf())) ||
             FAILED(dev->CreateUnorderedAccessView(m_depth_ema_buf.Get(), &euav, m_depth_ema_uav.GetAddressOf()))) {
             release_device_resources_locked();
@@ -661,6 +674,35 @@ void GpuEngine::evict_vram_to_budget_locked(uint64_t incoming_bytes) {
         }
         break;
     }
+}
+
+uint32_t GpuEngine::find_depth_ema_slot_locked(
+    const std::wstring& model, uint32_t w, uint32_t h, int frame, bool force_reset, uint32_t& out_reset_mode) {
+    uint32_t chosen = 0u;
+    for (uint32_t i = 0; i < kDepthEmaSlots; ++i) {
+        const auto& s = m_depth_ema_slots[i];
+        if (s.valid && s.owner == m_owner && s.model == model) {
+            chosen = i;
+            break;
+        }
+        if (!s.valid && m_depth_ema_slots[chosen].valid) {
+            chosen = i;
+        } else if (s.valid == m_depth_ema_slots[chosen].valid && s.tick < m_depth_ema_slots[chosen].tick) {
+            chosen = i;
+        }
+    }
+    const auto& slot = m_depth_ema_slots[chosen];
+    if (force_reset || !slot.valid || slot.owner != m_owner || slot.model != model ||
+        slot.width != w || slot.height != h) {
+        out_reset_mode = 1u; // Hard reset
+    } else if (frame == slot.last_frame) {
+        out_reset_mode = 2u; // Same-frame redraw: reuse prev EMA without double-updating!
+    } else if (int64_t(slot.last_frame) + 1 == frame) {
+        out_reset_mode = 0u; // Sequential advance
+    } else {
+        out_reset_mode = 1u; // Frame jump
+    }
+    return chosen;
 }
 
 void GpuEngine::drop_history_locked(History& h) {
@@ -830,7 +872,7 @@ bool GpuEngine::upload_cb_locked(ID3D11DeviceContext* ctx, const void* data, siz
     return true;
 }
 
-void GpuEngine::dispatch_cs_groups_locked(
+bool GpuEngine::dispatch_cs_groups_locked(
     ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
     ID3D11ComputeShader* cs,
     const void* cb_data, size_t cb_size,
@@ -838,12 +880,12 @@ void GpuEngine::dispatch_cs_groups_locked(
     ID3D11UnorderedAccessView* const* uavs, UINT num_uavs,
     uint32_t gx, uint32_t gy, uint32_t gz,
     bool bind_sampler) {
-    if (!ctx || !cs || gx == 0 || gy == 0 || gz == 0) return;
+    if (!ctx || !cs || gx == 0 || gy == 0 || gz == 0) return false;
 
     guard.unbind_compute_io();
 
     if (cb_data && cb_size > 0) {
-        if (!upload_cb_locked(ctx, cb_data, cb_size)) return;
+        if (!upload_cb_locked(ctx, cb_data, cb_size)) return false;
         ID3D11Buffer* cbs[1] = { m_cb_dynamic.Get() };
         ctx->CSSetConstantBuffers(0, 1, cbs);
     }
@@ -865,9 +907,10 @@ void GpuEngine::dispatch_cs_groups_locked(
     ++m_frame_dispatches;
 
     guard.unbind_compute_io();
+    return true;
 }
 
-void GpuEngine::dispatch_cs_2d_locked(
+bool GpuEngine::dispatch_cs_2d_locked(
     ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
     ID3D11ComputeShader* cs,
     const void* cb_data, size_t cb_size,
@@ -875,7 +918,7 @@ void GpuEngine::dispatch_cs_2d_locked(
     ID3D11UnorderedAccessView* const* uavs, UINT num_uavs,
     uint32_t width, uint32_t height,
     bool bind_sampler) {
-    dispatch_cs_groups_locked(
+    return dispatch_cs_groups_locked(
         ctx, guard, cs, cb_data, cb_size, srvs, num_srvs, uavs, num_uavs,
         div_ceil_u32(width, 16u), div_ceil_u32(height, 16u), 1u, bind_sampler);
 }
@@ -900,6 +943,12 @@ bool GpuEngine::run_single_onnx_tile_locked(
     const uint32_t in_elems = in_c * in_h * in_w;
     if (in_elems == 0) return false;
 
+    uint32_t ema_reset_mode = 1u;
+    uint32_t ema_slot_idx   = 0u;
+    if (post_mode == 1u) {
+        ema_slot_idx = find_depth_ema_slot_locked(model_path, canvas_w, canvas_h, extras.frame, extras.reset_recurrent, ema_reset_mode);
+    }
+
     CBOrtBridge cb{};
     cb.tex_w        = canvas_w;
     cb.tex_h        = canvas_h;
@@ -915,7 +964,7 @@ bool GpuEngine::run_single_onnx_tile_locked(
     cb.tile_h       = tile.h;
     cb.overlap      = overlap;
     cb.edge_flags   = tile.edge_flags;
-    cb.reset_ema    = (extras.reset_recurrent || extras.frame != m_depth_ema_last_frame + 1) ? 1u : 0u;
+    cb.reset_ema    = ema_reset_mode;
     cb.mask_mode    = mask_mode;
     if (imagenet_norm) {
         cb.norm_mean_r    = 0.485f; cb.norm_mean_g    = 0.456f; cb.norm_mean_b    = 0.406f;
@@ -933,6 +982,8 @@ bool GpuEngine::run_single_onnx_tile_locked(
         cb.box_x1 = box_rect[2];
         cb.box_y1 = box_rect[3];
     }
+    cb.interp_t = clamp_f(extras.timestep, 0.0f, 1.0f);
+    cb.ema_slot = ema_slot_idx;
 
     // PATH A: Zero-Copy D3D11<->D3D12 Shared NT-Handle DirectML GPU Execution!
     if (spec.using_zerocopy) {
@@ -948,12 +999,12 @@ bool GpuEngine::run_single_onnx_tile_locked(
                 } else {
                     ID3D11ShaderResourceView*  srvs[4] = { src_srv, nullptr, nullptr, aux_srv };
                     ID3D11UnorderedAccessView* uavs[1] = { in0_view.d3d11_uav };
-                    dispatch_cs_groups_locked(ctx, guard, m_cs_pack_nchw.Get(), &cb, sizeof(cb),
-                                              srvs, 4, uavs, 1, div_ceil_u32(in0_words, 256u), 1u, 1u, true);
+                    pack_ok = dispatch_cs_groups_locked(ctx, guard, m_cs_pack_nchw.Get(), &cb, sizeof(cb),
+                                                        srvs, 4, uavs, 1, div_ceil_u32(in0_words, 256u), 1u, 1u, true);
                 }
             }
 
-            // Pack optional secondary input (RIFE img1 or LaMa mask) directly on GPU!
+            // Pack required secondary input (RIFE img1 or LaMa mask) directly on GPU!
             bool sec_packed = false;
             if (pack_ok && spec.has_secondary_in) {
                 const uint32_t sec_c = (std::max)(spec.secondary_ch, 1u);
@@ -972,10 +1023,13 @@ bool GpuEngine::run_single_onnx_tile_locked(
                         ID3D11ShaderResourceView* s3 = spec.secondary_is_mask ? aux_srv : nullptr;
                         ID3D11ShaderResourceView*  srvs[4] = { s0, nullptr, nullptr, s3 };
                         ID3D11UnorderedAccessView* uavs[1] = { in1_view.d3d11_uav };
-                        dispatch_cs_groups_locked(ctx, guard, m_cs_pack_nchw.Get(), &cb1, sizeof(cb1),
-                                                  srvs, 4, uavs, 1, div_ceil_u32(sec_words, 256u), 1u, 1u, true);
-                        sec_packed = true;
+                        sec_packed = dispatch_cs_groups_locked(ctx, guard, m_cs_pack_nchw.Get(), &cb1, sizeof(cb1),
+                                                               srvs, 4, uavs, 1, div_ceil_u32(sec_words, 256u), 1u, 1u, true);
                     }
+                }
+                // V12: Never run ONNX with a missing required secondary tensor; fall back cleanly!
+                if (!sec_packed) {
+                    pack_ok = false;
                 }
             }
 
@@ -997,22 +1051,32 @@ bool GpuEngine::run_single_onnx_tile_locked(
                         cbo.is_fp16      = zres.out_is_fp16 ? 1u : 0u;
                         cbo.packed_tex_w = zres.output_view.packed_tex_w;
 
-                        // Pure GPU 2nd/98th percentile EMA range update for depth (ZERO CPU readbacks!)
-                        if (post_mode == 1u) {
+                        // Pure GPU range probe (slots 0..15: Depth EMA curr/prev; slot 16: Matte whole-tensor min/max)
+                        if (post_mode == 1u || post_mode == 2u) {
                             ID3D11ShaderResourceView*  esrvs[2] = { nullptr, zres.output_view.d3d11_srv };
                             ID3D11UnorderedAccessView* euavs[3] = { nullptr, nullptr, m_depth_ema_uav.Get() };
-                            dispatch_cs_groups_locked(ctx, guard, m_cs_depth_ema_range.Get(), &cbo, sizeof(cbo),
-                                                      esrvs, 2, euavs, 3, 1u, 1u, 1u, false);
-                            m_depth_ema_last_frame = extras.frame;
+                            if (!dispatch_cs_groups_locked(ctx, guard, m_cs_depth_ema_range.Get(), &cbo, sizeof(cbo),
+                                                           esrvs, 2, euavs, 3, 1u, 1u, 1u, false)) {
+                                return false;
+                            }
+                            if (post_mode == 1u) {
+                                auto& es = m_depth_ema_slots[ema_slot_idx];
+                                es.owner      = m_owner;
+                                es.last_frame = extras.frame;
+                                es.width      = canvas_w;
+                                es.height     = canvas_h;
+                                es.model      = model_path;
+                                es.tick       = ++m_tick;
+                                es.valid      = true;
+                            }
                         }
 
-                        ID3D11ShaderResourceView*  usrvs[3] = { src_srv, zres.output_view.d3d11_srv, m_depth_ema_srv.Get() };
+                        ID3D11ShaderResourceView*  usrvs[4] = { src_srv, zres.output_view.d3d11_srv, m_depth_ema_srv.Get(), aux_srv };
                         ID3D11UnorderedAccessView* uuavs[2] = { nullptr, dst_uav };
                         const uint32_t disp_w = (post_mode == 3u) ? tile.w : canvas_w;
                         const uint32_t disp_h = (post_mode == 3u) ? tile.h : canvas_h;
-                        dispatch_cs_2d_locked(ctx, guard, m_cs_unpack_nchw.Get(), &cbo, sizeof(cbo),
-                                              usrvs, 3, uuavs, 2, disp_w, disp_h, false);
-                        return true;
+                        return dispatch_cs_2d_locked(ctx, guard, m_cs_unpack_nchw.Get(), &cbo, sizeof(cbo),
+                                                     usrvs, 4, uuavs, 2, disp_w, disp_h, (post_mode == 8u));
                     }
                 }
             }
@@ -1067,8 +1131,10 @@ bool GpuEngine::run_single_onnx_tile_locked(
     {
         ID3D11ShaderResourceView*  srvs[4] = { src_srv, nullptr, nullptr, aux_srv };
         ID3D11UnorderedAccessView* uavs[1] = { m_staging_in[0].uav.Get() };
-        dispatch_cs_groups_locked(ctx, guard, m_cs_pack_nchw.Get(), &cb, sizeof(cb),
-                                  srvs, 4, uavs, 1, div_ceil_u32(in0_words, 256u), 1u, 1u, true);
+        if (!dispatch_cs_groups_locked(ctx, guard, m_cs_pack_nchw.Get(), &cb, sizeof(cb),
+                                       srvs, 4, uavs, 1, div_ceil_u32(in0_words, 256u), 1u, 1u, true)) {
+            return false;
+        }
     }
 
     std::vector<uint8_t> host_in0;
@@ -1080,20 +1146,26 @@ bool GpuEngine::run_single_onnx_tile_locked(
     if (spec.has_secondary_in) {
         const uint32_t sec_c     = (std::max)(spec.secondary_ch, 1u);
         const uint32_t sec_elems = sec_c * in_h * in_w;
-        if (ensure_staging_ring_locked(m_staging_in[1], sec_elems, spec.secondary_is_fp16, true)) {
-            CBOrtBridge cb1 = cb;
-            cb1.channels     = sec_c;
-            cb1.is_fp16      = spec.secondary_is_fp16 ? 1u : 0u;
-            cb1.packed_tex_w = m_staging_in[1].tex_w;
-            cb1.post_mode    = spec.secondary_is_mask ? 4u : 0u;
-            const uint32_t sec_words = spec.secondary_is_fp16 ? ((sec_elems + 1u) >> 1u) : sec_elems;
-            ID3D11ShaderResourceView* s0 = spec.secondary_is_mask ? src_srv : (aux_srv ? aux_srv : src_srv);
-            ID3D11ShaderResourceView* s3 = spec.secondary_is_mask ? aux_srv : nullptr;
-            ID3D11ShaderResourceView*  srvs[4] = { s0, nullptr, nullptr, s3 };
-            ID3D11UnorderedAccessView* uavs[1] = { m_staging_in[1].uav.Get() };
-            dispatch_cs_groups_locked(ctx, guard, m_cs_pack_nchw.Get(), &cb1, sizeof(cb1),
-                                      srvs, 4, uavs, 1, div_ceil_u32(sec_words, 256u), 1u, 1u, true);
-            readback_packed_ring(m_staging_in[1], sec_elems, spec.secondary_is_fp16, host_in1);
+        // V12: Required secondary input prep failure must fail ONNX call cleanly rather than feeding zeros!
+        if (!ensure_staging_ring_locked(m_staging_in[1], sec_elems, spec.secondary_is_fp16, true)) {
+            return false;
+        }
+        CBOrtBridge cb1 = cb;
+        cb1.channels     = sec_c;
+        cb1.is_fp16      = spec.secondary_is_fp16 ? 1u : 0u;
+        cb1.packed_tex_w = m_staging_in[1].tex_w;
+        cb1.post_mode    = spec.secondary_is_mask ? 4u : 0u;
+        const uint32_t sec_words = spec.secondary_is_fp16 ? ((sec_elems + 1u) >> 1u) : sec_elems;
+        ID3D11ShaderResourceView* s0 = spec.secondary_is_mask ? src_srv : (aux_srv ? aux_srv : src_srv);
+        ID3D11ShaderResourceView* s3 = spec.secondary_is_mask ? aux_srv : nullptr;
+        ID3D11ShaderResourceView*  srvs[4] = { s0, nullptr, nullptr, s3 };
+        ID3D11UnorderedAccessView* uavs[1] = { m_staging_in[1].uav.Get() };
+        if (!dispatch_cs_groups_locked(ctx, guard, m_cs_pack_nchw.Get(), &cb1, sizeof(cb1),
+                                       srvs, 4, uavs, 1, div_ceil_u32(sec_words, 256u), 1u, 1u, true)) {
+            return false;
+        }
+        if (!readback_packed_ring(m_staging_in[1], sec_elems, spec.secondary_is_fp16, host_in1) || host_in1.empty()) {
+            return false;
         }
     }
 
@@ -1148,21 +1220,31 @@ bool GpuEngine::run_single_onnx_tile_locked(
     cbo.fallback_min   = p02;
     cbo.fallback_inv_r = (p98 - p02 > 1e-5f) ? (1.0f / (p98 - p02)) : 1.0f;
 
-    if (post_mode == 1u) {
+    if (post_mode == 1u || post_mode == 2u) {
         ID3D11ShaderResourceView*  esrvs[2] = { nullptr, m_staging_out.srv.Get() };
         ID3D11UnorderedAccessView* euavs[3] = { nullptr, nullptr, m_depth_ema_uav.Get() };
-        dispatch_cs_groups_locked(ctx, guard, m_cs_depth_ema_range.Get(), &cbo, sizeof(cbo),
-                                  esrvs, 2, euavs, 3, 1u, 1u, 1u, false);
-        m_depth_ema_last_frame = extras.frame;
+        if (!dispatch_cs_groups_locked(ctx, guard, m_cs_depth_ema_range.Get(), &cbo, sizeof(cbo),
+                                       esrvs, 2, euavs, 3, 1u, 1u, 1u, false)) {
+            return false;
+        }
+        if (post_mode == 1u) {
+            auto& es = m_depth_ema_slots[ema_slot_idx];
+            es.owner      = m_owner;
+            es.last_frame = extras.frame;
+            es.width      = canvas_w;
+            es.height     = canvas_h;
+            es.model      = model_path;
+            es.tick       = ++m_tick;
+            es.valid      = true;
+        }
     }
 
-    ID3D11ShaderResourceView*  usrvs[3] = { src_srv, m_staging_out.srv.Get(), m_depth_ema_srv.Get() };
+    ID3D11ShaderResourceView*  usrvs[4] = { src_srv, m_staging_out.srv.Get(), m_depth_ema_srv.Get(), aux_srv };
     ID3D11UnorderedAccessView* uuavs[2] = { nullptr, dst_uav };
     const uint32_t disp_w = (post_mode == 3u) ? tile.w : canvas_w;
     const uint32_t disp_h = (post_mode == 3u) ? tile.h : canvas_h;
-    dispatch_cs_2d_locked(ctx, guard, m_cs_unpack_nchw.Get(), &cbo, sizeof(cbo),
-                          usrvs, 3, uuavs, 2, disp_w, disp_h, false);
-    return true;
+    return dispatch_cs_2d_locked(ctx, guard, m_cs_unpack_nchw.Get(), &cbo, sizeof(cbo),
+                                 usrvs, 4, uuavs, 2, disp_w, disp_h, (post_mode == 8u));
 }
 
 bool GpuEngine::try_run_onnx_locked(
@@ -1242,16 +1324,18 @@ bool GpuEngine::run_anime4k_locked(
     const uint32_t tile_sz  = static_cast<uint32_t>(clamp_i(p.tile_size, 64, static_cast<int>((std::min)(1024u, max_edge))));
     const uint32_t tile_ov  = static_cast<uint32_t>(clamp_i(p.tile_overlap, 0, 128));
     const DXGI_FORMAT neural_fmt = smartfx_neural_work_format();
-    const bool use_fp16_pack = g_cfg_fp16_inference.load(std::memory_order_relaxed);
 
     if (!p.onnx_path.empty()) {
         OrtRunExtras ex{};
         ex.frame = frame;
+        ex.owner = { m_owner.effect, m_owner.object, m_owner.scene, m_owner.reference };
         if (try_run_onnx_locked(ctx, guard, p.onnx_path, src_srv, nullptr, dst_uav,
                                 w, h, 0u, false, true, tile_sz, tile_ov, 0u, nullptr, ex)) {
             return true;
         }
     }
+
+    const int passes = clamp_i(p.passes, 1, 2);
 
     // Built-in GPU Anime4K-v4 CNN (supports optional 512px Hanning overlap-tiled 4K path too!)
     if (p.force_tiled && (w > tile_sz || h > tile_sz)) {
@@ -1261,18 +1345,20 @@ bool GpuEngine::run_anime4k_locked(
         ScopedTex tile_feat0 = acquire_tex_locked(tile_sz, tile_sz, neural_fmt);
         ScopedTex tile_feat1 = acquire_tex_locked(tile_sz, tile_sz, neural_fmt);
         ScopedTex tile_out   = acquire_tex_locked(tile_sz, tile_sz, neural_fmt);
-        const uint32_t tile_elems = 3u * tile_sz * tile_sz;
-        const uint32_t tile_words = use_fp16_pack ? ((tile_elems + 1u) >> 1u) : tile_elems;
-        const uint32_t pack_h = (std::max)(div_ceil_u32(tile_words, DmlOrtEngine::kPackedTexWidth), 1u);
-        ScopedTex packed_fp16 = acquire_tex_locked(DmlOrtEngine::kPackedTexWidth, pack_h, DXGI_FORMAT_R32_UINT);
+        ScopedTex tile_mid;
+        if (passes >= 2) {
+            tile_mid = acquire_tex_locked(tile_sz, tile_sz, neural_fmt);
+        }
 
-        if (accum && tile_in && tile_feat0 && tile_feat1 && tile_out && packed_fp16) {
+        if (accum && tile_in && tile_feat0 && tile_feat1 && tile_out && (passes < 2 || tile_mid)) {
             CBOrtBridge cb_clr{};
             cb_clr.tex_w = w;
             cb_clr.tex_h = h;
             ID3D11UnorderedAccessView* cuavs[2] = { nullptr, accum->uav.Get() };
-            dispatch_cs_2d_locked(ctx, guard, m_cs_tile_clear.Get(), &cb_clr, sizeof(cb_clr),
-                                  nullptr, 0, cuavs, 2, w, h, false);
+            if (!dispatch_cs_2d_locked(ctx, guard, m_cs_tile_clear.Get(), &cb_clr, sizeof(cb_clr),
+                                       nullptr, 0, cuavs, 2, w, h, false)) {
+                return false;
+            }
 
             for (const auto& tr : tiles) {
                 // 1. Copy tile sub-rect into bounded tile_in (VRAM capped at 512x512!)
@@ -1284,68 +1370,61 @@ bool GpuEngine::run_anime4k_locked(
                     src_res->Release();
                 }
 
-                // 2. Run Anime4K CNN on bounded tile
-                CBAnime4K cb{};
-                cb.width     = tr.w;
-                cb.height    = tr.h;
-                cb.strength  = clamp_f(p.strength, 0.0f, 4.0f);
-                cb.line_thin = clamp_f(p.line_thin, 0.0f, 2.0f);
-                cb.deblur    = clamp_f(p.deblur, 0.0f, 3.0f);
-                cb.anti_ring = clamp_f(p.anti_ring, 0.0f, 1.0f);
-                cb.pass_idx  = 0u;
-                ID3D11ShaderResourceView*  fsrvs[1] = { tile_in->srv.Get() };
-                ID3D11UnorderedAccessView* fuavs[2] = { tile_feat0->uav.Get(), tile_feat1->uav.Get() };
-                dispatch_cs_2d_locked(ctx, guard, m_cs_anime4k_feat.Get(), &cb, sizeof(cb),
-                                      fsrvs, 1, fuavs, 2, tr.w, tr.h, false);
-                ID3D11ShaderResourceView*  rsrvs[3] = { tile_in->srv.Get(), tile_feat0->srv.Get(), tile_feat1->srv.Get() };
-                ID3D11UnorderedAccessView* ruavs[1] = { tile_out->uav.Get() };
-                dispatch_cs_2d_locked(ctx, guard, m_cs_anime4k_recon.Get(), &cb, sizeof(cb),
-                                      rsrvs, 3, ruavs, 1, tr.w, tr.h, false);
+                // 2. Run multi-pass Anime4K CNN on bounded tile (exact parity with untiled path)
+                ID3D11ShaderResourceView* cur_tile_src = tile_in->srv.Get();
+                for (int pass = 0; pass < passes; ++pass) {
+                    const bool is_last_pass = (pass == passes - 1);
+                    ID3D11UnorderedAccessView* cur_tile_dst = is_last_pass ? tile_out->uav.Get() : tile_mid->uav.Get();
 
-                // 3. Pack tile_out -> FP16 NCHW & Unpack with smooth raised-cosine Hanning blend into 4K accum!
-                CBOrtBridge cb_p{};
-                cb_p.tex_w          = tr.w;
-                cb_p.tex_h          = tr.h;
-                cb_p.tensor_w       = tr.w;
-                cb_p.tensor_h       = tr.h;
-                cb_p.channels       = 3u;
-                cb_p.post_mode      = 0u;
-                cb_p.is_fp16        = use_fp16_pack ? 1u : 0u;
-                cb_p.packed_tex_w   = DmlOrtEngine::kPackedTexWidth;
-                cb_p.tile_x         = 0u;
-                cb_p.tile_y         = 0u;
-                cb_p.tile_w         = tr.w;
-                cb_p.tile_h         = tr.h;
-                cb_p.norm_inv_std_r = 1.0f;
-                cb_p.norm_inv_std_g = 1.0f;
-                cb_p.norm_inv_std_b = 1.0f;
-                const uint32_t words = use_fp16_pack ? (((3u * tr.w * tr.h) + 1u) >> 1u) : (3u * tr.w * tr.h);
-                ID3D11ShaderResourceView*  psrvs[1] = { tile_out->srv.Get() };
-                ID3D11UnorderedAccessView* puavs[1] = { packed_fp16->uav.Get() };
-                dispatch_cs_groups_locked(ctx, guard, m_cs_pack_nchw.Get(), &cb_p, sizeof(cb_p),
-                                          psrvs, 1, puavs, 1, div_ceil_u32(words, 256u), 1u, 1u, true);
+                    CBAnime4K cb{};
+                    cb.width     = tr.w;
+                    cb.height    = tr.h;
+                    cb.strength  = clamp_f(p.strength, 0.0f, 4.0f) * (pass == 0 ? 1.0f : 0.70f);
+                    cb.line_thin = clamp_f(p.line_thin, 0.0f, 2.0f);
+                    cb.deblur    = clamp_f(p.deblur, 0.0f, 3.0f);
+                    cb.anti_ring = clamp_f(p.anti_ring, 0.0f, 1.0f);
+                    cb.pass_idx  = static_cast<uint32_t>(pass);
 
-                CBOrtBridge cb_u = cb_p;
+                    ID3D11ShaderResourceView*  fsrvs[1] = { cur_tile_src };
+                    ID3D11UnorderedAccessView* fuavs[2] = { tile_feat0->uav.Get(), tile_feat1->uav.Get() };
+                    if (!dispatch_cs_2d_locked(ctx, guard, m_cs_anime4k_feat.Get(), &cb, sizeof(cb),
+                                               fsrvs, 1, fuavs, 2, tr.w, tr.h, false)) {
+                        return false;
+                    }
+                    ID3D11ShaderResourceView*  rsrvs[3] = { cur_tile_src, tile_feat0->srv.Get(), tile_feat1->srv.Get() };
+                    ID3D11UnorderedAccessView* ruavs[1] = { cur_tile_dst };
+                    if (!dispatch_cs_2d_locked(ctx, guard, m_cs_anime4k_recon.Get(), &cb, sizeof(cb),
+                                               rsrvs, 3, ruavs, 1, tr.w, tr.h, false)) {
+                        return false;
+                    }
+                    if (!is_last_pass) {
+                        cur_tile_src = tile_mid->srv.Get();
+                    }
+                }
+
+                // 3. Direct HDR Hanning accumulate from tile_out[0..tr.w, 0..tr.h) via integer Load (zero UV stretch, zero HDR clip!)
+                CBOrtBridge cb_u{};
                 cb_u.tex_w      = w;
                 cb_u.tex_h      = h;
-                cb_u.post_mode  = 3u;
+                cb_u.post_mode  = 5u;
                 cb_u.tile_x     = tr.x;
                 cb_u.tile_y     = tr.y;
                 cb_u.tile_w     = tr.w;
                 cb_u.tile_h     = tr.h;
                 cb_u.overlap    = tile_ov;
                 cb_u.edge_flags = tr.edge_flags;
-                ID3D11ShaderResourceView*  usrvs[2] = { src_srv, packed_fp16->srv.Get() };
+                ID3D11ShaderResourceView*  usrvs[4] = { src_srv, nullptr, nullptr, tile_out->srv.Get() };
                 ID3D11UnorderedAccessView* uuavs[2] = { nullptr, accum->uav.Get() };
-                dispatch_cs_2d_locked(ctx, guard, m_cs_unpack_nchw.Get(), &cb_u, sizeof(cb_u),
-                                      usrvs, 2, uuavs, 2, tr.w, tr.h, false);
+                if (!dispatch_cs_2d_locked(ctx, guard, m_cs_unpack_nchw.Get(), &cb_u, sizeof(cb_u),
+                                           usrvs, 4, uuavs, 2, tr.w, tr.h, false)) {
+                    return false;
+                }
             }
 
             ID3D11ShaderResourceView*  fin_srvs[4] = { src_srv, nullptr, nullptr, accum->srv.Get() };
             ID3D11UnorderedAccessView* fin_uavs[2] = { nullptr, dst_uav };
-            dispatch_cs_2d_locked(ctx, guard, m_cs_tile_finalize.Get(), &cb_clr, sizeof(cb_clr),
-                                  fin_srvs, 4, fin_uavs, 2, w, h, false);
-            return true;
+            return dispatch_cs_2d_locked(ctx, guard, m_cs_tile_finalize.Get(), &cb_clr, sizeof(cb_clr),
+                                         fin_srvs, 4, fin_uavs, 2, w, h, false);
         }
     }
 
@@ -1353,7 +1432,6 @@ bool GpuEngine::run_anime4k_locked(
     ScopedTex feat1 = acquire_tex_locked(w, h, neural_fmt);
     if (!feat0 || !feat1) return false;
 
-    const int passes = clamp_i(p.passes, 1, 2);
     ScopedTex mid_tex;
     if (passes >= 2) {
         mid_tex = acquire_tex_locked(w, h, neural_fmt);
@@ -1377,13 +1455,17 @@ bool GpuEngine::run_anime4k_locked(
 
         ID3D11ShaderResourceView*  f_srvs[1] = { cur_src };
         ID3D11UnorderedAccessView* f_uavs[2] = { feat0->uav.Get(), feat1->uav.Get() };
-        dispatch_cs_2d_locked(ctx, guard, m_cs_anime4k_feat.Get(), &cb, sizeof(cb),
-                              f_srvs, 1, f_uavs, 2, w, h, false);
+        if (!dispatch_cs_2d_locked(ctx, guard, m_cs_anime4k_feat.Get(), &cb, sizeof(cb),
+                                   f_srvs, 1, f_uavs, 2, w, h, false)) {
+            return false;
+        }
 
         ID3D11ShaderResourceView*  r_srvs[3] = { cur_src, feat0->srv.Get(), feat1->srv.Get() };
         ID3D11UnorderedAccessView* r_uavs[1] = { cur_dst };
-        dispatch_cs_2d_locked(ctx, guard, m_cs_anime4k_recon.Get(), &cb, sizeof(cb),
-                              r_srvs, 3, r_uavs, 1, w, h, false);
+        if (!dispatch_cs_2d_locked(ctx, guard, m_cs_anime4k_recon.Get(), &cb, sizeof(cb),
+                                   r_srvs, 3, r_uavs, 1, w, h, false)) {
+            return false;
+        }
 
         if (!is_last) {
             cur_src = mid_tex->srv.Get();
@@ -1412,6 +1494,7 @@ bool GpuEngine::run_depth_relight_locked(
     if (!p.onnx_path.empty()) {
         OrtRunExtras ex{};
         ex.frame = frame;
+        ex.owner = { m_owner.effect, m_owner.object, m_owner.scene, m_owner.reference };
         used_onnx = try_run_onnx_locked(ctx, guard, p.onnx_path, src_srv, nullptr, depth_a->uav.Get(),
                                         w, h, 1u, true, false, 512u, 0u, 0u, nullptr, ex);
     }
@@ -1565,7 +1648,7 @@ bool GpuEngine::run_matting_locked(
     cb.prompt_y      = clamp_f(p.prompt_y, 0.0f, 1.0f);
     cb.prompt_radius = (p.prompt_box_w > 0.01f || p.prompt_box_h > 0.01f)
         ? (std::max)(p.prompt_box_w, p.prompt_box_h) : 0.30f;
-    cb.pad0          = 0.0f;
+    cb.prompt_label  = (p.prompt_label >= 0.5f) ? 1.0f : 0.0f;
 
     {
         ID3D11ShaderResourceView*  srvs[1] = { src_srv };
@@ -1579,9 +1662,9 @@ bool GpuEngine::run_matting_locked(
     if (!p.onnx_path.empty()) {
         OrtRunExtras ex{};
         ex.frame               = frame;
+        ex.owner               = { m_owner.effect, m_owner.object, m_owner.scene, m_owner.reference };
         ex.prefer_matte_output = true;
-        ex.reset_recurrent     = p.reset_recurrent || m_matte_owner != m_owner;
-        m_matte_owner = m_owner;
+        ex.reset_recurrent     = p.reset_recurrent;
         ex.downsample_ratio    = p.downsample_ratio;
         ex.use_prompt          = p.use_prompt;
         ex.prompt_x            = clamp_f(p.prompt_x, 0.0f, 1.0f);
@@ -1642,15 +1725,19 @@ bool GpuEngine::run_matting_locked(
     {
         ID3D11ShaderResourceView*  srvs[2] = { src_srv, matte_for_guided };
         ID3D11UnorderedAccessView* uavs[1] = { ab_tex->uav.Get() };
-        dispatch_cs_2d_locked(ctx, guard, m_cs_guided_ab.Get(), &cb, sizeof(cb),
-                              srvs, 2, uavs, 1, w, h, false);
+        if (!dispatch_cs_2d_locked(ctx, guard, m_cs_guided_ab.Get(), &cb, sizeof(cb),
+                                   srvs, 2, uavs, 1, w, h, false)) {
+            return false;
+        }
     }
 
     {
         ID3D11ShaderResourceView*  srvs[3] = { src_srv, ab_tex->srv.Get(), bg_stats->srv.Get() };
         ID3D11UnorderedAccessView* uavs[2] = { dst_uav, m_shared_matte.uav.Get() };
-        dispatch_cs_2d_locked(ctx, guard, m_cs_guided_apply.Get(), &cb, sizeof(cb),
-                              srvs, 3, uavs, 2, w, h, false);
+        if (!dispatch_cs_2d_locked(ctx, guard, m_cs_guided_apply.Get(), &cb, sizeof(cb),
+                                   srvs, 3, uavs, 2, w, h, false)) {
+            return false;
+        }
     }
 
     m_shared_matte.frame_id = static_cast<uint64_t>(frame >= 0 ? frame : 0);
@@ -1667,6 +1754,7 @@ bool GpuEngine::run_denoise_locked(
     if (!p.onnx_path.empty()) {
         OrtRunExtras ex{};
         ex.frame = frame;
+        ex.owner = { m_owner.effect, m_owner.object, m_owner.scene, m_owner.reference };
         if (try_run_onnx_locked(ctx, guard, p.onnx_path, src_srv, nullptr, dst_uav,
                                 w, h, 0u, false, true, 512u, 64u, 0u, nullptr, ex)) {
             return true;
@@ -1689,15 +1777,19 @@ bool GpuEngine::run_denoise_locked(
     {
         ID3D11ShaderResourceView*  srvs[1] = { src_srv };
         ID3D11UnorderedAccessView* uavs[1] = { guide_tex->uav.Get() };
-        dispatch_cs_2d_locked(ctx, guard, m_cs_denoise_guide.Get(), &cb, sizeof(cb),
-                              srvs, 1, uavs, 1, w, h, false);
+        if (!dispatch_cs_2d_locked(ctx, guard, m_cs_denoise_guide.Get(), &cb, sizeof(cb),
+                                   srvs, 1, uavs, 1, w, h, false)) {
+            return false;
+        }
     }
 
     {
         ID3D11ShaderResourceView*  srvs[2] = { src_srv, guide_tex->srv.Get() };
         ID3D11UnorderedAccessView* uavs[1] = { dst_uav };
-        dispatch_cs_2d_locked(ctx, guard, m_cs_joint_nlm.Get(), &cb, sizeof(cb),
-                              srvs, 2, uavs, 1, w, h, false);
+        if (!dispatch_cs_2d_locked(ctx, guard, m_cs_joint_nlm.Get(), &cb, sizeof(cb),
+                                   srvs, 2, uavs, 1, w, h, false)) {
+            return false;
+        }
     }
 
     return true;
@@ -1719,9 +1811,11 @@ bool GpuEngine::run_frame_interp_locked(
     if (!p.onnx_path.empty()) {
         OrtRunExtras ex{};
         ex.frame    = frame;
+        ex.owner    = { m_owner.effect, m_owner.object, m_owner.scene, m_owner.reference };
         ex.timestep = clamp_f(p.timestep, 0.0f, 1.0f);
+        // V07: post_mode == 7u linearly interpolates alpha between prev (img0) and curr (img1) using timestep!
         used_onnx = try_run_onnx_locked(ctx, guard, p.onnx_path, img0_srv, img1_srv, dst_uav,
-                                        w, h, 0u, false, false, 512u, 0u, 0u, nullptr, ex);
+                                        w, h, 7u, false, false, 512u, 0u, 0u, nullptr, ex);
     }
 
     if (!used_onnx) {
@@ -1734,8 +1828,10 @@ bool GpuEngine::run_frame_interp_locked(
 
         ID3D11ShaderResourceView*  srvs[2] = { img1_srv, img0_srv };
         ID3D11UnorderedAccessView* uavs[1] = { dst_uav };
-        dispatch_cs_2d_locked(ctx, guard, m_cs_frame_interp_fb.Get(), &cb, sizeof(cb),
-                              srvs, 2, uavs, 1, w, h, false);
+        if (!dispatch_cs_2d_locked(ctx, guard, m_cs_frame_interp_fb.Get(), &cb, sizeof(cb),
+                                   srvs, 2, uavs, 1, w, h, false)) {
+            return false;
+        }
     }
 
     // Store current frame as img0 for next sequential frame
@@ -1766,12 +1862,15 @@ bool GpuEngine::run_inpaint_locked(
     const uint32_t mask_mode = static_cast<uint32_t>(clamp_i(p.mask_mode, 0, 2));
     ID3D11ShaderResourceView* mask_aux_srv = (mask_mode == 2u && m_shared_matte.valid)
         ? m_shared_matte.srv.Get() : nullptr;
+    const uint32_t eff_mask_mode = (mask_mode == 2u && !mask_aux_srv) ? 0u : mask_mode;
 
     if (!p.onnx_path.empty()) {
         OrtRunExtras ex{};
         ex.frame = frame;
+        ex.owner = { m_owner.effect, m_owner.object, m_owner.scene, m_owner.reference };
+        // V06: post_mode == 8u writes A=1.0 inside inpainted hole and preserves exact input RGBA outside!
         if (try_run_onnx_locked(ctx, guard, p.onnx_path, src_srv, mask_aux_srv, dst_uav,
-                                w, h, 0u, false, false, 512u, 0u, mask_mode, box_rect, ex)) {
+                                w, h, 8u, false, false, 512u, 0u, eff_mask_mode, box_rect, ex)) {
             return true;
         }
     }
@@ -1801,8 +1900,10 @@ bool GpuEngine::run_inpaint_locked(
 
         ID3D11ShaderResourceView*  srvs[3] = { src_srv, cur_est, mask_aux_srv ? mask_aux_srv : src_srv };
         ID3D11UnorderedAccessView* uavs[1] = { out_u };
-        dispatch_cs_2d_locked(ctx, guard, m_cs_inpaint_fb.Get(), &cb, sizeof(cb),
-                              srvs, 3, uavs, 1, w, h, false);
+        if (!dispatch_cs_2d_locked(ctx, guard, m_cs_inpaint_fb.Get(), &cb, sizeof(cb),
+                                   srvs, 3, uavs, 1, w, h, false)) {
+            return false;
+        }
 
         if (!is_last) {
             cur_est = ((it & 1) == 0) ? ping->srv.Get() : pong->srv.Get();
@@ -1889,10 +1990,6 @@ bool GpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const AiCom
         const auto& stamp = aul2box_bus::current_render;
         m_owner = {owner, stamp.object_id, stamp.scene_id, stamp.reference};
         m_input_format = work_fmt;
-        if (cmd.op == AiOp::DepthRelight && m_depth_owner != m_owner) {
-            m_depth_owner = m_owner;
-            m_depth_ema_last_frame = -1000000;
-        }
         m_frame_dispatches = 0;
         m_frame_readbacks  = 0;
 

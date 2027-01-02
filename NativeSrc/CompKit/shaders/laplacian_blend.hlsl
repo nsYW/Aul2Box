@@ -103,9 +103,9 @@ void cs_lap_prep_inputs(uint3 gid : SV_DispatchThreadID) {
         float  fea  = max(g_param2, 0.002f);
         m = smoothstep(g_param0 - fea, g_param0 + fea, proj);
     } else if (g_mask_mode == 3u) {
-        // SmartFX Cross-Bus Matte SRV
+        // SmartFX Cross-Bus Matte SRV (writes (m, m, m, 1) on RGBA or (m, 0, 0, 1) on R16/R32)
         float4 sm = au2_sanitize_hdr_color(g_tex2.SampleLevel(g_samp_lin, uv, 0.0f));
-        m = saturate(max(sm.r, sm.a));
+        m = saturate(sm.r);
     }
 
     if (g_bg_tint.w > 0.5f) {
@@ -169,7 +169,8 @@ void cs_lap_reconstruct(uint3 gid : SV_DispatchThreadID) {
     float2 uv = (float2(gid.xy) + 0.5f) / max(float2((float)g_dst_w, (float)g_dst_h), float2(1.0f, 1.0f));
 
     float4 lap = au2_sanitize_hdr(g_tex0.Load(int3(gid.xy, 0)));
-    float4 up  = au2_sanitize_hdr(g_tex1.SampleLevel(g_samp_lin, uv, 0.0f));
+    float4 up  = (g_is_coarsest != 0u) ? float4(0.0f, 0.0f, 0.0f, 0.0f)
+                                       : au2_sanitize_hdr(g_tex1.SampleLevel(g_samp_lin, uv, 0.0f));
     float4 rec = lap + up;
 
     if (g_is_final != 0u) {

@@ -184,7 +184,7 @@ bool intersect_finite_cone(float3 ro, float3 rd, float3 apex, float3 dir, float 
     float B = dv * cov - cos2 * dot(rd, co);
     float C = cov * cov - cos2 * dot(co, co);
 
-    float ts[5];
+    float ts[5] = { 0.0, 0.0, 0.0, 0.0, 0.0 };
     int n = 0;
 
     // Check if ray origin is already inside the finite cone
@@ -379,7 +379,9 @@ float4 psmain(VSOut pin) : SV_Target0 {
             float t0, t1;
             if (intersect_sphere(ro, rd, L, r_orb, t0, t1)) {
                 float3 p0 = ro + rd * t0;
-                float3 n0 = normalize(p0 - L);
+                float3 dp0 = p0 - L;
+                float dp0_l = length(dp0);
+                float3 n0 = (dp0_l > 1e-6) ? (dp0 / dp0_l) : float3(0.0, 1.0, 0.0);
                 float ndotv = abs(dot(n0, -rd));
                 float fresnel = pow(saturate(1.0 - ndotv), 2.2);
                 float chord = saturate((t1 - t0) / (2.0 * r_orb));
@@ -495,7 +497,7 @@ float4 psmain(VSOut pin) : SV_Target0 {
                     // Radial soft profile + 6 subtle parallel 3D light shaft striations
                     float bx = dot(perp, b_ax);
                     float vy = dot(perp, v_ax);
-                    float ang = atan2(vy, bx);
+                    float ang = (rho > 1e-6) ? atan2(vy, bx) : 0.0;
                     float c_sh = 0.5 + 0.5 * cos(ang * 5.0);
                     float shafts = 0.72 + 0.28 * (c_sh * c_sh);
                     float rad_fall = pow(max(0.0, 1.0 - rn * rn), 1.35);

@@ -173,7 +173,12 @@ struct JsonVal {
 
     int get_int(const char* key, int def = 0) const {
         const JsonVal* v = get(key);
-        return (v && v->is_num()) ? static_cast<int>(v->nval) : def;
+        if (!v || !v->is_num() || !std::isfinite(v->nval)) return def;
+        if (v->nval < static_cast<double>((std::numeric_limits<int>::min)()) ||
+            v->nval > static_cast<double>((std::numeric_limits<int>::max)())) {
+            return def;
+        }
+        return static_cast<int>(v->nval);
     }
 
     double get_num(const char* key, double def = 0.0) const {
@@ -499,20 +504,29 @@ bool get_gltf_accessor(
     if (count_i <= 0) return false;
     size_t count = static_cast<size_t>(count_i);
 
-    size_t bv_off  = static_cast<size_t>((std::max)(0, bv.get_int("byteOffset", 0)));
-    size_t bv_len  = static_cast<size_t>((std::max)(0, bv.get_int("byteLength", 0)));
-    size_t acc_off = static_cast<size_t>((std::max)(0, acc.get_int("byteOffset", 0)));
+    const double bv_off_d  = bv.get_num("byteOffset", 0.0);
+    const double bv_len_d  = bv.get_num("byteLength", 0.0);
+    const double acc_off_d = acc.get_num("byteOffset", 0.0);
+    const double stride_d  = bv.get_num("byteStride", 0.0);
+    if (!std::isfinite(bv_off_d) || !std::isfinite(bv_len_d) || !std::isfinite(acc_off_d) || !std::isfinite(stride_d) ||
+        bv_off_d < 0.0 || bv_len_d < 0.0 || acc_off_d < 0.0 || stride_d < 0.0 ||
+        bv_off_d > static_cast<double>(buf.size()) || bv_len_d > static_cast<double>(buf.size()) ||
+        acc_off_d > static_cast<double>(buf.size()) || stride_d > static_cast<double>(buf.size())) {
+        return false;
+    }
+
+    size_t bv_off  = static_cast<size_t>(bv_off_d);
+    size_t bv_len  = static_cast<size_t>(bv_len_d);
+    size_t acc_off = static_cast<size_t>(acc_off_d);
     size_t elem_sz = comp_sz * static_cast<size_t>(num_comps);
-    size_t stride  = static_cast<size_t>((std::max)(0, bv.get_int("byteStride", 0)));
+    size_t stride  = static_cast<size_t>(stride_d);
     if (stride == 0) stride = elem_sz;
     if (stride < elem_sz) return false;
 
     if (bv_off > buf.size() || bv_len > buf.size() - bv_off) return false;
+    if (acc_off > bv_len || bv_len - acc_off < elem_sz) return false;
+    if ((count - 1u) > (bv_len - acc_off - elem_sz) / stride) return false;
     size_t total_off = bv_off + acc_off;
-    size_t req_end   = total_off + (count - 1u) * stride + elem_sz;
-    if (total_off > buf.size() || req_end > bv_off + bv_len || req_end > buf.size()) {
-        return false;
-    }
 
     out.ptr            = buf.data() + total_off;
     out.count          = count;
@@ -533,7 +547,11 @@ XMMATRIX node_local_matrix(const SkeletonNode& n) noexcept {
         return cm;
     }
     XMMATRIX S = XMMatrixScaling(n.scale[0], n.scale[1], n.scale[2]);
-    XMVECTOR q = XMQuaternionNormalize(XMVectorSet(n.rotation[0], n.rotation[1], n.rotation[2], n.rotation[3]));
+    XMVECTOR q_raw = XMVectorSet(n.rotation[0], n.rotation[1], n.rotation[2], n.rotation[3]);
+    const float q_len2 = XMVectorGetX(XMVector4LengthSq(q_raw));
+    XMVECTOR q = (q_len2 > 1e-12f && std::isfinite(q_len2))
+        ? XMQuaternionNormalize(q_raw)
+        : XMQuaternionIdentity();
     XMMATRIX R = XMMatrixRotationQuaternion(q);
     XMMATRIX T = XMMatrixTranslation(n.translation[0], n.translation[1], n.translation[2]);
     return S * R * T;
@@ -557,7 +575,7 @@ bool load_gltf_or_glb(const std::wstring& path, CpuModelData& out) {
         uint32_t version = 0, total_len = 0;
         std::memcpy(&version, file_bytes.data() + 4, 4);
         std::memcpy(&total_len, file_bytes.data() + 8, 4);
-        if (version != 2u || total_len > file_bytes.size()) return false;
+        if (version != 2u || total_len < 12u || total_len > file_bytes.size()) return false;
 
         size_t off = 12;
         while (off + 8 <= total_len) {
@@ -995,8 +1013,14 @@ bool load_gltf_or_glb(const std::wstring& path, CpuModelData& out) {
                         static_cast<float>(v_nrm.read_comp_double(i, 2)),
                         0.0f);
                     if (bake_node) n = XMVector3TransformNormal(n, xform_nrm);
-                    n = XMVector3Normalize(n);
-                    XMStoreFloat3(reinterpret_cast<XMFLOAT3*>(v.normal), n);
+                    const float nl2 = XMVectorGetX(XMVector3LengthSq(n));
+                    if (nl2 > 1e-12f && std::isfinite(nl2)) {
+                        n = XMVector3Normalize(n);
+                        XMStoreFloat3(reinterpret_cast<XMFLOAT3*>(v.normal), n);
+                    } else {
+                        v.normal[0] = v.normal[1] = v.normal[2] = 0.0f;
+                        any_missing_normals = true;
+                    }
                 } else {
                     v.normal[0] = v.normal[1] = v.normal[2] = 0.0f;
                 }
@@ -1008,13 +1032,20 @@ bool load_gltf_or_glb(const std::wstring& path, CpuModelData& out) {
                         static_cast<float>(v_tan.read_comp_double(i, 2)),
                         0.0f);
                     if (bake_node) t = XMVector3TransformNormal(t, xform);
-                    t = XMVector3Normalize(t);
-                    XMFLOAT3 tf{};
-                    XMStoreFloat3(&tf, t);
-                    v.tangent[0] = tf.x;
-                    v.tangent[1] = tf.y;
-                    v.tangent[2] = tf.z;
-                    v.tangent[3] = (v_tan.read_comp_double(i, 3) < 0.0) ? -1.0f : 1.0f;
+                    const float tl2 = XMVectorGetX(XMVector3LengthSq(t));
+                    if (tl2 > 1e-12f && std::isfinite(tl2)) {
+                        t = XMVector3Normalize(t);
+                        XMFLOAT3 tf{};
+                        XMStoreFloat3(&tf, t);
+                        v.tangent[0] = tf.x;
+                        v.tangent[1] = tf.y;
+                        v.tangent[2] = tf.z;
+                        v.tangent[3] = (v_tan.read_comp_double(i, 3) < 0.0) ? -1.0f : 1.0f;
+                    } else {
+                        v.tangent[0] = v.tangent[1] = v.tangent[2] = 0.0f;
+                        v.tangent[3] = 1.0f;
+                        any_missing_tangents = true;
+                    }
                 } else {
                     v.tangent[0] = v.tangent[1] = v.tangent[2] = 0.0f;
                     v.tangent[3] = 1.0f;
@@ -1299,12 +1330,16 @@ bool load_wavefront_obj(const std::wstring& path, CpuModelData& out) {
 
     int active_mat = 0;
     bool has_any_normals = false;
+    bool any_missing_normals = false;
+    constexpr size_t kMaxObjVertices = 4000000u;
+    constexpr size_t kMaxObjIndices  = 16000000u;
+    size_t total_obj_indices = 0;
 
     auto resolve_obj_idx = [](int raw, size_t count) -> int {
         if (raw > 0) return (static_cast<size_t>(raw) <= count) ? (raw - 1) : -1;
         if (raw < 0) {
-            int idx = static_cast<int>(count) + raw;
-            return (idx >= 0 && static_cast<size_t>(idx) < count) ? idx : -1;
+            int64_t idx = static_cast<int64_t>(count) + static_cast<int64_t>(raw);
+            return (idx >= 0 && static_cast<uint64_t>(idx) < count) ? static_cast<int>(idx) : -1;
         }
         return -1;
     };
@@ -1386,6 +1421,7 @@ bool load_wavefront_obj(const std::wstring& path, CpuModelData& out) {
                         v.normal[2] = normals[static_cast<size_t>(ni)].z;
                     } else {
                         v.normal[0] = v.normal[1] = v.normal[2] = 0.0f;
+                        any_missing_normals = true;
                     }
                     if (ti >= 0) {
                         v.uv[0] = uvs[static_cast<size_t>(ti)].x;
@@ -1393,6 +1429,7 @@ bool load_wavefront_obj(const std::wstring& path, CpuModelData& out) {
                     }
                     v.tangent[0] = v.tangent[1] = v.tangent[2] = 0.0f;
                     v.tangent[3] = 1.0f;
+                    if (out.vertices.size() >= kMaxObjVertices) return false;
                     out_i = static_cast<uint32_t>(out.vertices.size());
                     out.vertices.push_back(v);
                     vert_dedup.emplace(key, out_i);
@@ -1401,6 +1438,9 @@ bool load_wavefront_obj(const std::wstring& path, CpuModelData& out) {
             }
 
             if (face_verts.size() >= 3) {
+                const size_t add_i = (face_verts.size() - 2u) * 3u;
+                if (add_i > kMaxObjIndices || total_obj_indices > kMaxObjIndices - add_i) return false;
+                total_obj_indices += add_i;
                 auto& idx_vec = mat_indices[active_mat];
                 for (size_t k = 1; k + 1 < face_verts.size(); ++k) {
                     idx_vec.push_back(face_verts[0]);
@@ -1420,7 +1460,7 @@ bool load_wavefront_obj(const std::wstring& path, CpuModelData& out) {
 
     if (out.vertices.empty() || out.indices.size() < 3) return false;
     out.format_name = "obj";
-    finalize_model_geometry(out, !has_any_normals, true);
+    finalize_model_geometry(out, !has_any_normals || any_missing_normals, true);
     return out.valid;
 }
 
@@ -1498,6 +1538,7 @@ bool load_mmd_pmx(const std::wstring& path, CpuModelData& out) {
             bi[0] = r.read_signed_idx(bone_idx_sz);
             bi[1] = r.read_signed_idx(bone_idx_sz);
             if (!r.read(bw[0])) return false;
+            bw[0] = clamp_f(bw[0], 0.0f, 1.0f);
             bw[1] = 1.0f - bw[0];
         } else if (deform == 2 || deform == 4) {
             for (int k = 0; k < 4; ++k) bi[k] = r.read_signed_idx(bone_idx_sz);
@@ -1506,6 +1547,7 @@ bool load_mmd_pmx(const std::wstring& path, CpuModelData& out) {
             bi[0] = r.read_signed_idx(bone_idx_sz);
             bi[1] = r.read_signed_idx(bone_idx_sz);
             if (!r.read(bw[0])) return false;
+            bw[0] = clamp_f(bw[0], 0.0f, 1.0f);
             bw[1] = 1.0f - bw[0];
             if (!r.skip(36)) return false;
         } else {
@@ -1613,6 +1655,7 @@ bool load_mmd_pmx(const std::wstring& path, CpuModelData& out) {
 
             uint32_t take = (std::min)(static_cast<uint32_t>(face_vtx_cnt),
                                        static_cast<uint32_t>(out.indices.size()) - idx_cursor);
+            take = (take / 3u) * 3u;
             if (take >= 3) {
                 out.submeshes.push_back({ idx_cursor, take, mat_idx, -1 });
             }
@@ -1659,7 +1702,8 @@ bool load_mmd_pmx(const std::wstring& path, CpuModelData& out) {
                 (void)r.read_signed_idx(bone_idx_sz);
                 int32_t ik_loop = 0, ik_links = 0;
                 float ik_lim = 0.0f;
-                if (!r.read(ik_loop) || !r.read(ik_lim) || !r.read(ik_links)) break;
+                if (!r.read(ik_loop) || !r.read(ik_lim) || !r.read(ik_links) || ik_links < 0 ||
+                    static_cast<uint64_t>(ik_links) * (static_cast<uint64_t>(bone_idx_sz) + 1ULL) > r.remaining()) break;
                 for (int32_t k = 0; k < ik_links; ++k) {
                     (void)r.read_signed_idx(bone_idx_sz);
                     uint8_t lim = 0;
@@ -1707,6 +1751,8 @@ bool load_mmd_pmx(const std::wstring& path, CpuModelData& out) {
             if (!r.read(panel) || !r.read(mtype) || !r.read(elem_cnt) || elem_cnt < 0 || elem_cnt > 4000000) break;
 
             if (mtype == 1u) {
+                const uint64_t need_bytes = static_cast<uint64_t>(elem_cnt) * (static_cast<uint64_t>(vtx_idx_sz) + 12ULL);
+                if (need_bytes > r.remaining()) break;
                 MorphTarget mt{};
                 mt.name = !mjp.empty() ? mjp : men;
                 mt.deltas.reserve(static_cast<size_t>(elem_cnt));
@@ -1834,6 +1880,7 @@ bool load_mmd_pmd(const std::wstring& path, CpuModelData& out) {
             int mat_idx = static_cast<int>(out.materials.size());
             out.materials.push_back(md);
             uint32_t take = (std::min)(fvc, static_cast<uint32_t>(out.indices.size()) - idx_cursor);
+            take = (take / 3u) * 3u;
             if (take >= 3) out.submeshes.push_back({ idx_cursor, take, mat_idx, -1 });
             idx_cursor += take;
         }
@@ -2193,7 +2240,10 @@ void build_ground_plane(CpuModelData& out, float half_size = 7.0f, uint32_t div 
 
 void matrix_to_dual_quat(const XMMATRIX& m, XMFLOAT4& out_real, XMFLOAT4& out_dual) noexcept {
     XMVECTOR scale{}, rot{}, trans{};
-    if (!XMMatrixDecompose(&scale, &rot, &trans, m)) {
+    if (!XMMatrixDecompose(&scale, &rot, &trans, m) ||
+        XMVector4IsNaN(rot) || XMVector4IsInfinite(rot) ||
+        XMVector3IsNaN(trans) || XMVector3IsInfinite(trans) ||
+        XMVectorGetX(XMVector4LengthSq(rot)) <= 1e-12f) {
         out_real = { 0.0f, 0.0f, 0.0f, 1.0f };
         out_dual = { 0.0f, 0.0f, 0.0f, 0.0f };
         return;
@@ -2261,8 +2311,10 @@ void sample_channel(const AnimChannel& ch, float t, float out_v[4]) noexcept {
     read_key(i1, v1);
 
     if (ch.path == AnimPath::Rotation) {
-        XMVECTOR q0 = XMQuaternionNormalize(XMVectorSet(v0[0], v0[1], v0[2], v0[3]));
-        XMVECTOR q1 = XMQuaternionNormalize(XMVectorSet(v1[0], v1[1], v1[2], v1[3]));
+        XMVECTOR q0_raw = XMVectorSet(v0[0], v0[1], v0[2], v0[3]);
+        XMVECTOR q1_raw = XMVectorSet(v1[0], v1[1], v1[2], v1[3]);
+        XMVECTOR q0 = (XMVectorGetX(XMVector4LengthSq(q0_raw)) > 1e-12f) ? XMQuaternionNormalize(q0_raw) : XMQuaternionIdentity();
+        XMVECTOR q1 = (XMVectorGetX(XMVector4LengthSq(q1_raw)) > 1e-12f) ? XMQuaternionNormalize(q1_raw) : XMQuaternionIdentity();
         XMVECTOR qr = XMQuaternionSlerp(q0, q1, s);
         XMStoreFloat4(reinterpret_cast<XMFLOAT4*>(out_v), qr);
     } else {
@@ -2280,11 +2332,25 @@ void finalize_model_geometry(CpuModelData& model, bool compute_normals_if_missin
 
     float mn[3] = {  1e30f,  1e30f,  1e30f };
     float mx[3] = { -1e30f, -1e30f, -1e30f };
-    for (const auto& v : model.vertices) {
+    bool any_bad_normal = false;
+    for (auto& v : model.vertices) {
         for (int c = 0; c < 3; ++c) {
-            float p = std::isfinite(v.pos[c]) ? v.pos[c] : 0.0f;
+            if (!std::isfinite(v.pos[c])) v.pos[c] = 0.0f;
+            const float p = v.pos[c];
             if (p < mn[c]) mn[c] = p;
             if (p > mx[c]) mx[c] = p;
+        }
+        if (!std::isfinite(v.uv[0])) v.uv[0] = 0.0f;
+        if (!std::isfinite(v.uv[1])) v.uv[1] = 0.0f;
+        const float nl2 = v.normal[0] * v.normal[0] + v.normal[1] * v.normal[1] + v.normal[2] * v.normal[2];
+        if (!std::isfinite(nl2) || nl2 < 1e-6f) {
+            v.normal[0] = v.normal[1] = v.normal[2] = 0.0f;
+            any_bad_normal = true;
+        }
+        const float tl2 = v.tangent[0] * v.tangent[0] + v.tangent[1] * v.tangent[1] + v.tangent[2] * v.tangent[2];
+        if (!std::isfinite(tl2) || !std::isfinite(v.tangent[3])) {
+            v.tangent[0] = v.tangent[1] = v.tangent[2] = 0.0f;
+            v.tangent[3] = 1.0f;
         }
     }
     for (int c = 0; c < 3; ++c) {
@@ -2302,7 +2368,7 @@ void finalize_model_geometry(CpuModelData& model, bool compute_normals_if_missin
     }
     model.radius = (std::max)(std::sqrt(max_r2), 1e-4f);
 
-    if (compute_normals_if_missing) {
+    if (compute_normals_if_missing || any_bad_normal) {
         std::vector<XMFLOAT3> acc(model.vertices.size(), { 0.0f, 0.0f, 0.0f });
         for (size_t i = 0; i + 2 < model.indices.size(); i += 3) {
             uint32_t i0 = model.indices[i + 0];
@@ -2323,10 +2389,10 @@ void finalize_model_geometry(CpuModelData& model, bool compute_normals_if_missin
             float l2 = model.vertices[i].normal[0] * model.vertices[i].normal[0] +
                        model.vertices[i].normal[1] * model.vertices[i].normal[1] +
                        model.vertices[i].normal[2] * model.vertices[i].normal[2];
-            if (l2 < 1e-6f) {
+            if (!std::isfinite(l2) || l2 < 1e-6f) {
                 XMVECTOR n = XMLoadFloat3(&acc[i]);
                 float nl = XMVectorGetX(XMVector3Length(n));
-                if (nl > 1e-6f) n = XMVectorScale(n, 1.0f / nl);
+                if (std::isfinite(nl) && nl > 1e-6f) n = XMVectorScale(n, 1.0f / nl);
                 else n = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
                 XMStoreFloat3(reinterpret_cast<XMFLOAT3*>(model.vertices[i].normal), n);
             }
@@ -2441,6 +2507,8 @@ void evaluate_dual_quats(
     }
     out_palette.active_bones = 0;
     if (!skel.has_skin || skel.joint_nodes.empty()) return;
+    if (!std::isfinite(anim_time)) anim_time = 0.0f;
+    if (!std::isfinite(dq_twist_deg)) dq_twist_deg = 0.0f;
 
     const bool has_vmd = (vmd && vmd->valid && !vmd->bone_tracks.empty());
     if (!has_vmd && skel.clips.empty()) {
@@ -2528,6 +2596,7 @@ void evaluate_morph_weights(
 {
     out_weights.assign(targets.size(), 0.0f);
     if (targets.empty()) return;
+    if (!std::isfinite(anim_time)) anim_time = 0.0f;
 
     for (size_t i = 0; i < targets.size(); ++i) {
         out_weights[i] = clamp_f(targets[i].default_weight, 0.0f, 1.0f);

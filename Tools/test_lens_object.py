@@ -6,7 +6,7 @@ import verify_all as v
 
 def program():
     src = (Path(__file__).resolve().parents[1] / 'Script/[Aul2Box_Pack]/@Aul2Box_GFX.obj2').read_text('utf-8-sig')
-    src = src.split('\n@レンズフレア光源\n')[1].split('\n@', 1)[0]
+    src = dict(v.split_bundle(src, '@Aul2Box_GFX'))['レンズフレア光源']
     for kind, name, info in re.findall(r'^--(track|select|color|check)@(\w+):(.+)$', src, re.M):
         value = info.split('=')[1].split(',')[0] if kind == 'select' else info.split(',')[3 if kind == 'track' else 1]
         yield name+'='+value
@@ -95,7 +95,7 @@ for _,n in ipairs({1,23,24,25,51,256}) do
     end
 end
 assert(#run(0,0)==0)
-assert(run(-1,0)[1].name:match('ps_optical_lens_flare'))
+assert(run(-1,0)[1].name:match('aul2_optical_flare_pro'))
 assert(#run(1,1,2)==1 and #run(1,2,3)==1)
 for m=1,3 do
     local rows=run(1,m)

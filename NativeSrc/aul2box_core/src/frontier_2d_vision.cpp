@@ -161,11 +161,11 @@ static void feat_list_index(SCRIPT_MODULE_PARAM* p) {
     auto* d = static_cast<FeatureListData*>(p ? p->userdata : nullptr);
     if (!d || p->get_param_num() < 2) return;
     bool is_num = host_has_param_type(p) ? (p->get_param_type(1) == PARAM_TYPE::NUMBER)
-                                         : (p->get_param_string(1) == nullptr);
+                                         : (!p->get_param_string || p->get_param_string(1) == nullptr);
     if (is_num) {
-        int idx = p->get_param_int(1) - 1;
-        if (idx >= 0 && idx < static_cast<int>(d->pts.size())) {
-            const auto& pt = d->pts[static_cast<size_t>(idx)];
+        int raw_idx = p->get_param_int(1);
+        if (raw_idx >= 1 && static_cast<size_t>(raw_idx) <= d->pts.size()) {
+            const auto& pt = d->pts[static_cast<size_t>(raw_idx - 1)];
             LPCSTR keys[3] = { "x", "y", "score" };
             double vals[3] = { pt.x, pt.y, pt.score };
             p->push_result_table_double(keys, vals, 3);
@@ -232,12 +232,13 @@ static META_METHOD_FUNCTION g_homography_res_meta[] = {
 static bool solve_linear_system(int n, double* A, double* b, double* x) noexcept {
     for (int col = 0; col < n; ++col) {
         int piv = col;
-        double maxv = std::fabs(A[col * n + col]);
-        for (int r = col + 1; r < n; ++r) {
+        double maxv = -1.0;
+        for (int r = col; r < n; ++r) {
             double v = std::fabs(A[r * n + col]);
+            if (!std::isfinite(v)) return false;
             if (v > maxv) { maxv = v; piv = r; }
         }
-        if (maxv < 1e-12) return false;
+        if (!(maxv >= 1e-12) || !std::isfinite(maxv)) return false;
         if (piv != col) {
             for (int c = col; c < n; ++c) std::swap(A[col * n + c], A[piv * n + c]);
             std::swap(b[col], b[piv]);
@@ -254,6 +255,7 @@ static bool solve_linear_system(int n, double* A, double* b, double* x) noexcept
         double s = b[r];
         for (int c = r + 1; c < n; ++c) s -= A[r * n + c] * x[c];
         x[r] = s / A[r * n + r];
+        if (!std::isfinite(x[r])) return false;
     }
     return true;
 }
@@ -402,13 +404,28 @@ static bool fit_homography_dlt(const std::vector<double>& src, const std::vector
 
 static bool fit_affine_ls(const std::vector<double>& src, const std::vector<double>& dst,
                           const std::vector<int>& idxs, double H_out[9]) noexcept {
-    if (idxs.size() < 3) return false;
+    const size_t n = idxs.size();
+    if (n < 3) return false;
+    double msx = 0.0, msy = 0.0, mdx = 0.0, mdy = 0.0;
+    for (int id : idxs) {
+        msx += src[static_cast<size_t>(id) * 2];     msy += src[static_cast<size_t>(id) * 2 + 1];
+        mdx += dst[static_cast<size_t>(id) * 2];     mdy += dst[static_cast<size_t>(id) * 2 + 1];
+    }
+    msx /= static_cast<double>(n); msy /= static_cast<double>(n);
+    mdx /= static_cast<double>(n); mdy /= static_cast<double>(n);
+    double ds = 0.0;
+    for (int id : idxs) {
+        ds = std::max(ds, std::hypot(src[static_cast<size_t>(id) * 2] - msx,
+                                     src[static_cast<size_t>(id) * 2 + 1] - msy));
+    }
+    if (!std::isfinite(ds) || ds < 1e-12) return false;
+    const double inv_s = 1.0 / ds;
     double AtA[9] = {}, bu[3] = {}, bv[3] = {};
     for (int id : idxs) {
-        double x = src[static_cast<size_t>(id) * 2];
-        double y = src[static_cast<size_t>(id) * 2 + 1];
-        double u = dst[static_cast<size_t>(id) * 2];
-        double v = dst[static_cast<size_t>(id) * 2 + 1];
+        double x = (src[static_cast<size_t>(id) * 2] - msx) * inv_s;
+        double y = (src[static_cast<size_t>(id) * 2 + 1] - msy) * inv_s;
+        double u = dst[static_cast<size_t>(id) * 2] - mdx;
+        double v = dst[static_cast<size_t>(id) * 2 + 1] - mdy;
         double r[3] = {x, y, 1.0};
         for (int i = 0; i < 3; ++i) {
             bu[i] += r[i] * u;
@@ -421,9 +438,10 @@ static bool fit_affine_ls(const std::vector<double>& src, const std::vector<doub
     std::memcpy(A2, AtA, sizeof(AtA));
     if (!solve_linear_system(3, A1, bu, cu)) return false;
     if (!solve_linear_system(3, A2, bv, cv)) return false;
-    H_out[0] = cu[0]; H_out[1] = cu[1]; H_out[2] = cu[2];
-    H_out[3] = cv[0]; H_out[4] = cv[1]; H_out[5] = cv[2];
-    H_out[6] = 0.0;   H_out[7] = 0.0;   H_out[8] = 1.0;
+    H_out[0] = cu[0] * inv_s; H_out[1] = cu[1] * inv_s; H_out[2] = mdx + cu[2] - H_out[0] * msx - H_out[1] * msy;
+    H_out[3] = cv[0] * inv_s; H_out[4] = cv[1] * inv_s; H_out[5] = mdy + cv[2] - H_out[3] * msx - H_out[4] * msy;
+    H_out[6] = 0.0;           H_out[7] = 0.0;           H_out[8] = 1.0;
+    for (int i = 0; i < 6; ++i) if (!std::isfinite(H_out[i])) return false;
     return true;
 }
 
@@ -456,9 +474,9 @@ static void skel_branches_index(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_BEGIN
     auto* r = static_cast<SkeletonBranchesRef*>(p ? p->userdata : nullptr);
     if (!r || !r->data || p->get_param_num() < 2) return;
-    int idx = p->get_param_int(1) - 1;
-    if (idx >= 0 && idx < static_cast<int>(r->data->branches.size())) {
-        auto& b = r->data->branches[static_cast<size_t>(idx)];
+    int raw_idx = p->get_param_int(1);
+    if (raw_idx >= 1 && static_cast<size_t>(raw_idx) <= r->data->branches.size()) {
+        auto& b = r->data->branches[static_cast<size_t>(raw_idx - 1)];
         p->push_result_array_double(b.empty() ? nullptr : b.data(), static_cast<int>(b.size()));
     }
     AU2_ABI_END(p)
@@ -491,11 +509,11 @@ static void skel_res_index(SCRIPT_MODULE_PARAM* p) {
     if (!h || !h->data || p->get_param_num() < 2) return;
     auto& d = *h->data;
     bool is_num = host_has_param_type(p) ? (p->get_param_type(1) == PARAM_TYPE::NUMBER)
-                                         : (p->get_param_string(1) == nullptr);
+                                         : (!p->get_param_string || p->get_param_string(1) == nullptr);
     if (is_num) {
-        int idx = p->get_param_int(1) - 1;
-        if (idx >= 0 && idx < static_cast<int>(d.branches.size())) {
-            auto& b = d.branches[static_cast<size_t>(idx)];
+        int raw_idx = p->get_param_int(1);
+        if (raw_idx >= 1 && static_cast<size_t>(raw_idx) <= d.branches.size()) {
+            auto& b = d.branches[static_cast<size_t>(raw_idx - 1)];
             p->push_result_array_double(b.empty() ? nullptr : b.data(), static_cast<int>(b.size()));
         }
         return;
@@ -614,7 +632,19 @@ static void remove_vertical_seams(std::vector<PIXEL_RGBA>& img, int& w, int h, i
 }
 
 static void insert_vertical_seams(std::vector<PIXEL_RGBA>& img, int& w, int h, int count) {
-    if (count <= 0 || w <= 1) return;
+    if (count <= 0 || w <= 0) return;
+    if (w == 1) {
+        int nw = 1 + count;
+        std::vector<PIXEL_RGBA> grown(static_cast<size_t>(nw) * h);
+        for (int y = 0; y < h; ++y) {
+            PIXEL_RGBA px = img[static_cast<size_t>(y)];
+            PIXEL_RGBA* dst_row = grown.data() + static_cast<size_t>(y) * nw;
+            for (int x = 0; x < nw; ++x) dst_row[x] = px;
+        }
+        img.swap(grown);
+        w = nw;
+        return;
+    }
     int batch = std::min(count, std::max(1, w / 2));
     while (count > 0) {
         int k = std::min(count, batch);
@@ -710,8 +740,8 @@ static void run_fft2d_export(SCRIPT_MODULE_PARAM* p, bool inverse) {
 
     std::vector<float> re(N), im(N, 0.0f);
     for (size_t i = 0; i < N; ++i) {
-        re[i] = static_cast<float>(re_in[i]);
-        if (i < im_in.size()) im[i] = static_cast<float>(im_in[i]);
+        re[i] = static_cast<float>(safe_clamp(re_in[i], -3.4e38, 3.4e38, 0.0));
+        if (i < im_in.size()) im[i] = static_cast<float>(safe_clamp(im_in[i], -3.4e38, 3.4e38, 0.0));
     }
     fft2d_arbitrary_inplace(re.data(), im.data(), w, h, inverse);
 
@@ -768,9 +798,16 @@ void mod_phase_corr_2d(SCRIPT_MODULE_PARAM* p) {
             p->set_error("aul2box_core: phase_corr_2d invalid image buffers");
             return;
         }
+        double max_abs_a = 0.0, max_abs_b = 0.0;
         for (size_t i = 0; i < N; ++i) {
-            raw_a[i] = static_cast<float>(arr_a[i]);
-            raw_b[i] = static_cast<float>(arr_b[i]);
+            max_abs_a = std::max(max_abs_a, std::fabs(arr_a[i]));
+            max_abs_b = std::max(max_abs_b, std::fabs(arr_b[i]));
+        }
+        double inv_a = (max_abs_a > 1e-30 && std::isfinite(max_abs_a)) ? (1.0 / max_abs_a) : 1.0;
+        double inv_b = (max_abs_b > 1e-30 && std::isfinite(max_abs_b)) ? (1.0 / max_abs_b) : 1.0;
+        for (size_t i = 0; i < N; ++i) {
+            raw_a[i] = static_cast<float>(safe_clamp(arr_a[i] * inv_a, -1e6, 1e6, 0.0));
+            raw_b[i] = static_cast<float>(safe_clamp(arr_b[i] * inv_b, -1e6, 1e6, 0.0));
             ar[i] = raw_a[i];
             br[i] = raw_b[i];
         }
@@ -812,27 +849,33 @@ void mod_phase_corr_2d(SCRIPT_MODULE_PARAM* p) {
     // R = conj(Fa) * Fb / (|conj(Fa) * Fb| + eps)
     // Adaptive noise-floor eps prevents amplifying 8-bit quantization noise while preserving
     // true phase whitening so non-periodic features break periodic sine-wave aliasing!
-    std::vector<float> rr_spec(N), ri_spec(N);
+    std::vector<double> rr_d(N), ri_d(N);
     double max_mag = 0.0;
     double sum_mag2 = 0.0;
     for (size_t i = 0; i < N; ++i) {
-        float rr = ar[i] * br[i] + ai[i] * bi[i];
-        float ii = ar[i] * bi[i] - ai[i] * br[i];
-        rr_spec[i] = rr;
-        ri_spec[i] = ii;
-        double m2 = static_cast<double>(rr) * rr + static_cast<double>(ii) * ii;
-        sum_mag2 += m2;
-        if (m2 > max_mag * max_mag) max_mag = std::sqrt(m2);
+        double rr = static_cast<double>(ar[i]) * br[i] + static_cast<double>(ai[i]) * bi[i];
+        double ii = static_cast<double>(ar[i]) * bi[i] - static_cast<double>(ai[i]) * br[i];
+        if (!std::isfinite(rr) || !std::isfinite(ii)) { rr = 0.0; ii = 0.0; }
+        rr_d[i] = rr;
+        ri_d[i] = ii;
+        double mag = std::hypot(rr, ii);
+        if (std::isfinite(mag)) {
+            sum_mag2 += mag * mag;
+            if (mag > max_mag) max_mag = mag;
+        }
     }
-    const double rms_mag = std::sqrt(sum_mag2 / static_cast<double>(std::max<size_t>(1, N)));
+    const double rms_mag = std::isfinite(sum_mag2) ? std::sqrt(sum_mag2 / static_cast<double>(std::max<size_t>(1, N))) : max_mag;
     const double eps = std::max({1e-12, max_mag * 1e-5, rms_mag * 0.01});
+    std::vector<float> rr_spec(N, 0.0f), ri_spec(N, 0.0f);
     double active_w = 0.0;
     for (size_t i = 0; i < N; ++i) {
-        double mag = std::hypot(static_cast<double>(rr_spec[i]), static_cast<double>(ri_spec[i]));
+        double mag = std::hypot(rr_d[i], ri_d[i]);
         double denom = mag + eps;
-        rr_spec[i] = static_cast<float>(rr_spec[i] / denom);
-        ri_spec[i] = static_cast<float>(ri_spec[i] / denom);
-        if (i != 0) active_w += mag / denom;
+        if (std::isfinite(denom) && denom > 0.0) {
+            rr_spec[i] = static_cast<float>(rr_d[i] / denom);
+            ri_spec[i] = static_cast<float>(ri_d[i] / denom);
+            if (i != 0) active_w += mag / denom;
+        }
     }
     rr_spec[0] = 0.0f;
     ri_spec[0] = 0.0f;
@@ -848,6 +891,7 @@ void mod_phase_corr_2d(SCRIPT_MODULE_PARAM* p) {
         size_t row = static_cast<size_t>(y) * w;
         for (int x = 0; x < w; ++x) {
             float v = cr[row + x];
+            if (!std::isfinite(v)) continue;
             if (top_peaks.size() == 4 && v <= top_peaks.back().v) continue;
             // Verify 3x3 local maximum (periodic wrap)
             bool is_loc = true;
@@ -877,7 +921,7 @@ void mod_phase_corr_2d(SCRIPT_MODULE_PARAM* p) {
             if (top_peaks.size() > 4) top_peaks.resize(4);
         }
     }
-    if (top_peaks.empty()) top_peaks.push_back({0, 0, cr[0]});
+    if (top_peaks.empty()) top_peaks.push_back({0, 0, safe_finite_f(cr[0], 0.0f)});
 
     auto at_wrap = [&](int x, int y) noexcept -> double {
         int xx = (x % w + w) % w;
@@ -1022,7 +1066,7 @@ void mod_phase_corr_2d(SCRIPT_MODULE_PARAM* p) {
                                         : static_cast<double>(best_peak_v);
 
     LPCSTR keys[3] = { "dx", "dy", "peak" };
-    double vals[3] = { dx, dy, std::clamp(norm_peak, 0.0, 1.0) };
+    double vals[3] = { safe_finite(dx, 0.0), safe_finite(dy, 0.0), safe_clamp(norm_peak, 0.0, 1.0, 0.0) };
     p->push_result_table_double(keys, vals, 3);
     AU2_ABI_END(p)
 }
@@ -1069,7 +1113,11 @@ void mod_guided_filter_2d(SCRIPT_MODULE_PARAM* p) {
                          std::vector<float>& out, float diag_eps) {
         for (size_t i = 0; i < N; ++i) scratch[i] = A[i] * B[i];
         box_mean_2d(scratch.data(), out.data(), tmp.data(), w, h, radius);
-        for (size_t i = 0; i < N; ++i) out[i] = out[i] - mA[i] * mB[i] + diag_eps;
+        if (diag_eps > 0.0f) {
+            for (size_t i = 0; i < N; ++i) out[i] = std::max(0.0f, out[i] - mA[i] * mB[i]) + diag_eps;
+        } else {
+            for (size_t i = 0; i < N; ++i) out[i] = out[i] - mA[i] * mB[i];
+        }
     };
     build_cov(Ir, Ir, mIr, mIr, vrr, eps);
     build_cov(Ir, Ig, mIr, mIg, vrg, 0.0f);
@@ -1079,6 +1127,8 @@ void mod_guided_filter_2d(SCRIPT_MODULE_PARAM* p) {
     build_cov(Ib, Ib, mIb, mIb, vbb, eps);
 
     // Precompute inverse of symmetric 3x3 (Sigma + eps*I) per pixel
+    const double eps_d = static_cast<double>(eps);
+    const double min_det = std::max(1e-30, 0.25 * eps_d * eps_d * eps_d);
     std::vector<float> i00(N), i01(N), i02(N), i11(N), i12(N), i22(N);
     g_pool.parallel_for(static_cast<int>(N), 4096, [&](int s, int e) {
         for (int idx = s; idx < e; ++idx) {
@@ -1092,13 +1142,22 @@ void mod_guided_filter_2d(SCRIPT_MODULE_PARAM* p) {
             double c12 = b * c - a * ee;
             double c22 = a * d - b * b;
             double det = a * c00 + b * c01 + c * c02;
-            double inv = (std::fabs(det) > 1e-18) ? (1.0 / det) : 0.0;
-            i00[i] = static_cast<float>(c00 * inv);
-            i01[i] = static_cast<float>(c01 * inv);
-            i02[i] = static_cast<float>(c02 * inv);
-            i11[i] = static_cast<float>(c11 * inv);
-            i12[i] = static_cast<float>(c12 * inv);
-            i22[i] = static_cast<float>(c22 * inv);
+            if (det > min_det && c00 >= 0.0 && c11 >= 0.0 && c22 >= 0.0) {
+                double inv = 1.0 / det;
+                i00[i] = static_cast<float>(c00 * inv);
+                i01[i] = static_cast<float>(c01 * inv);
+                i02[i] = static_cast<float>(c02 * inv);
+                i11[i] = static_cast<float>(c11 * inv);
+                i12[i] = static_cast<float>(c12 * inv);
+                i22[i] = static_cast<float>(c22 * inv);
+            } else {
+                i00[i] = static_cast<float>(1.0 / std::max(a, eps_d));
+                i01[i] = 0.0f;
+                i02[i] = 0.0f;
+                i11[i] = static_cast<float>(1.0 / std::max(d, eps_d));
+                i12[i] = 0.0f;
+                i22[i] = static_cast<float>(1.0 / std::max(f, eps_d));
+            }
         }
     });
 
@@ -1443,7 +1502,7 @@ void mod_ransac_homography_2d(SCRIPT_MODULE_PARAM* p) {
                 double x = src[static_cast<size_t>(i) * 2], y = src[static_cast<size_t>(i) * 2 + 1];
                 double u = dst[static_cast<size_t>(i) * 2], v = dst[static_cast<size_t>(i) * 2 + 1];
                 double w_ = H[6] * x + H[7] * y + H[8];
-                if (w_ <= 1e-9) continue;
+                if (std::fabs(w_) <= 1e-9) continue;
                 double px = (H[0] * x + H[1] * y + H[2]) / w_;
                 double py = (H[3] * x + H[4] * y + H[5]) / w_;
                 double e2 = (px - u) * (px - u) + (py - v) * (py - v);
@@ -1477,7 +1536,7 @@ void mod_ransac_homography_2d(SCRIPT_MODULE_PARAM* p) {
                 double x = src[static_cast<size_t>(i) * 2], y = src[static_cast<size_t>(i) * 2 + 1];
                 double u = dst[static_cast<size_t>(i) * 2], v = dst[static_cast<size_t>(i) * 2 + 1];
                 double w_ = best_H[6] * x + best_H[7] * y + best_H[8];
-                if (w_ <= 1e-9) continue;
+                if (std::fabs(w_) <= 1e-9) continue;
                 double px = (best_H[0] * x + best_H[1] * y + best_H[2]) / w_;
                 double py = (best_H[3] * x + best_H[4] * y + best_H[5]) / w_;
                 if ((px - u) * (px - u) + (py - v) * (py - v) <= th2) {
@@ -1487,7 +1546,23 @@ void mod_ransac_homography_2d(SCRIPT_MODULE_PARAM* p) {
             double H_ref[9];
             bool ok_ref = affine_only ? fit_affine_ls(src, dst, inlier_idxs, H_ref)
                                       : fit_homography_dlt(src, dst, inlier_idxs, H_ref);
-            if (ok_ref) std::memcpy(best_H, H_ref, sizeof(best_H));
+            if (ok_ref) {
+                int ref_inl = 0;
+                double ref_e2 = 0.0;
+                for (int i = 0; i < n; ++i) {
+                    double x = src[static_cast<size_t>(i) * 2], y = src[static_cast<size_t>(i) * 2 + 1];
+                    double u = dst[static_cast<size_t>(i) * 2], v = dst[static_cast<size_t>(i) * 2 + 1];
+                    double w_ = H_ref[6] * x + H_ref[7] * y + H_ref[8];
+                    if (std::fabs(w_) <= 1e-9) continue;
+                    double px = (H_ref[0] * x + H_ref[1] * y + H_ref[2]) / w_;
+                    double py = (H_ref[3] * x + H_ref[4] * y + H_ref[5]) / w_;
+                    double e2 = (px - u) * (px - u) + (py - v) * (py - v);
+                    if (e2 <= th2) { ++ref_inl; ref_e2 += e2; }
+                }
+                if (ref_inl > best_inliers || (ref_inl == best_inliers && ref_e2 <= best_err_sum)) {
+                    std::memcpy(best_H, H_ref, sizeof(best_H));
+                }
+            }
 
             // Recompute final inliers & RMSE
             int final_inl = 0;
@@ -1496,7 +1571,7 @@ void mod_ransac_homography_2d(SCRIPT_MODULE_PARAM* p) {
                 double x = src[static_cast<size_t>(i) * 2], y = src[static_cast<size_t>(i) * 2 + 1];
                 double u = dst[static_cast<size_t>(i) * 2], v = dst[static_cast<size_t>(i) * 2 + 1];
                 double w_ = best_H[6] * x + best_H[7] * y + best_H[8];
-                if (w_ > 1e-9) {
+                if (std::fabs(w_) > 1e-9) {
                     double px = (best_H[0] * x + best_H[1] * y + best_H[2]) / w_;
                     double py = (best_H[3] * x + best_H[4] * y + best_H[5]) / w_;
                     double e2 = (px - u) * (px - u) + (py - v) * (py - v);
@@ -1953,10 +2028,8 @@ void mod_seam_carve_2d(SCRIPT_MODULE_PARAM* p) {
     std::vector<PIXEL_RGBA> img(pix, pix + static_cast<size_t>(w) * h);
     int cw = w, ch = h;
 
-    if (new_w < cw) remove_vertical_seams(img, cw, ch, cw - new_w);
-    else if (new_w > cw) insert_vertical_seams(img, cw, ch, new_w - cw);
-
-    if (new_h != ch) {
+    auto carve_h = [&]() {
+        if (new_h == ch) return;
         std::vector<PIXEL_RGBA> tr;
         transpose_rgba(img, cw, ch, tr);
         int tw = ch, th = cw;
@@ -1965,6 +2038,19 @@ void mod_seam_carve_2d(SCRIPT_MODULE_PARAM* p) {
         transpose_rgba(tr, tw, th, img);
         cw = th;
         ch = tw;
+    };
+    auto carve_w = [&]() {
+        if (new_w < cw) remove_vertical_seams(img, cw, ch, cw - new_w);
+        else if (new_w > cw) insert_vertical_seams(img, cw, ch, new_w - cw);
+    };
+
+    // Always shrink before enlarging across axes to bound peak memory <= max(w*h, new_w*new_h)
+    if (new_w > cw && new_h < ch) {
+        carve_h();
+        carve_w();
+    } else {
+        carve_w();
+        carve_h();
     }
 
     PIXEL_RGBA* dst = dst_opt ? dst_opt : pix;

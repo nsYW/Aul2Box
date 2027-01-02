@@ -352,8 +352,9 @@ bool decode_openexr_hdri(const std::vector<uint8_t>& data, HdriImageFP16& out) {
     int32_t xmin = 0, ymin = 0, xmax = -1, ymax = -1;
     bool has_dw = false;
 
+    bool header_end = false;
     while (off < data.size()) {
-        if (data[off] == 0) { ++off; break; }
+        if (data[off] == 0) { ++off; header_end = true; break; }
         std::string an, at;
         int32_t asz = 0;
         if (!read_cstr_v(data, off, an) || !read_cstr_v(data, off, at) || !read_le_v(data, off, asz)) return false;
@@ -362,14 +363,17 @@ bool decode_openexr_hdri(const std::vector<uint8_t>& data, HdriImageFP16& out) {
         if (an == "channels" && at == "chlist") {
             size_t c = vs;
             while (c < ve && data[c] != 0) {
+                if (chs.size() >= 64u) return false;
                 Ch ch{};
                 uint8_t pl = 0, res[3]{};
                 int32_t xs = 0, ys = 0;
-                if (!read_cstr_v(data, c, ch.name) || !read_le_v(data, c, ch.pt) || !read_le_v(data, c, pl) ||
-                    !read_le_v(data, c, res) || !read_le_v(data, c, xs) || !read_le_v(data, c, ys)) return false;
+                if (!read_cstr_v(data, c, ch.name) || c > ve ||
+                    !read_le_v(data, c, ch.pt) || !read_le_v(data, c, pl) ||
+                    !read_le_v(data, c, res) || !read_le_v(data, c, xs) || !read_le_v(data, c, ys) || c > ve) return false;
                 if (xs != 1 || ys != 1 || ch.pt < 0 || ch.pt > 2) return false;
                 chs.push_back(std::move(ch));
             }
+            if (c >= ve || data[c] != 0) return false;
         } else if (an == "compression" && asz == 1) {
             comp = data[vs];
         } else if (an == "dataWindow" && asz == 16) {
@@ -380,7 +384,7 @@ bool decode_openexr_hdri(const std::vector<uint8_t>& data, HdriImageFP16& out) {
         off = ve;
     }
 
-    if (!has_dw || chs.empty() || comp > 3u) return false;
+    if (!header_end || !has_dw || chs.empty() || comp > 3u) return false;
     const int64_t w64 = static_cast<int64_t>(xmax) - static_cast<int64_t>(xmin) + 1;
     const int64_t h64 = static_cast<int64_t>(ymax) - static_cast<int64_t>(ymin) + 1;
     if (w64 <= 0 || h64 <= 0 || w64 > kMaxHdriDim || h64 > kMaxHdriDim) return false;
@@ -391,14 +395,18 @@ bool decode_openexr_hdri(const std::vector<uint8_t>& data, HdriImageFP16& out) {
     std::vector<size_t> choffs(chs.size(), 0);
     for (size_t i = 0; i < chs.size(); ++i) {
         choffs[i] = row_bytes;
-        row_bytes += static_cast<size_t>(width) * chs[i].bps();
+        const size_t ch_bytes = static_cast<size_t>(width) * chs[i].bps();
+        if (ch_bytes > (64ULL * 1024ULL * 1024ULL) - row_bytes) return false;
+        row_bytes += ch_bytes;
         if (chs[i].name == "R" || chs[i].name == "r") ir = static_cast<int>(i);
         else if (chs[i].name == "G" || chs[i].name == "g") ig = static_cast<int>(i);
         else if (chs[i].name == "B" || chs[i].name == "b") ib = static_cast<int>(i);
         else if (chs[i].name == "Y" || chs[i].name == "y") iy = static_cast<int>(i);
     }
+    if (ir < 0 && ig < 0 && ib < 0 && iy < 0) return false;
 
     const int32_t lpb = (comp == 3u) ? 16 : 1;
+    if (row_bytes > (64ULL * 1024ULL * 1024ULL) / static_cast<size_t>(lpb)) return false;
     const int32_t nchunks = (height + lpb - 1) / lpb;
     std::vector<uint64_t> offs(static_cast<size_t>(nchunks), 0);
     for (int32_t i = 0; i < nchunks; ++i) if (!read_le_v(data, off, offs[static_cast<size_t>(i)])) return false;
@@ -419,21 +427,29 @@ bool decode_openexr_hdri(const std::vector<uint8_t>& data, HdriImageFP16& out) {
     auto rd_s = [&](int ci, const uint8_t* line, int32_t x) -> uint16_t {
         if (ci < 0) return 0u;
         const uint8_t* p = line + choffs[static_cast<size_t>(ci)];
-        if (chs[static_cast<size_t>(ci)].pt == 1) {
+        const int32_t pt = chs[static_cast<size_t>(ci)].pt;
+        if (pt == 1) {
             uint16_t hv = 0; std::memcpy(&hv, p + static_cast<size_t>(x) * 2u, 2u);
             return float_to_half_hdr(half_to_float_hdr(hv));
+        }
+        if (pt == 0) {
+            uint32_t uv = 0; std::memcpy(&uv, p + static_cast<size_t>(x) * 4u, 4u);
+            return float_to_half_hdr(static_cast<float>(uv));
         }
         float fv = 0.0f; std::memcpy(&fv, p + static_cast<size_t>(x) * 4u, 4u);
         return float_to_half_hdr(fv);
     };
 
     for (int32_t ci = 0; ci < nchunks; ++ci) {
-        size_t pos = static_cast<size_t>(offs[static_cast<size_t>(ci)]);
+        const uint64_t off64 = offs[static_cast<size_t>(ci)];
+        if (off64 >= data.size()) return false;
+        size_t pos = static_cast<size_t>(off64);
         int32_t y0 = 0, psz = 0;
         if (!read_le_v(data, pos, y0) || !read_le_v(data, pos, psz)) return false;
         if (psz < 0 || static_cast<size_t>(psz) > data.size() - pos) return false;
-        const int32_t row0 = y0 - ymin;
-        if (row0 < 0 || row0 >= height) return false;
+        const int64_t row0_64 = static_cast<int64_t>(y0) - static_cast<int64_t>(ymin);
+        if (row0_64 < 0 || row0_64 >= height) return false;
+        const int32_t row0 = static_cast<int32_t>(row0_64);
         const int32_t nl = (std::min)(lpb, height - row0);
         const size_t blen = row_bytes * static_cast<size_t>(nl);
         raw.resize(blen);

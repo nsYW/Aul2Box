@@ -6,6 +6,42 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [1.0.1] — 2027-01-02
+
+### Added
+- **AE Pixel Sorter-Class Pixel Shadow & Span Controls (`@ピクセル整列` / `@信号グリッチ`)**:
+  - Added directional **Pixel Shadow** (`ピクセル影%`, `影の長さpx`, `影の色`) casting crisp depth shadows along span origins and across adjacent unsorted pixels while preserving alpha.
+  - Added deterministic **Random Span Break** (`区間ランダム分割%`), **Span Cycle** (`区間シフト%`), **Span Feather** (`境界フェザーpx`), and **Free Angle** (`自由角度`).
+- **Authentic LED Wall Grid (`@VHSテープ` / `@信号グリッチ`)**: Upgraded `npr_led_crt` default to rounded-rectangle RGB vertical phosphor subpixels (`角丸RGB画素`) with optional circular dot matrix (`円形ドット`).
+- **3D Paper Plane Flight Directions (`@紙飛行機`)**: Added 3D depth flight (`奥から手前へ` screen-in→out, `手前から奥へ` screen-out→in, and `3D自由方向` with pitch elevation `上下仰角`).
+- **External / Layer / MaskBus Luma Wipe Sources (`@解析ワイプ` / `@マスクと切り抜き`)**: Luma wipe now supports current image, external image file, timeline layer, and MaskBus slot (1–16).
+- **Pre-built Entrance Manual Progress & Out-of-the-Box Defaults (`@入場と分割`)**: Added `時間で自動再生` + `進行度(%)` toggle and visible non-zero default deltas for modes 8–12.
+- **Unified `aul2.wrap(obj)` SDK Proxy & Multi-Level 3D Null Hierarchy**: Non-intrusive SDK augmentation proxy (`aul2_sdk.lua`) + multi-level 3D Null parent-child TRS chain (`anchor_link.lua`) + multi-segment 3D spatial Bezier tangent handles (`curves3d.lua` / `PathBus`).
+- **7 New Interactive Rig Examples (`Examples/Rigs/*.aup2`) & 6 New Presets (`Preset/Aul2Box/*.object`)** (25 examples, 255 presets total).
+
+### Changed
+- **2-Package Release Simplification**: Consolidated 4 confusing `.au2pkg` tiers into 2 clean release artifacts — **`Aul2Box_v1.0.1.au2pkg.zip`** (single unified installer with all 11 native binaries, scripts, 19 `aul2_lib` modules, 20 four-language `.aul2` packs, 255 presets, and user manuals; zero internal dev docs) + **`Aul2Box_Examples_v1.0.1.zip`** (25 editable `.aup2` projects + gallery).
+- **Structural Deduplication & Cold-Start Slimming**:
+  - Unified all **8** native GPU command queues into a single generic `aul2_queue::BoundedCommandQueue` template in `NativeSrc/PublicSDK/aul2_queue_ttl.hpp` (-784 plugin queue lines).
+  - Reduced Script2 Lua duplication by **87.8%** (13,602 → 1,666 lines, 1.5% overall) and eliminated all verbatim duplicate Script2 HLSL blocks (**432 declarations = 432 unique shaders**, removing 220 lines of dead HLSL).
+  - Split monolithic `particle_rt.lua` (7,773 lines) into domain lazy modules (`text_anim.lua`, `mesh_shapes.lua`, `audio_rt.lua`, `particle_rt.lua`) and slimmed eager `Script/aul2box.lua` by **-34.5%** (8,230 → 5,388 lines via `opt.lua`, `bus_fx.lua`, `core_ext.lua`).
+  - Decluttered primary menus by moving low-level bus nodes (`@マスクバス発行`, `@ワープ統合出力`) to `Aul2Box\便利機能`.
+- **CI/CD & Build Speedup**: Added `pip`, `sccache`, `script_dxbc_cache`, and `vcpkg` binary caching, parallel `ctest --parallel 4`, strict `$LASTEXITCODE` / `--strict` guards, and fixed MSVC Debug `/O2` + `/RTC1` (`D8016`) conflict.
+
+### Fixed
+- **ColorIO Grading Dock (`Aul2Box 调色台`)**: Fixed right/bottom white blank margins across all window sizes and 100%–200% DPI by syncing child rect to the AviUtl2 host container; suppressed redundant inner `×` when hosted so closing takes a single click without leaving an empty white shell.
+- **Camera, PathBus & Cross-Scene Safety**: Fixed `sc_pbus_spring` normalized travel response, horizontal XY/XZ PathBus 90° roll & dual-rail banking, 5-pose shutter exposure sampling of PathBus/rig tracks, cross-VM `global` + `(scene_id, reference_frame)` PathBus isolation, `@螺旋カメラ` Mode 4 target-layer time & paused spring re-integration, `host_camera::read` narrow-FOV distance cap (`5e6f`), `anchor_link.local_point` 3D ray-plane intersection, `B.bus.virtual_group` quaternion composition + stale render-stamp guards, closed-loop RMF/curvature seams, and `@統一クローン配列` `"linear"` polyline dispatch.
+- **Visual & Runtime QA Fixes**:
+  - `@枠と輪郭`: Cleaned outward glow/expansion in `区域边框` and replaced disconnected quads with miter/round-joined non-blowout ribbons for wide `轮廓追踪` strokes.
+  - `@時間置換`: Eliminated D3D11 RTV/SRV self-read hazard via `acc0`/`acc1` ping-pong buffers and hardened movie-frame size fallback.
+  - `@光学フレア` & `@レンズフレア光源`: Offset secondary anchor defaults away from `(0,0)` center gizmo (`(180,110)` / `(160,90)`).
+  - `@タイル配置`: Made「画面全体に敷き詰める」scale-aware across `obj.zoom` / Standard Drawing `拡大率` with symmetric even padding.
+  - `@特殊クリップ` (`境界ノイズ暈`): Added automatic `expand_object` padding to prevent edge clipping.
+  - `B.individual_delay`: Cached per-frame invariant `t_now` baseline track queries (cutting 100-piece host queries by >50%).
+  - Core safety: Hoisted `_H.safe_clamp` in `aul2box.lua` (fixing nil export), guarded `hex_rgb01` against `±Inf` → `NaN` in `@Aul2Box_Transition.scn2`, and restored `package.path` cleanly in `@Aul2Box_Fracture.anm2` / `@Aul2Box_Layout3D.anm2`.
+
+---
+
 ## [1.0.0] — 2026-12-24
 
 ### Added

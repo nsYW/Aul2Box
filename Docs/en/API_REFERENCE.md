@@ -1,8 +1,38 @@
 # Aul2Box Complete API Reference Manual
 
-## Unified API quick start
+## Tier 1: Recommended Quick Start (`aul2.wrap(obj)` Non-Intrusive Empowerment)
 
-Use `B.common` for 24 common functions and `B.api` for 48 groups. Twelve groups also have direct shortcuts on `B`. Existing Lua functions and all 318 native registrations remain available.
+Third-party scripts should start with `Script/aul2_sdk.lua`. Two lines fuse Aul2Box directly into AviUtl2's native `obj.*` with **zero lock-in** — when Aul2Box is absent, scripts automatically fall back to vanilla `obj` and deterministic pure-Lua math:
+
+```lua
+local ok, aul2 = pcall(require, "aul2_sdk")
+local obj = ok and aul2.wrap(obj) or obj
+-- Optional transparent acceleration: local obj = ok and aul2.wrap(obj, { accelerate = true }) or obj
+
+if obj.blur then
+    obj:blur(24)
+    obj:glow({ intensity = 1.2, radius = 20 })
+else
+    obj.effect("ぼかし", "範囲", 24)
+end
+```
+
+- **Methods bound on `obj:`** (all native `obj.draw` / `obj.effect` / `obj.ox` reads & writes pass through; call `aul2.unwrap(obj)` to recover the raw host object):
+  - **Fast GPU filters & stats**: `obj:blur(radius[, opts])` · `obj:glow([opts])` · `obj:outline([opts])` · `obj:chromakey([opts])` · `obj:noise([opts])` · `obj:resize([opts])` · `obj:stats([alpha_threshold])`
+  - **Zero-GC quad batching**: `obj:quads([capacity])` (`:add` / `:add_rect` / `:flush`)
+  - **Unified 3D scene & Edit-View sync**: `obj:camera()` · `obj:light([slot])` · `obj:project(wx, wy, wz[, cam])`
+  - **Shared audio & tempo**: `obj:audio_level([band, source, layer])` · `obj:bpm([source, layer])`
+  - **Zero-copy frame slots & ping-pong**: `obj:publish(slot[, src])` · `obj:read(slot[, dst])` · `obj:pingpong([buf_a, buf_b])`
+- **Optional `{ accelerate = true }`**: transparently accelerates standard `obj.effect("ぼかし" / "発光" / "縁取り" / "クロマキー" / "ノイズ", ...)` when parameters match native fast paths (falling back cleanly otherwise) and syncs Edit-View `obj.getoption("camera_param")`.
+- **Deterministic math & shared engine facades**:
+  - `aul2.math`: `clamp` · `lerp` · `smoothstep` · `rand01` · `ease` · `bezier_lut` · `fbm3` · `quat`
+  - `aul2.engine`: `path` · `field93` · `cloner` · `mask` · `vector` · `warp_core` · `fluid_field` · `track` · `time_delay` · `mod` · `scene3d`
+
+---
+
+## Tier 2: Common Utilities (`B.common` 24 Functions + 12 Shortcuts)
+
+For lower-level math, geometry, or shader control, load `local B = require("aul2box")`. Use `B.common` for 24 common functions and `B.api` for 48 groups. Twelve groups also have direct shortcuts on `B`. Existing Lua functions and all **340** native registrations remain available.
 
 Use `obj.draw(...)` for single draws and `obj.effect(...)` for light effects. For batches, write `local B = require("aul2box")` then `local obj = B.bind(obj)`. Binding preserves these two host functions and handles multi-face `drawpoly` and sampling options. Standalone shader calls go directly to the host. `B.unbind(obj)` returns the host object. Partial native writes raise an error to prevent a second draw.
 
@@ -43,7 +73,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 ```
 
 <details>
-<summary>Common functions and group actions</summary>
+<summary>Tier 3: Advanced Full Catalog (24 <code>B.common</code> + 48 <code>B.api</code> groups / 340 Native Exports)</summary>
 
 <!-- lua-api -->
 
@@ -97,7 +127,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.math` | `dual`, `eigen`, `svd2`, `svd3`, `primes`, `clamp`, `saturate`, `lerp` |
 | `B.api.fluid` | `create`, `inject`, `obstacle`, `step`, `export`, `stats`, `helmholtz`, `vortex`, `frame`, `prepare`, `gpu`, `reaction` |
 | `B.api.mpm` | `create`, `image`, `rect`, `clear`, `info`, `render`, `step`, `prepare` |
-| `B.api.xpbd` | `create`, `cloth`, `rigid`, `soft`, `fracture`, `vertices`, `body`, `hash`, `step` |
+| `B.api.xpbd` | `create`, `cloth`, `rigid`, `soft`, `fracture`, `vertices`, `body`, `poly`, `hash`, `step` |
 | `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `prepare_spectrum`, `prepare_chain`, `prepare_quads`, `prepare_shader`, `prepare_builtin`, `history_has`, `prepare_history_fetch`, `prepare_history_push`, `prepare_param_cache_fetch`, `prepare_param_cache_store`, `lens_preset`, `clear_vram` |
 | `B.api.smart` | `inspect`, `prepare_anime4k`, `prepare_denoise`, `prepare_depth_relight`, `prepare_frame_interp`, `prepare_inpaint`, `prepare_matting` |
 | `B.api.fast` | `prepare_anime4k`, `prepare_cas`, `prepare_glow`, `prepare_outline`, `prepare_noise_grain`, `prepare_oklab_key` |
@@ -117,7 +147,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 >
 > Complete developer reference for **Aul2Box (`_Aul2Box_AviUtl2`)**, covering all four canonical programming interfaces:
 > 1. **`Script/aul2box.lua`** (`local B = require("aul2box")`) — Full **25-section / 271 top-level symbol** LuaJIT 2.1 library including zero-GC `B.opt`, `B.bus`, `B.caps`, `B.harmony`, `B.utf8`, `B.time`, `B.poly`, and the complete 2D math/Bezier/SDF/spectral/layout/native suite (`B.vec2`, `B.mat2d`, `B.mat3`, `B.aabb2`/`B.obb2`/`B.rect`, `B.bezier2`, `B.hobby_curve`, `B.sdf`, `B.mixbox`, `B.oklch_gamut_clip`, `B.blend2d`, `B.layout2d`, `B.geom2d_extra`, `B.phys2d`)
-> 2. **`Script/aul2box_core.mod2`** (`obj.module("aul2box_core")`) — All **220** C++20/AVX2 native script exports
+> 2. **`Script/aul2box_core.mod2`** (`obj.module("aul2box_core")`) — All **221** C++20/AVX2 native script exports
 > 3. **`Script/@Aul2Box_Shader.anm2`** — All **12 `--hidemenu` sections / 73 embedded HLSL 5.0 shaders** (including `@SDF_IQ2D`) with exact per-float `cbuffer constant0` layouts
 > 4. **All 9 `.aux2` Native Plugins** — All **97** `obj.module(...)` exports, zero-copy `::Dispatch` protocol, **`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0**, and **`NativeSrc/PublicSDK/d3d11_state_guard.hpp`**
 
@@ -148,7 +178,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
   - [1.20 2D Automatic Motion-Graphics Layout Engine (`B.layout2d`)](#120-2d-automatic-motion-graphics-layout-engine-blayout2d)
   - [1.21 2D Visibility Polygon, Truchet, Penrose Tiling & Secondary Motion (`B.geom2d_extra`)](#121-2d-visibility-polygon-truchet-penrose-tiling--secondary-motion-bgeom2d_extra)
   - [1.22 Unified 2D Native Core Wrappers (`B.phys2d`, 2D CV/IK/AI/Gen) & `@SDF_IQ2D` GPU Dispatch](#122-unified-2d-native-core-wrappers-bphys2d-2d-cvikaigen--sdf_iq2d-gpu-dispatch)
-- [Section 2 — `obj.module("aul2box_core")` All 220 C++20/AVX2 Native Exports](#section-2--objmoduleaul2box_core-all-220-c20avx2-native-exports)
+- [Section 2 — `obj.module("aul2box_core")` All 221 C++20/AVX2 Native Exports](#section-2--objmoduleaul2box_core-all-221-c20avx2-native-exports)
 - [Section 3 — `@Aul2Box_Shader.anm2` All 73 Embedded HLSL 5.0 Shaders](#section-3--aul2box_shaderanm2-all-73-embedded-hlsl-50-shaders)
 - [Section 4 — All 9 `.aux2` Plugin Bridges (97 Exports), `aul2box_bus.hpp` v2.0 & `D3D11StateGuard`](#section-4--all-9-aux2-plugin-bridges-97-exports-aul2box_bushpp-v20--d3d11stateguard)
 
@@ -714,7 +744,7 @@ Automatically delegates to `aul2box_core.mod2` when available, with graceful pur
 
 ---
 
-## Section 2 — `obj.module("aul2box_core")` All 220 C++20/AVX2 Native Exports
+## Section 2 — `obj.module("aul2box_core")` All 221 C++20/AVX2 Native Exports
 
 `Script\aul2box_core.mod2` is an official `module2.h` x64 native module linking **zero** Lua DLL symbols (`RequiredVersion() == 2003500`, identical behavior under LuaJIT 2.1 and Lua 5.1). Acquire via `local core = obj.module("aul2box_core")` or `local core = B.core()`.
 

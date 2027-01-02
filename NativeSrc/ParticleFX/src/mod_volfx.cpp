@@ -41,6 +41,34 @@ int tbl_i(SCRIPT_MODULE_PARAM* p, int idx, const char* key, int def) noexcept {
     return aul2_params::table_int(p, idx, key, def);
 }
 
+bool tbl_has_key(SCRIPT_MODULE_PARAM* p, int idx, const char* key) noexcept {
+    if (!p || !key) return false;
+    char flag[96] = "has_";
+    const size_t n = std::strlen(key);
+    if (n < sizeof(flag) - 4) {
+        std::memcpy(flag + 4, key, n + 1);
+        if (p->get_param_table_int && p->get_param_table_int(idx, flag) != 0) return true;
+        if (p->get_param_table_double && p->get_param_table_double(idx, flag) != 0.0) return true;
+        if (p->get_param_table_boolean && p->get_param_table_boolean(idx, flag)) return true;
+    }
+    if (p->get_param_table_string) {
+        if (const char* s = p->get_param_table_string(idx, key); s != nullptr && s[0] != '\0') {
+            return true;
+        }
+    }
+    return false;
+}
+
+void tbl_color(SCRIPT_MODULE_PARAM* p, int idx, const char* key, float out_rgb[3]) noexcept {
+    if (!p || !key) return;
+    int val = tbl_i(p, idx, key, -1);
+    if (val > 0) {
+        hex_to_linear_rgb(val, out_rgb);
+    } else if (val == 0 && tbl_has_key(p, idx, key)) {
+        hex_to_linear_rgb(0, out_rgb);
+    }
+}
+
 void push_enqueued(SCRIPT_MODULE_PARAM* p, const VolCommand& cmd) {
     if (!g_cmd_queue) {
         if (p && p->set_error) p->set_error("ParticleFX: plugin not initialized");
@@ -197,10 +225,13 @@ void mod_prepare_particles(SCRIPT_MODULE_PARAM* p) {
             q.vortex_strength = clamp_f(tbl_f(p, 0, "vortex_strength", q.vortex_strength), -50.0f, 50.0f);
             float ps = tbl_f(p, 0, "particle_size", 0.0f);
             if (ps > 0.0f) q.particle_size = clamp_f(ps, 0.002f, 2.0f);
-            int ca = tbl_i(p, 0, "col_a", 0);
-            if (ca > 0) hex_to_linear_rgb(ca, q.col_a);
-            int cb = tbl_i(p, 0, "col_b", 0);
-            if (cb > 0) hex_to_linear_rgb(cb, q.col_b);
+            tbl_color(p, 0, "col_a", q.col_a);
+            tbl_color(p, 0, "col_b", q.col_b);
+            float explicit_dt = tbl_f(p, 0, "dt", 0.0f);
+            if (explicit_dt > 0.0f) {
+                q.dt = clamp_f(explicit_dt, 0.001f, 0.5f);
+                q.dt_explicit = true;
+            }
             q.cam_yaw_deg     = tbl_f(p, 0, "cam_yaw", q.cam_yaw_deg);
             q.cam_pitch_deg   = clamp_f(tbl_f(p, 0, "cam_pitch", q.cam_pitch_deg), -85.0f, 85.0f);
             q.cam_orbit_speed = tbl_f(p, 0, "cam_orbit_speed", q.cam_orbit_speed);
@@ -225,6 +256,33 @@ void mod_prepare_particles(SCRIPT_MODULE_PARAM* p) {
             a.seed = q.seed;
             a.source = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"source",0),0,7));
             a.sprite = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"sprite",0),0,3));
+            a.influence = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"ef_kind",0),0,8));
+            if (a.influence) {
+                auto xyz = [&](float (&dst)[4], const char* x, const char* y, const char* z) {
+                    dst[0]=f(x,-2e6f,2e6f); dst[1]=f(y,-2e6f,2e6f); dst[2]=f(z,-2e6f,2e6f);
+                };
+                xyz(a.field_a,"ef_ax","ef_ay","ef_az");
+                xyz(a.field_b,"ef_bx","ef_by","ef_bz");
+                xyz(a.field_world,"ef_ox","ef_oy","ef_oz");
+                a.field_a[3]=f("ef_radius",1,4000,260);
+                a.field_b[3]=f("ef_fade",1,3000,120);
+                a.field_world[3]=f("ef_flags",0,3);
+                auto& size=a.field_extent;
+                size[0]=f("ef_hx",1,4000,220); size[1]=f("ef_hy",1,4000,100);
+                size[2]=f("ef_hz",1,4000,120); size[3]=f("ef_tube",1,2000,60);
+                auto& shift=a.field_shift;
+                shift[0]=f("ef_dx",-1000,1000); shift[1]=f("ef_dy",-1000,1000);
+                shift[2]=f("ef_dz",-1000,1000); shift[3]=f("ef_strength",-5,5,1);
+                auto& response=a.field_response;
+                response[0]=f("ef_scale",-1,3,.65f); response[1]=f("ef_alpha",-1,1,-.3f);
+                response[2]=f("ef_mix",0,3,1); response[3]=f("ef_geom",0,3);
+                auto& wave=a.field_wave;
+                wave[0]=f("ef_wave",0,20); wave[1]=f("ef_wspd",-10,10);
+                wave[2]=f("ef_angle",-1440,1440); wave[3]=f("ef_arc",1,360,55);
+                auto& noise=a.field_noise;
+                noise[0]=f("ef_nfrq",.001f,.08f,.008f); noise[1]=f("ef_nspd",-5,5);
+                noise[2]=f("ef_seed",0,1e6f); noise[3]=f("ef_clock",-1e6f,1e6f);
+            }
             a.child_motion = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"child_motion",0),0,15));
             a.extra_motion = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"extra_motion",0),0,4));
             a.child_amplitude = f("child_amplitude",0,200,40);
@@ -265,7 +323,8 @@ void mod_prepare_particles(SCRIPT_MODULE_PARAM* p) {
             a.fade_out = f("fade_out",0,1);
             hex_to_linear_rgb(tbl_i(p,0,"col_a",0),a.rgb_a);
             hex_to_linear_rgb(tbl_i(p,0,"col_b",0),a.rgb_b);
-            hex_to_linear_rgb(tbl_i(p,0,"col_mid",0xffffff),a.rgb_mid);
+            hex_to_linear_rgb(0xffffff, a.rgb_mid);
+            tbl_color(p, 0, "col_mid", a.rgb_mid);
             a.middle_size = f("middle_size",0,4,1);
             a.life_curve = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"life_curve",0),0,3));
             a.material_mode = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"material_mode",1),0,1));
@@ -278,6 +337,13 @@ void mod_prepare_particles(SCRIPT_MODULE_PARAM* p) {
             a.edge_width = f("edge_width",0,12);
             a.edge_opacity = f("edge_opacity",0,1);
             a.reach = f("reach",1,4096);
+            a.net_feather = f("net_feather",0,1,.45f);
+            if (a.net_feather <= 0) a.net_feather = .45f;
+            a.net_guard = f("net_guard",0,1);
+            a.net_x = f("net_x",-16384,16384);
+            a.net_y = f("net_y",-16384,16384);
+            a.net_inv_rx = 2.f / f("net_w",1,32768,480);
+            a.net_inv_ry = 2.f / f("net_h",1,32768,160);
             a.face_opacity = f("face_opacity",0,1);
             a.specular = f("specular",0,2);
             a.rotation = f("rotation",-64,64);
@@ -313,6 +379,13 @@ void mod_prepare_particles(SCRIPT_MODULE_PARAM* p) {
             a.radius_px = f("collision_radius",.25f,128);
             a.restitution = f("restitution",0,1);
             a.friction = f("friction",0,1);
+            a.pair_mode = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"pair_mode",0),0,7));
+            if (a.pair_mode >= 2) {
+                a.pair_range = f("pair_range",2,64,16);
+                a.pair_pull = f("pair_pull",0,5000,600);
+                a.pair_push = f("pair_push",0,5000,900);
+                a.collision_steps = (std::max)(1u, a.collision_steps);
+            }
             const float step = tbl_f(p, 0, "collision_dt", 0.f);
             a.step_sec = step > 0.f ? clamp_f(step, 1.f / 2000.f, 1.f) :
                 1.f / (60.f * (std::max)(1u, a.collision_steps));
@@ -351,10 +424,29 @@ void mod_prepare_particles(SCRIPT_MODULE_PARAM* p) {
                         lut->alpha_speed[i][0] = clamp_f(vals[4], 0.0f, 1.0f);
                         lut->alpha_speed[i][1] = sp;
                         lut->alpha_speed[i][2] = cum_sp;
-                        lut->alpha_speed[i][3] = 1.0f;
+                        lut->alpha_speed[i][3] = 0.0f;
                         ++parsed;
                     }
                     if (parsed == 65) {
+                        // Keep the six-column life_lut wire format. Spin is integrated
+                        // in radians over normalized age and scaled by each lifespan.
+                        if (const char* spin = p->get_param_table_string(0, "life_roll"); spin && *spin) {
+                            float roll[65];
+                            bool valid = true;
+                            for (int i = 0; i < 65; ++i) {
+                                char* endp = nullptr;
+                                const float v = std::strtof(spin, &endp);
+                                if (endp == spin || !std::isfinite(v) || *endp != (i < 64 ? ',' : '\0')) {
+                                    valid = false;
+                                    break;
+                                }
+                                roll[i] = clamp_f(v, -32.0f, 32.0f);
+                                spin = endp + (i < 64 ? 1 : 0);
+                            }
+                            if (valid) {
+                                for (int i = 0; i < 65; ++i) lut->alpha_speed[i][3] = roll[i];
+                            }
+                        }
                         q.life_lut = std::move(lut);
                         a.use_life_lut = 1u;
                     }
@@ -432,10 +524,8 @@ void mod_prepare_clouds(SCRIPT_MODULE_PARAM* p) {
         c.source_mode = clamp_i(tbl_i(p,0,"source_mode",0),0,3);
         c.use_ext_depth = tbl_i(p,0,"use_ext_depth",0)!=0;
         c.composite_src   = tbl_i(p, 0, "composite_src", 0) != 0;
-        int sc = tbl_i(p, 0, "sun_color", 0);
-        if (sc > 0) hex_to_linear_rgb(sc, c.sun_rgb);
-        int sk = tbl_i(p, 0, "sky_color", 0);
-        if (sk > 0) hex_to_linear_rgb(sk, c.sky_rgb);
+        tbl_color(p, 0, "sun_color", c.sun_rgb);
+        tbl_color(p, 0, "sky_color", c.sky_rgb);
         c.sim_time        = tbl_f(p, 0, "sim_time", 0.0f);
         c.width           = clamp_i(tbl_i(p, 0, "width", 0), 0, 4096);
         c.height          = clamp_i(tbl_i(p, 0, "height", 0), 0, 4096);
@@ -486,8 +576,7 @@ void mod_prepare_fire_smoke(SCRIPT_MODULE_PARAM* p) {
             f.light_x          = clamp_f(tbl_f(p, 0, "light_x", f.light_x), -2.5f, 2.5f);
             f.light_y          = clamp_f(tbl_f(p, 0, "light_y", f.light_y), -2.5f, 2.5f);
             f.light_z          = clamp_f(tbl_f(p, 0, "light_z", f.light_z), 0.8f, 14.0f);
-            int lc = tbl_i(p, 0, "light_color", 0);
-            if (lc > 0) hex_to_linear_rgb(lc, f.light_rgb);
+            tbl_color(p, 0, "light_color", f.light_rgb);
             f.turbulence       = clamp_f(tbl_f(p, 0, "turbulence", f.turbulence), 0.0f, 2.0f);
             f.march_steps      = clamp_i(tbl_i(p, 0, "march_steps", f.march_steps), 16, 64);
             f.tonemap_mode     = clamp_i(tbl_i(p, 0, "tonemap_mode", f.tonemap_mode), 0, 3);
@@ -588,10 +677,13 @@ void mod_prepare_mpm_2d(SCRIPT_MODULE_PARAM* p) {
         if (pr > 0.0f) m.particle_radius = clamp_f(pr, 0.35f, 3.0f);
         float hi = tbl_f(p, 0, "hdr_intensity", 0.0f);
         if (hi > 0.0f) m.hdr_intensity = clamp_f(hi, 0.05f, 16.0f);
-        int ca = tbl_i(p, 0, "col_a", 0);
-        if (ca > 0) hex_to_linear_rgb(ca, m.col_a);
-        int cb = tbl_i(p, 0, "col_b", 0);
-        if (cb > 0) hex_to_linear_rgb(cb, m.col_b);
+        tbl_color(p, 0, "col_a", m.col_a);
+        tbl_color(p, 0, "col_b", m.col_b);
+        float explicit_dt = tbl_f(p, 0, "dt", 0.0f);
+        if (explicit_dt > 0.0f) {
+            m.dt = clamp_f(explicit_dt, 0.001f, 0.5f);
+            m.dt_explicit = true;
+        }
         int sd = tbl_i(p, 0, "seed", static_cast<int>(m.seed));
         if (sd > 0) m.seed = static_cast<uint32_t>(sd);
         m.tonemap_mode    = clamp_i(tbl_i(p, 0, "tonemap_mode", m.tonemap_mode), 0, 3);
@@ -674,7 +766,11 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         "has_half_res_clouds",
         "has_particle_field",
         "has_getcolor_grid",
-        "has_field_animation"
+        "has_field_animation",
+        "has_spatial_effector",
+        "has_lifetime_spin",
+        "has_particle_pair_forces",
+        "has_network_clearance"
     };
     int vals[] = {
         static_cast<int>(kApiVersion),
@@ -695,6 +791,10 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         1,
         256,
         1,
+        host_v >= kVerParamType ? 1 : 0,
+        host_v >= kVerParamType ? 1 : 0,
+        host_v >= kVerParamType ? 1 : 0,
+        host_v >= kVerParamType ? 1 : 0,
         host_v >= kVerParamType ? 1 : 0,
         host_v >= kVerParamType ? 1 : 0,
         host_v >= kVerParamType ? 1 : 0

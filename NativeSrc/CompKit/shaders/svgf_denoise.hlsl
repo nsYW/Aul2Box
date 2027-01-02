@@ -84,10 +84,11 @@ void cs_svgf_temporal(uint3 gid : SV_DispatchThreadID) {
         return;
     }
 
-    float3 m1_ycc = float3(0.0, 0.0, 0.0);
-    float3 m2_ycc = float3(0.0, 0.0, 0.0);
-    float  a_min  = 1.0;
-    float  a_max  = 0.0;
+    float3 m1_ycc  = float3(0.0, 0.0, 0.0);
+    float3 m2_ycc  = float3(0.0, 0.0, 0.0);
+    float  m1_luma = 0.0;
+    float  a_min   = 1.0;
+    float  a_max   = 0.0;
 
     [unroll]
     for (int dy = -1; dy <= 1; ++dy) {
@@ -96,15 +97,17 @@ void cs_svgf_temporal(uint3 gid : SV_DispatchThreadID) {
             float4 n = au2_sanitize_hdr_color(g_curr_color.Load(int3(clamp(cx + dx, 0, maxx), clamp(cy + dy, 0, maxy), 0)));
             n.rgb *= g_gain;
             float3 ycc = rgb_to_ycocg(n.rgb);
-            m1_ycc += ycc;
-            m2_ycc += ycc * ycc;
-            a_min   = min(a_min, n.a);
-            a_max   = max(a_max, n.a);
+            m1_ycc  += ycc;
+            m2_ycc  += ycc * ycc;
+            m1_luma += au2_luma(n.rgb);
+            a_min    = min(a_min, n.a);
+            a_max    = max(a_max, n.a);
         }
     }
 
-    m1_ycc *= (1.0 / 9.0);
-    m2_ycc *= (1.0 / 9.0);
+    m1_ycc  *= (1.0 / 9.0);
+    m2_ycc  *= (1.0 / 9.0);
+    m1_luma *= (1.0 / 9.0);
     float3 sigma_ycc = sqrt(max(m2_ycc - m1_ycc * m1_ycc, 0.0));
     float  gamma     = clamp(g_clamp_sigma, 0.5, 4.0);
     float3 box_min   = m1_ycc - gamma * sigma_ycc;
@@ -114,8 +117,9 @@ void cs_svgf_temporal(uint3 gid : SV_DispatchThreadID) {
     float4 hist_m = au2_sanitize_hdr(g_hist_moments.SampleLevel(g_samp_lin, prev_uv, 0.0));
 
     if (g_deflicker_local > 0.001) {
+        // Unified Rec.709 luminance for both history and current neighborhood (zero drift on pure primaries / HDR)
         float h_y = max(au2_luma(hist_c.rgb), 1e-4);
-        float c_y = max(m1_ycc.x, 1e-4);
+        float c_y = max(m1_luma, 1e-4);
         float ratio = clamp(h_y / c_y, 0.75, 1.35);
         // Only pull small global-like shifts, never kill large motion contrast
         float small_shift = saturate(1.0 - abs(ratio - 1.0) * 2.5);

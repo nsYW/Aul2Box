@@ -36,7 +36,14 @@ public:
 
         Microsoft::WRL::ComPtr<ID3D11Device> device;
         m_ctx->GetDevice(device.GetAddressOf());
-        if (device && device->GetFeatureLevel() >= D3D_FEATURE_LEVEL_11_1) m_uav_count = kMaxUAVs;
+        if (device) {
+            const D3D_FEATURE_LEVEL fl = device->GetFeatureLevel();
+            if (fl >= D3D_FEATURE_LEVEL_11_1) {
+                m_uav_count = kMaxUAVs;
+            } else if (fl < D3D_FEATURE_LEVEL_11_0) {
+                m_uav_count = 0;
+            }
+        }
 
         // Input Assembler
         m_ctx->IAGetInputLayout(m_ia_layout.GetAddressOf());
@@ -86,11 +93,13 @@ public:
             m_ctx->CSGetConstantBuffers(0, kMaxCBs, raw_cbs);
             for (UINT i = 0; i < kMaxCBs; ++i) m_cs_cbs[i].Attach(raw_cbs[i]);
 
-            ID3D11UnorderedAccessView* raw_uavs[kMaxUAVs] = {};
-            m_ctx->CSGetUnorderedAccessViews(0, m_uav_count, raw_uavs);
-            for (UINT i = 0; i < kMaxUAVs; ++i) {
-                if (raw_uavs[i]) m_had_cs_uavs = true;
-                m_cs_uavs[i].Attach(raw_uavs[i]);
+            if (m_uav_count > 0) {
+                ID3D11UnorderedAccessView* raw_uavs[kMaxUAVs] = {};
+                m_ctx->CSGetUnorderedAccessViews(0, m_uav_count, raw_uavs);
+                for (UINT i = 0; i < m_uav_count; ++i) {
+                    if (raw_uavs[i]) m_had_cs_uavs = true;
+                    m_cs_uavs[i].Attach(raw_uavs[i]);
+                }
             }
 
             ID3D11SamplerState* raw_samps[kMaxSamplers] = {};
@@ -109,9 +118,11 @@ public:
         {
             ID3D11RenderTargetView* raw_rtvs[kMaxRTVs] = {};
             m_ctx->OMGetRenderTargets(kMaxRTVs, raw_rtvs, m_om_dsv.GetAddressOf());
-            ID3D11UnorderedAccessView* raw_om[kMaxUAVs]{};
-            m_ctx->OMGetRenderTargetsAndUnorderedAccessViews(0, nullptr, nullptr, 0, m_uav_count, raw_om);
-            for (UINT i = 0; i < m_uav_count; ++i) m_om_uavs[i].Attach(raw_om[i]);
+            if (m_uav_count > 0) {
+                ID3D11UnorderedAccessView* raw_om[kMaxUAVs]{};
+                m_ctx->OMGetRenderTargetsAndUnorderedAccessViews(0, nullptr, nullptr, 0, m_uav_count, raw_om);
+                for (UINT i = 0; i < m_uav_count; ++i) m_om_uavs[i].Attach(raw_om[i]);
+            }
             for (UINT i = 0; i < kMaxRTVs; ++i) m_om_rtvs[i].Attach(raw_rtvs[i]);
         }
         m_ctx->OMGetBlendState(m_om_blend.GetAddressOf(), m_om_blend_factor, &m_om_sample_mask);
@@ -153,7 +164,10 @@ public:
     // Lightweight barrier between consecutive Compute passes.
     void unbind_compute_io() noexcept {
         if (!m_ctx) return;
-        m_ctx->CSSetUnorderedAccessViews(0, 8, kNullUAVs, nullptr);
+        const UINT uav_n = m_uav_count < 8u ? m_uav_count : 8u;
+        if (uav_n > 0) {
+            m_ctx->CSSetUnorderedAccessViews(0, uav_n, kNullUAVs, nullptr);
+        }
         m_ctx->CSSetShaderResources(0, 16, kNullSRVs);
     }
 
@@ -180,9 +194,17 @@ public:
             UINT count = kMaxRTVs;
             while (count && !raw_rtvs[count-1]) --count;
             ID3D11UnorderedAccessView* uavs[kMaxUAVs]{};
-            for (UINT i = count; i < m_uav_count; ++i) uavs[i] = m_om_uavs[i].Get();
-            m_ctx->OMSetRenderTargetsAndUnorderedAccessViews(count, raw_rtvs, m_om_dsv.Get(),
-                count, m_uav_count-count, count < m_uav_count ? uavs+count : nullptr, nullptr);
+            bool has_om_uavs = false;
+            for (UINT i = count; i < m_uav_count; ++i) {
+                uavs[i] = m_om_uavs[i].Get();
+                if (uavs[i]) has_om_uavs = true;
+            }
+            if (has_om_uavs && count < m_uav_count) {
+                m_ctx->OMSetRenderTargetsAndUnorderedAccessViews(count, count ? raw_rtvs : nullptr, m_om_dsv.Get(),
+                    count, m_uav_count - count, uavs + count, nullptr);
+            } else {
+                m_ctx->OMSetRenderTargets(count, count ? raw_rtvs : nullptr, m_om_dsv.Get());
+            }
         }
         m_ctx->OMSetBlendState(m_om_blend.Get(), m_om_blend_factor, m_om_sample_mask);
         m_ctx->OMSetDepthStencilState(m_om_dss.Get(), m_om_stencil_ref);
@@ -233,10 +255,10 @@ public:
             for (UINT i = 0; i < kMaxCBs; ++i) raw_cbs[i] = m_cs_cbs[i].Get();
             m_ctx->CSSetConstantBuffers(0, kMaxCBs, raw_cbs);
 
-            if (m_had_cs_uavs) {
+            if (m_had_cs_uavs && m_uav_count > 0) {
                 ID3D11UnorderedAccessView* raw_uavs[kMaxUAVs] = {};
 
-                for (UINT i = 0; i < kMaxUAVs; ++i) raw_uavs[i] = m_cs_uavs[i].Get();
+                for (UINT i = 0; i < m_uav_count; ++i) raw_uavs[i] = m_cs_uavs[i].Get();
                 m_ctx->CSSetUnorderedAccessViews(0, m_uav_count, raw_uavs, nullptr);
             }
 
@@ -263,8 +285,12 @@ private:
     inline static constexpr ID3D11UnorderedAccessView* kNullUAVs[kMaxUAVs]{};
 
     void unbind_outputs_and_shaders() noexcept {
-        m_ctx->OMSetRenderTargetsAndUnorderedAccessViews(0, nullptr, nullptr, 0, m_uav_count, kNullUAVs, nullptr);
-        m_ctx->CSSetUnorderedAccessViews(0, m_uav_count, kNullUAVs, nullptr);
+        if (m_uav_count > 0) {
+            m_ctx->OMSetRenderTargetsAndUnorderedAccessViews(0, nullptr, nullptr, 0, m_uav_count, kNullUAVs, nullptr);
+            m_ctx->CSSetUnorderedAccessViews(0, m_uav_count, kNullUAVs, nullptr);
+        } else {
+            m_ctx->OMSetRenderTargets(0, nullptr, nullptr);
+        }
         m_ctx->CSSetShader(nullptr, nullptr, 0);
         m_ctx->GSSetShader(nullptr, nullptr, 0);
         m_ctx->HSSetShader(nullptr, nullptr, 0);

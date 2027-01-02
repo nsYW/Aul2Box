@@ -92,6 +92,7 @@ private:
     struct CachedInlineSvg {
         uint64_t    hash = 0;
         uint64_t    tick = 0;
+        std::string source;
         VectorScene scene;
     };
 

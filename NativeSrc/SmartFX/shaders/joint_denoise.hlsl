@@ -82,13 +82,19 @@ void cs_joint_nlm(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID
     uint cy = gtid.y + 4u;
 
     float4 orig_c   = s_src_tile[cy][cx];
-    float3 orig_ycc = sai_rgb_to_ycbcr(orig_c.rgb);
-
-    float str   = max(g_strength, 0.0);
+    float  str      = max(g_strength, 0.0);
     if (str < 1e-4) {
         g_dst[gid.xy] = orig_c;
         return;
     }
+    // V10: Fully transparent pixels must never acquire non-zero premultiplied RGB from opaque neighbors!
+    if (orig_c.a <= 1e-5) {
+        g_dst[gid.xy] = float4(0.0, 0.0, 0.0, 0.0);
+        return;
+    }
+
+    float3 orig_ycc     = sai_rgb_to_ycbcr(orig_c.rgb);
+    float3 orig_str_ycc = orig_ycc / orig_c.a;
 
     int   srad  = clamp((int)g_search_radius, 1, 3);
     float sig_y = max(g_sigma_luma * (0.4 + 0.85 * str), 0.008);
@@ -107,10 +113,12 @@ void cs_joint_nlm(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID
     float3 cp21 = s_ycc_tile[cy + 1u][cx].xyz;
     float3 cp22 = s_ycc_tile[cy + 1u][cx + 1u].xyz;
 
+    // V10: Accumulate premultiplied YCbCr alongside neighbor alpha so straight color is reconstructed
+    // cleanly without darkening semi-transparent regions or clamping HDR > 1 values!
     float  acc_y  = 0.0;
-    float  wsum_y = 0.0;
+    float  acc_ay = 0.0;
     float2 acc_cc = float2(0.0, 0.0);
-    float  wsum_c = 0.0;
+    float  acc_ac = 0.0;
 
     [loop]
     for (int dy = -srad; dy <= srad; ++dy) {
@@ -118,6 +126,9 @@ void cs_joint_nlm(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID
         [loop]
         for (int dx = -srad; dx <= srad; ++dx) {
             uint qx = (uint)((int)cx + dx);
+
+            float4 q_src = s_src_tile[qy][qx];
+            if (q_src.a <= 1e-5) continue;
 
             float3 d00 = s_ycc_tile[qy - 1u][qx - 1u].xyz - cp00;
             float3 d01 = s_ycc_tile[qy - 1u][qx].xyz      - cp01;
@@ -140,7 +151,6 @@ void cs_joint_nlm(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID
                 dot(d12.yz, d12.yz) + dot(d21.yz, d21.yz)
             ) * (1.0 / 6.0);
 
-            float4 q_src = s_src_tile[qy][qx];
             float3 q_ycc = sai_rgb_to_ycbcr(q_src.rgb);
             float  center_dy = q_ycc.x - orig_ycc.x;
             float2 center_dc = q_ycc.yz - orig_ycc.yz;
@@ -149,25 +159,21 @@ void cs_joint_nlm(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID
             float wy = exp(-patch_dy2 * inv_hy * 2.2 - (center_dy * center_dy) * inv_hy * 0.35 - sp2 * inv_sp);
             float wc = exp(-(patch_dy2 * inv_hy * 1.4 + patch_dc2 * inv_hc * 2.0) - dot(center_dc, center_dc) * inv_hc * 0.35 - sp2 * inv_sp);
 
-            // Alpha-aware weighting so transparent borders never bleed black into edges
-            float wa = 0.05 + 0.95 * q_src.a;
-            wy *= wa;
-            wc *= wa;
-
+            // q_ycc is already premultiplied by q_src.a; accumulate matching q_src.a weights
             acc_y  += q_ycc.x * wy;
-            wsum_y += wy;
+            acc_ay += q_src.a * wy;
             acc_cc += q_ycc.yz * wc;
-            wsum_c += wc;
+            acc_ac += q_src.a * wc;
         }
     }
 
-    float  den_y  = (wsum_y > SAI_EPS) ? (acc_y / wsum_y) : orig_ycc.x;
-    float2 den_cc = (wsum_c > SAI_EPS) ? (acc_cc / wsum_c) : orig_ycc.yz;
+    float  den_y_str  = (acc_ay > SAI_EPS) ? (acc_y / acc_ay) : orig_str_ycc.x;
+    float2 den_cc_str = (acc_ac > SAI_EPS) ? (acc_cc / acc_ac) : orig_str_ycc.yz;
 
-    float  edge_conf = smoothstep(0.06, 0.25, s_ycc_tile[cy][cx].w);
-    float  keep_det  = saturate(g_detail_preserve) * edge_conf * 0.45;
-    float3 final_ycc = float3(lerp(den_y, orig_ycc.x, keep_det), den_cc);
-    float3 final_rgb = max(sai_ycbcr_to_rgb(final_ycc), 0.0);
+    float  edge_conf     = smoothstep(0.06, 0.25, s_ycc_tile[cy][cx].w);
+    float  keep_det      = saturate(g_detail_preserve) * edge_conf * 0.45;
+    float3 final_str_ycc = float3(lerp(den_y_str, orig_str_ycc.x, keep_det), den_cc_str);
+    float3 final_rgb     = max(sai_ycbcr_to_rgb(final_str_ycc), 0.0) * orig_c.a;
 
     float mix_t = saturate(str);
     final_rgb = lerp(orig_c.rgb, final_rgb, mix_t);

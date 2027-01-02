@@ -163,7 +163,7 @@ def particles(g, files):
           p_speed=52, p_spread=360, join_at=1, at_x="-260>260", at_y=0, at_rad=980,
           at_str=485, at_funnel=68, po_sub=4, po_extra=2,
           po_stack="orbit 0 0 0 115 0 320 25 0 45 0")
-    shot("FUSION   /   SIGNAL", "只用第 3 层混元粒子。弹入、上升螺旋与三角网共享位置|Hunyuan Particles on L3. Bounce, rising spiral and facets share one emitter|L3の混元粒子だけで弾み登場・上昇らせん・三角面を連動|L3 혼원 입자에서 튀기, 상승 나선, 삼각망이 같은 좌표 공유", 6)
+    shot("FUSION   /   SIGNAL", "只用第 3 层万象粒子。弹入、上升螺旋与三角网共享位置|Wanxiang Particles on L3. Bounce, rising spiral and facets share one emitter|L3の万象粒子だけで弾み登場・上昇らせん・三角面を連動|L3 만상 입자에서 튀기, 상승 나선, 삼각망이 같은 좌표 공유", 6)
     r.prefix = re.sub(r"(?m)^cursor.frame=\d+$", f"cursor.frame={r.start+60}", r.prefix)
     r.prefix = re.sub(r"(?m)^cursor.layer=\d+$", "cursor.layer=2", r.prefix)
     field(2, **(web | dict(g_face_on=1, g_face=23, g_shine=.24, g_line=63, g_alpha=89,
@@ -301,13 +301,28 @@ def lights(g, files):
              en_mix=0, en_width=5, en_glow=1.5, en_end=88))
     put(3, g.fx("レンズフレア光源", lf_style=2, lf_src=0, lf_x="-210>210", lf_y=-78,
                 lf_size=54, lf_gain=.73, lf_handles=0), g.draw())
-    shot("FLARE   /   ECLIPSE", "第 2 层点光源驱动光晕，第 3 层透明度控制遮挡|L2 point light drives the flare. L3 alpha blocks it|L2の点光源に連動。L3のアルファで遮蔽|L2 점광원과 연동. L3 알파로 차폐")
+    shot("FLARE   /   ECLIPSE", "第 2 层点光源移动，耀斑沿第 3 层圆形轮廓被遮住|The moving light on L2 passes behind the silhouette of the disk on L3|L2の点光源が移動し、L3の円の輪郭でフレアを遮ります|2번 레이어의 점광원이 이동하며 3번 레이어 원의 윤곽을 따라 플레어가 가려집니다")
     put(1, g.fx("3D空間光源", l3o_slot=3, l3o_kind=0, l3o_col=SUN, l3o_int=175, l3o_vis=0),
         g.draw(g.line(-441,441), -26))
     put(2, g.shape(size=291, color="293554"), g.draw())
     put(3, g.fx("レンズフレア光源", lf_src=1, lf_slot=3, lf_style=1, lf_occ=1, lf_mask=3,
-                lf_radius=44, lf_gain=1.24, lf_size=92), g.draw())
+                lf_clip=1, lf_dim=100, lf_radius=24, lf_gain=1.24, lf_size=92), g.draw())
     return r.finish(files)  # lights
+
+
+def camera_and_wipes(g, files):
+    camera = Reel(g, files, "10_Cameras", "空间曲线运镜|Camera choreography|空間曲線カメラ|공간 곡선 카메라")
+    camera.cues = [
+        (0, "ORBIT", "九个机位和独立注视点沿张力曲线运动。分轴设置缓动，再用虚拟空对象叠加公转、翻滚、推拉和视角变化。"
+         "|A nine-key TCB path with an independent target and per-axis easing. The virtual null adds orbit, roll, dolly and field of view."
+         "|9点のTCB曲線でカメラと注視点を別々に動かし、軸別の緩急に空リグの公転、ロール、距離、画角を重ねます。"
+         "|9개 키로 카메라와 주시점을 별도로 움직입니다. 축별 이징에 가상 널의 공전, 롤, 거리, 화각 변화를 더합니다."),
+    ]
+    wipes = Reel(g, files, "11_Transitions", "形状转场|Shape wipes|図形ワイプ|도형 전환")
+    for offset, (after, (label, _, detail)) in enumerate(sorted(g.SHAPE_INSERTS.items())):
+        # The first screen is the outgoing scene for preset 01.
+        wipes.cues.append(((after + 1 + offset) * g.SPAN, label.replace("-", " ").upper(), detail))
+    return camera.index() + "\n" + wipes.index()
 
 
 def rhythm(g, files):
@@ -351,4 +366,4 @@ def lines(g, files):
 
 
 def extend(g, files):
-    return "\n".join(fn(g, files) for fn in (openers, particles, lights, lines, rhythm, physics, models))
+    return "\n".join(fn(g, files) for fn in (openers, particles, lights, lines, camera_and_wipes, rhythm, physics, models))

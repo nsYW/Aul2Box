@@ -11,10 +11,19 @@ from collections import Counter
 from pathlib import Path
 
 from perfopt_cli import mask_lua_non_code
-from verify_all import SCRIPT2_EXTS, split_bundle
+from verify_all import SCRIPT2_EXTS, split_bundle as _split_bundle
 
 ROOT = Path(__file__).resolve().parents[1]
+LIB_DIR = ROOT / "Script" / "aul2_lib"
 OUT = ROOT / "Docs" / "zh-CN" / "EFFECT_FIELD_DECISIONS.csv"
+_LIB_FUNCS = {}
+_BLOCK_TOK = re.compile(r"\b(function|then|do|repeat|elseif|end|until)\b")
+_LIB_BIND_RE = re.compile(
+    r"\b([A-Za-z_]\w*)\s*=\s*[^\n]*?(?:B\.lib\s*\(\s*[\"'](\w+)[\"']\s*\)|require\s*\(\s*[\"']aul2_lib\.(\w+)[\"']\s*\))"
+)
+_LIB_INLINE_RE = re.compile(
+    r"(?:B\.lib\s*\(\s*[\"'](\w+)[\"']\s*\)|require\s*\(\s*[\"']aul2_lib\.(\w+)[\"']\s*\))\.(\w+)\s*\("
+)
 # A role denotes the unit being operated on, not a translated effect name.
 # Never use a title substring to infer that a mask, curve or field is needed.
 ROLES = {
@@ -48,12 +57,13 @@ POLICY = {
     "Aul2Box_Audio": {"音频时钟": "BPM同期MAD 音リアクト 音声バス 画像波形 音声パネル"},
     "Aul2Box_Blur": {"局部像素": "レンズボケ 抗閃光発光 動感ブラー CAS鮮鋭化 光条星芒 エッジ保持 畳み込み核",
                      "像素遮罩": "領域内処理"},
-    "Aul2Box_Camera": {"摄像机": "空間曲線カメラ 螺旋カメラ カメラ揺れ 平行カメラ 基準点カメラ逆算 自動追従"},
+    "Aul2Box_Camera": {"摄像机": "空間曲線カメラ 螺旋カメラ カメラ揺れ 平行カメラ 基準点カメラ逆算 自動追従 かんたんカメラ"},
+    "Aul2Box_Contour": {"像素遮罩": "液体マット 複合輪郭", "图形": "輪郭モーフ 頂点パッチ ベジェ輪郭"},
     "Aul2Box_Classic": {"局部像素": "旧画像処理 減色パレット 色変換RGB", "控制总线": "相対座標共有 カメラ材質情報",
                         "图形": "旧図形", "像素遮罩": "剥ぎコラ"},
     "Aul2Box_Color": {"局部像素": "シネマ調色 グラデ地図 3DLUT ディザ二値 ハレーション 自動補正 色域ミキサ 減色と形態 環境馴染み 階調カーブ",
                       "采样读写": "色取得"},
-    "Aul2Box_Ease": {"属性插值": "かんたん緩急 スマート補間 解析補間 物理バネ ベジェ速度 間引と音連動 カクカク定格 ぷよ弾性バウンス 中点無視"},
+    "Aul2Box_Ease": {"属性插值": "かんたん緩急 スマート補間 解析補間 物理バネ ベジェ速度 間引と音連動 カクカク定格 ぷよ弾性バウンス 中点無視 連続ベジェ"},
     "Aul2Box_Fracture": {"实例": "ガラス破砕 斬撃カット ジグソー ドミノ倒壊 破片と崩壊", "进度": "燃焼と溶解"},
     "Aul2Box_GFX": {"程序动画": "分岐稲妻 魔法陣HUD 時計と図表 動的図形 インク飛沫 紙飛行機 和柄模様 装飾枠線 光学と質感 運動図形 順次出現形 造形図形 編集画面UI",
                     "图形": "レンズフレア光源 集中線 スマート矢印 UI基本図形 テーブル罫線 スプライト字",
@@ -72,10 +82,16 @@ POLICY = {
                        "实例": "入場と分割 形状分割 カード折紙 塗りと分割 動的グリッド パズル組替 弾幕と追向 複製配列 分割登場",
                        "进度": "枠と輪郭 巻物と渦3D 定番登場 展開と立方 塗りと焦げ スライド切替",
                        "程序动画": "周回と軌道", "变形": "硝子と斜影", "跟踪": "Trackingライン適用", "控制总线": "モジュレータバス"},
-    "Aul2Box_Particle": {"实例": "粒子本体 粒子化崩解 画素3D展開 格子粒子",
-                         "粒子修改器": "発生パス 寿命と表裏 回転と向 風と乱流 集結と引力 衝突バウンド 変色と音 軌跡と線 粒子出力 粒子分裂 粒子素材 粒子衛星 粒子時間場"},
-    "Aul2Box_Physics2D": {"物理": "2D剛体"},
+    "Aul2Box_Particle": {"实例": "粒子本体 粒子化崩解 画素3D展開 格子粒子 面粒子モーフ",
+                         "粒子修改器": "万象粒子の寿命 発生パス 寿命と表裏 回転と向 風と乱流 集結と引力 衝突バウンド 変色と音 軌跡と線 粒子出力 粒子分裂 粒子素材 粒子衛星 粒子時間場"},
+    "Aul2Box_Physics2D": {"物理": "2D剛体 支点連鎖"},
     "Aul2Box_PhysicsWorld": {"物理": "2D物理場"},
+    "Aul2Box_Projection": {
+        "控制总线": "運動リンク 奥行きリンク",
+        "变形": "曲面投影 水中散乱 脈動変形",
+        "局部像素": "濃度順描画 斜版印刷 法線反射 二画面レンズ合成",
+        "三维渲染": "光点分布 波面グリッド 三角網面 放射図案 階調平面 街区投影 球面材質 帯図形 回転粒子殻 双極子場 集光線束 焦点光粒 楕円弧 超楕円 陰関数曲面",
+    },
     "Aul2Box_PixelCloud": {"采样读写": "色取得", "实例": "点群変形 3D点群 Draw(Mein) DrawLine DrawPolygon 画素3D展開", "局部像素": "モザイク画"},
     "Aul2Box_Sim": {"物理": "10万粒子 連結と群衆 流体と波紋 連続体MPM"},
     "Aul2Box_Spectrum": {"音频时钟": "棒スペクトル 円スペクトル 波形オシロ 3D立体波形 音声ビジュアライザー"},
@@ -142,7 +158,9 @@ DETAIL = {
     "ワープ統合出力": "遮罩调制本阶段 UV 位移，流场选择第 4 种阶段",
     "統一クローン配列": "遮罩作场与直接裁剪分开选择，重复选择可能平方权重",
     "TA空間場": "发布空间权重，按世界坐标求值，不接相机目标槽",
-    "粒子本体": "统一发射器的场配置有效，附加路径遮罩和流体槽只在修饰器链暴露",
+    "粒子本体": "支持按粒子位置采样发布场或内置球，流体槽保留在修饰器链",
+    "万象粒子の寿命": "同一物件的下一次发射读取寿命曲线和粒子间作用力设置，空间场由发射器采样",
+    "独立遅延": "场权重可以决定延迟或乘以原有延迟，槽 0 保持原顺序",
     "粒子出力": "消费附加路径和风力修饰器的槽，不再独立加时间曲线",
     "文字標準アニメ": "进出场按字计时，效应场只调制字形实例",
     "形状分割": "按片中心采样，独立延迟的起动曲线与物件轨道分开",
@@ -158,6 +176,7 @@ DETAIL = {
 # A publisher, instance weight and final pixel mask are different operations.
 MASK_ENDPOINTS = {
     "マスクバス発行": ("发布", "mb_slot", "MaskBus.publish"),
+    "複合輪郭": ("发布", "mask", "MaskBus.publish"),
     "ベクター図形": ("发布", "vs_mask_slot", "mask_slot"),
     "統一クローン配列": ("实例权重", "cl_mask_slot", "mask_slot"),
     "ワープ統合出力": ("位移权重", "wp_mslot", "mask_slot"),
@@ -171,7 +190,9 @@ FIELD_ENDPOINTS = {
     "文字標準アニメ": ("空间场与内置球", "ta_ef_slot", "bus.effect_field"),
     "形状分割": ("空间场与内置球", "sh_ef_slot", "bus.effect_field"),
     "粒子本体": ("空间场与内置球", "ef_mode", "bus.effect_field"),
-    "統一クローン配列": ("本地 Field93", "cl_f_shape", "cl_f_mode"),
+    "統一クローン配列": ("本地场与空间场槽位", "cl_f_ta_slot", "cl_f_shape"),
+    "文字アニメーション": ("文字单元空间场", "tf_ta_slot", "tf_shape"),
+    "独立遅延": ("逐单元延迟权重", "id_field", "stamp_render"),
     "3D点群": ("本地多点场", "gv_field_count", "gv_field_radius"),
     "流体力場バス": ("流体场发布", "ff_slot", "FieldFluidBus.publish"),
     "ワープ統合出力": ("流体场位移", "wp_fslot", "fslot"),
@@ -226,10 +247,94 @@ def endpoint(entry, controls, code, evidence):
     return title
 
 
-def easing(name, role, controls, code, evidence, hidden):
+def _parse_lib_funcs(mod):
+    if mod in _LIB_FUNCS:
+        return _LIB_FUNCS[mod]
+    path = LIB_DIR / f"{mod}.lua"
+    if not path.is_file():
+        _LIB_FUNCS[mod] = {}
+        return {}
+    src = path.read_text("utf-8-sig")
+    raw_lines = src.splitlines()
+    mask_lines = mask_lua_non_code(src).splitlines()
+    funcs = {}
+    i = 0
+    while i < len(raw_lines):
+        m = re.match(
+            r"^(?:local\s+function\s+(\w+)|function\s+M\.(\w+)|M\.(\w+)\s*=\s*function)\s*\(",
+            raw_lines[i],
+        )
+        if m:
+            fname = m.group(1) or m.group(2) or m.group(3)
+            depth = 0
+            j = i
+            while j < len(mask_lines):
+                for tok in _BLOCK_TOK.findall(mask_lines[j]):
+                    if tok in ("function", "then", "do", "repeat"):
+                        depth += 1
+                    elif tok in ("elseif", "end", "until"):
+                        depth -= 1
+                if depth <= 0:
+                    break
+                j += 1
+            funcs[fname] = "\n".join(raw_lines[i : j + 1])
+            i = j + 1
+        else:
+            i += 1
+    _LIB_FUNCS[mod] = funcs
+    return funcs
+
+
+def _delegated_lib_code(body):
+    chunks = []
+    targets = []
+    for m in _LIB_BIND_RE.finditer(body):
+        var = m.group(1)
+        mod = m.group(2) or m.group(3)
+        called = re.findall(rf"\b{re.escape(var)}\.(\w+)\s*\(", body)
+        if called:
+            targets.append((mod, called))
+    for m in _LIB_INLINE_RE.finditer(body):
+        mod = m.group(1) or m.group(2)
+        targets.append((mod, [m.group(3)]))
+    for mod, called in targets:
+        funcs = _parse_lib_funcs(mod)
+        if not funcs:
+            continue
+        visited = set()
+        queue = list(dict.fromkeys(called))
+        while queue:
+            fn = queue.pop(0)
+            if fn in visited or fn not in funcs:
+                continue
+            visited.add(fn)
+            fbody = funcs[fn]
+            chunks.append(fbody)
+            for callee in re.findall(r"\b([A-Za-z_]\w*)\s*\(", fbody):
+                if callee in funcs and callee not in visited:
+                    queue.append(callee)
+    return "\n".join(chunks)
+
+
+def split_bundle(text, stem):
+    result = []
+    for name, body in _split_bundle(text, stem):
+        ext = _delegated_lib_code(body)
+        result.append((name, body + ("\n" + ext if ext else "")))
+    return result
+
+
+def easing(name, role, controls, code, evidence, hidden, delegated_code=""):
     modes = sorted(c for c in controls if c.endswith("ease_mode"))
-    calls = set(EASE.findall(code))
-    if "ga_motion" in calls and "easing=" not in code.replace(" ", ""):
+    full_code = code + ("\n" + delegated_code if delegated_code else "")
+    calls = set(EASE.findall(full_code))
+    if ".run_pixel_3d(" in code and "ease_mode" in controls:
+        # Both legacy point-cloud entries delegate their original timing controls.
+        shared = (ROOT / "Script/aul2_lib/shared_fx.lua").read_text("utf-8-sig")
+        if "P.ease_mode" in shared and "ease_mode=ease_mode" in code.replace(" ", ""):
+            evidence.append("shared_fx.run_pixel_3d")
+            calls.update(EASE.findall(shared.split("function M.run_pixel_3d(", 1)[-1].split("\nfunction M.", 1)[0]))
+    if "ga_motion" in calls and "easing=" not in full_code.replace(" ", ""):
         calls.remove("ga_motion")
     if modes:
         for c in modes:
@@ -268,17 +373,20 @@ def easing(name, role, controls, code, evidence, hidden):
 
 def review(path, name, body, role, translated):
     code = mask_lua_non_code(body)
+    delegated = _delegated_lib_code(body)
+    delegated_code = mask_lua_non_code(delegated) if delegated else ""
+    full_code = code + ("\n" + delegated_code if delegated_code else "")
     controls = set(PANEL.findall(body))
     hidden = bool(re.search(r"(?m)^--hidemenu\b", body))
     evidence = []
     mask_route = MASK_ENDPOINTS.get(name)
-    if "em_slot" in controls or "MaskBus.apply_effect_mask" in code:
-        if not all(tag in code for tag in ("MaskBus.get", "copybuffer", "MaskBus.apply_effect_mask")):
+    if "em_slot" in controls or "MaskBus.apply_effect_mask" in full_code:
+        if not all(tag in full_code for tag in ("MaskBus.get", "copybuffer", "MaskBus.apply_effect_mask")):
             raise ValueError(f"Incomplete before/after mask in {name}")
         mask_route = ("前后合成", "em_slot", "MaskBus.apply_effect_mask")
-    mask = endpoint(mask_route, controls, code, evidence)
-    field = endpoint(FIELD_ENDPOINTS.get(name), controls, code, evidence)
-    ease, ed = easing(name, role, controls, code, evidence, hidden)
+    mask = endpoint(mask_route, controls, full_code, evidence)
+    field = endpoint(FIELD_ENDPOINTS.get(name), controls, full_code, evidence)
+    ease, ed = easing(name, role, controls, code, evidence, hidden, delegated_code)
     md = "需要" if mask_route else "不需要"
     fd = "需要" if field != "无" else "不需要"
     detail = [DETAIL.get(name, ROLES[role])]
@@ -311,7 +419,7 @@ def audit():
     for path in sorted((ROOT / "Script").rglob("*")):
         if path.suffix.lower() not in SCRIPT2_EXTS:
             continue
-        for name, body in split_bundle(path.read_text("utf-8-sig"), path.stem):
+        for name, body in _split_bundle(path.read_text("utf-8-sig"), path.stem):
             key = (path.stem.lstrip("@"), name)
             if key not in roles:
                 raise ValueError(f"New or repeated section needs review: {key}")

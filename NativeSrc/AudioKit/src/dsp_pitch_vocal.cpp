@@ -29,10 +29,15 @@ void PitchVocalState::reset(int sample_rate) {
     ola_l_.assign(capacity, 0.0f);
     ola_r_.assign(capacity, 0.0f);
     prev_tpl_.assign(size_t(hop_s_), 0.0f);
-    input_count_ = 0;
-    ola_ready_    = 0;
-    resamp_phase_ = 0.0;
-    wsola_primed_ = false;
+    input_count_        = 0;
+    ola_ready_          = 0;
+    resamp_phase_       = 0.0;
+    wsola_primed_       = false;
+    wsola_active_       = false;
+    last_wsola_ratio_   = 1.0;
+    wsola_xfade_rem_    = 0;
+    wsola_xfade_tot_    = 1;
+    wsola_xfade_to_wet_ = false;
 
     for (int c = 0; c < 2; ++c) {
         voc_xover_[c].reset();
@@ -58,65 +63,91 @@ static inline float catmull_rom(const std::vector<float>& buf, double pos) noexc
     return ((a * t + b) * t + c) * t + y1;
 }
 
+void PitchVocalState::clear_wsola_output_state() noexcept {
+    std::fill(ola_l_.begin(), ola_l_.end(), 0.0f);
+    std::fill(ola_r_.begin(), ola_r_.end(), 0.0f);
+    std::fill(prev_tpl_.begin(), prev_tpl_.end(), 0.0f);
+    ola_ready_    = 0;
+    resamp_phase_ = 0.0;
+    wsola_primed_ = false;
+}
+
+void PitchVocalState::process_wsola_sample(float in_l_s, float in_r_s, double ratio, bool stereo,
+                                           float& out_l_s, float& out_r_s) noexcept {
+    const size_t mask = in_l_.size() - 1;
+    const size_t write = static_cast<size_t>(input_count_) & mask;
+    in_l_[write] = in_l_s;
+    in_r_[write] = stereo ? in_r_s : in_l_s;
+    const int64_t now = input_count_++ - latency_samples();
+    if (now < 0) {
+        out_l_s = 0.0f;
+        out_r_s = 0.0f;
+        return;
+    }
+    // Emit only complete overlap regions. The two additional samples
+    // belong to the Catmull-Rom interpolator, not the next host block.
+    while (resamp_phase_ + 2 >= static_cast<double>(ola_ready_)) {
+        const int64_t nominal = now + std::llround((static_cast<double>(ola_ready_) - resamp_phase_) / ratio);
+        int offset = 0;
+        if (wsola_primed_) {
+            const auto ncc = [&](int d, int stride) noexcept {
+                double dot = 0.0, aa = 0.0, bb = 0.0;
+                for (int j = 0; j < hop_s_; j += stride) {
+                    const size_t k = static_cast<size_t>(nominal + d + j) & mask;
+                    const double a = 0.5 * (in_l_[k] + in_r_[k]), b = prev_tpl_[static_cast<size_t>(j)];
+                    dot += a * b;
+                    aa  += a * a;
+                    bb  += b * b;
+                }
+                return aa * bb > 1.0e-20 ? dot / std::sqrt(aa * bb) : 0.0;
+            };
+            for (int stride : {4, 1}) {
+                const int radius = (stride == 4) ? delta_max_ : 3;
+                const int lo = std::max(-delta_max_, offset - radius);
+                const int hi = std::min(delta_max_, offset + radius);
+                double best = ncc(offset, stride);
+                for (int d = lo; d <= hi; d += stride) {
+                    const double score = ncc(d, stride);
+                    if (score > best) { offset = d; best = score; }
+                }
+            }
+        }
+        for (int j = 0; j < win_len_; ++j) {
+            const size_t src = static_cast<size_t>(nominal + offset + j) & mask;
+            const size_t dst = (ola_ready_ + static_cast<size_t>(j)) & mask;
+            const float w = hann_[static_cast<size_t>(j)];
+            if (j < hop_s_) {
+                ola_l_[dst] += w * in_l_[src];
+                ola_r_[dst] += w * in_r_[src];
+            } else {
+                ola_l_[dst] = w * in_l_[src];
+                ola_r_[dst] = w * in_r_[src];
+                prev_tpl_[static_cast<size_t>(j - hop_s_)] = 0.5f * (in_l_[src] + in_r_[src]);
+            }
+        }
+        wsola_primed_ = true;
+        ola_ready_ += static_cast<size_t>(hop_s_);
+    }
+    out_l_s = sanitize_output_sample(catmull_rom(ola_l_, resamp_phase_));
+    out_r_s = stereo ? sanitize_output_sample(catmull_rom(ola_r_, resamp_phase_)) : out_l_s;
+    resamp_phase_ += ratio;
+}
+
 void PitchVocalState::process_wsola(float* l, float* r, int n, double ratio, bool stereo) {
-    const size_t mask = in_l_.size()-1;
     for (int i = 0; i < n; ++i) {
-        const size_t write = size_t(input_count_) & mask;
-        in_l_[write] = l[i];
-        in_r_[write] = stereo ? r[i] : l[i];
-        const int64_t now = input_count_++ - latency_samples();
-        if (now < 0) {
-            l[i] = 0;
-            if (stereo) r[i] = 0;
-            continue;
+        const float dry_l = l[i];
+        const float dry_r = stereo ? r[i] : dry_l;
+        float wet_l = 0.0f, wet_r = 0.0f;
+        process_wsola_sample(dry_l, dry_r, ratio, stereo, wet_l, wet_r);
+        if (wsola_xfade_rem_ > 0 && wsola_xfade_to_wet_) {
+            const float t = 1.0f - static_cast<float>(wsola_xfade_rem_) / static_cast<float>(wsola_xfade_tot_);
+            l[i] = sanitize_output_sample(dry_l * (1.0f - t) + wet_l * t);
+            if (stereo) r[i] = sanitize_output_sample(dry_r * (1.0f - t) + wet_r * t);
+            --wsola_xfade_rem_;
+        } else {
+            l[i] = wet_l;
+            if (stereo) r[i] = wet_r;
         }
-        // Emit only complete overlap regions. The two additional samples
-        // belong to the Catmull-Rom interpolator, not the next host block.
-        while (resamp_phase_ + 2 >= double(ola_ready_)) {
-            const int64_t nominal = now + std::llround((double(ola_ready_) - resamp_phase_) / ratio);
-            int offset = 0;
-            if (wsola_primed_) {
-                const auto ncc = [&](int d, int stride) {
-                    double dot = 0, aa = 0, bb = 0;
-                    for (int j = 0; j < hop_s_; j += stride) {
-                        const size_t k = size_t(nominal + d + j) & mask;
-                        const double a = 0.5*(in_l_[k]+in_r_[k]), b = prev_tpl_[j];
-                        dot += a*b;
-                        aa += a*a;
-                        bb += b*b;
-                    }
-                    return aa*bb > 1e-20 ? dot / std::sqrt(aa*bb) : 0.0;
-                };
-                for (int stride : {4, 1}) {
-                    int radius = stride == 4 ? delta_max_ : 3;
-                    int lo = std::max(-delta_max_, offset-radius);
-                    int hi = std::min(delta_max_, offset+radius);
-                    double best = ncc(offset,stride);
-                    for (int d = lo; d <= hi; d += stride) {
-                        const double score = ncc(d,stride);
-                        if (score > best) { offset = d; best = score; }
-                    }
-                }
-            }
-            for (int j = 0; j < win_len_; ++j) {
-                const size_t src = size_t(nominal + offset + j) & mask;
-                const size_t dst = (ola_ready_ + j) & mask;
-                const float w = hann_[j];
-                if (j < hop_s_) {
-                    ola_l_[dst] += w*in_l_[src];
-                    ola_r_[dst] += w*in_r_[src];
-                } else {
-                    ola_l_[dst] = w*in_l_[src];
-                    ola_r_[dst] = w*in_r_[src];
-                    prev_tpl_[j-hop_s_] = 0.5f*(in_l_[src]+in_r_[src]);
-                }
-            }
-            wsola_primed_ = true;
-            ola_ready_ += size_t(hop_s_);
-        }
-        l[i] = sanitize_output_sample(catmull_rom(ola_l_,resamp_phase_));
-        if (stereo) r[i] = sanitize_output_sample(catmull_rom(ola_r_,resamp_phase_));
-        resamp_phase_ += ratio;
     }
 }
 
@@ -189,11 +220,55 @@ void PitchVocalState::process_block(float* l, float* r, int n, int sample_rate, 
         }
     }
 
-    // 2. WSOLA Pitch Shifting (±12 semitones + fine detune)
+    // 2. WSOLA Pitch Shifting (±12 semitones + fine detune) with continuous bypass history sync & crossfade (M13)
     const double semi  = clamp_d(p.semitones, -12.0, 12.0) + clamp_d(p.cents, -100.0, 100.0) * 0.01;
     const double ratio = clamp_d(std::pow(2.0, semi / 12.0), 0.5, 2.0);
+    constexpr int kWsolaXfade = 64;
+
     if (std::fabs(ratio - 1.0) > 1.0e-4) {
+        if (!wsola_active_) {
+            clear_wsola_output_state();
+            wsola_active_ = true;
+            if (input_count_ > 0) {
+                wsola_xfade_rem_    = kWsolaXfade;
+                wsola_xfade_tot_    = kWsolaXfade;
+                wsola_xfade_to_wet_ = true;
+            } else {
+                wsola_xfade_rem_ = 0;
+            }
+        } else if (wsola_xfade_rem_ > 0 && !wsola_xfade_to_wet_) {
+            wsola_xfade_to_wet_ = true;
+        }
+        last_wsola_ratio_ = ratio;
         process_wsola(l, r, n, ratio, stereo);
+    } else {
+        // 0-semitone bypass: smoothly disengage active WSOLA, clear OLA/template, and keep input history synced!
+        if (wsola_active_ && (wsola_xfade_rem_ == 0 || wsola_xfade_to_wet_)) {
+            wsola_xfade_rem_    = kWsolaXfade;
+            wsola_xfade_tot_    = kWsolaXfade;
+            wsola_xfade_to_wet_ = false;
+        }
+        const size_t mask = in_l_.size() - 1;
+        for (int i = 0; i < n; ++i) {
+            const float dry_l = l[i];
+            const float dry_r = stereo ? r[i] : dry_l;
+            if (wsola_active_ && wsola_xfade_rem_ > 0 && !wsola_xfade_to_wet_) {
+                float wet_l = 0.0f, wet_r = 0.0f;
+                process_wsola_sample(dry_l, dry_r, last_wsola_ratio_, stereo, wet_l, wet_r);
+                const float t = static_cast<float>(wsola_xfade_rem_) / static_cast<float>(wsola_xfade_tot_);
+                l[i] = sanitize_output_sample(dry_l * (1.0f - t) + wet_l * t);
+                if (stereo) r[i] = sanitize_output_sample(dry_r * (1.0f - t) + wet_r * t);
+                --wsola_xfade_rem_;
+                if (wsola_xfade_rem_ == 0) {
+                    clear_wsola_output_state();
+                    wsola_active_ = false;
+                }
+            } else {
+                const size_t write = static_cast<size_t>(input_count_++) & mask;
+                in_l_[write] = dry_l;
+                in_r_[write] = dry_r;
+            }
+        }
     }
 
     const double excite = clamp_d(p.sub_excite, 0.0, 1.0);

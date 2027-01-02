@@ -37,6 +37,11 @@ void cs_scopes_clear(uint3 tid : SV_DispatchThreadID) {
     }
 }
 
+uint f32_to_ordered_pos_uint(float v) {
+    // Reject -0.0f (0x80000000u) which would clobber InterlockedMax against all positive floats!
+    return (v > 0.0f) ? asuint(v) : 0u;
+}
+
 float sc_srgb_to_lin_1(float v) {
     v = max(v, 0.0f);
     if (v <= 0.04045f) return v / 12.92f;
@@ -127,10 +132,10 @@ void cs_gpu_scopes(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadI
 
         loc_counts0  = 1u | (is_hdr << 10u) | (is_clip << 20u);
         loc_counts1  = is_nf | (luma_fp << 9u);
-        loc_max_luma = asuint(max(y_rec709, 0.0f));
-        loc_max_r    = asuint(max(rgb.r, 0.0f));
-        loc_max_g    = asuint(max(rgb.g, 0.0f));
-        loc_max_b    = asuint(max(rgb.b, 0.0f));
+        loc_max_luma = f32_to_ordered_pos_uint(y_rec709);
+        loc_max_r    = f32_to_ordered_pos_uint(rgb.r);
+        loc_max_g    = f32_to_ordered_pos_uint(rgb.g);
+        loc_max_b    = f32_to_ordered_pos_uint(rgb.b);
 
         float inv_ceil = 1.0f / max(g_hdr_ceiling, 1.0f);
         float nx = (float)px_x * inv_w;

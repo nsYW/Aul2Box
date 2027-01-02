@@ -1,8 +1,38 @@
 # Aul2Box 扩展函数库完整参考手册
 
-## 统一调用速查
+## Tier 1：推荐默认入口（`aul2.wrap(obj)` 非侵入式增强，零锁定）
 
-使用 `B.common` 浏览 24 个常用函数，或从 `B.api` 的 48 个分组中选择操作。12 个高频组也可直接写成 `B.组名`。原有 Lua 函数和 318 个原生方法继续可用。
+第三方脚本推荐优先通过 `Script/aul2_sdk.lua` 接入。只需两行即可将 Aul2Box 能力无缝融合到 AviUtl2 原生 `obj.*`；未安装 Aul2Box 时自动退回原生 `obj` 与纯 Lua 确定性算法，实现 **零锁定（Zero Lock-In）**：
+
+```lua
+local ok, aul2 = pcall(require, "aul2_sdk")
+local obj = ok and aul2.wrap(obj) or obj
+-- 可选透传加速：local obj = ok and aul2.wrap(obj, { accelerate = true }) or obj
+
+if obj.blur then
+    obj:blur(24)
+    obj:glow({ intensity = 1.2, radius = 20 })
+else
+    obj.effect("ぼかし", "範囲", 24)
+end
+```
+
+- **绑定到 `obj:` 的全部方法**（均保留原有 `obj.draw` / `obj.effect` / `obj.ox` 等读写语义，可用 `aul2.unwrap(obj)` 取回原对象）：
+  - **高速滤镜与统计**：`obj:blur(radius[, opts])` · `obj:glow([opts])` · `obj:outline([opts])` · `obj:chromakey([opts])` · `obj:noise([opts])` · `obj:resize([opts])` · `obj:stats([alpha_threshold])`
+  - **零 GC 批处理**：`obj:quads([capacity])`（`:add` / `:add_rect` / `:flush`）
+  - **统一 3D 场景与编辑视角同步**：`obj:camera()` · `obj:light([slot])` · `obj:project(wx, wy, wz[, cam])`
+  - **共享音频与节拍**：`obj:audio_level([band, source, layer])` · `obj:bpm([source, layer])`
+  - **同帧零拷贝缓存与乒乓管线**：`obj:publish(slot[, src])` · `obj:read(slot[, dst])` · `obj:pingpong([buf_a, buf_b])`
+- **可选 `{ accelerate = true }`**：透明拦截标准 `obj.effect("ぼかし" / "発光" / "縁取り" / "クロマキー" / "ノイズ", ...)`（符合阈值与参数约束时走原生 GPU 加速，否则回退宿主）以及编辑模式下的 `obj.getoption("camera_param")` 视角同步。
+- **确定性数学与共享引擎门面**：
+  - `aul2.math`：`clamp` · `lerp` · `smoothstep` · `rand01` · `ease` · `bezier_lut` · `fbm3` · `quat`
+  - `aul2.engine`：`path` · `field93` · `cloner` · `mask` · `vector` · `warp_core` · `fluid_field` · `track` · `time_delay` · `mod` · `scene3d`
+
+---
+
+## Tier 2：常用工具库（`B.common` 24 个函数 + 12 个快捷分组）
+
+需要更细粒度的算法或着色器控制时，直接加载 `local B = require("aul2box")`，使用 `B.common` 的 24 个常用函数，或从 `B.api` 的 48 个分组中选择操作。12 个高频组也可直接写成 `B.组名`。原有 Lua 函数和全部 **340** 个原生方法继续可用。
 
 单次绘制用 `obj.draw(...)`，轻型效果用 `obj.effect(...)`。需要批量绘制时，在 `local B = require("aul2box")` 后使用 `local obj = B.bind(obj)`。绑定保留这两个宿主函数，处理多面 `drawpoly` 和采样设置。单次着色器调用也保持直连。`B.unbind(obj)` 取回原对象。原生写入不完整时会报错，防止同一帧重复绘制。
 
@@ -43,7 +73,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 ```
 
 <details>
-<summary>常用函数和分组操作表</summary>
+<summary>Tier 3：高级全量目录（24 个 <code>B.common</code> + 48 组 <code>B.api</code> / 340 原生导出）</summary>
 
 <!-- lua-api -->
 
@@ -97,7 +127,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.math` | `dual`, `eigen`, `svd2`, `svd3`, `primes`, `clamp`, `saturate`, `lerp` |
 | `B.api.fluid` | `create`, `inject`, `obstacle`, `step`, `export`, `stats`, `helmholtz`, `vortex`, `frame`, `prepare`, `gpu`, `reaction` |
 | `B.api.mpm` | `create`, `image`, `rect`, `clear`, `info`, `render`, `step`, `prepare` |
-| `B.api.xpbd` | `create`, `cloth`, `rigid`, `soft`, `fracture`, `vertices`, `body`, `hash`, `step` |
+| `B.api.xpbd` | `create`, `cloth`, `rigid`, `soft`, `fracture`, `vertices`, `body`, `poly`, `hash`, `step` |
 | `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `prepare_spectrum`, `prepare_chain`, `prepare_quads`, `prepare_shader`, `prepare_builtin`, `history_has`, `prepare_history_fetch`, `prepare_history_push`, `prepare_param_cache_fetch`, `prepare_param_cache_store`, `lens_preset`, `clear_vram` |
 | `B.api.smart` | `inspect`, `prepare_anime4k`, `prepare_denoise`, `prepare_depth_relight`, `prepare_frame_interp`, `prepare_inpaint`, `prepare_matting` |
 | `B.api.fast` | `prepare_anime4k`, `prepare_cas`, `prepare_glow`, `prepare_outline`, `prepare_noise_grain`, `prepare_oklab_key` |
@@ -117,7 +147,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 >
 > 本文档为 **Aul2Box (`_Aul2Box_AviUtl2`)** 的全量开发者参考手册，涵盖四大权威编程接口：
 > 1. **`Script/aul2box.lua`**（`local B = require("aul2box")`）全 **25 分区 / 271 个顶层符号** LuaJIT 2.1 函数库（含零 GC `B.opt`、`B.bus`、`B.caps`、`B.harmony`、`B.utf8`、`B.time`、`B.poly` 以及全新 2D 数学/贝塞尔/SDF/光谱混色/布局/原生封装体系 `B.vec2`、`B.mat2d`、`B.mat3`、`B.aabb2`/`B.obb2`/`B.rect`、`B.bezier2`、`B.hobby_curve`、`B.sdf`、`B.mixbox`、`B.oklch_gamut_clip`、`B.blend2d`、`B.layout2d`、`B.geom2d_extra`、`B.phys2d`）
-> 2. **`Script/aul2box_core.mod2`**（`obj.module("aul2box_core")`）全部 **220** 个 C++20/AVX2 原生脚本导出
+> 2. **`Script/aul2box_core.mod2`**（`obj.module("aul2box_core")`）全部 **221** 个 C++20/AVX2 原生脚本导出
 > 3. **`Script/@Aul2Box_Shader.anm2`** 全部 **12 个 `--hidemenu` 分段 / 73 个内置 HLSL 5.0 着色器**（含新增 `@SDF_IQ2D`）与 `cbuffer constant0` 逐 float 布局
 > 4. **9 个 `.aux2` 原生插件**全部 **97** 个 `obj.module(...)` 桥接导出、`::Dispatch` 零拷贝调度、**`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0** 与 **`NativeSrc/PublicSDK/d3d11_state_guard.hpp`**
 
@@ -148,7 +178,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
   - [1.20 2D 自动动态图形排版引擎（`B.layout2d`）](#120-2d-自动动态图形排版引擎blayout2d)
   - [1.21 精确 2D 可见多边形、多尺度 Truchet、Penrose 密铺与次级运动（`B.geom2d_extra`）](#121-精确-2d-可见多边形多尺度-truchetpenrose-密铺与次级运动bgeom2d_extra)
   - [1.22 统一 2D 原生核心封装（`B.phys2d`、视觉/IK/AI/生成）与 `@SDF_IQ2D` GPU 调度](#122-统一-2d-原生核心封装bphys2d视觉ikai生成与-sdf_iq2d-gpu-调度)
-- [Section 2 — `obj.module("aul2box_core")` 全量 220 个 C++20/AVX2 原生函数索引](#section-2--objmoduleaul2box_core-全量-220-个-c20avx2-原生函数索引)
+- [Section 2 — `obj.module("aul2box_core")` 全量 221 个 C++20/AVX2 原生函数索引](#section-2--objmoduleaul2box_core-全量-221-个-c20avx2-原生函数索引)
 - [Section 3 — `@Aul2Box_Shader.anm2` 全部 73 个内置 HLSL 5.0 着色器接口表](#section-3--aul2box_shaderanm2-全部-73-个内置-hlsl-50-着色器接口表)
 - [Section 4 — 9 个 `.aux2` 原生插件 Lua 桥接接口（97 导出）、`aul2box_bus.hpp` v2.0 与 `D3D11StateGuard`](#section-4--9-个-aux2-原生插件-lua-桥接接口97-导出aul2box_bushpp-v20-与-d3d11stateguard)
 
@@ -715,7 +745,7 @@ local B = load_aul2box()
 
 ---
 
-## Section 2 — `obj.module("aul2box_core")` 全量 220 个 C++20/AVX2 原生函数索引
+## Section 2 — `obj.module("aul2box_core")` 全量 221 个 C++20/AVX2 原生函数索引
 
 `Script\aul2box_core.mod2` 是零 Lua 符号链接的官方 `module2.h` x64 原生模块（`RequiredVersion() == 2003500`，支持 LuaJIT 2.1 与 Lua 5.1 双 VM），通过 `local core = obj.module("aul2box_core")` 或 `local core = B.core()` 获取。
 

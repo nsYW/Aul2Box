@@ -253,5 +253,96 @@ int main() {
         set_mir_settings(saved);
     }
 
+    // M20: (a) Mid-stream decode returning 0 before declared sample_num must NOT be cached as complete,
+    //      and must succeed on retry once the decoder recovers.
+    {
+        clear_tempo_cache();
+        static int g_m20_info_calls = 0;
+        static bool g_m20_fail_second_chunk = true;
+        g_m20_info_calls = 0;
+        g_m20_fail_second_chunk = true;
+
+        CACHE_HANDLE pcache{};
+        pcache.get_audio_file_info = [](LPCWSTR, AUDIO_INFO* ai, int) {
+            ++g_m20_info_calls;
+            ai->sample_num = 96000;
+            ai->rate       = 48000;
+            ai->channel    = 1;
+            return true;
+        };
+        pcache.get_audio_file_data = [](LPCWSTR, int, int64_t start, int n, float* left, float*) {
+            if (g_m20_fail_second_chunk && start >= 32768) {
+                return 0; // Transient mid-stream failure on chunk #2
+            }
+            const int avail = static_cast<int>(std::min<int64_t>(n, 96000 - start));
+            for (int i = 0; i < avail; ++i) {
+                left[i] = 0.25f * static_cast<float>(std::sin(kTwoPi * 440.0 * static_cast<double>(start + i) / 48000.0));
+            }
+            return avail;
+        };
+
+        // Attempt 1: mid-stream failure -> must fail cleanly and NOT cache partial prefix!
+        const auto fail_pt = media_audio_at(path, 0.5, 0, 1.0, &pcache);
+        assert(!fail_pt.ok);
+        size_t rb = 0, re = 0, ld = 0;
+        get_cache_stats(rb, re, ld);
+        assert(re == 0);
+        assert(g_m20_info_calls == 1);
+
+        // Attempt 2: decoder recovers -> must retry (not hit stale empty/partial cache) and succeed!
+        g_m20_fail_second_chunk = false;
+        const auto ok_pt = media_audio_at(path, 1.5, 0, 1.0, &pcache);
+        assert(ok_pt.ok && std::abs(ok_pt.tempo.duration - 2.0) < 1.0e-3);
+        assert(g_m20_info_calls == 2);
+        get_cache_stats(rb, re, ld);
+        assert(re == 1);
+        clear_tempo_cache();
+    }
+
+    // M20: (b) 96 kHz long clip beyond 43,200,000-sample (450s) analysis window must separate
+    //      true media duration (460s) from analyzed window (450s) so t=451s is NOT falsely media-ended!
+    {
+        clear_tempo_cache();
+        static constexpr int     kSr96      = 96000;
+        static constexpr int64_t kLong96Len = 460LL * kSr96; // 44,160,000 > 43,200,000 (450s)
+
+        CACHE_HANDLE lcache{};
+        lcache.get_audio_file_info = [](LPCWSTR, AUDIO_INFO* ai, int) {
+            ai->sample_num = kLong96Len;
+            ai->rate       = kSr96;
+            ai->channel    = 1;
+            ai->total_time = 460.0;
+            return true;
+        };
+        lcache.get_audio_file_data = [](LPCWSTR, int, int64_t start, int n, float* left, float*) {
+            const int avail = static_cast<int>(std::min<int64_t>(n, kLong96Len - start));
+            std::fill_n(left, avail, 0.0f);
+            // Two isolated hits so BandPower is populated while skipping long ACF search
+            for (int64_t hit : { int64_t(kSr96), int64_t(2 * kSr96) }) {
+                const int64_t lo = std::max(start, hit);
+                const int64_t hi = std::min(start + avail, hit + 64);
+                for (int64_t idx = lo; idx < hi; ++idx) left[idx - start] = 0.7f;
+            }
+            return avail;
+        };
+
+        const auto res96 = analyze_media_beats(path, 0, &lcache, 60.0);
+        assert(std::abs(res96.duration_sec - 460.0) < 1.0e-3);
+        assert(std::abs(res96.analyzed_duration_sec - 450.0) < 1.0e-3);
+
+        const auto pt_in = media_audio_at(path, 1.0, 0, 1.0, &lcache);
+        assert(pt_in.ok && std::abs(pt_in.tempo.duration - 460.0) < 1.0e-3);
+
+        // At 451s (past 450s analysis window, before 460s true end): still ok == true!
+        const auto pt_tail = media_audio_at(path, 451.0, 0, 1.0, &lcache);
+        assert(pt_tail.ok && std::abs(pt_tail.tempo.duration - 460.0) < 1.0e-3);
+
+        // At 460.5s (past true media end): ok == false!
+        const auto pt_past = media_audio_at(path, 460.5, 0, 1.0, &lcache);
+        assert(!pt_past.ok);
+
+        clear_tempo_cache();
+    }
+
     std::puts("AudioKit MIR tests passed");
 }

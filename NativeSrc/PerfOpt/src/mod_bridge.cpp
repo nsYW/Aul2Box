@@ -63,7 +63,7 @@ void push_enqueued(SCRIPT_MODULE_PARAM* p, const OptGpuCommand& cmd) {
 
 void mod_qpc_us(SCRIPT_MODULE_PARAM* p) {
     SOPT_MOD_TRY
-    const bool enabled = arg_i(p, 0, 0) != 1 || PerfDockPanel::sampling_enabled();
+    const bool enabled = arg_i(p, 0, 0) != 1 || is_perfopt_enabled();
     const double us = enabled && g_telemetry ? g_telemetry->qpc_us() : 0.0;
     if (p && p->push_result_double) p->push_result_double(us);
     SOPT_MOD_CATCH(p)

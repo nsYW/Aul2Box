@@ -16,6 +16,8 @@
 #include <unordered_map>
 #include <vector>
 
+struct EDIT_HANDLE;
+
 namespace qfx {
 
 class CatalogIndex;
@@ -30,9 +32,10 @@ constexpr UINT WM_QFX_RELOAD_LANG     = WM_APP + 0x205;
 
 class QuickFxPopup {
 public:
-    using ApplyCallback   = std::function<void(const CatalogItem&)>;
-    using RefreshCallback = std::function<void()>;
-    using SaveCallback    = std::function<bool(const std::wstring& preset_name, std::wstring& out_saved_path)>;
+    using ApplyCallback       = std::function<void(const CatalogItem&)>;
+    using RefreshCallback     = std::function<void()>;
+    using SaveCallback        = std::function<bool(const std::wstring& preset_name, std::wstring& out_saved_path)>;
+    using SaveRequestCallback = std::function<void()>;
 
     QuickFxPopup() = default;
     ~QuickFxPopup();
@@ -66,7 +69,9 @@ public:
     bool is_visible() const noexcept;
     bool is_docked() const noexcept { return docked_; }
 
+    void set_actions(EDIT_HANDLE* api, DWORD version) noexcept;
     void set_config(CONFIG_HANDLE* config) noexcept { config_ = config; }
+    void set_save_request_handler(SaveRequestCallback on_save_request) { on_save_request_ = std::move(on_save_request); }
     bool post_reload_language() noexcept;
     void mark_catalog_dirty() noexcept { catalog_dirty_ = true; }
     HWND hwnd() const noexcept { return hwnd_; }
@@ -130,10 +135,18 @@ private:
     HWND            host_hwnd_       = nullptr;
     WNDPROC         orig_edit_proc_  = nullptr;
 
-    CatalogIndex*   catalog_         = nullptr;
-    ApplyCallback   on_apply_;
-    RefreshCallback on_refresh_;
+    EDIT_HANDLE*    actions_api_ = nullptr;
+    DWORD           actions_version_ = 0;
+    wchar_t         prefix_ = 0;
+    std::vector<CatalogItem> actions_;
+    const std::vector<CatalogItem>& current_items() const;
+    CatalogIndex*       catalog_         = nullptr;
+    ApplyCallback       on_apply_;
+    RefreshCallback     on_refresh_;
+    SaveRequestCallback on_save_request_;
 
+    bool            registered_instance_ = false;
+    bool            in_modal_prompt_     = false;
     bool            catalog_dirty_   = true;
     bool            suppress_hide_   = false;
     bool            is_dragging_     = false;

@@ -1041,11 +1041,17 @@ for j=1,3 do
     close(first,0);close(last,1);assert(n>16)
 end
 setup()
-exec(fracture,{bm_mode=1,bm_prog=100,ml_local=1,ml_cx=12,ml_cy=-8,ml_ang=145,ml_pad=0})
-assert(shader=="fbm_melt_advect" and #cb==16)
-close(cb[10],12);close(cb[11],-8);close(cb[12],196.25);close(cb[13],400)
-exec(fracture,{bm_mode=1,bm_prog=100,ml_pad=0})
-assert(cb[16]==0)
+do
+    local prev_px = B.render.pixel
+    B.render.pixel = function(o, name, target, src, constants) cb = constants; shader = name; return true end
+    exec(fracture,{bm_mode=1,bm_prog=100,ml_local=1,ml_cx=12,ml_cy=-8,ml_ang=145,ml_pad=0})
+    assert(shader=="fbm_melt_advect" and #cb==20)
+    close(cb[10],12);close(cb[11],-8);close(cb[12],196.25);close(cb[13],400)
+    for i=17,20 do assert(type(cb[i])=="number" and cb[i]==cb[i]) end
+    exec(fracture,{bm_mode=1,bm_prog=100,ml_pad=0})
+    assert(cb[16]==0)
+    B.render.pixel = prev_px
+end
 setup()
 exec(mask,{family_mode=2,wipe_type=5,wipe_progress=25,wipe_count=5,ring_vary=0,ring_alt=1})
 assert(shader:find("slice_ring_hdr",1,true) and #cb==88)
@@ -1299,9 +1305,13 @@ if old126 then
                     output[#output+1]={p[1],p[2],p[3],p[7],col}
                 end
             end
-            exec(shell,{family_mode=0,bar_mode=9,m3_shell=1,m3_lats=8,m3_lons=11,m3_avg=3,
+            local saved_hsv=_G.HSV
+            _G.HSV=hsv
+            local ok,err=pcall(exec,shell,{family_mode=0,bar_mode=9,m3_shell=1,m3_lats=8,m3_lons=11,m3_avg=3,
                 m3_auto=fixed and 0 or 1,m3_col=fixed,HSV=hsv,
                 m3_shift=19,m3_random=variation,m3_cam=73,m3_point=8,m3_size=26,m1_radius=102,vis_gain=2.3})
+            _G.HSV=saved_hsv
+            assert(ok,err)
         end
         return output
     end
@@ -1357,7 +1367,7 @@ if old586 then
                 exec(old586,{div=n,iro=123,iro_ty=1,hojo=1,hh=scale})
             else
                 B.render.pixel=function(_,name,_,_,params)
-                    if name=="ps_auto_vel_blur" then
+                    if name=="ps_auto_vel_blur_path" then
                         velocity=math.sqrt(params[3]^2+params[4]^2)
                         offset=params[8]
                     end

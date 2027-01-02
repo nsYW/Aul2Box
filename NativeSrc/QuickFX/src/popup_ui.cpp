@@ -1,4 +1,5 @@
 #include "popup_ui.hpp"
+#include "host_actions.hpp"
 #include "indexer.hpp"
 #include "pinyin_fuzzy.hpp"
 
@@ -11,9 +12,10 @@ namespace qfx {
 
 namespace {
 
-constexpr wchar_t kPopupClassName[]  = L"Aul2Box_QuickFX_PopupWindow";
-constexpr wchar_t kDialogClassName[] = L"Aul2Box_QuickFX_SaveDialog";
-constexpr int     kEditControlId     = 1001;
+constexpr wchar_t  kPopupClassName[]  = L"Aul2Box_QuickFX_PopupWindow";
+constexpr wchar_t  kDialogClassName[] = L"Aul2Box_QuickFX_SaveDialog";
+constexpr int      kEditControlId     = 1001;
+constexpr UINT_PTR kSavePromptTimerId = 0x5146;
 
 // Dark Slate Palette (AE FX Console inspired)
 constexpr COLORREF kColBg           = RGB(0x18, 0x1B, 0x22);
@@ -50,6 +52,8 @@ BadgeStyle badge_style_for(ItemKind kind) noexcept {
         case ItemKind::PresetObject: return { RGB(0x3E, 0x26, 0x56), RGB(0xC9, 0x96, 0xFF) };
         case ItemKind::NativePlugin: return { RGB(0x48, 0x32, 0x17), RGB(0xFB, 0xBF, 0x24) };
         case ItemKind::Camera:       return { RGB(0x43, 0x23, 0x3B), RGB(0xF4, 0x72, 0xB6) };
+        case ItemKind::ChangedItem:  return { RGB(69,39,34), RGB(255,179,122) };
+        case ItemKind::Shortcut:     return { RGB(23,55,63), RGB(105,231,228) };
         case ItemKind::Scene:        return { RGB(0x1B, 0x38, 0x46), RGB(0x38, 0xBD, 0xF8) };
     }
     return { RGB(0x1E, 0x3A, 0x5F), RGB(0x7D, 0xBD, 0xFF) };
@@ -147,6 +151,7 @@ struct SaveDialogState {
     std::wstring txt_cancel;
     bool         accepted      = false;
     bool         done          = false;
+    bool         tracking      = false;
     float        dpi_scale     = 1.0f;
     RECT         ok_rect       = {};
     RECT         cancel_rect   = {};
@@ -214,6 +219,7 @@ LRESULT CALLBACK save_dlg_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
             auto spx = [&](int v) { return static_cast<int>(std::lround(v * st->dpi_scale)); };
             SetBkMode(hdc, TRANSPARENT);
+            HGDIOBJ old_font = GetCurrentObject(hdc, OBJ_FONT);
 
             // Title
             SelectObject(hdc, st->font_title);
@@ -245,6 +251,7 @@ LRESULT CALLBACK save_dlg_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             SetTextColor(hdc, kColTextSub);
             DrawTextW(hdc, st->txt_cancel.c_str(), -1, &st->cancel_rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
+            SelectObject(hdc, old_font);
             EndPaint(hwnd, &ps);
             return 0;
         }
@@ -258,8 +265,25 @@ LRESULT CALLBACK save_dlg_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 st->hover_btn = nh;
                 InvalidateRect(hwnd, nullptr, FALSE);
             }
+            if (!st->tracking) {
+                TRACKMOUSEEVENT tme{};
+                tme.cbSize    = sizeof(tme);
+                tme.dwFlags   = TME_LEAVE;
+                tme.hwndTrack = hwnd;
+                TrackMouseEvent(&tme);
+                st->tracking = true;
+            }
             return 0;
         }
+        case WM_MOUSELEAVE:
+            if (st) {
+                st->tracking = false;
+                if (st->hover_btn != 0) {
+                    st->hover_btn = 0;
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+            }
+            return 0;
         case WM_LBUTTONDOWN: {
             if (!st) break;
             POINT pt{ static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp)) };
@@ -283,6 +307,13 @@ LRESULT CALLBACK save_dlg_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 st->accepted = false;
                 st->done = true;
             }
+            return 0;
+        case WM_DESTROY:
+            if (st) {
+                st->done = true;
+                st->hwnd = nullptr;
+            }
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
             return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
@@ -329,6 +360,7 @@ bool QuickFxPopup::create_common(
     CONFIG_HANDLE* config,
     bool docked)
 {
+    if (hwnd_) return true;
     hinst_      = hinst;
     host_hwnd_  = host_hwnd;
     catalog_    = catalog;
@@ -381,9 +413,13 @@ bool QuickFxPopup::create_common(
             this);
     }
 
-    if (!hwnd_) return false;
+    if (!hwnd_) {
+        if (brush_edit_bg_) { DeleteObject(brush_edit_bg_); brush_edit_bg_ = nullptr; }
+        return false;
+    }
 
     g_qfx_window_instances.fetch_add(1, std::memory_order_relaxed);
+    registered_instance_ = true;
     if (!docked_) {
         try_enable_win11_rounded_corners(hwnd_);
     }
@@ -415,13 +451,16 @@ bool QuickFxPopup::create_common(
 }
 
 void QuickFxPopup::shutdown() {
-    const bool had_window = (hwnd_ != nullptr);
     if (edit_hwnd_ && orig_edit_proc_) {
-        SetWindowLongPtrW(edit_hwnd_, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(orig_edit_proc_));
+        if (IsWindow(edit_hwnd_)) {
+            SetWindowLongPtrW(edit_hwnd_, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(orig_edit_proc_));
+        }
         orig_edit_proc_ = nullptr;
     }
     if (hwnd_) {
-        DestroyWindow(hwnd_);
+        if (IsWindow(hwnd_)) {
+            DestroyWindow(hwnd_);
+        }
         hwnd_ = nullptr;
         edit_hwnd_ = nullptr;
     }
@@ -431,7 +470,8 @@ void QuickFxPopup::shutdown() {
     if (font_badge_)  { DeleteObject(font_badge_);  font_badge_  = nullptr; }
     if (brush_edit_bg_) { DeleteObject(brush_edit_bg_); brush_edit_bg_ = nullptr; }
 
-    if (had_window) {
+    if (registered_instance_) {
+        registered_instance_ = false;
         const int rem = g_qfx_window_instances.fetch_sub(1, std::memory_order_relaxed) - 1;
         if (rem <= 0 && hinst_) {
             UnregisterClassW(kPopupClassName, hinst_);
@@ -462,6 +502,8 @@ std::wstring QuickFxPopup::localized_badge(ItemKind kind) const {
         case ItemKind::PresetObject: return tr(L"BadgePreset", item_kind_badge(kind));
         case ItemKind::NativePlugin: return tr(L"BadgePlugin", item_kind_badge(kind));
         case ItemKind::Camera:       return tr(L"BadgeCamera", item_kind_badge(kind));
+        case ItemKind::ChangedItem:  return tr(L"BadgeReset", item_kind_badge(kind));
+        case ItemKind::Shortcut:     return tr(L"BadgeCommand", item_kind_badge(kind));
         case ItemKind::Scene:        return tr(L"BadgeScene",  item_kind_badge(kind));
     }
     return tr(L"BadgeEffect", item_kind_badge(kind));
@@ -676,16 +718,16 @@ void QuickFxPopup::position_popup_window() {
     }
 
     const int margin = px(12);
-    if (x < work.left + margin) x = work.left + margin;
-    if (y < work.top + margin)  y = work.top + margin;
     if (x + win_w_ > work.right - margin)  x = work.right - margin - win_w_;
     if (y + win_h_ > work.bottom - margin) y = work.bottom - margin - win_h_;
+    if (x < work.left + margin) x = work.left + margin;
+    if (y < work.top + margin)  y = work.top + margin;
 
     SetWindowPos(hwnd_, HWND_TOPMOST, x, y, win_w_, win_h_, SWP_NOACTIVATE);
 }
 
 void QuickFxPopup::show_popup() {
-    if (!hwnd_ || !max_results_) return;
+    if (!hwnd_ || !max_results_ || in_modal_prompt_) return;
 
     if (catalog_dirty_ && on_refresh_) {
         on_refresh_();
@@ -737,6 +779,15 @@ bool QuickFxPopup::is_visible() const noexcept {
     return hwnd_ != nullptr && IsWindowVisible(hwnd_) != FALSE;
 }
 
+void QuickFxPopup::set_actions(EDIT_HANDLE* api, DWORD version) noexcept {
+    actions_version_=version;
+    actions_api_=version>=actions::first_version ? api : nullptr;
+}
+
+const std::vector<CatalogItem>& QuickFxPopup::current_items() const {
+    return prefix_ ? actions_ : catalog_->items();
+}
+
 void QuickFxPopup::recompute_results(bool preserve_folder_focus, const std::wstring& focus_folder_key) {
     if (!catalog_) {
         display_rows_.clear();
@@ -746,11 +797,28 @@ void QuickFxPopup::recompute_results(bool preserve_folder_focus, const std::wstr
         return;
     }
 
-    const QuerySpec spec = parse_query_prefix(query_text_, chip_mode_);
-    if (spec.clean_query.empty()) {
+    auto text=trim_ws(query_text_);
+    const wchar_t mode=actions_api_ && !text.empty() && (text.front()==L'>' || text.front()==L'?')
+        ? text.front() : 0;
+    if (mode!=prefix_) {
+        actions_.clear();
+        prefix_=mode;
+        if (mode==L'>') {
+            std::string keys;
+            if (config_ && config_->app_data_path)
+                CatalogIndex::read_utf8_file(std::filesystem::path(config_->app_data_path)/L"keyboard.ini",keys);
+            actions::append_commands(actions_,config_,keys);
+        } else if (mode==L'?') {
+            if (!actions::list_changes(actions_api_,actions_version_,actions_)) actions_.clear();
+        }
+    }
+    if (mode) text.erase(0,1);
+    const auto filter=mode ? FilterMode::All : chip_mode_;
+    const QuerySpec spec = parse_query_prefix(text,filter);
+    if (!mode && spec.clean_query.empty()) {
         folder_view_ = true;
         display_rows_ = build_folder_display_rows(
-            catalog_->items(),
+            current_items(),
             spec.mode,
             folder_overrides_,
             catalog_->mru_ranks(),
@@ -758,9 +826,9 @@ void QuickFxPopup::recompute_results(bool preserve_folder_focus, const std::wstr
     } else {
         folder_view_ = false;
         const auto ranked = rank_catalog(
-            catalog_->items(),
-            query_text_,
-            chip_mode_,
+            current_items(),
+            text,
+            filter,
             catalog_->mru_ranks(),
             max_results_);
         total_match_items_ = ranked.size();
@@ -845,14 +913,27 @@ void QuickFxPopup::apply_selected() {
         return;
     }
 
-    if (row.item_index >= catalog_->items().size()) return;
-    const CatalogItem chosen = catalog_->items()[row.item_index];
-    catalog_->record_mru(chosen.effect_name);
+    if (row.item_index >= current_items().size()) return;
+    const CatalogItem chosen = current_items()[row.item_index];
+    if (!prefix_) catalog_->record_mru(chosen.effect_name);
 
     if (!docked_) {
         hide_popup();
     }
-    if (on_apply_) {
+    if (chosen.kind==ItemKind::Shortcut) {
+        if (!actions::execute(actions_api_,actions_version_,chosen.effect_name))
+            MessageBoxW(host_hwnd_,tr(L"CommandMissing",L"宿主中找不到此命令").c_str(),
+                        L"QuickFX",MB_ICONINFORMATION);
+    } else if (chosen.kind==ItemKind::ChangedItem && chosen.change) {
+        auto prompt=chosen.display_zh+L"\n"+chosen.category+L"\n\n"+
+            tr(L"ConfirmReset",L"恢复这一项的当前默认值？此项的关键帧也会被替换。");
+        if (MessageBoxW(host_hwnd_,prompt.c_str(),L"QuickFX",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES) {
+            if (!actions::reset(actions_api_,actions_version_,*chosen.change))
+                MessageBoxW(host_hwnd_,tr(L"ResetFailed",L"无法重置，请检查所选物件和锁定状态，按 F5 刷新。").c_str(),
+                            L"QuickFX",MB_ICONINFORMATION);
+            if (docked_) { prefix_=0; recompute_results(); }
+        }
+    } else if (on_apply_) {
         on_apply_(chosen);
     }
 }
@@ -955,7 +1036,8 @@ void QuickFxPopup::paint_list_area(HDC hdc, const RECT& area) {
         SetTextColor(hdc, kColTextMuted);
         SetBkMode(hdc, TRANSPARENT);
         RECT er = area;
-        const std::wstring empty_txt = tr(
+        const std::wstring empty_txt = prefix_==L'?' ?
+            tr(L"NoChanges",L"未找到可重置的修改项，选中物件后按 F5 刷新") : tr(
             L"EmptyHint",
             L"\u65E0\u5339\u914D\u7ED3\u679C \u2014 \u53EF\u8F93\u5165\u4E2D\u6587 / \u62FC\u97F3\u9996\u5B57\u6BCD (mh, gy, lz) \u6216 @\u7269\u4EF6  #\u9884\u8BBE  !\u63D2\u4EF6");
         DrawTextW(hdc, empty_txt.c_str(), -1, &er, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
@@ -966,7 +1048,7 @@ void QuickFxPopup::paint_list_area(HDC hdc, const RECT& area) {
     const bool has_scroll = static_cast<int>(display_rows_.size()) > vis;
     const int sb_reserve  = has_scroll ? px(10) : px(2);
 
-    const auto& items = catalog_->items();
+    const auto& items = current_items();
     SetBkMode(hdc, TRANSPARENT);
 
     for (int i = 0; i < vis; ++i) {
@@ -1109,7 +1191,8 @@ void QuickFxPopup::paint_status_bar(HDC hdc, const RECT& area) {
     RECT hint_rc{ area.right - hint_w - px(10), area.top, area.right - px(10), area.bottom };
     if (hint_w > 0) {
         SetTextColor(hdc, kColTextMuted);
-        const std::wstring footer_hint = tr(
+        const std::wstring footer_hint = actions_api_ ?
+            tr(L"ActionHint",L"> 命令 · ? 已修改 · F5 刷新") : tr(
             L"FooterHint",
             L"Enter \u5E94\u7528/\u5C55\u5F00 \u00B7 Tab \u7B5B\u9009 \u00B7 F5 \u5237\u65B0");
         DrawTextW(hdc, footer_hint.c_str(), -1, &hint_rc,
@@ -1137,8 +1220,8 @@ void QuickFxPopup::paint_status_bar(HDC hdc, const RECT& area) {
                 fhint.c_str());
             DrawTextW(hdc, fbuf, -1, &info_rc,
                       DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-        } else if (row.item_index < catalog_->items().size()) {
-            const CatalogItem& item = catalog_->items()[row.item_index];
+        } else if (row.item_index < current_items().size()) {
+            const CatalogItem& item = current_items()[row.item_index];
             std::wstring status = item.effect_name;
             if (!item.tooltip.empty()) {
                 status += L"  \u2014  ";
@@ -1161,8 +1244,14 @@ void QuickFxPopup::paint_window(HDC hdc) {
 
     // Double-buffered offscreen paint for zero flicker
     HDC memdc = CreateCompatibleDC(hdc);
+    if (!memdc) return;
     HBITMAP bmp = CreateCompatibleBitmap(hdc, w, h);
-    HGDIOBJ old_bmp = SelectObject(memdc, bmp);
+    if (!bmp) {
+        DeleteDC(memdc);
+        return;
+    }
+    HGDIOBJ old_bmp  = SelectObject(memdc, bmp);
+    HGDIOBJ old_font = GetCurrentObject(memdc, OBJ_FONT);
 
     // 1. Background
     fill_solid_rect(memdc, rc, kColBg);
@@ -1230,6 +1319,7 @@ void QuickFxPopup::paint_window(HDC hdc) {
     }
 
     BitBlt(hdc, 0, 0, w, h, memdc, 0, 0, SRCCOPY);
+    SelectObject(memdc, old_font);
     SelectObject(memdc, old_bmp);
     DeleteObject(bmp);
     DeleteDC(memdc);
@@ -1353,6 +1443,7 @@ LRESULT QuickFxPopup::handle_edit_message(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             return 0;
         }
         if (wp == VK_F5) {
+            prefix_=0;
             if (on_refresh_) {
                 on_refresh_();
                 catalog_dirty_ = false;
@@ -1489,6 +1580,7 @@ LRESULT QuickFxPopup::handle_message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
                 is_dragging_ = true;
                 ReleaseCapture();
                 SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+                if (!IsWindow(hwnd)) return 0;
                 is_dragging_ = false;
                 save_dragged_position();
                 if (edit_hwnd_ && IsWindowVisible(hwnd)) {
@@ -1540,9 +1632,45 @@ LRESULT QuickFxPopup::handle_message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             return 0;
         }
 
+        case WM_DPICHANGED: {
+            if (!docked_) {
+                update_dpi_metrics();
+                recreate_fonts();
+                layout_children();
+                if (auto* pr = reinterpret_cast<const RECT*>(lp)) {
+                    SetWindowPos(hwnd, nullptr, pr->left, pr->top, win_w_, win_h_,
+                                 SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            return 0;
+        }
+
+        case WM_NCDESTROY:
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+            hwnd_ = nullptr;
+            edit_hwnd_ = nullptr;
+            orig_edit_proc_ = nullptr;
+            tracking_mouse_ = false;
+            return 0;
+
         case WM_QFX_TOGGLE_POPUP:
             if (!docked_) toggle_popup();
             return 0;
+
+        case WM_QFX_SAVE_PRESET:
+            if (!docked_) {
+                SetTimer(hwnd, kSavePromptTimerId, 15, nullptr);
+            }
+            return 0;
+
+        case WM_TIMER:
+            if (wp == kSavePromptTimerId) {
+                KillTimer(hwnd, kSavePromptTimerId);
+                if (on_save_request_) on_save_request_();
+                return 0;
+            }
+            break;
 
         case WM_QFX_SEARCH_OPTIONS:
             default_mode_ = kChips[wp < std::size(kChips) ? wp : 0].mode;
@@ -1565,6 +1693,7 @@ LRESULT QuickFxPopup::handle_message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             return 0;
 
         case WM_QFX_RELOAD_LANG:
+            prefix_=0;
             catalog_dirty_ = true;
             layout_chips();
             if ((wp != 0 || is_visible()) && on_refresh_) {
@@ -1585,6 +1714,13 @@ void QuickFxPopup::prompt_save_preset(
     const std::wstring& suggested_name,
     const SaveCallback& on_save)
 {
+    if (in_modal_prompt_) return;
+    in_modal_prompt_ = true;
+    struct ModalReset {
+        bool& flag;
+        ~ModalReset() noexcept { flag = false; }
+    } modal_guard{ in_modal_prompt_ };
+
     hide_popup();
 
     SaveDialogState st;
@@ -1600,11 +1736,26 @@ void QuickFxPopup::prompt_save_preset(
     const int dlg_h = spx(156);
 
     RECT parent_rc{ 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
-    if (host_hwnd_ && IsWindow(host_hwnd_)) {
+    const bool valid_host = host_hwnd_ && IsWindow(host_hwnd_) && !IsIconic(host_hwnd_);
+    if (valid_host) {
         GetWindowRect(host_hwnd_, &parent_rc);
     }
-    const int x = (parent_rc.left + parent_rc.right - dlg_w) / 2;
-    const int y = (parent_rc.top + parent_rc.bottom - dlg_h) / 2;
+    int x = (parent_rc.left + parent_rc.right - dlg_w) / 2;
+    int y = (parent_rc.top + parent_rc.bottom - dlg_h) / 2;
+    {
+        RECT work{ 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
+        POINT anchor{ (parent_rc.left + parent_rc.right) / 2, (parent_rc.top + parent_rc.bottom) / 2 };
+        HMONITOR mon = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO mi{};
+        mi.cbSize = sizeof(mi);
+        if (mon && GetMonitorInfoW(mon, &mi)) {
+            work = mi.rcWork;
+        }
+        if (x + dlg_w > work.right)  x = work.right - dlg_w;
+        if (y + dlg_h > work.bottom) y = work.bottom - dlg_h;
+        if (x < work.left) x = work.left;
+        if (y < work.top)  y = work.top;
+    }
 
     st.font_title  = CreateFontW(-spx(15), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
                                  DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
@@ -1648,7 +1799,8 @@ void QuickFxPopup::prompt_save_preset(
             SendMessageW(st.edit_hwnd, EM_SETSEL, 0, -1);
         }
 
-        if (host_hwnd_ && IsWindow(host_hwnd_)) {
+        const bool disabled_host = (host_hwnd_ && IsWindow(host_hwnd_) && IsWindowEnabled(host_hwnd_));
+        if (disabled_host) {
             EnableWindow(host_hwnd_, FALSE);
         }
 
@@ -1657,20 +1809,28 @@ void QuickFxPopup::prompt_save_preset(
         if (st.edit_hwnd) SetFocus(st.edit_hwnd);
 
         MSG msg{};
-        while (!st.done && GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        while (!st.done) {
+            const BOOL gm = GetMessageW(&msg, nullptr, 0, 0);
+            if (gm == 0) {
+                PostQuitMessage(static_cast<int>(msg.wParam));
+                break;
+            }
+            if (gm < 0) break;
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
 
-        if (host_hwnd_ && IsWindow(host_hwnd_)) {
+        if (disabled_host && IsWindow(host_hwnd_)) {
             EnableWindow(host_hwnd_, TRUE);
             SetForegroundWindow(host_hwnd_);
         }
 
-        if (st.edit_hwnd && st.orig_edit) {
+        if (st.edit_hwnd && st.orig_edit && IsWindow(st.edit_hwnd)) {
             SetWindowLongPtrW(st.edit_hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(st.orig_edit));
         }
-        DestroyWindow(st.hwnd);
+        if (st.hwnd && IsWindow(st.hwnd)) {
+            DestroyWindow(st.hwnd);
+        }
     }
 
     if (st.font_title)  DeleteObject(st.font_title);

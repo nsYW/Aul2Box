@@ -232,24 +232,26 @@ void cs_flow_smooth(uint3 gid : SV_DispatchThreadID) {
 }
 
 // 14-int32 (56-byte) 6-DOF Affine Normal Equations Reduction:
-//   [0..5]   : W, Su, Sv, Suu, Suv, Svv    (shared 3x3 symmetric Gram matrix)
-//   [6..8]   : Svx, Suvx, Svvx             (X affine RHS)
-//   [9..11]  : Svy, Suvy, Svvy             (Y affine RHS)
+//   [0..5]   : W, Su, Sv, Suu, Suv, Svv    (shared 3x3 symmetric Gram matrix, scaled by 1024 on group sum)
+//   [6..8]   : Svx, Suvx, Svvx             (X affine RHS, scaled by g_pad0 on group sum)
+//   [9..11]  : Svy, Suvy, Svvy             (Y affine RHS, scaled by g_pad0 on group sum)
 //   [12]     : cnt                         (valid pixel count)
-//   [13]     : Slum                        (mean luminance accumulator for SVGF deflicker)
-groupshared int4 s_g0[256];
-groupshared int4 s_g1[256];
-groupshared int4 s_g2[256];
-groupshared int2 s_g3[256];
+//   [13]     : Slum                        (mean luminance accumulator, scaled by 64 on group sum)
+groupshared float4 s_g0[256];
+groupshared float4 s_g1[256];
+groupshared float4 s_g2[256];
+groupshared float  s_lum[256];
+groupshared int    s_cnt[256];
 
 [numthreads(16, 16, 1)]
 void cs_flow_reduce(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID) {
     uint tid = gtid.y * 16u + gtid.x;
 
-    int4 v0 = int4(0, 0, 0, 0);
-    int4 v1 = int4(0, 0, 0, 0);
-    int4 v2 = int4(0, 0, 0, 0);
-    int2 v3 = int2(0, 0);
+    float4 v0    = float4(0.0, 0.0, 0.0, 0.0);
+    float4 v1    = float4(0.0, 0.0, 0.0, 0.0);
+    float4 v2    = float4(0.0, 0.0, 0.0, 0.0);
+    float  lum_v = 0.0;
+    int    cnt_v = 0;
 
     uint step = max(g_patch_rad, 2u);
     uint px   = gid.x * step;
@@ -259,7 +261,7 @@ void cs_flow_reduce(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThread
         float  conf = saturate(au2_sanitize_scalar(g_in_conf.Load(int3((int)px, (int)py, 0))));
         float  lum  = saturate(au2_sanitize_scalar(g_curr_luma.Load(int3((int)px, (int)py, 0))));
 
-        v3.y = (int)round(lum * 64.0);
+        lum_v = lum;
 
         float2 dims = max(float2((float)g_width, (float)g_height), float2(1.0, 1.0));
         float  rad  = max(0.5 * max(dims.x, dims.y), 1.0);
@@ -275,55 +277,65 @@ void cs_flow_reduce(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThread
             w *= 1.0 / (1.0 + dot(res, res) / (sig * sig));
         }
 
-        float fmag = length(fl);
+        float fmag  = length(fl);
         float max_d = clamp(g_max_disp, 64.0, 512.0);
         if (w > 0.05 && fmag < max_d) {
-            const float kScale = 4.0;
             float2 fl_c = clamp(fl, -max_d, max_d);
-            v0 = int4(
-                (int)round(w * kScale),
-                (int)round(w * u * kScale),
-                (int)round(w * v * kScale),
-                (int)round(w * u * u * kScale)
-            );
-            v1 = int4(
-                (int)round(w * u * v * kScale),
-                (int)round(w * v * v * kScale),
-                (int)round(w * fl_c.x * kScale),
-                (int)round(w * u * fl_c.x * kScale)
-            );
-            v2 = int4(
-                (int)round(w * v * fl_c.x * kScale),
-                (int)round(w * fl_c.y * kScale),
-                (int)round(w * u * fl_c.y * kScale),
-                (int)round(w * v * fl_c.y * kScale)
-            );
-            v3.x = 1;
+            v0 = float4(w, w * u, w * v, w * u * u);
+            v1 = float4(w * u * v, w * v * v, w * fl_c.x, w * u * fl_c.x);
+            v2 = float4(w * v * fl_c.x, w * fl_c.y, w * u * fl_c.y, w * v * fl_c.y);
+            cnt_v = 1;
         }
     }
 
-    s_g0[tid] = v0;
-    s_g1[tid] = v1;
-    s_g2[tid] = v2;
-    s_g3[tid] = v3;
+    s_g0[tid]  = v0;
+    s_g1[tid]  = v1;
+    s_g2[tid]  = v2;
+    s_lum[tid] = lum_v;
+    s_cnt[tid] = cnt_v;
     GroupMemoryBarrierWithGroupSync();
 
     [unroll]
     for (uint stride = 128u; stride > 0u; stride >>= 1u) {
         if (tid < stride) {
-            s_g0[tid] += s_g0[tid + stride];
-            s_g1[tid] += s_g1[tid + stride];
-            s_g2[tid] += s_g2[tid + stride];
-            s_g3[tid] += s_g3[tid + stride];
+            s_g0[tid]  += s_g0[tid + stride];
+            s_g1[tid]  += s_g1[tid + stride];
+            s_g2[tid]  += s_g2[tid + stride];
+            s_lum[tid] += s_lum[tid + stride];
+            s_cnt[tid] += s_cnt[tid + stride];
         }
         GroupMemoryBarrierWithGroupSync();
     }
 
     if (tid == 0u) {
-        int4 r0 = s_g0[0];
-        int4 r1 = s_g1[0];
-        int4 r2 = s_g2[0];
-        int2 r3 = s_g3[0];
+        const float kGramScale = 1024.0;
+        const float kRhsScale  = (g_pad0 > 0.5) ? clamp(g_pad0, 1.0, 256.0) : 16.0;
+        const float kLumScale  = 64.0;
+
+        float4 f0 = s_g0[0];
+        float4 f1 = s_g1[0];
+        float4 f2 = s_g2[0];
+        int4 r0 = int4(
+            (int)round(f0.x * kGramScale),
+            (int)round(f0.y * kGramScale),
+            (int)round(f0.z * kGramScale),
+            (int)round(f0.w * kGramScale)
+        );
+        int4 r1 = int4(
+            (int)round(f1.x * kGramScale),
+            (int)round(f1.y * kGramScale),
+            (int)round(f1.z * kRhsScale),
+            (int)round(f1.w * kRhsScale)
+        );
+        int4 r2 = int4(
+            (int)round(f2.x * kRhsScale),
+            (int)round(f2.y * kRhsScale),
+            (int)round(f2.z * kRhsScale),
+            (int)round(f2.w * kRhsScale)
+        );
+        int r_cnt = s_cnt[0];
+        int r_lum = (int)round(s_lum[0] * kLumScale);
+
         if (r0.x != 0) g_reduce_buf.InterlockedAdd( 0u, asuint(r0.x));
         if (r0.y != 0) g_reduce_buf.InterlockedAdd( 4u, asuint(r0.y));
         if (r0.z != 0) g_reduce_buf.InterlockedAdd( 8u, asuint(r0.z));
@@ -336,14 +348,18 @@ void cs_flow_reduce(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThread
         if (r2.y != 0) g_reduce_buf.InterlockedAdd(36u, asuint(r2.y));
         if (r2.z != 0) g_reduce_buf.InterlockedAdd(40u, asuint(r2.z));
         if (r2.w != 0) g_reduce_buf.InterlockedAdd(44u, asuint(r2.w));
-        if (r3.x != 0) g_reduce_buf.InterlockedAdd(48u, asuint(r3.x));
-        if (r3.y != 0) g_reduce_buf.InterlockedAdd(52u, asuint(r3.y));
+        if (r_cnt != 0) g_reduce_buf.InterlockedAdd(48u, asuint(r_cnt));
+        if (r_lum != 0) g_reduce_buf.InterlockedAdd(52u, asuint(r_lum));
     }
 }
 
 // 4-Point Perspective Planar Tracker: 8x8=64 interior sample points with fine sub-pixel LK refinement
 // Output buffer layout per point i in [0..63] (24 bytes = 6 floats):
 //   [0]=p_prev.x, [1]=p_prev.y, [2]=p_curr.x, [3]=p_curr.y, [4]=confidence, [5]=valid_flag
+// Trailing 16 bytes at offset 1536: [mean_prev_luma, mean_curr_luma, 0, 0] for hard-cut detection.
+groupshared float s_pt_y0[64];
+groupshared float s_pt_y1[64];
+
 [numthreads(8, 8, 1)]
 void cs_planar_track_sample(uint3 gtid : SV_GroupThreadID) {
     uint idx = gtid.y * 8u + gtid.x;
@@ -363,6 +379,26 @@ void cs_planar_track_sample(uint3 gtid : SV_GroupThreadID) {
     float2 p_prev = lerp(lerp(tl, tr, u), lerp(bl, br, u), v);
     float2 dims   = max(float2((float)g_width, (float)g_height), float2(1.0, 1.0));
     float2 inv_d  = 1.0 / dims;
+    float2 uv_prev_clamped = saturate(p_prev * inv_d);
+
+    s_pt_y0[idx] = clamp(au2_sanitize_scalar(g_prev_luma.SampleLevel(g_samp_lin, uv_prev_clamped, 0.0)), 0.0, 4.0);
+    s_pt_y1[idx] = clamp(au2_sanitize_scalar(g_curr_luma.SampleLevel(g_samp_lin, uv_prev_clamped, 0.0)), 0.0, 4.0);
+    GroupMemoryBarrierWithGroupSync();
+
+    [unroll]
+    for (uint stride = 32u; stride > 0u; stride >>= 1u) {
+        if (idx < stride) {
+            s_pt_y0[idx] += s_pt_y0[idx + stride];
+            s_pt_y1[idx] += s_pt_y1[idx + stride];
+        }
+        GroupMemoryBarrierWithGroupSync();
+    }
+    if (idx == 0u) {
+        g_reduce_buf.Store(1536u, asuint(s_pt_y0[0] * (1.0 / 64.0)));
+        g_reduce_buf.Store(1540u, asuint(s_pt_y1[0] * (1.0 / 64.0)));
+        g_reduce_buf.Store(1544u, 0u);
+        g_reduce_buf.Store(1548u, 0u);
+    }
 
     uint base_off = idx * 24u;
     if (p_prev.x < 3.0 || p_prev.x > dims.x - 4.0 || p_prev.y < 3.0 || p_prev.y > dims.y - 4.0) {

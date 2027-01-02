@@ -503,12 +503,14 @@ def _audit_readmes(root: Path, errors: list[str]) -> None:
     shaders = [m[2] for p in sources for m in SHADER_BLOCK_RE.finditer(p.read_text(encoding="utf-8"))]
     native = {}
     for folder in (root / "NativeSrc").iterdir():
+        if not folder.is_dir():
+            continue
         exports = 0
         for src in (folder / "src").glob("*.cpp"):
             for table in re.findall(r"SCRIPT_MODULE_FUNCTION\s+\w+\s*\[\s*\]\s*=\s*\{(.*?)\n\};",
                                     src.read_text(encoding="utf-8"), re.S):
                 exports += len(re.findall(r'\{\s*L?"', table))
-        if exports:
+        if exports or (folder / f"{folder.name}.def").is_file():
             headers = (folder / "shaders/generated").glob("*_dxbc.hpp")
             native[folder.name] = (exports, sum(h.name != "mpm_2d_dxbc.hpp" for h in headers))
     dxbc = sum(pair[1] for pair in native.values())
@@ -534,7 +536,7 @@ def _audit_readmes(root: Path, errors: list[str]) -> None:
             if f"**{value}**" not in text:
                 errors.append(f"README_COUNT: {path.name} missing {value}")
         local = text.replace(f"Docs/{locale}/", "Docs/@/")
-        local = re.sub(r"Docs/(?:@|zh-CN)/([A-Z_]+_VALIDATION.md)", r"Docs/zh-CN/\1", local)
+        local = re.sub(r"Docs/(?:@|zh-CN)/([A-Z_]+_VALIDATION|PROJECTION_LAYERS)\.md", r"Docs/zh-CN/\1.md", local)
         structure = {
             "headings": re.findall(r"^(#+) ", text, re.M),
             "links": sorted(re.findall(r"\]\((?!https?://)([^)]+)\)", local)),
@@ -657,6 +659,8 @@ def gate2_hygiene_aul2_docs(
             ("タイル配置", r"Aul2Box\スタイル"),
             ("引き延ばし", r"Aul2Box\変形"),
             ("時間置換", r"Aul2Box\便利機能"),
+            ("ワープ統合出力", r"Aul2Box\便利機能"),
+            ("マスクバス発行", r"Aul2Box\便利機能"),
             ("音声パネル", "GfxCore"),
             ("3D空間光源", r"Aul2Box\3D図形"),
         }
@@ -697,7 +701,7 @@ def gate2_hygiene_aul2_docs(
     # Also audit aul2box.lua for FFI pixeldata pinning
     # A label can still exist in a translation file after being retired from
     # the actual effect. Check bundled sample projects against live headers.
-    projects = sorted((repo_root / "Examples").glob("*.aup2"))
+    projects = sorted((repo_root / "Examples").rglob("*.aup2"))
     projects += sorted((repo_root / "Preset" / "Aul2Box").glob("*.object"))
     for project in projects:
         contents = project.read_text(encoding="utf-8-sig")
@@ -720,11 +724,20 @@ def gate2_hygiene_aul2_docs(
                 if not label.startswith("effect.") and label not in project_controls[effect]:
                     errors.append(f"EXAMPLE_CONTROL: {project.name} -> {effect} -> {label}")
 
-    core_lua = script_dir / "aul2box.lua"
-    if core_lua.is_file():
-        ffi_cast_checked += _audit_ffi_pixeldata_pinning(
-            "aul2box.lua", "aul2box.lua", core_lua.read_text(encoding="utf-8", errors="replace"), errors, advisory
-        )
+    # Audit all shared Lua runtime libraries for FFI pixeldata GC-pinning safety
+    lua_audit_files = sorted(script_dir.glob("aul2*.lua"))
+    lib_dir = script_dir / "aul2_lib"
+    if lib_dir.is_dir():
+        lua_audit_files.extend(sorted(lib_dir.glob("*.lua")))
+    pack_dir = script_dir / "[Aul2Box_Pack]"
+    if pack_dir.is_dir():
+        lua_audit_files.extend(sorted(pack_dir.glob("aul2*.lua")))
+    for lua_file in lua_audit_files:
+        if lua_file.is_file():
+            rel_lua = lua_file.relative_to(script_dir).as_posix()
+            ffi_cast_checked += _audit_ffi_pixeldata_pinning(
+                rel_lua, lua_file.name, lua_file.read_text(encoding="utf-8", errors="replace"), errors, advisory
+            )
 
     # Lint all .aul2 localization files & verify 100% --label: translation coverage in [Effect]
     lang_dir = repo_root / "Language"
@@ -1266,7 +1279,7 @@ _G.__aul2_make_obj = make_obj
 
 def _example_keyframes(repo_root: Path, effects: dict[str, str]):
     """Bind saved values at keys only. Interpolation between keys belongs to the host."""
-    for project in sorted((repo_root / "Examples").glob("*.aup2")):
+    for project in sorted((repo_root / "Examples").rglob("*.aup2")):
         text = project.read_text(encoding="utf-8-sig")
         blocks = re.split(r"(?m)^\[([^\]]+)\]$", text)
         sections = dict(zip(blocks[1::2], blocks[2::2]))
@@ -1308,9 +1321,10 @@ def _example_keyframes(repo_root: Path, effects: dict[str, str]):
                     elif kind in ("string", "text"):
                         value = '"' + _lua_escape(val) + '"'
                     else:
-                        if not re.fullmatch(r"\{[-+0-9., ]+\}", val):
+                        if not re.fullmatch(r"\{[-+0-9., ]+\}|[-+0-9., ]+", val):
                             raise ValueError(f"{label} unsupported numeric array")
-                        value = "{" + ",".join(repr(float(x)) for x in val[1:-1].split(",")) + "}"
+                        raw_items = val[1:-1] if val.startswith("{") and val.endswith("}") else val
+                        value = "{" + ",".join(repr(float(x)) for x in raw_items.split(",")) + "}"
                     lines.append(f"{var} = {value}")
                 yield label, body, "\n".join(lines), frame-frames[0], duration, fps
 
@@ -1379,18 +1393,23 @@ def gate3_luajit_all_sections(repo_root: Path, luajit_arg: Path | None, require_
     trace = {}
 
     try:
-        # 0. Initialize mock host and preload aul2box.lua directly from Python (Unicode-path safe!)
+        # 0. Initialize mock host and preload all shared Lua modules directly from Python (Unicode-path safe!)
         preload_chunks = [_build_mock_host_lua(script_dir)]
-        for mod_key, fname in (
-            ("aul2box", "aul2box.lua"),
-            ("aul2_path_cloner", "aul2_path_cloner.lua"),
-            ("aul2_mask_vector", "aul2_mask_vector.lua"),
-            ("aul2_warp_field", "aul2_warp_field.lua"),
-            ("aul2_time_delay", "aul2_time_delay.lua"),
-        ):
-            mp = script_dir / fname
+        preload_entries: list[tuple[str, Path]] = []
+        for p in sorted(script_dir.glob("*.lua")):
+            preload_entries.append((p.stem, p))
+        pack_dir = script_dir / "[Aul2Box_Pack]"
+        if pack_dir.is_dir():
+            for p in sorted(pack_dir.glob("*.lua")):
+                preload_entries.append((p.stem, p))
+        lib_dir = script_dir / "aul2_lib"
+        if lib_dir.is_dir():
+            for p in sorted(lib_dir.glob("*.lua")):
+                preload_entries.append((f"aul2_lib.{p.stem}", p))
+        for mod_key, mp in preload_entries:
             if mp.is_file():
-                msrc = mp.read_text(encoding="utf-8")
+                fname = mp.relative_to(script_dir).as_posix()
+                msrc = mp.read_text(encoding="utf-8-sig")
                 eq_m = 4
                 while ("]" + "=" * eq_m + "]") in msrc:
                     eq_m += 1
@@ -1480,7 +1499,14 @@ function _G.__aul2_exec_section(src_code, prelude_code, chunk_name, frame, total
     local fn, err = loadstring(src_code, chunk_name)
     if not fn then return false, "LOAD: " .. tostring(err) end
     setfenv(fn, env)
+    if debug and debug.sethook then
+        debug.sethook(function()
+            debug.sethook()
+            error("BUDGET_EXCEEDED: section exceeded 12M instruction budget")
+        end, "", 12000000)
+    end
     local ok, rerr = pcall(fn)
+    if debug and debug.sethook then debug.sethook() end
     if not ok then return false, "RUNTIME: " .. tostring(rerr) end
     return true, "ok"
 end
@@ -1529,20 +1555,24 @@ return "helper_ok"
                     ok_s, msg_s = vm.run(call_lua, chunk_label)
                     fuzz_runs += 1
                     if not ok_s:
-                        mode_lbl = "odd_reference" if frame_args[0] == 17 else ("default", "boundary", "nan_inf_fuzz")[mode]
+                        mode_lbl = (
+                            "odd_reference" if frame_args[0] == 17
+                            else "token_bridge" if frame_args[0] == 19
+                            else ("default", "boundary", "nan_inf_fuzz")[mode]
+                        )
                         errors.append(f"{chunk_label} ({mode_lbl}): {msg_s}")
                         break
         try:
             trace = _exercise_examples(repo_root, effects, vm)
-            if len(trace) < 45:
-                errors.append("Expected all three example projects and at least 45 saved keyframes")
+            if len(trace) < 800:
+                errors.append(f"Expected all example projects (including Rigs) and at least 800 saved keyframes, got {len(trace)}")
         except (ValueError, KeyError, IndexError) as exc:
             errors.append(f"Example keyframes: {exc}")
     finally:
         vm.close()
 
     return {
-        "ok": len(errors) == 0 and sections_run >= 257 and fuzz_runs == 5 * sections_run,
+        "ok": len(errors) == 0 and sections_run >= 351 and fuzz_runs == 5 * sections_run,
         "skipped": False,
         "dll": str(dll),
         "sections_run": sections_run,

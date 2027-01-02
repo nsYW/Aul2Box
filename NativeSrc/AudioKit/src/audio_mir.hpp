@@ -27,11 +27,12 @@ void clear_tempo_cache() noexcept;
 void get_cache_stats(size_t& resident_bytes, size_t& entries, size_t& last_decode_bytes) noexcept;
 
 struct BeatAnalysisResult {
-    bool               ok           = false;
-    double             bpm          = 0.0;
-    double             phase_sec    = 0.0;
-    double             duration_sec = 0.0;
-    int                sample_rate  = 48000;
+    bool               ok                   = false;
+    double             bpm                  = 0.0;
+    double             phase_sec            = 0.0;
+    double             duration_sec         = 0.0; // True media duration (M20)
+    double             analyzed_duration_sec = 0.0; // Analyzed prefix duration (<= max analysis window)
+    int                sample_rate          = 48000;
     std::vector<double> beat_times;
     std::vector<double> onset_times;
     std::vector<int>    beat_frames;

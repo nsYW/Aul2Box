@@ -209,6 +209,12 @@ void set_project_prefs(const ProjectColorPrefs& prefs) {
     g_prefs = prefs;
 }
 
+void update_project_prefs_cb(void (*fn)(ProjectColorPrefs&, void*), void* ctx) {
+    if (!fn) return;
+    std::lock_guard<std::mutex> lk(g_prefs_mtx);
+    fn(g_prefs, ctx);
+}
+
 }
 
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID ) {

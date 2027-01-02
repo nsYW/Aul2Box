@@ -24,13 +24,14 @@ public:
 
     SpectralDenoiseState();
     void reset(int sample_rate) noexcept;
+    int latency_samples() const noexcept { return kDryLag; }
     void process_block(float* l, float* r, int n, int sample_rate, const SpectralDenoiseParams& p) noexcept;
 
 private:
     static constexpr int kFftN   = 1024;
     static constexpr int kHop    = 256; // 75% overlap (sqrt-Hann COLA = 2.0)
     static constexpr int kBins   = kFftN / 2 + 1;
-    static constexpr int kDryLag = kFftN - kHop; // 768 samples exact OLA alignment
+    static constexpr int kDryLag = kFftN; // 1024 samples exact wet STFT/COLA impulse alignment (M08)
 
     struct Channel {
         std::array<float, kFftN>   in_fifo{};

@@ -22,6 +22,7 @@ param(
     [switch]$RunTests,
     [string]$Target = "",
     [string]$SdkDir = "",
+    [string]$CompilerLauncher = "",
     [switch]$Clean
 )
 
@@ -163,6 +164,18 @@ if ($SdkDir) {
     $configArgs += "-DAVIUTL2_SDK_DIR=$SdkDir"
 }
 
+$effectiveLauncher = if ($CompilerLauncher) {
+    $CompilerLauncher
+} elseif ($env:CMAKE_CXX_COMPILER_LAUNCHER) {
+    $env:CMAKE_CXX_COMPILER_LAUNCHER
+} else {
+    ""
+}
+if ($effectiveLauncher) {
+    Write-Host "[Aul2Box] Launcher  : $effectiveLauncher"
+    $configArgs += "-DCMAKE_CXX_COMPILER_LAUNCHER=$effectiveLauncher"
+}
+
 if ($selectedGen -eq "Ninja") {
     $configArgs += @(
         "-G", "Ninja",
@@ -203,7 +216,8 @@ if ($RunTests) {
         throw "ctest.exe not found next to cmake.exe ($ctestExe)."
     } else {
         Write-Host "[Aul2Box] Running CTest suite..."
-        $ctestArgs = @("--test-dir", $BuildPath, "--output-on-failure")
+        $ctestJobs = [Math]::Max(1, [Math]::Min(4, [Environment]::ProcessorCount))
+        $ctestArgs = @("--test-dir", $BuildPath, "--output-on-failure", "--parallel", "$ctestJobs")
         if ($selectedGen -ne "Ninja") {
             $ctestArgs += @("-C", $Config)
         }

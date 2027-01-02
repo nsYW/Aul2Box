@@ -676,7 +676,10 @@ function U.cluster_text_units(obj, gran_mode)
         bus.text_cluster = tc
     end
 
-    local key = bus_key(obj and obj.layer or 0, obj and obj.scene_id or 0)
+    local eff_id = (obj and obj.effect_id) or 0
+    local is_ref = (obj and raw_type(obj.getinfo) == "function" and obj.getinfo("reference_frame") == true) and 1 or 0
+    local rid = (obj and raw_type(obj.getinfo) == "function" and obj.getinfo("rendering_id")) or 0
+    local key = bus_key(obj and obj.layer or 0, obj and obj.scene_id or 0) .. ":" .. tostring(eff_id) .. ":" .. tostring(is_ref)
     local fr  = math_floor(safe_num(obj and obj.frame, 0) + 0.5)
     local ox  = safe_num(obj and obj.ox, 0.0)
     local oy  = safe_num(obj and obj.oy, 0.0)
@@ -686,7 +689,7 @@ function U.cluster_text_units(obj, gran_mode)
     local st = tc[key]
     if raw_type(st) ~= "table" then
         st = {
-            frame = -1, num = 0, last_idx = -1,
+            frame = -1, num = 0, last_idx = -1, pass_id = -1,
             word_id = 0, line_id = 0,
             word_total = 0, line_total = 0,
             prev_x = ox, prev_y = oy, prev_w = w, prev_h = h,
@@ -694,20 +697,19 @@ function U.cluster_text_units(obj, gran_mode)
         tc[key] = st
     end
 
-    if idx == 0 or st.frame ~= fr or st.num ~= num or idx <= st.last_idx then
-        if st.num ~= num then
-            st.word_total = 0
-            st.line_total = 0
-        end
-        st.frame    = fr
-        st.num      = num
-        st.last_idx = idx
-        st.word_id  = 0
-        st.line_id  = 0
-        st.prev_x   = ox
-        st.prev_y   = oy
-        st.prev_w   = w
-        st.prev_h   = h
+    if idx == 0 or st.frame ~= fr or st.num ~= num or idx <= st.last_idx or st.pass_id ~= rid then
+        st.word_total = 0
+        st.line_total = 0
+        st.frame      = fr
+        st.num        = num
+        st.pass_id    = rid
+        st.last_idx   = idx
+        st.word_id    = 0
+        st.line_id    = 0
+        st.prev_x     = ox
+        st.prev_y     = oy
+        st.prev_w     = w
+        st.prev_h     = h
     else
         local ref_h = math_max(h, st.prev_h, 8.0)
         local ref_w = math_max(math_min(w, st.prev_w), 4.0)
@@ -2692,6 +2694,75 @@ end
 -- ============================================================================
 -- 8. Segmented Per-Unit Renderer (obj.multiobject + Auto-Padded tempbuffer Fallback)
 
+-- Render the native vector units into separate cells just once, even when
+-- two strokes touch or cross in the original glyph. No host pixel pointer
+-- survives this call. CCL already supplies an owned, masked atlas.
+function U.stroke_atlas(obj, rec)
+    if not _FFI then return end
+    local n = #rec.items
+    if n < 1 or n > 4096 then return end
+    local key = rec.key
+    local cached = _G._AUL2_BUS.stroke_tiles
+    if cached and cached.cache_key == key and #cached.units == n then return cached end
+    local seg = {mode=rec.mode, units={}, is_ffi=true, atlas=true, cache_key=key,
+                 canvas_w=rec.w, canvas_h=rec.h}
+    if rec.entry then
+        local entry = rec.entry
+        seg.w, seg.h = entry.atlas_w, entry.atlas_h
+        seg.storage = entry.atlas_pix
+        seg.src_rgba = _FFI.cast("const uint8_t*", seg.storage)
+        for i=1,n do
+            local a = entry.units[i]
+            if a.ax+a.bw > seg.w or a.ay+a.bh > seg.h then return end
+            seg.units[i] = {id=i, min_x=a.ax, min_y=a.ay, w=a.bw, h=a.bh, cx=a.cx, cy=a.cy}
+        end
+    elseif rec.vector then
+        local v = rec.vector
+        local tv = obj.module("TextVec")
+        if not tv or not tv.render_stroke_units then return end
+        local x,y,aw,rh = 1,1,1,0
+        local row = math_min(4096, math_max(512, math_ceil(v.w)*2))
+        for i=1,n do
+            local a = v.units[i]
+            local w,h = math_ceil(a.w)+2, math_ceil(a.h)+2
+            if x>1 and x+w+1>row then x,y,rh=1,y+rh+1,0 end
+            if x+w+1>4096 or y+h+1>4096 then return end
+            seg.units[i] = {id=i, min_x=x, min_y=y, w=w, h=h,
+                            cx=a.cx-v.w*.5, cy=a.cy-v.h*.5}
+            x=x+w+1
+            aw,rh=math_max(aw,x),math_max(rh,h)
+        end
+        seg.w,seg.h=aw,y+rh+1
+        local tr = {stride=6}
+        for i,a in ipairs(seg.units) do
+            local b=(i-1)*6
+            tr[b+1]=a.min_x+(a.w-seg.w)*.5-a.cx
+            tr[b+2]=a.min_y+(a.h-seg.h)*.5-a.cy
+            tr[b+3],tr[b+4],tr[b+5],tr[b+6]=0,1,1,1
+        end
+        local prev = (obj.getoption and obj.getoption("drawtarget")) or "framebuffer"
+        local ok = pcall(function()
+            obj.setoption("drawtarget","tempbuffer",seg.w,seg.h)
+            obj.clearbuffer("tempbuffer",seg.w,seg.h)
+            local dst,w,h = obj.getpixeldata("tempbuffer","rgba")
+            if not dst or w~=seg.w or h~=seg.h then return end
+            _G._AUL2_PIX_PIN=dst
+            local done=tv.render_stroke_units(dst,w,h,v.text,v.font,v.size,v.weight,
+                                               false,v.mode,v.r,v.g,v.b,tr)
+            if done==false then return end
+            seg.src_rgba=_FFI.new("uint8_t[?]", w*h*4)
+            _FFI.copy(seg.src_rgba,dst,w*h*4)
+        end)
+        _G._AUL2_PIX_PIN=nil
+        pcall(obj.setoption,"drawtarget",prev)
+        if not ok or not seg.src_rgba then return end
+    else
+        return
+    end
+    _G._AUL2_BUS.stroke_tiles=seg
+    return seg
+end
+
 local function upload_unit_tile(obj, seg, unit, buf_name, stage_via_temp)
     if raw_type(obj.clearbuffer) ~= "function"
         or raw_type(obj.getpixeldata) ~= "function"
@@ -2765,7 +2836,7 @@ local function upload_unit_tile(obj, seg, unit, buf_name, stage_via_temp)
                 for lx = 0, cw - 1 do
                     local sp = s_row + lx
                     local di = (d_row + lx) * 4
-                    if labels[sp] == uid then
+                    if seg.atlas or labels[sp] == uid then
                         local si = sp * 4
                         dst[di + 1] = src_rgba[si]
                         dst[di + 2] = src_rgba[si + 1]
@@ -2783,7 +2854,7 @@ local function upload_unit_tile(obj, seg, unit, buf_name, stage_via_temp)
                 for lx = 0, cw - 1 do
                     local sp = s_row + lx
                     local di = (d_row + lx) * 4
-                    if labels[sp] == uid then
+                    if seg.atlas or labels[sp] == uid then
                         local si = sp * 4
                         dst[di + 1] = src_rgba[si + 1]
                         dst[di + 2] = src_rgba[si + 2]
@@ -2824,7 +2895,7 @@ local function upload_unit_tile(obj, seg, unit, buf_name, stage_via_temp)
             local d_row = ly * tw
             for lx = 0, cw - 1 do
                 local sp = s_row + lx
-                dst_u32[d_row + lx] = (labels[sp] == uid) and src_u32[sp] or 0
+                dst_u32[d_row + lx] = (seg.atlas or labels[sp] == uid) and src_u32[sp] or 0
             end
         end
     else
@@ -2835,7 +2906,7 @@ local function upload_unit_tile(obj, seg, unit, buf_name, stage_via_temp)
             for lx = 0, cw - 1 do
                 local sp = s_row + lx
                 local di = (d_row + lx) * 4
-                if labels[sp] == uid then
+                if seg.atlas or labels[sp] == uid then
                     local si = sp * 4
                     dst_u8[di]     = src_rgba[si + 1] or 0
                     dst_u8[di + 1] = src_rgba[si + 2] or 0
@@ -2902,6 +2973,18 @@ function U.render_segmented_units(obj, seg, eval_unit_fn, opts)
         and (orig_num <= 1)
         and (raw_type(obj.multiobject) == "function")
 
+    -- Only a live multiobject call can safely share a complete sibling layout.
+    -- Do not reuse the layer-only unit list across objects or render passes.
+    local bridge = not opts.physics and _G._AUL2_BUS
+    local function describe(composite)
+        local B = package and package.loaded and package.loaded.aul2box
+        if not (bridge and B and B.bus and B.bus.stamp_render) then return end
+        return B.bus.stamp_render({
+            id=obj.id, layer=obj.layer, seg=seg, num=composite and orig_num or n,
+            index=composite and obj.index or nil, composite=composite,
+            ox=ox0, oy=oy0, cx=cx0, cy=cy0, sx=sx0, sy=sy0, zoom=zoom0, rz=rz0,
+        }, obj)
+    end
     if allow_mo and n >= 2 then
         local function run_child()
             local ci = math_floor(safe_num(obj.index, 0) + 0.5)
@@ -2925,7 +3008,10 @@ function U.render_segmented_units(obj, seg, eval_unit_fn, opts)
             obj.zoom, obj.alpha = zoom0, alpha0
             eval_unit_fn(ci, n, u, obj, true)
         end
+        local previous = bridge and bridge.rigid_layout
+        if bridge then bridge.rigid_layout = describe(false) end
         local ok_mo, err_mo = pcall(obj.multiobject, n, run_child)
+        if bridge then bridge.rigid_layout = previous end
         restore_parent()
         if not ok_mo then error(err_mo, 0) end
         return true
@@ -2939,8 +3025,8 @@ function U.render_segmented_units(obj, seg, eval_unit_fn, opts)
     end
 
     local states = {}
-    local max_abs_x = seg.w * 0.5
-    local max_abs_y = seg.h * 0.5
+    local max_abs_x = (seg.canvas_w or seg.w) * 0.5
+    local max_abs_y = (seg.canvas_h or seg.h) * 0.5
     local proxy_mt = {
         __index = function(_, k)
             if k == "pixelshader" or k == "effect" or k == "draw" or k == "drawpoly" then
@@ -2955,6 +3041,11 @@ function U.render_segmented_units(obj, seg, eval_unit_fn, opts)
         local px = setmetatable({
             index = i - 1, num = n,
             ox = ox0 + u.cx, oy = oy0 + u.cy, oz = oz0,
+            -- Proxy coordinates stay in the source raster. Sampling a world
+            -- field needs the same projected centre as the multiobject path.
+            _aul2_field_x = (u.cx-cx0)*sx0*zoom0-u.cx,
+            _aul2_field_y = (u.cy-cy0)*sy0*zoom0-u.cy,
+            _aul2_field_z = -cz0,
             cx = 0.0, cy = 0.0, cz = 0.0,
             rx = 0.0, ry = 0.0, rz = 0.0,
             sx = 1.0, sy = 1.0, sz = 1.0,
@@ -2996,8 +3087,8 @@ function U.render_segmented_units(obj, seg, eval_unit_fn, opts)
             lim_h = math_min(lim_h, math_max(64, math_floor(im_h)))
         end
     end
-    local out_w = math_min(lim_w, math_max(seg.w, math_ceil(max_abs_x * 2.0)))
-    local out_h = math_min(lim_h, math_max(seg.h, math_ceil(max_abs_y * 2.0)))
+    local out_w = math_min(lim_w, math_max(seg.canvas_w or seg.w, math_ceil(max_abs_x * 2.0)))
+    local out_h = math_min(lim_h, math_max(seg.canvas_h or seg.h, math_ceil(max_abs_y * 2.0)))
 
     local prev_target = (raw_type(obj.getoption) == "function" and obj.getoption("drawtarget")) or "framebuffer"
     local ok_draw, err_draw = pcall(function()
@@ -3024,6 +3115,15 @@ function U.render_segmented_units(obj, seg, eval_unit_fn, opts)
     restore_parent()
     if not ok_draw then
         error(err_draw, 0)
+    end
+    -- Nested individual text cannot create another host multiobject. Keep the
+    -- exact masked tiles and per-unit poses until the following rigid effect.
+    if bridge then
+        local rec = describe(true)
+        if rec then
+            rec.states, rec.w, rec.h = states, out_w, out_h
+            bridge.rigid_layout = rec
+        end
     end
     return true
 end

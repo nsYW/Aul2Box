@@ -544,6 +544,38 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(wrapped.size() == 1 && wrapped[0].kind == Val::META, "wrap_handle returned meta-table");
         H.meta_gc(wrapped[0]);
         CHECK(!call("is_valid", {Val::make_dbl(hdl)})[0].b, "wrap_handle __gc destroyed resource");
+
+        // M43: Duplicate wrap_handle uses per-slot wrapper refcount so first GC does NOT destroy live resource
+        auto hm2 = call("mpm_create", {Val::make_int(32), Val::make_int(1000)});
+        double hdl2 = hm2[0].d;
+        auto w1 = call("wrap_handle", {Val::make_dbl(hdl2)});
+        auto w2 = call("wrap_handle", {Val::make_dbl(hdl2)});
+        CHECK(w1.size() == 1 && w1[0].kind == Val::META && w2.size() == 1 && w2[0].kind == Val::META,
+              "M43 duplicate wrap_handle returned two wrappers");
+        H.meta_gc(w1[0]);
+        CHECK(call("is_valid", {Val::make_dbl(hdl2)})[0].b, "M43 first GC preserves resource while second wrapper lives");
+        H.meta_gc(w2[0]);
+        CHECK(!call("is_valid", {Val::make_dbl(hdl2)})[0].b, "M43 final GC destroys resource once");
+        H.meta_gc(w2[0]); // extra defensive GC must be a safe no-op
+
+        // M42: purge_cache(kind) must NOT treat unknown/out-of-range kind as wildcard
+        double h_mpm = call("mpm_create", {Val::make_int(32), Val::make_int(1000)})[0].d;
+        double h_lut = call("lut3d_create_identity", {Val::make_int(8)})[0].d;
+        CHECK(call("purge_cache", {Val::make_int(20)})[0].d == 0.0 &&
+              call("is_valid", {Val::make_dbl(h_mpm)})[0].b &&
+              call("is_valid", {Val::make_dbl(h_lut)})[0].b,
+              "M42 purge_cache(20) deletes zero handles");
+        CHECK(call("purge_cache", {Val::make_int(-1)})[0].d == 0.0 &&
+              call("is_valid", {Val::make_dbl(h_mpm)})[0].b &&
+              call("is_valid", {Val::make_dbl(h_lut)})[0].b,
+              "M42 purge_cache(-1) deletes zero handles");
+        CHECK(call("purge_cache", {Val::make_int(19)})[0].d > 0.0 &&
+              !call("is_valid", {Val::make_dbl(h_mpm)})[0].b &&
+              call("is_valid", {Val::make_dbl(h_lut)})[0].b,
+              "M42 purge_cache(19) deletes only MpmSim handles");
+        CHECK(call("purge_cache", {Val::make_int(0)})[0].d > 0.0 &&
+              !call("is_valid", {Val::make_dbl(h_lut)})[0].b,
+              "M42 purge_cache(0) explicitly purges all remaining handles");
     }
 
     // 2. MLS-MPM 4-Material Continuum Physics + SVD2x2 + Benchmark
@@ -1723,6 +1755,85 @@ int wmain(int argc, wchar_t** argv) {
               "phys2d_raycast exact circle hit (t=4.5, nx=-1, id=1) & miss");
         call("phys2d_destroy", {Val::make_dbl(pw)});
 
+        // M56b: phys2d_raycast against vertical capsule central shaft (previously inverted winding caused guaranteed miss)
+        {
+            double pw_cap = call("phys2d_create", {Val::make_dbl(1.0)})[0].d;
+            call("phys2d_add_body", {Val::make_dbl(pw_cap), Val::make_int(1), Val::make_int(2), Val::make_int(4),
+                                     Val::make_dbl(0.0), Val::make_dbl(0.0), Val::make_dbl(2.0), Val::make_dbl(10.0), Val::make_dbl(0.0)});
+            auto rc_cap = call("phys2d_raycast", {Val::make_dbl(pw_cap), Val::make_dbl(-10.0), Val::make_dbl(0.0),
+                                                  Val::make_dbl(1.0), Val::make_dbl(0.0), Val::make_dbl(50.0)});
+            bool cap_hit = H.meta_get(rc_cap[0], "hit").b;
+            double cap_t = H.meta_get(rc_cap[0], "t").d;
+            double cap_nx = H.meta_get(rc_cap[0], "nx").d;
+            int cap_id = H.meta_get(rc_cap[0], "body_id").i;
+            H.meta_gc(rc_cap[0]);
+            CHECK(cap_hit && std::fabs(cap_t - 9.0) < 1e-4 && std::fabs(cap_nx + 1.0) < 1e-4 && cap_id == 1,
+                  "M56b phys2d_raycast hits capsule central shaft (t=9.0, nx=-1, id=1)");
+            call("phys2d_destroy", {Val::make_dbl(pw_cap)});
+        }
+
+        // M61b: ransac_homography_2d with negative H[8] = -0.5 (vanishing line separating origin from points)
+        {
+            std::vector<double> rsrc, rdst;
+            double pts_xy[8][2] = {{200,100},{600,100},{600,500},{200,500},{300,200},{500,200},{500,400},{300,400}};
+            for (auto& pt : pts_xy) {
+                double w_ = 0.005 * pt[0] - 0.5;
+                rsrc.push_back(pt[0]); rsrc.push_back(pt[1]);
+                rdst.push_back(pt[0] / w_); rdst.push_back(pt[1] / w_);
+            }
+            auto rh = call("ransac_homography_2d", {Val::make_arr_dbl(rsrc), Val::make_arr_dbl(rdst),
+                                                    Val::make_dbl(1.0), Val::make_int(200), Val::make_bool(false)});
+            bool rh_ok = H.meta_get(rh[0], "ok").b;
+            int rh_inl = H.meta_get(rh[0], "inliers").i;
+            double rh_rmse = H.meta_get(rh[0], "rmse").d;
+            H.meta_gc(rh[0]);
+            CHECK(rh_ok && rh_inl == 8 && rh_rmse < 1e-4,
+                  "M61b ransac_homography_2d succeeds with negative H[8] (vanishing line separates origin)");
+        }
+
+        // M62: Vector meta-table regressions (overflow sizes, open tapered stroke square cap, SVG arc/cubic, micro Voronoi)
+        {
+            auto pb = call("poly2d_boolean", {
+                Val::make_arr_dbl({0,0, 10,0, 10,10}), Val::make_arr_dbl({5,5, 15,5, 15,15}),
+                Val::make_int(0), Val::make_int(1),
+                Val::make_arr_int({0x40000000, 0x40000000, 0x40000000, 0x40000000, 3})
+            });
+            CHECK(!pb.empty() && pb[0].kind == Val::META, "M62a poly2d_boolean handles 32-bit int overflow sizes safely");
+            H.meta_gc(pb[0]);
+
+            auto st = call("stroke_expand_2d", {
+                Val::make_arr_dbl({0.0, 0.0, 10.0, 0.0}), Val::make_arr_dbl({2.0, 10.0}),
+                Val::make_bool(false), Val::make_int(2), Val::make_int(1), Val::make_dbl(4.0)
+            });
+            int st_cnt = H.meta_get(st[0], "count").i;
+            H.meta_gc(st[0]);
+            CHECK(st_cnt == 1, "M62b stroke_expand_2d open tapered stroke + square cap + round join stays 1 connected contour");
+
+            auto sv = call("svg_path_parse", {
+                Val::make_str("M 0 0 A 1e80 1e80 0 0 1 10 0 M 0 0 C 100 0 -100 0 10 0"), Val::make_dbl(0.25)
+            });
+            auto sv_flat = H.meta_get(sv[0], "flat_points").ad;
+            bool sv_finite = !sv_flat.empty();
+            double sv_max_x = -1e30;
+            for (size_t k = 0; k < sv_flat.size(); k += 2) {
+                if (!std::isfinite(sv_flat[k]) || !std::isfinite(sv_flat[k + 1])) sv_finite = false;
+                sv_max_x = std::max(sv_max_x, sv_flat[k]);
+            }
+            H.meta_gc(sv[0]);
+            CHECK(sv_finite && sv_max_x > 15.0,
+                  "M62c svg_path_parse huge arc finite & collinear cubic captures overshoot excursion");
+
+            auto vo = call("poly2d_clipped_voronoi", {
+                Val::make_arr_dbl({1e-7, 5e-7, 9e-7, 5e-7}), Val::make_arr_dbl({0.0, 0.0, 1e-6, 1e-6}), Val::make_int(0)
+            });
+            auto c1 = H.meta_get_i(vo[0], 1).ad;
+            double v_max_x = -1e30;
+            for (size_t k = 0; k < c1.size(); k += 2) v_max_x = std::max(v_max_x, c1[k]);
+            H.meta_gc(vo[0]);
+            CHECK(c1.size() >= 6 && v_max_x < 0.55e-6,
+                  "M62d poly2d_clipped_voronoi clips micro-scale 1e-7 cells properly");
+        }
+
         // 14b. ik2d_two_bone (3-4-5 right triangle exact solution!)
         auto ik2 = call("ik2d_two_bone", {Val::make_dbl(0.0), Val::make_dbl(0.0), Val::make_dbl(5.0), Val::make_dbl(0.0),
                                           Val::make_dbl(3.0), Val::make_dbl(4.0), Val::make_dbl(1.0)})[0].td;
@@ -1869,6 +1980,45 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(exercised.count(key),key << " missing an ABI case");
     }
     CHECK(live_before_exit == 0, "Zero leaked handles before UninitializePlugin");
+
+    // M40: ThreadPool stop() during active parallel_for must never deadlock or livelock
+    {
+        std::atomic<bool> stop_test_done{false};
+        std::thread watchdog([&]() {
+            for (int i = 0; i < 100 && !stop_test_done.load(std::memory_order_acquire); ++i) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            }
+            if (!stop_test_done.load(std::memory_order_acquire)) {
+                std::cerr << "  [FAIL] M40 ThreadPool::stop() deadlocked under concurrent parallel_for!\n";
+                std::exit(2);
+            }
+        });
+        constexpr int tw = 256, th = 256;
+        std::vector<PIXEL_RGBA> src_t(tw * th, PIXEL_RGBA{120, 80, 40, 255}), dst_t(tw * th);
+        auto P_t = Val::make_arr_dbl({0,0, 255,0, 0,255, 255,255});
+        auto Q_t = Val::make_arr_dbl({4,2, 259,2, 4,257, 259,257});
+        bool all_rounds_ok = true;
+        for (int round = 0; round < 5; ++round) {
+            std::atomic<bool> started{false};
+            std::thread worker([&]() {
+                MockHost LH;
+                started.store(true, std::memory_order_release);
+                auto res = LH.call(fns["mls_warp_rgba"], {
+                    Val::make_data(src_t.data()), Val::make_data(dst_t.data()),
+                    Val::make_int(tw), Val::make_int(th), P_t, Q_t, Val::make_int(0), Val::make_dbl(1.0)
+                });
+                if (res.empty() || !res[0].b) all_rounds_ok = false;
+            });
+            while (!started.load(std::memory_order_acquire)) std::this_thread::yield();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            fn_uninit();
+            worker.join();
+            if (!fn_init(2005300)) all_rounds_ok = false;
+        }
+        stop_test_done.store(true, std::memory_order_release);
+        watchdog.join();
+        CHECK(all_rounds_ok, "M40 concurrent parallel_for + UninitializePlugin/stop() completes cleanly without deadlock");
+    }
 
     fn_uninit();
     FreeLibrary(mod);

@@ -23,6 +23,9 @@
 #include <vector>
 
 #include "../src/motion_grid.hpp"
+#include "../src/command_queue.hpp"
+#include "cs_lap_prep_inputs_dxbc.hpp"
+#include "cs_flow_reduce_dxbc.hpp"
 
 #include "logger2.h"
 #include "config2.h"
@@ -109,8 +112,9 @@ void upload_fp16(ID3D11DeviceContext* ctx, ID3D11Texture2D* tex, uint32_t w, uin
 std::vector<Pixel4f> readback_fp16(ID3D11DeviceContext* ctx, ID3D11Texture2D* tex, ID3D11Texture2D* staging, uint32_t w, uint32_t h) {
     ctx->CopyResource(staging, tex);
     D3D11_MAPPED_SUBRESOURCE map{};
-    std::vector<Pixel4f> out(static_cast<size_t>(w) * h);
+    std::vector<Pixel4f> out;
     if (SUCCEEDED(ctx->Map(staging, 0, D3D11_MAP_READ, 0, &map))) {
+        out.resize(static_cast<size_t>(w) * h);
         const auto* base = static_cast<const uint8_t*>(map.pData);
         for (uint32_t y = 0; y < h; ++y) {
             const auto* row = reinterpret_cast<const uint16_t*>(base + static_cast<size_t>(y) * map.RowPitch);
@@ -124,6 +128,9 @@ std::vector<Pixel4f> readback_fp16(ID3D11DeviceContext* ctx, ID3D11Texture2D* te
             }
         }
         ctx->Unmap(staging, 0);
+    } else {
+        std::printf("  [FAIL] readback_fp16 Map() failed\n");
+        ++g_failures;
     }
     return out;
 }
@@ -179,10 +186,12 @@ int count_non_finite(const std::vector<Pixel4f>& img) {
 }
 
 double mean_abs_diff(const std::vector<Pixel4f>& a, const std::vector<Pixel4f>& b) {
+    if (a.empty() || b.empty() || a.size() != b.size()) {
+        return std::numeric_limits<double>::infinity();
+    }
     double s = 0.0;
     size_t cnt = 0;
-    size_t n = (std::min)(a.size(), b.size());
-    for (size_t i = 0; i < n; ++i) {
+    for (size_t i = 0; i < a.size(); ++i) {
         if (!std::isfinite(a[i].r) || !std::isfinite(a[i].g) || !std::isfinite(a[i].b) ||
             !std::isfinite(b[i].r) || !std::isfinite(b[i].g) || !std::isfinite(b[i].b)) {
             continue;
@@ -190,7 +199,55 @@ double mean_abs_diff(const std::vector<Pixel4f>& a, const std::vector<Pixel4f>& 
         s += std::abs(a[i].r - b[i].r) + std::abs(a[i].g - b[i].g) + std::abs(a[i].b - b[i].b);
         ++cnt;
     }
-    return cnt > 0 ? (s / static_cast<double>(cnt)) : 0.0;
+    return cnt > 0 ? (s / static_cast<double>(cnt)) : std::numeric_limits<double>::infinity();
+}
+
+std::vector<Pixel4f> make_affine_scene(uint32_t w, uint32_t h, float shift_x, float shift_y,
+                                       float rot_rad, float scale, bool add_poison) {
+    std::vector<Pixel4f> img(static_cast<size_t>(w) * h);
+    const float cx = static_cast<float>(w) * 0.5f;
+    const float cy = static_cast<float>(h) * 0.5f;
+    const float cr = std::cos(-rot_rad);
+    const float sr = std::sin(-rot_rad);
+    const float inv_s = 1.0f / (std::max)(scale, 0.25f);
+    for (uint32_t y = 0; y < h; ++y) {
+        for (uint32_t x = 0; x < w; ++x) {
+            float dx = static_cast<float>(x) - shift_x - cx;
+            float dy = static_cast<float>(y) - shift_y - cy;
+            float sx = (cr * dx - sr * dy) * inv_s + cx;
+            float sy = (sr * dx + cr * dy) * inv_s + cy;
+
+            float w1 = 0.5f + 0.5f * std::sin(sx * 0.22f) * std::cos(sy * 0.22f);
+            float w2 = 0.5f + 0.5f * std::sin((sx + sy) * 0.11f) * std::cos((sx - sy) * 0.15f);
+            float gx = sx - cx;
+            float gy = sy - cy;
+            float blob = std::exp(-(gx * gx + gy * gy) / (static_cast<float>(w) * static_cast<float>(w) * 0.06f));
+
+            float r = 0.15f + 0.55f * w1 + 0.45f * blob;
+            float g = 0.12f + 0.50f * w2 + 0.25f * blob;
+            float b = 0.18f + 0.45f * (1.0f - w1) + 0.35f * w2;
+
+            float bx0 = static_cast<float>(w) * 0.35f;
+            float bx1 = static_cast<float>(w) * 0.65f;
+            float by0 = static_cast<float>(h) * 0.35f;
+            float by1 = static_cast<float>(h) * 0.65f;
+            if (sx >= bx0 && sx <= bx1 && sy >= by0 && sy <= by1) {
+                bool grid = (static_cast<int>(std::floor(sx / 8.0f)) + static_cast<int>(std::floor(sy / 8.0f))) & 1;
+                if (grid) {
+                    r = 2.4f; g = 1.6f; b = 0.6f;
+                } else {
+                    r = 0.10f; g = 0.12f; b = 0.18f;
+                }
+            }
+
+            img[static_cast<size_t>(y) * w + x] = { r, g, b, 1.0f };
+        }
+    }
+    if (add_poison && img.size() > 2) {
+        img[0] = { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity(), 1.0f };
+        img[1] = { 90000.0f, -90000.0f, std::numeric_limits<float>::quiet_NaN(), 2.0f };
+    }
+    return img;
 }
 
 std::vector<Pixel4f> make_shifted_scene(uint32_t w, uint32_t h, float shift_x, float shift_y, bool add_poison) {
@@ -375,6 +432,30 @@ FILTER_ITEM_SELECT* find_select_item(FILTER_PLUGIN_TABLE* ft, const wchar_t* nam
     return nullptr;
 }
 
+FILTER_ITEM_CHECK* find_check_item(FILTER_PLUGIN_TABLE* ft, const wchar_t* name) {
+    if (!ft || !ft->items) return nullptr;
+    for (int i = 0; ft->items[i] != nullptr; ++i) {
+        auto* type = *static_cast<LPCWSTR*>(ft->items[i]);
+        if (type && std::wcscmp(type, L"check") == 0) {
+            auto* chk = static_cast<FILTER_ITEM_CHECK*>(ft->items[i]);
+            if (chk->name && std::wcscmp(chk->name, name) == 0) return chk;
+        }
+    }
+    return nullptr;
+}
+
+FILTER_ITEM_BUTTON* find_button_item(FILTER_PLUGIN_TABLE* ft, const wchar_t* name) {
+    if (!ft || !ft->items) return nullptr;
+    for (int i = 0; ft->items[i] != nullptr; ++i) {
+        auto* type = *static_cast<LPCWSTR*>(ft->items[i]);
+        if (type && std::wcscmp(type, L"button") == 0) {
+            auto* btn = static_cast<FILTER_ITEM_BUTTON*>(ft->items[i]);
+            if (btn->name && std::wcscmp(btn->name, name) == 0) return btn;
+        }
+    }
+    return nullptr;
+}
+
 }
 
 int wmain(int argc, wchar_t** argv) {
@@ -482,7 +563,9 @@ int wmain(int argc, wchar_t** argv) {
         fn_caps(&mp);
         CHECK(g_call.res_table_int["shader_count"] == 34 &&
               g_call.res_table_int["api_version"] == 20000 &&
-              g_call.res_table_int["vram_budget_mb"] == 256 &&
+              g_call.res_table_int["vram_budget_mb"] >= 32 &&
+              g_call.res_table_int["vram_budget_mb"] <= 512 &&
+              g_call.res_table_int["vram_budget_max_mb"] == 512 &&
               g_call.res_table_int["has_hidemenu"] == 1 &&
               g_call.res_table_int["has_anchor_handle"] == 1 &&
               g_call.res_table_int["has_optical_flow"] == 1 &&
@@ -1010,14 +1093,14 @@ int wmain(int argc, wchar_t** argv) {
         {
             void* ud_stab = f_stab->func_create(4001);
             fpv.userdata = ud_stab;
-            // 10 frames w/ combined translation + rotation + slight scale/shear jitter verifying ZERO-STALL async 6-DOF stabilizer
-            const float jitter[10][3] = {
-                {0,0,0.0f}, {3,-2,0.02f}, {-2,3,-0.02f}, {4,-1,0.025f}, {-3,2,-0.015f},
-                {2,3,0.01f}, {-4,-2,-0.02f}, {3,1,0.015f}, {-2,-3,-0.01f}, {1,2,0.005f}
+            // 10 frames w/ combined translation + rotation + scale jitter verifying ZERO-STALL async 6-DOF stabilizer
+            const float jitter[10][4] = {
+                {0,0,0.0f,1.00f}, {3,-2,0.03f,1.02f}, {-2,3,-0.03f,0.98f}, {4,-1,0.025f,1.015f}, {-3,2,-0.02f,0.985f},
+                {2,3,0.015f,1.01f}, {-4,-2,-0.025f,0.99f}, {3,1,0.02f,1.01f}, {-2,-3,-0.015f,0.99f}, {1,2,0.01f,1.005f}
             };
             std::vector<Pixel4f> out_st;
             for (int fr = 0; fr < 10; ++fr) {
-                auto jf = make_shifted_scene(kW, kH, jitter[fr][0], jitter[fr][1], true);
+                auto jf = make_affine_scene(kW, kH, jitter[fr][0], jitter[fr][1], jitter[fr][2], jitter[fr][3], true);
                 upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, jf);
                 obj.frame = fr;
                 bool ok_s = f_stab->func_proc_video(&fpv);
@@ -1027,7 +1110,7 @@ int wmain(int argc, wchar_t** argv) {
             }
             out_st = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
             int nf_st = count_non_finite(out_st);
-            std::printf("  [INFO] Async 6-DOF PlanarStabilizer (10 frames): non_finite=%d\n", nf_st);
+            std::printf("  [INFO] Async 6-DOF PlanarStabilizer (10 frames, tx/ty/rot/scale): non_finite=%d\n", nf_st);
             CHECK(nf_st == 0, "Zero-Stall Async 6-DOF Stabilizer produced finite Catmull-Rom stabilized output");
             {
                 scomp::PlanarCorrSample samples[64]{};
@@ -1444,12 +1527,26 @@ int wmain(int argc, wchar_t** argv) {
                 fn_prep_roto(&mp);
                 CHECK(g_call.res_int > 0 && dispatch_tok(g_call.res_int, 3), "Planar-Tracked Bezier Roto executed");
                 auto out_linked = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
-                // Because scene shifted (+9, -6) over 3 steps, tracked roto center should have moved right/up!
-                float a_shifted_c = out_linked[58 * kW + 73].a;
-                std::printf("  [INFO] Planar-Tracked Roto (+9,-6): alpha at shifted center (73,58)=%.3f, non_finite=%d\n",
-                            a_shifted_c, count_non_finite(out_linked));
-                CHECK(count_non_finite(out_linked) == 0 && a_shifted_c > 0.90f,
-                      "4-Point Planar Tracker 8-DOF homography tracked motion & drove linked Multi-Spline Roto");
+                // Because scene shifted (+9, -6) over 3 steps, tracked roto centroid MUST shift by ~(+9, -6)!
+                double sum_a = 0.0, sum_x = 0.0, sum_y = 0.0;
+                for (uint32_t y = 0; y < kH; ++y) {
+                    for (uint32_t x = 0; x < kW; ++x) {
+                        double a = out_linked[y * kW + x].a;
+                        sum_a += a;
+                        sum_x += a * (static_cast<double>(x) + 0.5);
+                        sum_y += a * (static_cast<double>(y) + 0.5);
+                    }
+                }
+                const double cent_x = (sum_a > 1e-3) ? (sum_x / sum_a) : 0.0;
+                const double cent_y = (sum_a > 1e-3) ? (sum_y / sum_a) : 0.0;
+                const float a_right_edge = out_linked[58 * kW + 100].a;
+                const float a_left_edge  = out_linked[58 * kW + 34].a;
+                std::printf("  [INFO] Planar-Tracked Roto (+9,-6): centroid=(%.2f, %.2f) expected~(73,58), right(100)=%.3f, left(34)=%.3f, nf=%d\n",
+                            cent_x, cent_y, a_right_edge, a_left_edge, count_non_finite(out_linked));
+                CHECK(count_non_finite(out_linked) == 0 &&
+                      std::abs(cent_x - 73.0) < 3.0 && std::abs(cent_y - 58.0) < 3.0 &&
+                      a_right_edge > 0.70f && a_left_edge < 0.25f,
+                      "4-Point Planar Tracker 8-DOF homography tracked motion & shifted linked Multi-Spline Roto centroid by (+9,-6)");
 
                 f_ptrack->func_destroy(6501, ud_pt);
                 fpv.userdata = nullptr;
@@ -1700,6 +1797,52 @@ int wmain(int argc, wchar_t** argv) {
             CHECK(nf_lap == 0 && p_left.b > p_left.r + 0.20f && p_right.r > p_right.b + 0.40f && seam_step < 0.25f,
                   "Burt-Adelson Laplacian 5-level blend seamlessly merged A/B across razor-thin split-wipe (non_finite==0)");
 
+            // R01: capture_b must preserve original input texture untouched (no uninitialized dst_uav commit)
+            {
+                std::vector<Pixel4f> sentinel(kW * kH, { 0.77f, 0.33f, 0.55f, 1.0f });
+                upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, sentinel);
+                g_call = MockModCall{}; g_call.arg0_is_table = true;
+                g_call.tbl_bool["capture_b"] = true;
+                g_call.tbl_num["instance_id"] = 8801.0;
+                fn_prep_lap(&mp);
+                CHECK(g_call.res_int > 0 && dispatch_tok(g_call.res_int, 50), "Laplacian capture_b dispatched");
+                auto after_cap = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                double cap_diff = mean_abs_diff(after_cap, sentinel);
+                CHECK(count_non_finite(after_cap) == 0 && cap_diff < 1e-3,
+                      "R01: Laplacian capture_b preserves input texture intact (preserve_input=true)");
+            }
+
+            // R02: Single-level narrow strip (7x64 and 64x7 where n_levels==1) must write blended premultiplied output
+            for (auto dims : { std::pair<uint32_t,uint32_t>{7, 64}, std::pair<uint32_t,uint32_t>{64, 7} }) {
+                const uint32_t sw = dims.first, sh = dims.second;
+                ComPtr<ID3D11Texture2D> strip_tex, strip_stg;
+                D3D11_TEXTURE2D_DESC sd{};
+                sd.Width = sw; sd.Height = sh; sd.MipLevels = 1; sd.ArraySize = 1;
+                sd.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; sd.SampleDesc.Count = 1;
+                sd.Usage = D3D11_USAGE_DEFAULT;
+                sd.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_RENDER_TARGET;
+                CHECK(SUCCEEDED(raw_dev->CreateTexture2D(&sd, nullptr, strip_tex.GetAddressOf())), "Created narrow strip tex");
+                sd.Usage = D3D11_USAGE_STAGING; sd.BindFlags = 0; sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+                CHECK(SUCCEEDED(raw_dev->CreateTexture2D(&sd, nullptr, strip_stg.GetAddressOf())), "Created narrow strip stg");
+
+                std::vector<Pixel4f> strip_in(sw * sh, { 0.80f, 0.20f, 0.10f, 1.0f });
+                upload_fp16(raw_ctx, strip_tex.Get(), sw, sh, strip_in);
+                g_active_tex = strip_tex.Get();
+                scene.width = sw; scene.height = sh; obj.width = sw; obj.height = sh;
+                g_call = MockModCall{}; g_call.arg0_is_table = true;
+                g_call.tbl_num["mask_mode"] = 2.0; g_call.tbl_num["param0"] = 0.5;
+                g_call.tbl_num["bg_r"] = 0.10; g_call.tbl_num["bg_g"] = 0.30; g_call.tbl_num["bg_b"] = 0.90;
+                g_call.tbl_num["levels"] = 5.0;
+                fn_prep_lap(&mp);
+                CHECK(g_call.res_int > 0 && dispatch_tok(g_call.res_int, 51), "Laplacian single-level strip dispatched");
+                auto strip_out = readback_fp16(raw_ctx, strip_tex.Get(), strip_stg.Get(), sw, sh);
+                const Pixel4f cpx = strip_out[(sh / 2) * sw + (sw / 2)];
+                CHECK(count_non_finite(strip_out) == 0 && cpx.a > 0.95f && (cpx.r > 0.05f || cpx.b > 0.05f),
+                      "R02: Laplacian single-level narrow strip wrote valid premultiplied output");
+                g_active_tex = hdr_tex.Get();
+                scene.width = kW; scene.height = kH; obj.width = kW; obj.height = kH;
+            }
+
             // 1080p Hardware Benchmark for Laplacian Multi-Band Blend (5 levels)
             const uint32_t kBW = 1920, kBH = 1080;
             ComPtr<ID3D11Texture2D> tex_hd;
@@ -1709,6 +1852,8 @@ int wmain(int argc, wchar_t** argv) {
             td_hd.Usage = D3D11_USAGE_DEFAULT;
             td_hd.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_RENDER_TARGET;
             if (SUCCEEDED(raw_dev->CreateTexture2D(&td_hd, nullptr, tex_hd.GetAddressOf()))) {
+                auto hd_init = make_shifted_scene(kBW, kBH, 0.0f, 0.0f, false);
+                upload_fp16(raw_ctx, tex_hd.Get(), kBW, kBH, hd_init);
                 g_active_tex = tex_hd.Get();
                 scene.width = kBW; scene.height = kBH; obj.width = kBW; obj.height = kBH;
                 ComPtr<ID3D11Query> qev;
@@ -1720,10 +1865,19 @@ int wmain(int argc, wchar_t** argv) {
                     BOOL done = FALSE;
                     while (raw_ctx->GetData(qev.Get(), &done, sizeof(done), 0) == S_FALSE) SwitchToThread();
                 };
+                auto status_fn = find_mod_fn(L"dispatch_status");
+                bool all_submitted = true;
                 for (int w_i = 0; w_i < 2; ++w_i) {
                     g_call = MockModCall{}; g_call.arg0_is_table = true;
                     g_call.tbl_num["mask_mode"] = 1.0; g_call.tbl_num["levels"] = 5.0;
-                    fn_prep_lap(&mp); dispatch_tok(g_call.res_int, w_i);
+                    fn_prep_lap(&mp);
+                    int t = g_call.res_int;
+                    dispatch_tok(t, w_i);
+                    if (status_fn) {
+                        g_call = MockModCall{}; g_call.num_args = { static_cast<double>(t) };
+                        status_fn(&mp);
+                        if (g_call.res_int != aul2_dispatch::submitted) all_submitted = false;
+                    }
                 }
                 sync_g();
                 constexpr int kN = 10;
@@ -1731,13 +1885,21 @@ int wmain(int argc, wchar_t** argv) {
                 for (int bi = 0; bi < kN; ++bi) {
                     g_call = MockModCall{}; g_call.arg0_is_table = true;
                     g_call.tbl_num["mask_mode"] = 1.0; g_call.tbl_num["levels"] = 5.0;
-                    fn_prep_lap(&mp); dispatch_tok(g_call.res_int, 10 + bi);
+                    fn_prep_lap(&mp);
+                    int t = g_call.res_int;
+                    dispatch_tok(t, 10 + bi);
+                    if (status_fn) {
+                        g_call = MockModCall{}; g_call.num_args = { static_cast<double>(t) };
+                        status_fn(&mp);
+                        if (g_call.res_int != aul2_dispatch::submitted) all_submitted = false;
+                    }
                 }
                 sync_g();
                 auto t1 = std::chrono::high_resolution_clock::now();
                 double lap_ms = std::chrono::duration<double, std::milli>(t1 - t0).count() / static_cast<double>(kN);
                 std::printf("  [BENCH] 1920x1080 Burt-Adelson 5-Level Laplacian Multi-Band Blend: %.3f ms/frame (%.1f FPS)\n",
                             lap_ms, 1000.0 / (std::max)(lap_ms, 0.001));
+                CHECK(all_submitted, "1080p Laplacian benchmark initialized texture and confirmed every dispatch receipt");
                 g_active_tex = hdr_tex.Get();
                 scene.width = kW; scene.height = kH; obj.width = kW; obj.height = kH;
             }
@@ -1887,6 +2049,940 @@ int wmain(int argc, wchar_t** argv) {
                 CHECK(g_call.res_int == aul2_dispatch::submitted,
                       "P0: Expired token did NOT consume the newer command in the same ring slot");
 
+                // V01: Unified Queue TTL (256 alive, 257 / 511 / 512 expired, clear & double-consume)
+                {
+                    auto q_unit_ptr = std::make_unique<scomp::CompCommandQueue>();
+                    auto& q_unit = *q_unit_ptr;
+                    auto c_unit_ptr = std::make_unique<scomp::CompGpuCommand>();
+                    auto& c_unit = *c_unit_ptr;
+                    c_unit.op = scomp::CompOp::ZDefocus;
+                    auto out_c_ptr = std::make_unique<scomp::CompGpuCommand>();
+                    auto test_ttl_unit = [&](int extra_enqueues, bool expect_alive) -> bool {
+                        q_unit.clear();
+                        int32_t tok_a = q_unit.enqueue(c_unit);
+                        for (int i = 0; i < extra_enqueues; ++i) (void)q_unit.enqueue(c_unit);
+                        auto& out_c = *out_c_ptr;
+                        out_c = {};
+                        bool ok_first = q_unit.consume(tok_a, out_c);
+                        bool ok_second = q_unit.consume(tok_a, out_c);
+                        return (ok_first == expect_alive) && !ok_second;
+                    };
+                    CHECK(test_ttl_unit(256, true) && test_ttl_unit(257, false) &&
+                          test_ttl_unit(511, false) && test_ttl_unit(512, false),
+                          "V01(unit): CompCommandQueue TTL accepts +256 and rejects +257/+511/+512 & double-consume");
+                    q_unit.clear();
+                    int32_t tok_clr = q_unit.enqueue(c_unit);
+                    q_unit.clear();
+                    *out_c_ptr = {};
+                    CHECK(!q_unit.consume(tok_clr, *out_c_ptr) && q_unit.pending_count() == 0u,
+                          "V01(unit): CompCommandQueue clear invalidates pending token");
+
+                    // Real CompKit.aux2 dispatch receipt TTL checks (+256 alive, +257/+511/+512 unavailable)
+                    auto check_dll_ttl = [&](int extra, int expected_status) -> bool {
+                        g_call = MockModCall{};
+                        fn_prep_zdef(&mp);
+                        const int tok_a = g_call.res_int;
+                        for (int i = 0; i < extra; ++i) {
+                            g_call = MockModCall{};
+                            fn_prep_zdef(&mp);
+                        }
+                        dispatch_tok(tok_a, 0);
+                        g_call = MockModCall{};
+                        g_call.num_args = { static_cast<double>(tok_a) };
+                        status(&mp);
+                        return g_call.res_int == expected_status;
+                    };
+                    CHECK(check_dll_ttl(256, aul2_dispatch::submitted) &&
+                          check_dll_ttl(257, aul2_dispatch::unavailable) &&
+                          check_dll_ttl(511, aul2_dispatch::unavailable) &&
+                          check_dll_ttl(512, aul2_dispatch::unavailable),
+                          "V01(dll): CompKit queue receipt accepts +256 and rejects +257/+511/+512");
+                }
+
+                // V17: SmartFX RGBA (m, m, m, 1) matte reading in cs_lap_prep_inputs (0, 0.25, 1, disk + invert) + fallback
+                {
+                    constexpr uint32_t kMW = 64, kMH = 64;
+                    ComPtr<ID3D11ComputeShader> cs_prep;
+                    CHECK(SUCCEEDED(raw_dev->CreateComputeShader(g_cs_lap_prep_inputs_dxbc, sizeof(g_cs_lap_prep_inputs_dxbc), nullptr, cs_prep.GetAddressOf())),
+                          "V17: Created cs_lap_prep_inputs shader");
+                    D3D11_TEXTURE2D_DESC td{};
+                    td.Width = kMW; td.Height = kMH; td.MipLevels = 1; td.ArraySize = 1;
+                    td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; td.SampleDesc.Count = 1;
+                    td.Usage = D3D11_USAGE_DEFAULT;
+                    td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+                    ComPtr<ID3D11Texture2D> t_src, t_matte, t_out0, t_out1, t_out2, t_stg;
+                    ComPtr<ID3D11ShaderResourceView> s_src, s_matte;
+                    ComPtr<ID3D11UnorderedAccessView> u_out0, u_out1, u_out2;
+                    raw_dev->CreateTexture2D(&td, nullptr, t_src.GetAddressOf());
+                    raw_dev->CreateTexture2D(&td, nullptr, t_matte.GetAddressOf());
+                    raw_dev->CreateTexture2D(&td, nullptr, t_out0.GetAddressOf());
+                    raw_dev->CreateTexture2D(&td, nullptr, t_out1.GetAddressOf());
+                    raw_dev->CreateTexture2D(&td, nullptr, t_out2.GetAddressOf());
+                    raw_dev->CreateShaderResourceView(t_src.Get(), nullptr, s_src.GetAddressOf());
+                    raw_dev->CreateShaderResourceView(t_matte.Get(), nullptr, s_matte.GetAddressOf());
+                    raw_dev->CreateUnorderedAccessView(t_out0.Get(), nullptr, u_out0.GetAddressOf());
+                    raw_dev->CreateUnorderedAccessView(t_out1.Get(), nullptr, u_out1.GetAddressOf());
+                    raw_dev->CreateUnorderedAccessView(t_out2.Get(), nullptr, u_out2.GetAddressOf());
+                    td.Usage = D3D11_USAGE_STAGING; td.BindFlags = 0; td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+                    raw_dev->CreateTexture2D(&td, nullptr, t_stg.GetAddressOf());
+
+                    D3D11_SAMPLER_DESC smp_d{};
+                    smp_d.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+                    smp_d.AddressU = smp_d.AddressV = smp_d.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+                    smp_d.MaxLOD = D3D11_FLOAT32_MAX;
+                    ComPtr<ID3D11SamplerState> smp;
+                    raw_dev->CreateSamplerState(&smp_d, smp.GetAddressOf());
+
+                    struct alignas(16) CBLapTest {
+                        uint32_t dst_w, dst_h, src_w, src_h;
+                        uint32_t mask_mode, is_coarsest, is_final, has_b_plate;
+                        float p0, p1, p2, p3;
+                        float bg_tint[4];
+                    };
+                    D3D11_BUFFER_DESC cbd{};
+                    cbd.ByteWidth = sizeof(CBLapTest); cbd.Usage = D3D11_USAGE_DYNAMIC;
+                    cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER; cbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+                    ComPtr<ID3D11Buffer> cb_buf;
+                    raw_dev->CreateBuffer(&cbd, nullptr, cb_buf.GetAddressOf());
+
+                    std::vector<Pixel4f> red_a(kMW * kMH, { 1.0f, 0.0f, 0.0f, 1.0f });
+                    upload_fp16(raw_ctx, t_src.Get(), kMW, kMH, red_a);
+
+                    auto eval_matte_mask = [&](const std::vector<Pixel4f>& matte_rgba, bool invert_m) {
+                        upload_fp16(raw_ctx, t_matte.Get(), kMW, kMH, matte_rgba);
+                        CBLapTest cb{ kMW, kMH, kMW, kMH, 3u, 0u, 0u, 0u, 0.5f, 0.5f, 0.3f, 0.08f, { 0.0f, 0.0f, 1.0f, invert_m ? 1.0f : 0.0f } };
+                        D3D11_MAPPED_SUBRESOURCE mm{};
+                        if (SUCCEEDED(raw_ctx->Map(cb_buf.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mm))) {
+                            std::memcpy(mm.pData, &cb, sizeof(cb));
+                            raw_ctx->Unmap(cb_buf.Get(), 0);
+                        }
+                        ID3D11Buffer* cbs[1] = { cb_buf.Get() };
+                        ID3D11SamplerState* smps[1] = { smp.Get() };
+                        ID3D11ShaderResourceView* srvs[3] = { s_src.Get(), s_src.Get(), s_matte.Get() };
+                        ID3D11UnorderedAccessView* uavs[3] = { u_out0.Get(), u_out1.Get(), u_out2.Get() };
+                        raw_ctx->CSSetShader(cs_prep.Get(), nullptr, 0);
+                        raw_ctx->CSSetConstantBuffers(0, 1, cbs);
+                        raw_ctx->CSSetSamplers(0, 1, smps);
+                        raw_ctx->CSSetShaderResources(0, 3, srvs);
+                        raw_ctx->CSSetUnorderedAccessViews(0, 3, uavs, nullptr);
+                        raw_ctx->Dispatch(kMW / 16u, kMH / 16u, 1u);
+                        ID3D11ShaderResourceView* null_s[3] = {};
+                        ID3D11UnorderedAccessView* null_u[3] = {};
+                        ID3D11Buffer* null_cb[1] = {};
+                        ID3D11SamplerState* null_smp[1] = {};
+                        raw_ctx->CSSetShaderResources(0, 3, null_s);
+                        raw_ctx->CSSetUnorderedAccessViews(0, 3, null_u, nullptr);
+                        raw_ctx->CSSetConstantBuffers(0, 1, null_cb);
+                        raw_ctx->CSSetSamplers(0, 1, null_smp);
+                        raw_ctx->CSSetShader(nullptr, nullptr, 0);
+                        return readback_fp16(raw_ctx, t_out2.Get(), t_stg.Get(), kMW, kMH);
+                    };
+
+                    // SmartFX shared matte texture writes (m, m, m, 1.0)!
+                    auto m0    = eval_matte_mask(std::vector<Pixel4f>(kMW * kMH, { 0.0f,  0.0f,  0.0f,  1.0f }), false);
+                    auto m025  = eval_matte_mask(std::vector<Pixel4f>(kMW * kMH, { 0.25f, 0.25f, 0.25f, 1.0f }), false);
+                    auto m1    = eval_matte_mask(std::vector<Pixel4f>(kMW * kMH, { 1.0f,  1.0f,  1.0f,  1.0f }), false);
+                    auto m0_iv = eval_matte_mask(std::vector<Pixel4f>(kMW * kMH, { 0.0f,  0.0f,  0.0f,  1.0f }), true);
+                    std::vector<Pixel4f> disk(kMW * kMH, { 0.0f, 0.0f, 0.0f, 1.0f });
+                    for (uint32_t y = 0; y < kMH; ++y) {
+                        for (uint32_t x = 0; x < kMW; ++x) {
+                            float dx = static_cast<float>(x) - 32.0f, dy = static_cast<float>(y) - 32.0f;
+                            if (dx * dx + dy * dy <= 14.0f * 14.0f) disk[y * kMW + x] = { 1.0f, 1.0f, 1.0f, 1.0f };
+                        }
+                    }
+                    auto mdisk    = eval_matte_mask(disk, false);
+                    auto mdisk_iv = eval_matte_mask(disk, true);
+                    CHECK(std::abs(m0[32 * kMW + 32].r - 0.0f) < 0.01f &&
+                          std::abs(m025[32 * kMW + 32].r - 0.25f) < 0.01f &&
+                          std::abs(m1[32 * kMW + 32].r - 1.0f) < 0.01f &&
+                          std::abs(m0_iv[32 * kMW + 32].r - 1.0f) < 0.01f &&
+                          mdisk[32 * kMW + 32].r > 0.99f && mdisk[4 * kMW + 4].r < 0.01f &&
+                          mdisk_iv[32 * kMW + 32].r < 0.01f && mdisk_iv[4 * kMW + 4].r > 0.99f,
+                          "V17: Laplacian SmartFX matte reads sm.r cleanly for 0/0.25/1/disk + invert despite alpha==1");
+
+                    // Missing SmartFX matte fallback: mask_mode=3 falls back to SrcAlpha cleanly
+                    std::vector<Pixel4f> half_a(kW * kH, { 0.0f, 0.0f, 0.0f, 0.0f });
+                    upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, half_a);
+                    g_call = MockModCall{}; g_call.arg0_is_table = true;
+                    g_call.tbl_num["mask_mode"] = 3.0; g_call.tbl_num["levels"] = 2.0;
+                    g_call.tbl_num["bg_r"] = 0.0; g_call.tbl_num["has_bg_r"] = 1.0;
+                    g_call.tbl_num["bg_g"] = 0.0; g_call.tbl_num["has_bg_g"] = 1.0;
+                    g_call.tbl_num["bg_b"] = 1.0;
+                    fn_prep_lap(&mp);
+                    CHECK(g_call.res_int > 0 && dispatch_tok(g_call.res_int, 0), "V17: Missing SmartFX matte fallback dispatched");
+                    auto lap_fb = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                    CHECK(count_non_finite(lap_fb) == 0 && lap_fb[64 * kW + 64].b > 0.90f,
+                          "V17: Missing SmartFX matte falls back to source alpha (bg blue when src.a==0)");
+                }
+
+                // V18: Datamosh profile=78 exact pairwise block swap + amp=0 zero displacement + incomplete tail clamp
+                {
+                    auto run_p78 = [&](uint32_t bw_px, uint32_t bh_px, double amp, int inst_id, int frames,
+                                       std::vector<Pixel4f>& out_f1, std::vector<Pixel4f>& out_f2) {
+                        ComPtr<ID3D11Texture2D> t_m, t_ms;
+                        D3D11_TEXTURE2D_DESC td{};
+                        td.Width = bw_px; td.Height = bh_px; td.MipLevels = 1; td.ArraySize = 1;
+                        td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; td.SampleDesc.Count = 1;
+                        td.Usage = D3D11_USAGE_DEFAULT;
+                        td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_RENDER_TARGET;
+                        raw_dev->CreateTexture2D(&td, nullptr, t_m.GetAddressOf());
+                        td.Usage = D3D11_USAGE_STAGING; td.BindFlags = 0; td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+                        raw_dev->CreateTexture2D(&td, nullptr, t_ms.GetAddressOf());
+
+                        std::vector<Pixel4f> grid_img(static_cast<size_t>(bw_px) * bh_px);
+                        for (uint32_t y = 0; y < bh_px; ++y) {
+                            for (uint32_t x = 0; x < bw_px; ++x) {
+                                uint32_t bx = x / 16u, by = y / 16u;
+                                grid_img[y * bw_px + x] = {
+                                    0.12f + 0.18f * static_cast<float>(bx),
+                                    0.12f + 0.18f * static_cast<float>(by),
+                                    0.25f, 1.0f
+                                };
+                            }
+                        }
+
+                        g_active_tex = t_m.Get();
+                        scene.width = static_cast<int>(bw_px); scene.height = static_cast<int>(bh_px);
+                        obj.width = static_cast<int>(bw_px);   obj.height = static_cast<int>(bh_px);
+
+                        for (int fr = 0; fr < frames; ++fr) {
+                            upload_fp16(raw_ctx, t_m.Get(), bw_px, bh_px, grid_img);
+                            g_call = MockModCall{}; g_call.arg0_is_table = true;
+                            g_call.tbl_num["mode"]            = 1.0;
+                            g_call.tbl_num["motion_profile"]  = 78.0;
+                            g_call.tbl_num["mosh_tile"]       = 16.0;
+                            g_call.tbl_num["mosh_amplitude"]  = amp;
+                            if (amp == 0.0) g_call.tbl_num["has_mosh_amplitude"] = 1.0;
+                            g_call.tbl_num["scatter_density"] = 1.0;
+                            g_call.tbl_num["mosh_mix"]        = 1.0;
+                            g_call.tbl_num["advect_scale"]    = 1.0;
+                            g_call.tbl_num["refresh_rate"]    = 0.0;
+                            g_call.tbl_num["has_refresh_rate"] = 1.0;
+                            g_call.tbl_num["block_vary"]      = 0.0;
+                            g_call.tbl_num["has_block_vary"]  = 1.0;
+                            g_call.tbl_num["codec_tear"]      = 0.0;
+                            g_call.tbl_num["mosh_hold"]       = 10.0;
+                            g_call.tbl_num["mosh_seed"]       = 2.0;
+                            g_call.tbl_num["instance_id"]     = static_cast<double>(inst_id);
+                            fn_prep_retime(&mp);
+                            dispatch_tok(g_call.res_int, fr);
+                            if (fr == 1) out_f1 = readback_fp16(raw_ctx, t_m.Get(), t_ms.Get(), bw_px, bh_px);
+                            if (fr == 2) out_f2 = readback_fp16(raw_ctx, t_m.Get(), t_ms.Get(), bw_px, bh_px);
+                        }
+                        g_active_tex = hdr_tex.Get();
+                        scene.width = kW; scene.height = kH; obj.width = kW; obj.height = kH;
+                        return grid_img;
+                    };
+
+                    std::vector<Pixel4f> p78_f1, p78_f2;
+                    auto orig64 = run_p78(64, 64, 16.0, 9180, 3, p78_f1, p78_f2);
+                    // Determine whether swap occurred along X ((0,1)->(1,0),(2,3)->(3,2)) or Y
+                    bool horiz_ok = true, vert_ok = true;
+                    for (uint32_t by = 0; by < 4u; ++by) {
+                        for (uint32_t bx = 0; bx < 4u; ++bx) {
+                            const Pixel4f& got = p78_f1[(by * 16u + 8u) * 64u + (bx * 16u + 8u)];
+                            uint32_t sbx = bx ^ 1u, sby = by ^ 1u;
+                            const Pixel4f& exp_h = orig64[(by * 16u + 8u) * 64u + (sbx * 16u + 8u)];
+                            const Pixel4f& exp_v = orig64[(sby * 16u + 8u) * 64u + (bx * 16u + 8u)];
+                            if (std::abs(got.r - exp_h.r) > 0.01f || std::abs(got.g - exp_h.g) > 0.01f) horiz_ok = false;
+                            if (std::abs(got.r - exp_v.r) > 0.01f || std::abs(got.g - exp_v.g) > 0.01f) vert_ok = false;
+                        }
+                    }
+                    const double twice_diff = mean_abs_diff(p78_f2, orig64);
+                    CHECK((horiz_ok || vert_ok) && twice_diff < 0.005,
+                          "V18: Datamosh profile=78 performs exact (0,1)/(2,3) pair-swap and restores original on 2nd pass");
+
+                    std::vector<Pixel4f> p78_z1, p78_z2;
+                    auto orig64_z = run_p78(64, 64, 0.0, 9181, 2, p78_z1, p78_z2);
+                    CHECK(mean_abs_diff(p78_z1, orig64_z) < 0.002,
+                          "V18: Datamosh profile=78 with amp=0 produces zero displacement");
+
+                    std::vector<Pixel4f> p78_t1, p78_t2;
+                    auto orig80 = run_p78(80, 80, 16.0, 9182, 2, p78_t1, p78_t2);
+                    const Pixel4f& tail_got = p78_t1[(4u * 16u + 8u) * 80u + (4u * 16u + 8u)];
+                    const Pixel4f& tail_exp = orig80[(4u * 16u + 8u) * 80u + (4u * 16u + 8u)];
+                    CHECK(std::abs(tail_got.r - tail_exp.r) < 0.01f && std::abs(tail_got.g - tail_exp.g) < 0.01f,
+                          "V18: Datamosh profile=78 leaves incomplete 5th tail block unswapped");
+                }
+
+                // V19: SmartVector & SVGF same-frame redraw invariance (no double decay / no stale history)
+                {
+                    std::vector<Pixel4f> gray(kW * kH, { 0.5f, 0.5f, 0.5f, 1.0f });
+                    auto run_sv_v19 = [&](int fr, bool rst) {
+                        upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, gray);
+                        g_call = MockModCall{}; g_call.arg0_is_table = true;
+                        g_call.tbl_num["output_mode"]  = 2.0;
+                        g_call.tbl_num["uv_decay"]     = 0.8;
+                        g_call.tbl_bool["reset_ref"]   = rst;
+                        g_call.tbl_num["instance_id"]  = 9190.0;
+                        fn_prep_sv(&mp);
+                        dispatch_tok(g_call.res_int, fr);
+                        return readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                    };
+                    (void)run_sv_v19(0, true);
+                    auto sv_f1a = run_sv_v19(1, false);
+                    auto sv_f1b = run_sv_v19(1, false);
+                    const float c1a = sv_f1a[64 * kW + 64].r;
+                    const float c1b = sv_f1b[64 * kW + 64].r;
+                    CHECK(std::abs(c1a - 0.8f) < 0.03f && std::abs(c1a - c1b) < 0.002f,
+                          "V19: SmartVector same-frame redraw preserves exact 0.8 confidence (no 0.64 double decay)");
+
+                    std::vector<Pixel4f> plate_a(kW * kH, { 0.20f, 0.20f, 0.20f, 1.0f });
+                    std::vector<Pixel4f> plate_b(kW * kH, { 0.80f, 0.80f, 0.80f, 1.0f });
+                    auto run_svgf_v19 = [&](int fr, const std::vector<Pixel4f>& src) {
+                        upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, src);
+                        g_call = MockModCall{}; g_call.arg0_is_table = true;
+                        g_call.tbl_num["temporal_strength"] = 1.0;
+                        g_call.tbl_num["spatial_strength"]  = 0.0;
+                        g_call.tbl_num["has_spatial_strength"] = 1.0;
+                        g_call.tbl_num["deflicker"]         = 0.0;
+                        g_call.tbl_num["has_deflicker"]     = 1.0;
+                        g_call.tbl_num["atrous_passes"]     = 0.0;
+                        g_call.tbl_num["instance_id"]       = 9191.0;
+                        fn_prep_svgf(&mp);
+                        dispatch_tok(g_call.res_int, fr);
+                        return readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                    };
+                    (void)run_svgf_v19(0, plate_a);
+                    (void)run_svgf_v19(0, plate_b); // replace frame 0 with B before advancing to frame 1!
+                    auto sg_f1a = run_svgf_v19(1, plate_b);
+                    auto sg_f1b = run_svgf_v19(1, plate_b);
+                    CHECK(std::abs(sg_f1a[64 * kW + 64].r - 0.80f) < 0.02f &&
+                          mean_abs_diff(sg_f1a, sg_f1b) == 0.0,
+                          "V19: SVGF same-frame redraw overwrites curr cleanly and next frame reads latest B");
+                }
+
+                // V20 & V27: 4 alternating async reduction owners (2 Stabilizers + 2 SVGF) deliver without starving
+                {
+                    int max_async_rb = 0;
+                    std::vector<Pixel4f> stab_a_raw, stab_a_out, stab_c_raw, stab_c_out;
+                    for (int fr = 0; fr < 8; ++fr) {
+                        const float sh_a = (fr & 1) ? 5.0f : -5.0f;
+                        const float sh_c = (fr & 1) ? -4.0f : 4.0f;
+                        stab_a_raw = make_shifted_scene(kW, kH, sh_a, 0.0f, false);
+                        upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, stab_a_raw);
+                        g_call = MockModCall{}; g_call.arg0_is_table = true;
+                        g_call.tbl_num["strength"] = 1.0; g_call.tbl_num["min_cutoff"] = 0.2;
+                        g_call.tbl_bool["auto_zoom"] = false; g_call.tbl_num["instance_id"] = 9201.0;
+                        fn_prep_stab(&mp); dispatch_tok(g_call.res_int, fr);
+                        stab_a_out = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                        g_call = MockModCall{}; fn_caps(&mp);
+                        max_async_rb = (std::max)(max_async_rb, g_call.res_table_int["last_readbacks"]);
+
+                        float fl_b = (fr & 1) ? 0.65f : 0.45f;
+                        upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, std::vector<Pixel4f>(kW * kH, { fl_b, fl_b, fl_b, 1.0f }));
+                        g_call = MockModCall{}; g_call.arg0_is_table = true;
+                        g_call.tbl_num["deflicker"] = 1.0; g_call.tbl_num["instance_id"] = 9202.0;
+                        fn_prep_svgf(&mp); dispatch_tok(g_call.res_int, fr);
+                        raw_ctx->Flush();
+
+                        stab_c_raw = make_shifted_scene(kW, kH, sh_c, 0.0f, false);
+                        upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, stab_c_raw);
+                        g_call = MockModCall{}; g_call.arg0_is_table = true;
+                        g_call.tbl_num["strength"] = 1.0; g_call.tbl_num["min_cutoff"] = 0.2;
+                        g_call.tbl_bool["auto_zoom"] = false; g_call.tbl_num["instance_id"] = 9203.0;
+                        fn_prep_stab(&mp); dispatch_tok(g_call.res_int, fr);
+                        stab_c_out = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                        g_call = MockModCall{}; fn_caps(&mp);
+                        max_async_rb = (std::max)(max_async_rb, g_call.res_table_int["last_readbacks"]);
+
+                        float fl_d = (fr & 1) ? 0.40f : 0.60f;
+                        upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, std::vector<Pixel4f>(kW * kH, { fl_d, fl_d, fl_d, 1.0f }));
+                        g_call = MockModCall{}; g_call.arg0_is_table = true;
+                        g_call.tbl_num["deflicker"] = 1.0; g_call.tbl_num["instance_id"] = 9204.0;
+                        fn_prep_svgf(&mp); dispatch_tok(g_call.res_int, fr);
+                        raw_ctx->Flush();
+                    }
+                    const double da = mean_abs_diff(stab_a_out, stab_a_raw);
+                    const double dc = mean_abs_diff(stab_c_out, stab_c_raw);
+                    CHECK(da > 0.02 && dc > 0.02 && max_async_rb >= 1,
+                          "V20+V27: 4 alternating async reduction owners (A/B/C/D) all receive reductions without starving");
+                }
+
+                // V21 & V27: Planar tracker reset establishes new reference (zero dH + 0 readbacks) & live quad edit
+                {
+                    auto s0 = make_shifted_scene(kW, kH, 0.0f, 0.0f, false);
+                    auto s1 = make_shifted_scene(kW, kH, 6.0f, 0.0f, false);
+                    auto s2 = make_shifted_scene(kW, kH, 12.0f, 0.0f, false);
+
+                    auto run_pt_script = [&](int fr, const std::vector<Pixel4f>& src, int out_mode, bool rst, double qrad) {
+                        upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, src);
+                        g_call = MockModCall{}; g_call.arg0_is_table = true;
+                        g_call.tbl_num["output_mode"] = static_cast<double>(out_mode);
+                        g_call.tbl_bool["reset_track"] = rst;
+                        g_call.tbl_num["quad_radius"] = qrad;
+                        g_call.tbl_num["instance_id"] = 9210.0;
+                        fn_prep_ptrack(&mp);
+                        dispatch_tok(g_call.res_int, fr);
+                        auto img = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                        g_call = MockModCall{}; fn_caps(&mp);
+                        return std::pair<std::vector<Pixel4f>, int>{ std::move(img), g_call.res_table_int["last_readbacks"] };
+                    };
+
+                    auto [pt0, rb0] = run_pt_script(0, s0, 1, false, 0.25);
+                    auto [pt1_rst, rb1_rst] = run_pt_script(1, s1, 1, true, 0.25);
+                    auto [pt1_red, rb1_red] = run_pt_script(1, s1, 1, true, 0.25);
+                    auto [pt2_trk, rb2_trk] = run_pt_script(2, s2, 1, false, 0.25);
+                    auto [pt3_ed,  rb3_ed]  = run_pt_script(3, s2, 2, false, 0.12); // edited quad corners mid-playback!
+                    auto [pt3_old, rb3_old] = run_pt_script(0, s2, 2, true,  0.25);
+                    CHECK(!pt0.empty() && rb0 == 0 && rb1_rst == 0 && rb1_red == 0 && rb2_trk == 1 && rb3_ed == 0 && rb3_old == 0 &&
+                          mean_abs_diff(pt1_rst, s1) < 0.002 && mean_abs_diff(pt1_rst, pt1_red) == 0.0 &&
+                          mean_abs_diff(pt2_trk, s2) > 0.02 && mean_abs_diff(pt3_ed, pt3_old) > 0.005,
+                          "V21+V27: Planar tracker reset/edit establishes reference (0 dH, 0 readbacks), tracks next frame (1 readback), updates quad immediately");
+                }
+
+                // V22: Linked Bezier Mask planar matrix isolation across objects, scenes, reference frames, destroy, eviction
+                {
+                    auto measure_roto_centroid_x = [&](int fr, int64_t oid, int32_t sid, int sflag, int explicit_src = 0) {
+                        std::vector<Pixel4f> wht(kW * kH, { 1.0f, 1.0f, 1.0f, 1.0f });
+                        upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, wht);
+                        obj.id = oid; scene.id = sid; scene.flag = sflag;
+                        g_call = MockModCall{}; g_call.arg0_is_table = true;
+                        g_call.tbl_num["shape_count"] = 1.0; g_call.tbl_num["s0_rad"] = 0.22;
+                        g_call.tbl_bool["link_planar_track"] = true;
+                        if (explicit_src > 0) g_call.tbl_num["planar_source_id"] = static_cast<double>(explicit_src);
+                        fn_prep_roto(&mp);
+                        dispatch_tok(g_call.res_int, fr);
+                        auto out = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                        double sa = 0.0, sx = 0.0;
+                        for (uint32_t y = 0; y < kH; ++y) {
+                            for (uint32_t x = 0; x < kW; ++x) {
+                                double a = out[y * kW + x].a;
+                                sa += a; sx += a * (static_cast<double>(x) + 0.5);
+                            }
+                        }
+                        return (sa > 1e-3) ? (sx / sa) : 0.0;
+                    };
+
+                    void* ud_a = f_ptrack->func_create(9221);
+                    void* ud_b = f_ptrack->func_create(9222);
+                    void* ud_s1 = f_ptrack->func_create(9223);
+                    auto track_obj = [&](void* ud, int64_t oid, int32_t sid, int sflag, float step_x) {
+                        fpv.userdata = ud; obj.id = oid; scene.id = sid; scene.flag = sflag;
+                        for (int fr = 0; fr < 3; ++fr) {
+                            auto sf = make_shifted_scene(kW, kH, step_x * static_cast<float>(fr), 0.0f, false);
+                            upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, sf);
+                            obj.frame = fr;
+                            f_ptrack->func_proc_video(&fpv);
+                        }
+                        fpv.userdata = nullptr;
+                    };
+
+                    track_obj(ud_a,  9221, 0, 0, +5.0f); // Object A shifts +10 px
+                    track_obj(ud_b,  9222, 0, 0, -5.0f); // Object B shifts -10 px
+                    track_obj(ud_s1, 9221, 1, 0, -5.0f); // Scene 1 same oid shifts -10 px
+                    track_obj(ud_a,  9221, 0, SCENE_INFO::FLAG_REFERENCE_FRAME, -5.0f); // Reference render shifts -10 px
+
+                    const double cx_a  = measure_roto_centroid_x(2, 9221, 0, 0);
+                    const double cx_b  = measure_roto_centroid_x(2, 9222, 0, 0);
+                    const double cx_s1 = measure_roto_centroid_x(2, 9221, 1, 0);
+
+                    f_ptrack->func_destroy(9222, ud_b);
+                    const double cx_b_after_destroy = measure_roto_centroid_x(2, 9222, 0, 0);
+
+                    // Explicit source link across objects
+                    for (int fr = 0; fr < 3; ++fr) {
+                        auto sf = make_shifted_scene(kW, kH, 5.0f * static_cast<float>(fr), 0.0f, false);
+                        upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, sf);
+                        obj.id = 9225; scene.id = 0; scene.flag = 0;
+                        g_call = MockModCall{}; g_call.arg0_is_table = true;
+                        g_call.tbl_num["instance_id"] = 9229.0;
+                        fn_prep_ptrack(&mp);
+                        dispatch_tok(g_call.res_int, fr);
+                    }
+                    const double cx_explicit = measure_roto_centroid_x(2, 9226, 0, 0, 9229);
+
+                    ctrl(aul2box_ctrl::kCtrlEvictCache, 0, nullptr, 0);
+                    const double cx_a_after_evict = measure_roto_centroid_x(2, 9221, 0, 0);
+
+                    f_ptrack->func_destroy(9221, ud_a);
+                    f_ptrack->func_destroy(9223, ud_s1);
+                    obj.id = 101; scene.id = 0; scene.flag = 0;
+
+                    CHECK(cx_a > 70.0 && cx_b < 58.0 && cx_s1 < 58.0 &&
+                          std::abs(cx_b_after_destroy - 64.0) < 1.5 &&
+                          cx_explicit > 70.0 &&
+                          std::abs(cx_a_after_evict - 64.0) < 1.5,
+                          "V22: Linked Bezier Roto planar matrix isolated per (object, scene, reference), cleared on destroy/evict, supports explicit link");
+                }
+
+                // V23: Stabilizer strength 1 -> 0 -> 0.5 while paused updates immediately (strength=0 -> exact identity)
+                {
+                    auto sf0 = make_shifted_scene(kW, kH, 0.0f, 0.0f, false);
+                    auto sf1 = make_shifted_scene(kW, kH, 5.0f, -3.0f, false);
+                    auto sf2 = make_shifted_scene(kW, kH, -4.0f, 4.0f, false);
+                    auto run_st_v23 = [&](int fr, const std::vector<Pixel4f>& src, double str_val) {
+                        upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, src);
+                        g_call = MockModCall{}; g_call.arg0_is_table = true;
+                        g_call.tbl_num["strength"] = str_val;
+                        if (str_val == 0.0) g_call.tbl_num["has_strength"] = 1.0;
+                        g_call.tbl_num["grid_strength"] = 1.0;
+                        g_call.tbl_bool["auto_zoom"] = false;
+                        g_call.tbl_num["instance_id"] = 9230.0;
+                        fn_prep_stab(&mp);
+                        dispatch_tok(g_call.res_int, fr);
+                        return readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                    };
+                    (void)run_st_v23(0, sf0, 1.0);
+                    (void)run_st_v23(1, sf1, 1.0);
+                    auto s_1a = run_st_v23(2, sf2, 1.0);
+                    auto s_0  = run_st_v23(2, sf2, 0.0); // paused: 1 -> 0
+                    auto s_05 = run_st_v23(2, sf2, 0.5); // paused: 0 -> 0.5
+                    auto s_1b = run_st_v23(2, sf2, 1.0); // paused: 0.5 -> 1
+                    CHECK(mean_abs_diff(s_1a, sf2) > 0.02 &&
+                          mean_abs_diff(s_0, sf2) < 0.001 &&
+                          mean_abs_diff(s_05, sf2) > 0.01 &&
+                          mean_abs_diff(s_05, s_1a) > 0.01 &&
+                          mean_abs_diff(s_1a, s_1b) == 0.0,
+                          "V23: Paused stabilizer strength scrub 1->0->0.5->1 updates immediately (strength=0 exact identity)");
+                }
+
+                // V24: Non-grid stabilizer exact 4-corner auto-zoom enclosure (zoom >= 1.25 for dx=100, cx=500 + rot/scale/shear)
+                {
+                    scomp::StabilizerTrajectory tr;
+                    tr.raw_corr_x = 100.0; tr.raw_corr_y = 0.0;
+                    tr.raw_corr_rot = 0.0; tr.raw_corr_log_sx = 0.0; tr.raw_corr_log_sy = 0.0; tr.raw_corr_shear = 0.0;
+                    tr.max_shift_x = 350.0; tr.max_shift_y = 350.0;
+                    tr.apply_strength(1.0);
+                    float h_tr[9] = {};
+                    tr.build_inverse_warp_matrix(1000, 1000, true, 2.0, h_tr, 1.0);
+                    auto corners_inside = [](const float H[9], float w, float h) -> bool {
+                        const float pts[4][2] = { { 0.5f, 0.5f }, { w - 0.5f, 0.5f }, { w - 0.5f, h - 0.5f }, { 0.5f, h - 0.5f } };
+                        for (int i = 0; i < 4; ++i) {
+                            float sx = H[0] * pts[i][0] + H[1] * pts[i][1] + H[2];
+                            float sy = H[3] * pts[i][0] + H[4] * pts[i][1] + H[5];
+                            if (sx < 0.49f || sx > w - 0.49f || sy < 0.49f || sy > h - 0.49f) return false;
+                        }
+                        return true;
+                    };
+                    const bool pure_tx_ok = (h_tr[0] <= 0.8001f) && corners_inside(h_tr, 1000.0f, 1000.0f);
+
+                    tr.raw_corr_x = -60.0; tr.raw_corr_y = 50.0;
+                    tr.raw_corr_rot = 0.06; tr.raw_corr_log_sx = std::log(0.92); tr.raw_corr_log_sy = std::log(0.94);
+                    tr.raw_corr_shear = 0.04;
+                    tr.apply_strength(1.0);
+                    float h_comb[9] = {};
+                    tr.build_inverse_warp_matrix(1000, 1000, true, 2.0, h_comb, 1.0);
+                    CHECK(pure_tx_ok && corners_inside(h_comb, 1000.0f, 1000.0f),
+                          "V24: Non-grid auto-zoom encloses all 4 corners (>=1.25 for dx=100/cx=500 & combined 6-DOF affine)");
+                }
+
+                // V25: SVGF local deflicker unified Rec.709 luminance (zero brightness drift on pure primaries & HDR)
+                {
+                    auto check_svgf_stationary = [&](Pixel4f col, int inst_id) -> bool {
+                        std::vector<Pixel4f> plate(kW * kH, col);
+                        std::vector<Pixel4f> out;
+                        for (int fr = 0; fr < 6; ++fr) {
+                            upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, plate);
+                            g_call = MockModCall{}; g_call.arg0_is_table = true;
+                            g_call.tbl_num["temporal_strength"]    = 1.0;
+                            g_call.tbl_num["spatial_strength"]     = 0.0;
+                            g_call.tbl_num["has_spatial_strength"] = 1.0;
+                            g_call.tbl_num["deflicker"]            = 1.0;
+                            g_call.tbl_num["atrous_passes"]        = 0.0;
+                            g_call.tbl_num["instance_id"]          = static_cast<double>(inst_id);
+                            fn_prep_svgf(&mp);
+                            dispatch_tok(g_call.res_int, fr);
+                            out = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                        }
+                        const Pixel4f c = out[64 * kW + 64];
+                        const float tol = 0.01f * (std::max)(1.0f, (std::max)(col.r, (std::max)(col.g, col.b)));
+                        return std::abs(c.r - col.r) < tol && std::abs(c.g - col.g) < tol && std::abs(c.b - col.b) < tol;
+                    };
+                    CHECK(check_svgf_stationary({ 0.0f, 0.0f, 1.0f, 1.0f }, 9250) &&
+                          check_svgf_stationary({ 1.0f, 0.0f, 0.0f, 1.0f }, 9251) &&
+                          check_svgf_stationary({ 0.0f, 1.0f, 0.0f, 1.0f }, 9252) &&
+                          check_svgf_stationary({ 4.0f, 2.0f, 8.0f, 1.0f }, 9253),
+                          "V25: SVGF deflicker has zero brightness drift on stationary pure blue/red/green/HDR plates");
+                }
+
+                // V26: IBK edge choke/expand supports full [-6, +6] and smooth fractional interpolation
+                {
+                    std::vector<Pixel4f> rect_gs(kW * kH, { 0.05f, 0.90f, 0.05f, 1.0f });
+                    for (uint32_t y = 32; y < 96; ++y) {
+                        for (uint32_t x = 32; x < 96; ++x) {
+                            rect_gs[y * kW + x] = { 0.90f, 0.25f, 0.20f, 1.0f };
+                        }
+                    }
+                    auto ibk_matte_area = [&](double choke_val) -> double {
+                        upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, rect_gs);
+                        g_call = MockModCall{}; g_call.arg0_is_table = true;
+                        g_call.tbl_num["screen_type"]          = 0.0;
+                        g_call.tbl_num["clean_plate"]          = 0.0; g_call.tbl_num["has_clean_plate"] = 1.0;
+                        g_call.tbl_num["edge_softness"]        = 0.0; g_call.tbl_num["has_edge_softness"] = 1.0;
+                        g_call.tbl_num["despill"]              = 0.0; g_call.tbl_num["has_despill"] = 1.0;
+                        g_call.tbl_num["edge_extend"]          = 0.0; g_call.tbl_num["has_edge_extend"] = 1.0;
+                        g_call.tbl_num["light_wrap"]           = 0.0; g_call.tbl_num["has_light_wrap"] = 1.0;
+                        g_call.tbl_num["choke"]                = choke_val;
+                        g_call.tbl_num["view_mode"]            = 1.0; // Alpha Matte
+                        fn_prep_ibk(&mp);
+                        dispatch_tok(g_call.res_int, 0);
+                        auto out = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                        double area = 0.0;
+                        for (const auto& p : out) area += p.r;
+                        return area;
+                    };
+                    const double vals[] = { -6.0, -5.0, -4.0, -2.0, -1.05, -1.0, -0.5, 0.0, 0.5, 1.0, 1.05, 2.0, 4.0, 5.0, 6.0 };
+                    double prev_area = 1e18;
+                    bool strictly_dec = true;
+                    for (double cv : vals) {
+                        double a = ibk_matte_area(cv);
+                        if (!(a < prev_area - 1.0)) strictly_dec = false;
+                        prev_area = a;
+                    }
+                    CHECK(strictly_dec,
+                          "V26: IBK edge choke/expand is strictly monotonic and distinct across [-6,-5,-4,-2,-1.05,-1,-0.5,0,0.5,1,1.05,2,4,5,6]");
+                }
+
+                // V28: Native Bezier Roto panel creates distinct 2nd shape points, preserves per-shape op, updates node count
+                {
+                    void* ud_r = f_roto->func_create(9280);
+                    fpv.userdata = ud_r;
+                    auto* tr_sh  = find_track_item(f_roto, L"Active Shape");
+                    auto* ck_on  = find_check_item(f_roto, L"Shape Enabled");
+                    auto* sl_op  = find_select_item(f_roto, L"Shape Op");
+                    auto* tr_nc  = find_track_item(f_roto, L"Node Count");
+                    auto* btn_rs = find_button_item(f_roto, L"Reset Bezier Polygon");
+                    CHECK(tr_sh && ck_on && sl_op && tr_nc && btn_rs, "V28: Located native Bezier Roto UI controls");
+                    if (tr_sh && ck_on && sl_op && tr_nc && btn_rs) {
+                        if (btn_rs->callback2) btn_rs->callback2(nullptr, nullptr, nullptr, nullptr);
+                        std::vector<Pixel4f> wht(kW * kH, { 1.0f, 1.0f, 1.0f, 1.0f });
+                        tr_sh->value = 1.0; ck_on->value = true; sl_op->value = 0; tr_nc->value = 4.0;
+                        upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, wht);
+                        f_roto->func_proc_video(&fpv);
+
+                        // Switch to uncreated Shape 2: must initialize distinct non-collapsed anchors!
+                        g_anchors.clear();
+                        tr_sh->value = 2.0;
+                        upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, wht);
+                        f_roto->func_proc_video(&fpv);
+                        std::vector<RecordedAnchor> s2_pts;
+                        for (const auto& a : g_anchors) if (a.index >= 0 && a.index < 8) s2_pts.push_back(a);
+                        bool s2_distinct = (s2_pts.size() == 4);
+                        if (s2_distinct) {
+                            for (size_t i = 0; i < s2_pts.size(); ++i) {
+                                for (size_t j = i + 1; j < s2_pts.size(); ++j) {
+                                    float d = std::hypot(s2_pts[i].x - s2_pts[j].x, s2_pts[i].y - s2_pts[j].y);
+                                    if (d < 5.0f) s2_distinct = false;
+                                }
+                            }
+                        }
+
+                        // Set Shape 2 to Subtract -> punches center hole
+                        sl_op->value = 1;
+                        upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, wht);
+                        f_roto->func_proc_video(&fpv);
+                        auto hole_img = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+
+                        // Switch back to Shape 1 WITHOUT changing sl_op -> must load Shape 1's Add (0) & preserve hole!
+                        tr_sh->value = 1.0;
+                        upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, wht);
+                        f_roto->func_proc_video(&fpv);
+                        const int op_after_switch_back = sl_op->value;
+                        auto preserved_img = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+
+                        // Switch back to Shape 2 -> must reload Subtract (1)
+                        tr_sh->value = 2.0;
+                        upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, wht);
+                        f_roto->func_proc_video(&fpv);
+                        const int op_s2_reloaded = sl_op->value;
+
+                        // Change Node Count to 6 on Shape 1 -> must publish 6 distinct anchors
+                        tr_sh->value = 1.0;
+                        upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, wht);
+                        f_roto->func_proc_video(&fpv);
+                        g_anchors.clear();
+                        tr_nc->value = 6.0;
+                        upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, wht);
+                        f_roto->func_proc_video(&fpv);
+                        int s1_6_cnt = 0;
+                        for (const auto& a : g_anchors) if (a.index >= 0 && a.index < 8) ++s1_6_cnt;
+
+                        CHECK(s2_distinct && hole_img[64 * kW + 64].a < 0.05f &&
+                              op_after_switch_back == 0 && op_s2_reloaded == 1 &&
+                              preserved_img[64 * kW + 64].a < 0.05f && preserved_img[64 * kW + 94].a > 0.90f &&
+                              s1_6_cnt == 6,
+                              "V28: Bezier Roto panel creates distinct 2nd shape, preserves ops across switching, and updates node_count");
+
+                        tr_nc->value = 4.0;
+                        if (btn_rs->callback2) btn_rs->callback2(nullptr, nullptr, nullptr, nullptr);
+                    }
+                    f_roto->func_destroy(9280, ud_r);
+                    fpv.userdata = nullptr;
+                }
+
+                // V29: Script Bezier Roto propagates global expansion (-8, 0, +8)
+                {
+                    auto measure_right_edge = [&](double exp_px) -> int {
+                        std::vector<Pixel4f> wht(kW * kH, { 1.0f, 1.0f, 1.0f, 1.0f });
+                        upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, wht);
+                        g_call = MockModCall{}; g_call.arg0_is_table = true;
+                        g_call.tbl_num["shape_count"]   = 1.0;
+                        g_call.tbl_num["s0_rad"]        = 0.25;
+                        g_call.tbl_num["feather_inner"] = 0.0; g_call.tbl_num["has_feather_inner"] = 1.0;
+                        g_call.tbl_num["feather_outer"] = 0.0; g_call.tbl_num["has_feather_outer"] = 1.0;
+                        g_call.tbl_num["expansion"]     = exp_px;
+                        g_call.tbl_num["view_mode"]     = 1.0;
+                        fn_prep_roto(&mp);
+                        dispatch_tok(g_call.res_int, 0);
+                        auto out = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                        int rightmost = 0;
+                        for (uint32_t x = 64; x < kW; ++x) {
+                            if (out[64 * kW + x].r > 0.5f) rightmost = static_cast<int>(x);
+                        }
+                        return rightmost;
+                    };
+                    const int x_neg  = measure_right_edge(-8.0);
+                    const int x_zero = measure_right_edge( 0.0);
+                    const int x_pos  = measure_right_edge(+8.0);
+                    CHECK(std::abs(x_neg - 87) <= 2 && std::abs(x_zero - 95) <= 2 && std::abs(x_pos - 103) <= 2,
+                          "V29: Script Bezier Roto global expansion (-8, 0, +8) shifts circle boundary to ~88, ~96, ~104");
+                }
+
+                // V30: Explicit pure black color (0x000000 + has_* flag) respected instead of falling back to default
+                {
+                    auto eval_lap_bg = [&](auto&& fill_tbl) -> Pixel4f {
+                        std::vector<Pixel4f> wht(kW * kH, { 1.0f, 1.0f, 1.0f, 1.0f });
+                        upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, wht);
+                        g_call = MockModCall{}; g_call.arg0_is_table = true;
+                        g_call.tbl_num["mask_mode"] = 0.0;
+                        g_call.tbl_bool["invert_mask"] = true;
+                        g_call.tbl_num["levels"] = 2.0;
+                        g_call.tbl_num["instance_id"] = 9300.0;
+                        fill_tbl();
+                        fn_prep_lap(&mp);
+                        dispatch_tok(g_call.res_int, 0);
+                        auto out = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                        return out[64 * kW + 64];
+                    };
+                    const Pixel4f p_def = eval_lap_bg([]() {});
+                    const Pixel4f p_blk = eval_lap_bg([]() { g_call.tbl_num["bg_hex"] = 0.0; g_call.tbl_num["has_bg_hex"] = 1.0; });
+                    const Pixel4f p_db  = eval_lap_bg([]() { g_call.tbl_num["bg_hex"] = 1.0; });
+                    const Pixel4f p_wht = eval_lap_bg([]() { g_call.tbl_num["bg_hex"] = static_cast<double>(0xFFFFFF); });
+                    const Pixel4f p_rgb = eval_lap_bg([]() {
+                        g_call.tbl_num["bg_r"] = 0.0; g_call.tbl_num["has_bg_r"] = 1.0;
+                        g_call.tbl_num["bg_g"] = 0.0; g_call.tbl_num["has_bg_g"] = 1.0;
+                        g_call.tbl_num["bg_b"] = 0.0; g_call.tbl_num["has_bg_b"] = 1.0;
+                    });
+                    CHECK(std::abs(p_def.r - 0.12f) < 0.02f &&
+                          p_blk.r < 0.005f && p_blk.g < 0.005f && p_blk.b < 0.005f &&
+                          p_db.r  < 0.002f && p_db.b  > 0.002f && p_db.b  < 0.01f &&
+                          p_wht.r > 0.98f  && p_wht.g > 0.98f  && p_wht.b > 0.98f &&
+                          p_rgb.r < 0.005f && p_rgb.g < 0.005f && p_rgb.b < 0.005f,
+                          "V30: Explicit pure black (bg_hex=0+has_bg_hex=1 & RGB zeros), 0x000001, 0xFFFFFF, and default all honored");
+                }
+
+                // V31: Script instance_id=42 stays strictly isolated across RSMB vs Retime and Scene 0 vs Scene 1
+                {
+                    std::vector<Pixel4f> red(kW * kH,   { 1.0f, 0.0f, 0.0f, 1.0f });
+                    std::vector<Pixel4f> blue(kW * kH,  { 0.0f, 0.0f, 1.0f, 1.0f });
+                    std::vector<Pixel4f> green(kW * kH, { 0.0f, 1.0f, 0.0f, 1.0f });
+                    std::vector<Pixel4f> white(kW * kH, { 1.0f, 1.0f, 1.0f, 1.0f });
+
+                    scene.id = 0;
+                    upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, red);
+                    g_call = MockModCall{}; g_call.arg0_is_table = true;
+                    g_call.tbl_num["instance_id"] = 42.0;
+                    fn_prep_rsmb(&mp); dispatch_tok(g_call.res_int, 0);
+
+                    upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, blue);
+                    g_call = MockModCall{}; g_call.arg0_is_table = true;
+                    g_call.tbl_num["mode"] = 0.0; g_call.tbl_num["blend_t"] = 0.0; g_call.tbl_num["has_blend_t"] = 1.0;
+                    g_call.tbl_num["instance_id"] = 42.0;
+                    fn_prep_retime(&mp); dispatch_tok(g_call.res_int, 1);
+                    auto rt_f1 = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+
+                    // Frame 2 in same scene & op MUST still have continuity (outputs frame 1 blue!)
+                    upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, green);
+                    g_call = MockModCall{}; g_call.arg0_is_table = true;
+                    g_call.tbl_num["mode"] = 0.0; g_call.tbl_num["blend_t"] = 0.0; g_call.tbl_num["has_blend_t"] = 1.0;
+                    g_call.tbl_num["instance_id"] = 42.0;
+                    fn_prep_retime(&mp); dispatch_tok(g_call.res_int, 2);
+                    auto rt_f2 = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+
+                    // Scene 1 with same instance_id=42 MUST NOT inherit Scene 0's history!
+                    scene.id = 1;
+                    upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, white);
+                    g_call = MockModCall{}; g_call.arg0_is_table = true;
+                    g_call.tbl_num["mode"] = 0.0; g_call.tbl_num["blend_t"] = 0.0; g_call.tbl_num["has_blend_t"] = 1.0;
+                    g_call.tbl_num["instance_id"] = 42.0;
+                    fn_prep_retime(&mp); dispatch_tok(g_call.res_int, 2);
+                    auto rt_s1 = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                    scene.id = 0;
+
+                    const Pixel4f p1 = rt_f1[64 * kW + 64];
+                    const Pixel4f p2 = rt_f2[64 * kW + 64];
+                    const Pixel4f ps = rt_s1[64 * kW + 64];
+                    CHECK(p1.b > 0.95f && p1.r < 0.05f &&
+                          p2.b > 0.95f && p2.g < 0.05f &&
+                          ps.r > 0.95f && ps.g > 0.95f && ps.b > 0.95f,
+                          "V31: instance_id=42 isolated across RSMB vs Retime and Scene 0 vs Scene 1 while keeping per-op continuity");
+                }
+
+                // V32 & V27: Production grid stabilizer wires real luma_diff so low-texture hard cut resets to identity
+                {
+                    auto dark_scene = [&](float sx, float sy) {
+                        auto im = make_shifted_scene(kW, kH, sx, sy, false);
+                        for (auto& p : im) { p.r *= 0.35f; p.g *= 0.35f; p.b *= 0.35f; }
+                        return im;
+                    };
+                    auto run_grid_v32 = [&](int fr, const std::vector<Pixel4f>& src, double inst_id) {
+                        upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, src);
+                        g_call = MockModCall{}; g_call.arg0_is_table = true;
+                        g_call.tbl_num["strength"]      = 1.0;
+                        g_call.tbl_num["grid_strength"] = 1.0;
+                        g_call.tbl_bool["automatic"]    = false;
+                        g_call.tbl_bool["auto_zoom"]    = false;
+                        g_call.tbl_num["border_mode"]   = 2.0; // Transparent Black exposes any residual warp!
+                        g_call.tbl_num["instance_id"]   = inst_id;
+                        fn_prep_stab(&mp);
+                        dispatch_tok(g_call.res_int, fr);
+                        auto img = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                        g_call = MockModCall{}; fn_caps(&mp);
+                        return std::pair<std::vector<Pixel4f>, int>{ std::move(img), g_call.res_table_int["last_readbacks"] };
+                    };
+                    auto d0 = dark_scene(0.0f, 0.0f);
+                    auto d1 = dark_scene(5.0f, -3.0f);
+                    auto d2 = dark_scene(-4.0f, 4.0f);
+                    (void)run_grid_v32(0, d0, 9320.0);
+                    auto [g1, rb1] = run_grid_v32(1, d1, 9320.0);
+                    auto [g2, rb2] = run_grid_v32(2, d2, 9320.0);
+                    std::vector<Pixel4f> bright_flat(kW * kH, { 0.95f, 0.95f, 0.95f, 1.0f });
+                    auto [g3_cut, rb3] = run_grid_v32(3, bright_flat, 9320.0);
+                    float min_alpha_g2 = 1.0f, min_alpha_cut = 1.0f;
+                    for (const auto& p : g2)     min_alpha_g2  = (std::min)(min_alpha_g2,  p.a);
+                    for (const auto& p : g3_cut) min_alpha_cut = (std::min)(min_alpha_cut, p.a);
+                    const double diff_g2  = mean_abs_diff(g2, d2);
+                    const double diff_cut = mean_abs_diff(g3_cut, bright_flat);
+
+                    // Contrast with same-luma flat defocus (no hard cut): smooth decay preserves residual warp
+                    (void)run_grid_v32(0, d0, 9321.0);
+                    (void)run_grid_v32(1, d1, 9321.0);
+                    (void)run_grid_v32(2, d2, 9321.0);
+                    std::vector<Pixel4f> same_luma_flat(kW * kH, { 0.18f, 0.18f, 0.18f, 1.0f });
+                    auto [g3_blur, rb3_b] = run_grid_v32(3, same_luma_flat, 9321.0);
+                    float min_alpha_blur = 1.0f;
+                    for (const auto& p : g3_blur) min_alpha_blur = (std::min)(min_alpha_blur, p.a);
+
+                    std::printf("  [INFO] V32+V27 Grid Hard-Cut: rb=(%d,%d,%d,%d) diff_g2=%.4f min_a_g2=%.3f | diff_cut=%.5f min_a_cut=%.3f | min_a_blur=%.3f\n",
+                                rb1, rb2, rb3, rb3_b, diff_g2, min_alpha_g2, diff_cut, min_alpha_cut, min_alpha_blur);
+                    CHECK(!g1.empty() && rb1 == 1 && rb2 == 1 && rb3 == 1 && rb3_b == 1 &&
+                          diff_g2 > 0.01 && min_alpha_g2 < 0.5f &&
+                          diff_cut < 0.002 && min_alpha_cut > 0.99f &&
+                          min_alpha_blur < 0.5f,
+                          "V32+V27: Production grid stabilizer detects low-texture luma hard cut -> instant identity reset (while same-luma defocus smoothly decays) & counts blocking readback");
+                }
+
+                // V33: Group-float cs_flow_reduce accuracy (subpixel 0.25 & low-conf 0.35), near-zero W guard & overflow bound
+                {
+                    constexpr uint32_t kRW = 64, kRH = 64;
+                    ComPtr<ID3D11ComputeShader> cs_red;
+                    CHECK(SUCCEEDED(raw_dev->CreateComputeShader(g_cs_flow_reduce_dxbc, sizeof(g_cs_flow_reduce_dxbc), nullptr, cs_red.GetAddressOf())),
+                          "V33: Created cs_flow_reduce shader");
+
+                    auto make_tex = [&](DXGI_FORMAT fmt, const void* data, uint32_t pitch,
+                                        ComPtr<ID3D11Texture2D>& tex, ComPtr<ID3D11ShaderResourceView>& srv) {
+                        D3D11_TEXTURE2D_DESC td{};
+                        td.Width = kRW; td.Height = kRH; td.MipLevels = 1; td.ArraySize = 1;
+                        td.Format = fmt; td.SampleDesc.Count = 1;
+                        td.Usage = D3D11_USAGE_IMMUTABLE; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                        D3D11_SUBRESOURCE_DATA init{ data, pitch, 0 };
+                        raw_dev->CreateTexture2D(&td, &init, tex.GetAddressOf());
+                        raw_dev->CreateShaderResourceView(tex.Get(), nullptr, srv.GetAddressOf());
+                    };
+
+                    D3D11_BUFFER_DESC rbd{};
+                    rbd.ByteWidth = 64; rbd.Usage = D3D11_USAGE_DEFAULT;
+                    rbd.BindFlags = D3D11_BIND_UNORDERED_ACCESS; rbd.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
+                    ComPtr<ID3D11Buffer> r_buf, r_stg;
+                    ComPtr<ID3D11UnorderedAccessView> r_uav;
+                    raw_dev->CreateBuffer(&rbd, nullptr, r_buf.GetAddressOf());
+                    D3D11_UNORDERED_ACCESS_VIEW_DESC uavd{};
+                    uavd.Format = DXGI_FORMAT_R32_TYPELESS; uavd.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
+                    uavd.Buffer.NumElements = 16; uavd.Buffer.Flags = D3D11_BUFFER_UAV_FLAG_RAW;
+                    raw_dev->CreateUnorderedAccessView(r_buf.Get(), &uavd, r_uav.GetAddressOf());
+                    rbd.Usage = D3D11_USAGE_STAGING; rbd.BindFlags = 0; rbd.MiscFlags = 0; rbd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+                    raw_dev->CreateBuffer(&rbd, nullptr, r_stg.GetAddressOf());
+
+                    struct alignas(16) CBFlowTest {
+                        uint32_t width, height, has_coarse, iters;
+                        float scale_x, scale_y, max_disp; uint32_t patch_rad;
+                        float reg_lambda, smooth_sigma, pred_tx, pred_ty;
+                        float pred_a0, pred_a1, pred_b0, pred_b1;
+                        uint32_t use_irls; float irls_sigma, pad0, pad1;
+                        float q01[4], q23[4];
+                    };
+                    D3D11_BUFFER_DESC cbd{};
+                    cbd.ByteWidth = sizeof(CBFlowTest); cbd.Usage = D3D11_USAGE_DYNAMIC;
+                    cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER; cbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+                    ComPtr<ID3D11Buffer> cb_f;
+                    raw_dev->CreateBuffer(&cbd, nullptr, cb_f.GetAddressOf());
+
+                    auto run_reduce_case = [&](float vx, float vy, float conf_val) {
+                        std::vector<uint16_t> luma_h(kRW * kRH, float_to_half(0.5f));
+                        std::vector<uint16_t> conf_h(kRW * kRH, float_to_half(conf_val));
+                        std::vector<uint16_t> flow_h(kRW * kRH * 2u);
+                        for (size_t i = 0; i < kRW * kRH; ++i) {
+                            flow_h[i * 2 + 0] = float_to_half(vx);
+                            flow_h[i * 2 + 1] = float_to_half(vy);
+                        }
+                        ComPtr<ID3D11Texture2D> tl, tf, tc;
+                        ComPtr<ID3D11ShaderResourceView> sl, sf, sc;
+                        make_tex(DXGI_FORMAT_R16_FLOAT,    luma_h.data(), kRW * 2u, tl, sl);
+                        make_tex(DXGI_FORMAT_R16G16_FLOAT, flow_h.data(), kRW * 4u, tf, sf);
+                        make_tex(DXGI_FORMAT_R16_FLOAT,    conf_h.data(), kRW * 2u, tc, sc);
+
+                        const UINT zeros[4] = {};
+                        raw_ctx->ClearUnorderedAccessViewUint(r_uav.Get(), zeros);
+                        const uint32_t stride = scomp::compute_flow_reduce_stride(kRW, kRH);
+                        const double rhs_s = scomp::compute_flow_reduce_rhs_scale(kRW, kRH, stride, 64.0);
+                        CBFlowTest cb{};
+                        cb.width = kRW; cb.height = kRH; cb.max_disp = 64.0f; cb.patch_rad = stride;
+                        cb.pad0 = static_cast<float>(rhs_s);
+                        D3D11_MAPPED_SUBRESOURCE mm{};
+                        if (SUCCEEDED(raw_ctx->Map(cb_f.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mm))) {
+                            std::memcpy(mm.pData, &cb, sizeof(cb));
+                            raw_ctx->Unmap(cb_f.Get(), 0);
+                        }
+                        ID3D11Buffer* cbs[1] = { cb_f.Get() };
+                        ID3D11ShaderResourceView* srvs[4] = { sl.Get(), nullptr, sf.Get(), sc.Get() };
+                        ID3D11UnorderedAccessView* uavs[3] = { nullptr, nullptr, r_uav.Get() };
+                        raw_ctx->CSSetShader(cs_red.Get(), nullptr, 0);
+                        raw_ctx->CSSetConstantBuffers(0, 1, cbs);
+                        raw_ctx->CSSetShaderResources(0, 4, srvs);
+                        raw_ctx->CSSetUnorderedAccessViews(0, 3, uavs, nullptr);
+                        raw_ctx->Dispatch((kRW / stride + 15u) / 16u, (kRH / stride + 15u) / 16u, 1u);
+                        ID3D11ShaderResourceView* null_s[4] = {};
+                        ID3D11UnorderedAccessView* null_u[3] = {};
+                        ID3D11Buffer* null_cb[1] = {};
+                        raw_ctx->CSSetShaderResources(0, 4, null_s);
+                        raw_ctx->CSSetUnorderedAccessViews(0, 3, null_u, nullptr);
+                        raw_ctx->CSSetConstantBuffers(0, 1, null_cb);
+                        raw_ctx->CSSetShader(nullptr, nullptr, 0);
+
+                        raw_ctx->CopyResource(r_stg.Get(), r_buf.Get());
+                        int32_t raw_out[14]{};
+                        if (SUCCEEDED(raw_ctx->Map(r_stg.Get(), 0, D3D11_MAP_READ, 0, &mm))) {
+                            std::memcpy(raw_out, mm.pData, sizeof(raw_out));
+                            raw_ctx->Unmap(r_stg.Get(), 0);
+                        }
+                        return scomp::solve_affine_6dof_wls(raw_out, kRW, kRH, false, false, false, stride, rhs_s);
+                    };
+
+                    const auto r_5   = run_reduce_case(5.0f, -3.0f, 0.35f);
+                    const auto r_sub = run_reduce_case(0.25f, -0.25f, 0.35f);
+                    int32_t raw_zero_w[14]{};
+                    raw_zero_w[0] = 0; raw_zero_w[12] = 100;
+                    const auto r_zw = scomp::solve_affine_6dof_wls(raw_zero_w, 128, 128, false, false, false, 2u, 256.0);
+                    const uint32_t st_16k = scomp::compute_flow_reduce_stride(16384u, 16384u);
+                    const double rs_16k   = scomp::compute_flow_reduce_rhs_scale(16384u, 16384u, st_16k, 512.0);
+                    const double max_16k  = static_cast<double>((16384u / st_16k) * (16384u / st_16k)) * 512.0 * rs_16k;
+                    CHECK(r_5.valid_motion && std::abs(r_5.tx - 5.0) < 0.05 && std::abs(r_5.ty - (-3.0)) < 0.05 &&
+                          r_sub.valid_motion && std::abs(r_sub.tx - 0.25) < 0.02 && std::abs(r_sub.ty - (-0.25)) < 0.02 &&
+                          !r_zw.valid_motion && r_zw.valid_pixels == 0 && max_16k <= 1073741825.0,
+                          "V33: Group-float affine reduction recovers 5px/0.25px at conf=0.35, rejects W<=1e-4, and stays int32-safe at 16K");
+                }
+
                 // Control Center Runtime Settings Wiring (isolated temp INI):
                 auto fn_init_cfg = reinterpret_cast<void (*)(CONFIG_HANDLE*)>(GetProcAddress(hmod, "InitializeConfig"));
                 if (fn_init_cfg) {
@@ -1899,11 +2995,31 @@ int wmain(int argc, wchar_t** argv) {
                     fn_init_cfg(&mock_cfg);
                     aul2box_ctrl::set_app_data_path(cfg_dir.c_str());
 
-                    // 1. Toggle use_half_float=0 -> FP32 flow texture + flow_quality=0 + flow_cache_mb=32
+                    // 1. Toggle use_half_float=0 -> FP32 flow texture + flow_quality=0 + flow_cache_mb=32 (V34)
                     aul2box_ctrl::write_setting(aul2box_ctrl::kPluginCompKit, 1, 0);  // Fast quality
                     aul2box_ctrl::write_setting(aul2box_ctrl::kPluginCompKit, 2, 32); // 32 MB budget
                     aul2box_ctrl::write_setting(aul2box_ctrl::kPluginCompKit, 3, 0);  // FP32 flow
                     CHECK(ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0), "CompKit reloaded FP32/Fast/32MB settings");
+
+                    // V34: Verify active flow_cache_mb budget propagates to get_capabilities() & Control Center status (32/128/512)
+                    {
+                        auto check_budget = [&](int target_mb, const wchar_t* expect_str) -> bool {
+                            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginCompKit, 2, target_mb);
+                            if (!ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0)) return false;
+                            g_call = MockModCall{};
+                            fn_caps(&mp);
+                            wchar_t st_buf[160] = {};
+                            if (!ctrl(aul2box_ctrl::kCtrlGetStatus, 0, st_buf, 160)) return false;
+                            return g_call.res_table_int["vram_budget_mb"] == target_mb &&
+                                   std::wcsstr(st_buf, expect_str) != nullptr;
+                        };
+                        CHECK(check_budget(32,  L"32 MB") &&
+                              check_budget(128, L"128 MB") &&
+                              check_budget(512, L"512 MB"),
+                              "V34: get_capabilities().vram_budget_mb and status report live 32/128/512 MB budget");
+                        aul2box_ctrl::write_setting(aul2box_ctrl::kPluginCompKit, 2, 32);
+                        ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+                    }
 
                     void* ud_fp32 = f_rsmb->func_create(3001);
                     fpv.userdata = ud_fp32;

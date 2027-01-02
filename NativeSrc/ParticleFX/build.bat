@@ -76,6 +76,12 @@ if errorlevel 1 goto :fail
 
 echo.
 echo === [4/4] Building and Running Live Hardware D3D11 Verification Suite (test_particlefx_d3d11.exe) ===
+if not exist "%OBJ_DIR%\depth_bridge" mkdir "%OBJ_DIR%\depth_bridge"
+cl /nologo /std:c++20 /O2 /MT /LD /EHsc /utf-8 /GS /guard:cf /W4 /WX /wd4100 /wd4828 ^
+   /external:I"%SDK_DIR%" /external:W0 /Fo"%OBJ_DIR%\\" ^
+   tests\test_depth_bridge.cpp /Fe:"%OBJ_DIR%\depth_bridge\SmartFX.aux2" ^
+   /link /DEF:tests\test_depth_bridge.def /IMPLIB:"%OBJ_DIR%\depth_bridge\SmartFX.lib" /DYNAMICBASE /NXCOMPAT /CETCOMPAT /GUARD:CF
+if errorlevel 1 goto :fail
 cl /I"%GEN_DIR%" /nologo /std:c++20 /O2 /arch:SSE2 /MT /EHsc /utf-8 /GS /W4 /WX /wd4828 ^
    /external:I"%SDK_DIR%" /external:W0 ^
    /Fo"%OBJ_DIR%\\" ^

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "aviutl2": {
-    "version": "2.1.24",
-    "latest_date": "2026/12/26",
+    "version": "2.1.25",
+    "latest_date": "2027/1/2",
     "changelog_keys": [
       "2026/7/7|2.0.54",
       "2026/7/12|2.1.0",
@@ -37,7 +37,8 @@
       "2026/12/6|2.1.21a",
       "2026/12/12|2.1.22",
       "2026/12/20|2.1.23",
-      "2026/12/26|2.1.24"
+      "2026/12/26|2.1.24",
+      "2027/1/2|2.1.25"
     ]
   },
   "lua": {
@@ -283,7 +284,7 @@
     }
   },
   "sdk": {
-    "latest_date": "2026/11/28",
+    "latest_date": "2027/1/2",
     "changelog_dates": [
       "2025/10/12",
       "2025/10/26",
@@ -313,6 +314,8 @@
       "2026/11/21",
       "2026/11/28",
       "2026/11/7",
+      "2026/12/12",
+      "2026/12/6",
       "2026/2/1",
       "2026/2/14",
       "2026/2/23",
@@ -347,7 +350,8 @@
       "2026/8/8",
       "2026/9/19",
       "2026/9/27",
-      "2026/9/5"
+      "2026/9/5",
+      "2027/1/2"
     ],
     "headers": {
       "cache2.h": {
@@ -420,6 +424,7 @@
         "ANCHOR_HANDLE": [
           "FLAG_SCREEN_POSITION",
           "FLAG_SMALL_POINT",
+          "FLAG_SNAP",
           "deprecated_set_anchor_line",
           "deprecated_set_anchor_move_point",
           "set_anchor_line",
@@ -427,7 +432,8 @@
           "set_anchor_move_point",
           "set_anchor_move_point_param",
           "set_anchor_point",
-          "set_anchor_point_color"
+          "set_anchor_point_color",
+          "set_anchor_target"
         ],
         "ANCHOR_SECTION": [
           "dz",
@@ -473,6 +479,15 @@
           "OFF",
           "ON"
         ],
+        "CAMERA_PARAM": [
+          "angle",
+          "bokeh",
+          "distance",
+          "focus",
+          "pos",
+          "target",
+          "up"
+        ],
         "EFFECT_ITEM_PARAM": [
           "name",
           "value"
@@ -495,6 +510,10 @@
           "value"
         ],
         "FILTER_ITEM_COLOR": [
+          "FLAG_USE_ALPHA_CHANNEL",
+          "FLAG_USE_UNDEFINED",
+          "flag",
+          "is_undefined",
           "name",
           "type",
           "value"
@@ -519,6 +538,11 @@
           "type",
           "value"
         ],
+        "FILTER_ITEM_FIGURE": [
+          "name",
+          "type",
+          "value"
+        ],
         "FILTER_ITEM_FILE": [
           "filefilter",
           "name",
@@ -526,6 +550,11 @@
           "value"
         ],
         "FILTER_ITEM_FOLDER": [
+          "name",
+          "type",
+          "value"
+        ],
+        "FILTER_ITEM_FONT": [
           "name",
           "type",
           "value"
@@ -621,11 +650,13 @@
           "exec_computeshader_data",
           "exec_computeshader_file",
           "exec_effect",
+          "exec_multi_object",
           "exec_pixelshader_data",
           "exec_pixelshader_file",
           "get_blend_state",
           "get_camera_control_object",
           "get_camera_mode",
+          "get_camera_param",
           "get_framebuffer_texture2d",
           "get_group_control_object",
           "get_group_matrix",
@@ -708,6 +739,7 @@
         ],
         "PIXEL_RGBA": [
           "FROM_CODE",
+          "PIXEL_RGBA",
           "a"
         ],
         "SAMPLER_MODE": [
@@ -727,6 +759,10 @@
           "rendering_id",
           "sample_rate",
           "scale"
+        ],
+        "VECTOR_XYZ": [
+          "VECTOR_XYZ",
+          "z"
         ],
         "VERTEX_COLOR": [
           "a",
@@ -958,6 +994,7 @@
           "enum_palette_name",
           "enum_scene_name",
           "enum_transition_name",
+          "execute_shortcut",
           "get_direct3d_device",
           "get_edit_info",
           "get_edit_state",
@@ -1011,10 +1048,12 @@
           "find_effect",
           "find_object",
           "get_effect_check_value",
+          "get_effect_data_default",
           "get_effect_data_value",
           "get_effect_enable",
           "get_effect_handle",
           "get_effect_id",
+          "get_effect_item_default",
           "get_effect_item_value",
           "get_effect_list",
           "get_effect_lock",
@@ -1037,6 +1076,7 @@
           "get_object_alias",
           "get_object_check_value",
           "get_object_flag",
+          "get_object_handle",
           "get_object_id",
           "get_object_item_value",
           "get_object_layer_frame",

@@ -103,11 +103,15 @@ float2 turn(float2 p, float a) {
     return float2(c * p.x + s * p.y, c * p.y - s * p.x);
 }
 
+float safe_atan2(float y, float x) {
+    return (abs(x) + abs(y) > 1e-7) ? atan2(y, x) : 0.0;
+}
+
 float aperture(float2 p, float blades, float rounding) {
     float radius = length(p);
     if (blades < 3.0) return radius;
     float stepAngle = AU2_TWO_PI / min(blades, 64.0);
-    float theta = atan2(p.y, p.x + 1e-6);
+    float theta = safe_atan2(p.y, p.x);
     float edge = cos(theta - stepAngle * round(theta / stepAngle)) / max(0.05, cos(stepAngle * 0.5));
     return radius * lerp(edge, 1.0, saturate(rounding * 0.01));
 }
@@ -121,7 +125,7 @@ float evalIrisChan(float2 p, float blades, float rounding, float aa) {
     float fill = 0.44 + 0.34 * d * d + 0.32 * rim;
     if (blades >= 3.0) {
         float stepAngle = AU2_TWO_PI / min(blades, 64.0);
-        float theta = atan2(p.y, p.x + 1e-6);
+        float theta = safe_atan2(p.y, p.x);
         float corner = abs(frac(theta / stepAngle + 0.5) - 0.5) * 2.0;
         fill *= 0.92 + 0.14 * corner * saturate(d);
     }
@@ -250,7 +254,7 @@ float4 aul2_lens_stack(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
     float aspect = res.x / res.y;
     float2 pix = pos.xy - halfRes;
     float2 axis = optics.xy - viewport.zw;
-    float axisAngle = atan2(axis.y, axis.x + 1e-6);
+    float axisAngle = safe_atan2(axis.y, axis.x);
 
     float2 normSrc = viewport.zw / halfRes;
     float2 absNorm = abs(normSrc);
@@ -335,7 +339,7 @@ float4 aul2_lens_stack(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
         float rawPower = head.y + dyn.x * trigger;
         float power = ((head.y < 0.0 && dyn.x == 0.0) ? head.y : max(0.0, rawPower)) * 0.01;
         float size = max(0.0, head.z + dyn.y * trigger) * 0.01 * optics.w * res.y * 0.14;
-        if (size < 0.01 || power == 0.0) continue;
+        if (size < 0.01 || power == 0.0 || arc.x <= 0.0) continue;
 
         // Smooth cinema vignette edge flare boost (zero when power == 0, flicker-free)
         float edgeIntensityBoost = 1.0 + edgeProx * ((kind == 2 || kind == 6 || kind == 7 || kind == 12) ? 0.24 : 0.12);
@@ -358,7 +362,7 @@ float4 aul2_lens_stack(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
         float2 p = turn(pix - center, rot) / span;
         float aa = min(1.0, 1.0 / max(0.35, min(span.x, span.y)));
         float r = length(p);
-        float a = atan2(p.y, p.x + 1e-6);
+        float a = safe_atan2(p.y, p.x);
         float t = max(0.01, abs(detail.x) * 0.01);
         float width = clamp(abs(detail.y) * 0.01, 0.005, 5.0);
         float n = clamp(round(detail.z), 1.0, 256.0);
@@ -542,7 +546,11 @@ float4 aul2_lens_stack(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
         float arcMask = 1.0;
         if (arc.x < 360.0) {
             float d = abs(frac((a - radians(arc.y)) * 0.15915494 + 0.5) - 0.5) * 360.0;
-            arcMask = 1.0 - smoothstep(max(0.0, arc.x * 0.5 - arc.z * 0.9), max(0.01, arc.x * 0.5), d);
+            float halfArc = max(0.01, arc.x * 0.5);
+            float soft = max(1e-3, max(0.0, arc.z) * 0.9);
+            float edge0 = max(0.0, halfArc - soft);
+            float edge1 = max(edge0 + 1e-4, halfArc);
+            arcMask = 1.0 - smoothstep(edge0, edge1, d);
         }
 
         float pClamped = clamp(power, -50.0, 50.0);

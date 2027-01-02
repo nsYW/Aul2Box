@@ -74,6 +74,7 @@ cl /nologo /std:c++20 /O2 /MT /EHsc /utf-8 /GS /W4 /WX /wd4100 /wd4828 ^
    /I"..\PublicSDK" /external:I"%SDK_DIR%" /external:W0 ^
    /Fo"%OBJ_DIR%\\" ^
    tests\test_smartfx_d3d11.cpp ^
+   "%OBJ_DIR%\tensor_simd_avx2.obj" ^
    /Fe:"%OBJ_DIR%\test_smartfx_d3d11.exe" ^
    /link d3d11.lib dxgi.lib
 if errorlevel 1 goto :fail

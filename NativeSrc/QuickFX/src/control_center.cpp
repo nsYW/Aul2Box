@@ -3,7 +3,9 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cwchar>
 
 namespace qfx {
@@ -78,7 +80,11 @@ std::wstring detect_ui_font_face() {
 
 void try_enable_dark_titlebar(HWND hwnd) noexcept {
     HMODULE hdwm = ::GetModuleHandleW(L"dwmapi.dll");
-    if (!hdwm) hdwm = ::LoadLibraryW(L"dwmapi.dll");
+    bool loaded = false;
+    if (!hdwm) {
+        hdwm = ::LoadLibraryW(L"dwmapi.dll");
+        loaded = (hdwm != nullptr);
+    }
     if (!hdwm) return;
     using DwmSetAttrFn = HRESULT (WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
     auto fn = reinterpret_cast<DwmSetAttrFn>(::GetProcAddress(hdwm, "DwmSetWindowAttribute"));
@@ -86,6 +92,21 @@ void try_enable_dark_titlebar(HWND hwnd) noexcept {
         BOOL dark = TRUE;
         fn(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
     }
+    if (loaded) ::FreeLibrary(hdwm);
+}
+
+int parse_edit_int(HWND edit_hwnd, int def_val, int min_val, int max_val) noexcept {
+    wchar_t buf[64] = {};
+    ::GetWindowTextW(edit_hwnd, buf, static_cast<int>(std::size(buf)));
+    wchar_t* end = nullptr;
+    errno = 0;
+    const long long parsed = std::wcstoll(buf, &end, 10);
+    if (end == buf) {
+        return std::clamp(def_val, min_val, max_val);
+    }
+    if (errno == ERANGE || parsed < min_val) return min_val;
+    if (parsed > max_val) return max_val;
+    return static_cast<int>(parsed);
 }
 
 std::vector<std::wstring> split_pipe(const std::wstring& s) {
@@ -178,7 +199,10 @@ bool ControlCenterWindow::init(HINSTANCE hinst, CONFIG_HANDLE* config) {
         CW_USEDEFAULT, CW_USEDEFAULT,
         wr.right - wr.left, wr.bottom - wr.top,
         nullptr, nullptr, hinst, this);
-    if (!m_hwnd) return false;
+    if (!m_hwnd) {
+        destroy();
+        return false;
+    }
 
     const UINT wd = detect_system_dpi(m_hwnd);
     if (wd != m_dpi) {
@@ -221,7 +245,9 @@ bool ControlCenterWindow::post_show(int plugin_index, HWND parent_hwnd) noexcept
 void ControlCenterWindow::destroy() {
     clear_dynamic_controls();
     if (m_hwnd) {
-        ::DestroyWindow(m_hwnd);
+        if (::IsWindow(m_hwnd)) {
+            ::DestroyWindow(m_hwnd);
+        }
         m_hwnd = nullptr;
     }
     if (m_hinst) {
@@ -265,13 +291,31 @@ void ControlCenterWindow::show(int plugin_index, HWND parent_hwnd) {
 
     if (!::IsWindowVisible(m_hwnd)) {
         RECT pr{};
-        if (parent_hwnd && ::IsWindow(parent_hwnd) && ::GetWindowRect(parent_hwnd, &pr)) {
-            RECT wr{};
-            ::GetWindowRect(m_hwnd, &wr);
+        const bool has_parent = parent_hwnd && ::IsWindow(parent_hwnd) && !::IsIconic(parent_hwnd) &&
+                                ::GetWindowRect(parent_hwnd, &pr);
+        RECT wr{};
+        if (::GetWindowRect(m_hwnd, &wr)) {
             const int ww = wr.right - wr.left;
             const int wh = wr.bottom - wr.top;
-            const int x  = pr.left + ((pr.right - pr.left) - ww) / 2;
-            const int y  = pr.top  + ((pr.bottom - pr.top) - wh) / 2;
+            int x = wr.left;
+            int y = wr.top;
+            POINT anchor{ wr.left + ww / 2, wr.top + wh / 2 };
+            if (has_parent) {
+                x = pr.left + ((pr.right - pr.left) - ww) / 2;
+                y = pr.top  + ((pr.bottom - pr.top) - wh) / 2;
+                anchor = { (pr.left + pr.right) / 2, (pr.top + pr.bottom) / 2 };
+            }
+            RECT work{ 0, 0, ::GetSystemMetrics(SM_CXSCREEN), ::GetSystemMetrics(SM_CYSCREEN) };
+            HMONITOR mon = ::MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
+            MONITORINFO mi{};
+            mi.cbSize = sizeof(mi);
+            if (mon && ::GetMonitorInfoW(mon, &mi)) {
+                work = mi.rcWork;
+            }
+            if (x + ww > work.right)  x = work.right - ww;
+            if (y + wh > work.bottom) y = work.bottom - wh;
+            if (x < work.left) x = work.left;
+            if (y < work.top)  y = work.top;
             ::SetWindowPos(m_hwnd, HWND_TOP, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
         }
     }
@@ -369,6 +413,7 @@ void ControlCenterWindow::rebuild_right_pane() {
         return;
     }
 
+    if (m_selected < 0 || m_selected >= aul2box_ctrl::kPluginCount) return;
     const auto& pm = aul2box_ctrl::kAllPlugins[m_selected];
 
     int bx = rx;
@@ -475,6 +520,7 @@ void ControlCenterWindow::rebuild_right_pane() {
 
 void ControlCenterWindow::save_current_plugin_settings() {
     if (m_selected < 0 || m_selected >= aul2box_ctrl::kPluginCount) return;
+    if (m_selected < 0 || m_selected >= aul2box_ctrl::kPluginCount) return;
     const auto& pm = aul2box_ctrl::kAllPlugins[m_selected];
 
     bool has_live_settings = false;
@@ -488,10 +534,7 @@ void ControlCenterWindow::save_current_plugin_settings() {
             val = static_cast<int>(::SendMessageW(r.ctrl_main, CB_GETCURSEL, 0, 0));
             if (val < 0) val = sp.def_val;
         } else {
-            wchar_t buf[64] = {};
-            ::GetWindowTextW(r.ctrl_main, buf, static_cast<int>(std::size(buf)));
-            val = _wtoi(buf);
-            val = std::clamp(val, sp.min_val, sp.max_val);
+            val = parse_edit_int(r.ctrl_main, sp.def_val, sp.min_val, sp.max_val);
             wchar_t norm[32] = {};
             swprintf_s(norm, L"%d", val);
             ::SetWindowTextW(r.ctrl_main, norm);
@@ -578,10 +621,17 @@ int ControlCenterWindow::hit_test_overview_card(int x, int y) const noexcept {
 void ControlCenterWindow::paint(HDC hdc) {
     RECT rc{};
     ::GetClientRect(m_hwnd, &rc);
+    if (rc.right <= 0 || rc.bottom <= 0) return;
 
     HDC mem = ::CreateCompatibleDC(hdc);
+    if (!mem) return;
     HBITMAP bmp = ::CreateCompatibleBitmap(hdc, rc.right, rc.bottom);
-    HGDIOBJ old_bmp = ::SelectObject(mem, bmp);
+    if (!bmp) {
+        ::DeleteDC(mem);
+        return;
+    }
+    HGDIOBJ old_bmp  = ::SelectObject(mem, bmp);
+    HGDIOBJ old_font = ::GetCurrentObject(mem, OBJ_FONT);
 
     ::FillRect(mem, &rc, m_br_bg);
     ::SetBkMode(mem, TRANSPARENT);
@@ -591,6 +641,7 @@ void ControlCenterWindow::paint(HDC hdc) {
     paint_footer(mem, rc);
 
     ::BitBlt(hdc, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
+    ::SelectObject(mem, old_font);
     ::SelectObject(mem, old_bmp);
     ::DeleteObject(bmp);
     ::DeleteDC(mem);
@@ -721,6 +772,7 @@ void ControlCenterWindow::paint_right_header_and_cards(HDC hdc, const RECT& rc) 
         return;
     }
 
+    if (m_selected < 0 || m_selected >= aul2box_ctrl::kPluginCount) return;
     const auto& pm = aul2box_ctrl::kAllPlugins[m_selected];
     const auto& st = m_live[m_selected];
 
@@ -830,6 +882,12 @@ LRESULT ControlCenterWindow::handle_message(UINT msg, WPARAM wp, LPARAM lp) {
         hide();
         return 0;
 
+    case WM_NCDESTROY:
+        ::SetWindowLongPtrW(m_hwnd, GWLP_USERDATA, 0);
+        m_hwnd = nullptr;
+        m_tracking_mouse = false;
+        return 0;
+
     case WM_KEYDOWN:
         if (wp == VK_ESCAPE) {
             hide();
@@ -874,8 +932,25 @@ LRESULT ControlCenterWindow::handle_message(UINT msg, WPARAM wp, LPARAM lp) {
             m_hover_card = hc;
             ::InvalidateRect(m_hwnd, nullptr, FALSE);
         }
+        if (!m_tracking_mouse) {
+            TRACKMOUSEEVENT tme{};
+            tme.cbSize    = sizeof(tme);
+            tme.dwFlags   = TME_LEAVE;
+            tme.hwndTrack = m_hwnd;
+            ::TrackMouseEvent(&tme);
+            m_tracking_mouse = true;
+        }
         return 0;
     }
+
+    case WM_MOUSELEAVE:
+        m_tracking_mouse = false;
+        if (m_hover_tab != -2 || m_hover_card != -1) {
+            m_hover_tab  = -2;
+            m_hover_card = -1;
+            ::InvalidateRect(m_hwnd, nullptr, FALSE);
+        }
+        return 0;
 
     case WM_LBUTTONDOWN: {
         const int x = static_cast<short>(LOWORD(lp));
@@ -909,8 +984,18 @@ LRESULT ControlCenterWindow::handle_message(UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (id == kIdBtnOpenIni && code == BN_CLICKED) {
             const std::wstring ini = aul2box_ctrl::get_settings_ini_path();
-            ::ShellExecuteW(m_hwnd, L"open", ini.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-            set_toast(tr(L"Toast Opened INI"));
+            std::error_code ec;
+            if (!std::filesystem::exists(ini, ec)) {
+                const int target_idx = (m_selected >= 0 && m_selected < aul2box_ctrl::kPluginCount)
+                    ? m_selected : aul2box_ctrl::kPluginQuickFX;
+                const auto& pm = aul2box_ctrl::kAllPlugins[target_idx];
+                for (int i = 0; i < pm.setting_count; ++i) {
+                    aul2box_ctrl::write_int(pm.id, pm.settings[i].key, aul2box_ctrl::read_setting(target_idx, i));
+                }
+            }
+            const auto rc_open = reinterpret_cast<INT_PTR>(
+                ::ShellExecuteW(m_hwnd, L"open", ini.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+            set_toast(rc_open > 32 ? tr(L"Toast Opened INI") : tr(L"Toast Action Failed"), rc_open <= 32);
             return 0;
         }
         if (id == kIdBtnEvictAll && code == BN_CLICKED) {
@@ -959,9 +1044,7 @@ LRESULT ControlCenterWindow::handle_message(UINT msg, WPARAM wp, LPARAM lp) {
                     return 0;
                 }
                 if ((sub == 1 || sub == 2) && sp.kind == aul2box_ctrl::SettingKind::Int && code == BN_CLICKED) {
-                    wchar_t buf[64] = {};
-                    ::GetWindowTextW(r.ctrl_main, buf, static_cast<int>(std::size(buf)));
-                    int v = _wtoi(buf);
+                    int v = parse_edit_int(r.ctrl_main, sp.def_val, sp.min_val, sp.max_val);
                     v += (sub == 1) ? -sp.step : sp.step;
                     v = std::clamp(v, sp.min_val, sp.max_val);
                     wchar_t out[32] = {};

@@ -295,8 +295,8 @@ private:
     }
 
     static int32_t z_order(double x, double y, double min_x, double min_y, double inv_size) noexcept {
-        uint32_t xx = static_cast<uint32_t>(std::clamp(static_cast<int32_t>((x - min_x) * inv_size), 0, 32767));
-        uint32_t yy = static_cast<uint32_t>(std::clamp(static_cast<int32_t>((y - min_y) * inv_size), 0, 32767));
+        uint32_t xx = static_cast<uint32_t>(safe_clamp((x - min_x) * inv_size, 0.0, 32767.0, 0.0));
+        uint32_t yy = static_cast<uint32_t>(safe_clamp((y - min_y) * inv_size, 0.0, 32767.0, 0.0));
         xx = (xx | (xx << 8)) & 0x00FF00FFu; xx = (xx | (xx << 4)) & 0x0F0F0F0Fu;
         xx = (xx | (xx << 2)) & 0x33333333u; xx = (xx | (xx << 1)) & 0x55555555u;
         yy = (yy | (yy << 8)) & 0x00FF00FFu; yy = (yy | (yy << 4)) & 0x0F0F0F0Fu;
@@ -939,15 +939,26 @@ struct PBRSceneResource : IManagedResource {
                 }
                 if (skip) continue;
                 float area = edge(sx[0], sy[0], sx[1], sy[1], sx[2], sy[2]);
-                if (std::fabs(area) < 1e-5f) continue;
+                if (!std::isfinite(area) || std::fabs(area) < 1e-5f ||
+                    !std::isfinite(sx[0]) || !std::isfinite(sx[1]) || !std::isfinite(sx[2]) ||
+                    !std::isfinite(sy[0]) || !std::isfinite(sy[1]) || !std::isfinite(sy[2]) ||
+                    !std::isfinite(sz[0]) || !std::isfinite(sz[1]) || !std::isfinite(sz[2])) continue;
                 if (area < 0.0f) {
                     std::swap(sx[1], sx[2]); std::swap(sy[1], sy[2]); std::swap(sz[1], sz[2]);
                     area = -area;
                 }
-                int x0 = std::max(0, static_cast<int>(std::floor(std::min({sx[0], sx[1], sx[2]}))));
-                int x1 = std::min(shadow_res - 1, static_cast<int>(std::ceil(std::max({sx[0], sx[1], sx[2]}))));
-                int y0 = std::max(0, static_cast<int>(std::floor(std::min({sy[0], sy[1], sy[2]}))));
-                int y1 = std::min(shadow_res - 1, static_cast<int>(std::ceil(std::max({sy[0], sy[1], sy[2]}))));
+                const float smax_f = static_cast<float>(shadow_res - 1);
+                float min_sx = std::min({sx[0], sx[1], sx[2]}), max_sx = std::max({sx[0], sx[1], sx[2]});
+                float min_sy = std::min({sy[0], sy[1], sy[2]}), max_sy = std::max({sy[0], sy[1], sy[2]});
+                if (max_sx < 0.0f || min_sx > smax_f || max_sy < 0.0f || min_sy > smax_f) continue;
+                int x0 = static_cast<int>(std::floor(std::clamp(min_sx, 0.0f, smax_f)));
+                int x1 = static_cast<int>(std::ceil(std::clamp(max_sx, 0.0f, smax_f)));
+                int y0 = static_cast<int>(std::floor(std::clamp(min_sy, 0.0f, smax_f)));
+                int y1 = static_cast<int>(std::ceil(std::clamp(max_sy, 0.0f, smax_f)));
+                x0 = std::clamp(x0, 0, shadow_res - 1);
+                x1 = std::clamp(x1, 0, shadow_res - 1);
+                y0 = std::clamp(y0, 0, shadow_res - 1);
+                y1 = std::clamp(y1, 0, shadow_res - 1);
                 float inv_a = 1.0f / area;
                 for (int py = y0; py <= y1; ++py) {
                     float fy = py + 0.5f;
@@ -975,17 +986,17 @@ struct PBRSceneResource : IManagedResource {
         float u = sc.x * iw * 0.5f + 0.5f;
         float v = 0.5f - sc.y * iw * 0.5f;
         float z = sc.z * iw * 0.5f + 0.5f;
-        if (u <= 0.01f || u >= 0.99f || v <= 0.01f || v >= 0.99f || z > 1.0f) return 1.0f;
+        if (!(u > 0.01f && u < 0.99f && v > 0.01f && v < 0.99f && z >= 0.0f && z <= 1.0f)) return 1.0f;
         float bias = std::max(0.004f * (1.0f - NoL), 0.0015f);
         float vis = 0.0f;
         float inv_res = 1.5f / static_cast<float>(shadow_res);
         for (int k = 0; k < 16; ++k) {
             float r = std::sqrt((k + 0.5f) / 16.0f) * inv_res;
             float th = k * 2.39996323f;
-            float su = std::clamp(u + r * std::cos(th), 0.0f, 0.9999f);
-            float sv = std::clamp(v + r * std::sin(th), 0.0f, 0.9999f);
-            int ix = static_cast<int>(su * shadow_res);
-            int iy = static_cast<int>(sv * shadow_res);
+            float su = safe_clamp_f(u + r * std::cos(th), 0.0f, 0.9999f, 0.5f);
+            float sv = safe_clamp_f(v + r * std::sin(th), 0.0f, 0.9999f, 0.5f);
+            int ix = std::clamp(static_cast<int>(su * shadow_res), 0, shadow_res - 1);
+            int iy = std::clamp(static_cast<int>(sv * shadow_res), 0, shadow_res - 1);
             float smz = shadow_depth[static_cast<size_t>(iy) * shadow_res + ix];
             vis += (z - bias <= smz) ? 1.0f : 0.0f;
         }
@@ -1054,7 +1065,10 @@ struct PBRSceneResource : IManagedResource {
                 }
                 if (clipped) continue;
                 float area = edge(pt.sx[0], pt.sy[0], pt.sx[1], pt.sy[1], pt.sx[2], pt.sy[2]);
-                if (std::fabs(area) <= 1e-4f) continue;
+                if (!std::isfinite(area) || std::fabs(area) <= 1e-4f ||
+                    !std::isfinite(pt.sx[0]) || !std::isfinite(pt.sx[1]) || !std::isfinite(pt.sx[2]) ||
+                    !std::isfinite(pt.sy[0]) || !std::isfinite(pt.sy[1]) || !std::isfinite(pt.sy[2]) ||
+                    !std::isfinite(pt.sz[0]) || !std::isfinite(pt.sz[1]) || !std::isfinite(pt.sz[2])) continue;
                 if (area < 0.0f) {
                     std::swap(pt.sx[1], pt.sx[2]);
                     std::swap(pt.sy[1], pt.sy[2]);
@@ -1068,10 +1082,14 @@ struct PBRSceneResource : IManagedResource {
                     area = -area;
                 }
                 pt.area = area;
-                pt.min_x = std::max(0, static_cast<int>(std::floor(std::min({pt.sx[0], pt.sx[1], pt.sx[2]}))));
-                pt.max_x = std::min(w - 1, static_cast<int>(std::ceil(std::max({pt.sx[0], pt.sx[1], pt.sx[2]}))));
-                pt.min_y = std::max(0, static_cast<int>(std::floor(std::min({pt.sy[0], pt.sy[1], pt.sy[2]}))));
-                pt.max_y = std::min(h - 1, static_cast<int>(std::ceil(std::max({pt.sy[0], pt.sy[1], pt.sy[2]}))));
+                const float wmax_f = static_cast<float>(w - 1), hmax_f = static_cast<float>(h - 1);
+                float min_sx = std::min({pt.sx[0], pt.sx[1], pt.sx[2]}), max_sx = std::max({pt.sx[0], pt.sx[1], pt.sx[2]});
+                float min_sy = std::min({pt.sy[0], pt.sy[1], pt.sy[2]}), max_sy = std::max({pt.sy[0], pt.sy[1], pt.sy[2]});
+                if (max_sx < 0.0f || min_sx > wmax_f || max_sy < 0.0f || min_sy > hmax_f) continue;
+                pt.min_x = std::clamp(static_cast<int>(std::floor(std::clamp(min_sx, 0.0f, wmax_f))), 0, w - 1);
+                pt.max_x = std::clamp(static_cast<int>(std::ceil(std::clamp(max_sx, 0.0f, wmax_f))), 0, w - 1);
+                pt.min_y = std::clamp(static_cast<int>(std::floor(std::clamp(min_sy, 0.0f, hmax_f))), 0, h - 1);
+                pt.max_y = std::clamp(static_cast<int>(std::ceil(std::clamp(max_sy, 0.0f, hmax_f))), 0, h - 1);
                 if (pt.min_x > pt.max_x || pt.min_y > pt.max_y) continue;
                 ptris.push_back(pt);
             }
@@ -1136,10 +1154,15 @@ struct PBRSceneResource : IManagedResource {
                             float inv_sum = 1.0f / std::max(p0 + p1 + p2, 1e-8f);
                             p0 *= inv_sum; p1 *= inv_sum; p2 *= inv_sum;
 
+                            auto ortho_tangent = [](const Vec3& tin, const Vec3& nrm) noexcept -> Vec3 {
+                                Vec3 to = tin - nrm * dot(tin, nrm);
+                                if (dot(to, to) > 1e-8f) return normalize(to);
+                                Vec3 ref = (std::fabs(nrm.y) < 0.9f) ? Vec3{0.0f, 1.0f, 0.0f} : Vec3{1.0f, 0.0f, 0.0f};
+                                return normalize(cross(ref, nrm));
+                            };
                             Vec3 wp = pt.wp[0] * p0 + pt.wp[1] * p1 + pt.wp[2] * p2;
                             Vec3 N = normalize(pt.wn[0] * p0 + pt.wn[1] * p1 + pt.wn[2] * p2);
-                            Vec3 T = normalize(pt.wt[0] * p0 + pt.wt[1] * p1 + pt.wt[2] * p2);
-                            T = normalize(T - N * dot(T, N));
+                            Vec3 T = ortho_tangent(pt.wt[0] * p0 + pt.wt[1] * p1 + pt.wt[2] * p2, N);
                             Vec3 B = cross(N, T);
                             float uu = pt.u[0] * p0 + pt.u[1] * p1 + pt.u[2] * p2;
                             float vv = pt.v[0] * p0 + pt.v[1] * p1 + pt.v[2] * p2;
@@ -1148,7 +1171,7 @@ struct PBRSceneResource : IManagedResource {
                                 float nv, ndx, ndy;
                                 simplex2s_2d_eval(uu * mat.normal_bump_freq, vv * mat.normal_bump_freq, 777u, nv, ndx, ndy);
                                 N = normalize(N - (T * ndx + B * ndy) * mat.normal_bump_strength);
-                                T = normalize(T - N * dot(T, N));
+                                T = ortho_tangent(T, N);
                                 B = cross(N, T);
                             }
 
@@ -1292,14 +1315,15 @@ struct BVHResource : IManagedResource {
         }
     }
 
-    void subdivide(uint32_t ni) {
-        if (nodes[ni].count <= 2) return;
+    void subdivide(uint32_t ni, int depth = 0) {
+        if (nodes[ni].count <= 2 || depth >= 60) return;
         constexpr int BINS = 16;
         struct Bin { AABB bounds; uint32_t count = 0; };
 
         uint32_t first = nodes[ni].left_first;
         uint32_t count = nodes[ni].count;
-        float parent_cost = nodes[ni].bounds.area() * count;
+        float parent_area = nodes[ni].bounds.area();
+        float parent_cost = parent_area * count;
 
         int best_axis = -1;
         float best_pos = 0.0f;
@@ -1311,14 +1335,14 @@ struct BVHResource : IManagedResource {
         for (int axis = 0; axis < 3; ++axis) {
             float bmin = (axis == 0) ? cbox.bmin.x : (axis == 1 ? cbox.bmin.y : cbox.bmin.z);
             float bmax = (axis == 0) ? cbox.bmax.x : (axis == 1 ? cbox.bmax.y : cbox.bmax.z);
-            if (bmax - bmin < 1e-6f) continue;
+            if (!std::isfinite(bmin) || !std::isfinite(bmax) || bmax - bmin < 1e-6f) continue;
 
             Bin bins[BINS];
             float scale = static_cast<float>(BINS) / (bmax - bmin);
             for (uint32_t i = 0; i < count; ++i) {
                 const Tri& t = tris[first + i];
                 float cv = (axis == 0) ? t.centroid.x : (axis == 1 ? t.centroid.y : t.centroid.z);
-                int bi = std::clamp(static_cast<int>((cv - bmin) * scale), 0, BINS - 1);
+                int bi = std::clamp(static_cast<int>(safe_clamp_f((cv - bmin) * scale, 0.0f, static_cast<float>(BINS - 1), 0.0f)), 0, BINS - 1);
                 bins[bi].count++;
                 bins[bi].bounds.grow(t.v0); bins[bi].bounds.grow(t.v1); bins[bi].bounds.grow(t.v2);
             }
@@ -1343,7 +1367,7 @@ struct BVHResource : IManagedResource {
             float step = (bmax - bmin) / BINS;
             for (int i = 0; i < BINS - 1; ++i) {
                 if (left_cnt[i] == 0 || right_cnt[i] == 0) continue;
-                float cost = 1.0f + left_cnt[i] * left_area[i] + right_cnt[i] * right_area[i];
+                float cost = 0.125f * parent_area + left_cnt[i] * left_area[i] + right_cnt[i] * right_area[i];
                 if (cost < best_cost) {
                     best_cost = cost;
                     best_axis = axis;
@@ -1368,18 +1392,30 @@ struct BVHResource : IManagedResource {
         nodes[ni].count = 0;
         update_bounds(left_idx);
         update_bounds(left_idx + 1);
-        subdivide(left_idx);
-        subdivide(left_idx + 1);
+        subdivide(left_idx, depth + 1);
+        subdivide(left_idx + 1, depth + 1);
     }
 
-    static inline float intersect_aabb(const AABB& b, const Vec3& o, const Vec3& inv_d, float t_best) noexcept {
-        float tx1 = (b.bmin.x - o.x) * inv_d.x, tx2 = (b.bmax.x - o.x) * inv_d.x;
-        float tmin = std::min(tx1, tx2), tmax = std::max(tx1, tx2);
-        float ty1 = (b.bmin.y - o.y) * inv_d.y, ty2 = (b.bmax.y - o.y) * inv_d.y;
-        tmin = std::max(tmin, std::min(ty1, ty2)); tmax = std::min(tmax, std::max(ty1, ty2));
-        float tz1 = (b.bmin.z - o.z) * inv_d.z, tz2 = (b.bmax.z - o.z) * inv_d.z;
-        tmin = std::max(tmin, std::min(tz1, tz2)); tmax = std::min(tmax, std::max(tz1, tz2));
-        return (tmax >= std::max(0.0f, tmin) && tmin < t_best) ? tmin : 1e30f;
+    static inline float intersect_aabb(const AABB& b, const Vec3& o, const Vec3& d, const Vec3& inv_d, float t_best) noexcept {
+        float tmin = 0.0f;
+        float tmax = t_best;
+        const float o_arr[3] = {o.x, o.y, o.z};
+        const float d_arr[3] = {d.x, d.y, d.z};
+        const float inv_arr[3] = {inv_d.x, inv_d.y, inv_d.z};
+        const float bmin_arr[3] = {b.bmin.x, b.bmin.y, b.bmin.z};
+        const float bmax_arr[3] = {b.bmax.x, b.bmax.y, b.bmax.z};
+        for (int k = 0; k < 3; ++k) {
+            if (std::fabs(d_arr[k]) <= 1e-12f) {
+                if (o_arr[k] < bmin_arr[k] || o_arr[k] > bmax_arr[k]) return 1e30f;
+            } else {
+                float t1 = (bmin_arr[k] - o_arr[k]) * inv_arr[k];
+                float t2 = (bmax_arr[k] - o_arr[k]) * inv_arr[k];
+                tmin = std::max(tmin, std::min(t1, t2));
+                tmax = std::min(tmax, std::max(t1, t2));
+                if (tmax < tmin) return 1e30f;
+            }
+        }
+        return (tmin < t_best) ? tmin : 1e30f;
     }
 
     struct Hit {
@@ -1393,14 +1429,19 @@ struct BVHResource : IManagedResource {
     Hit raycast(const Vec3& o, const Vec3& d, float t_max = 1e30f) const noexcept {
         Hit best; best.t = t_max;
         if (nodes.empty()) return best;
+        if (!std::isfinite(o.x) || !std::isfinite(o.y) || !std::isfinite(o.z) ||
+            !std::isfinite(d.x) || !std::isfinite(d.y) || !std::isfinite(d.z) ||
+            dot(d, d) <= 1e-24f) {
+            return best;
+        }
         Vec3 inv_d{
-            std::fabs(d.x) > 1e-12f ? 1.0f / d.x : 1e12f,
-            std::fabs(d.y) > 1e-12f ? 1.0f / d.y : 1e12f,
-            std::fabs(d.z) > 1e-12f ? 1.0f / d.z : 1e12f
+            std::fabs(d.x) > 1e-12f ? 1.0f / d.x : 0.0f,
+            std::fabs(d.y) > 1e-12f ? 1.0f / d.y : 0.0f,
+            std::fabs(d.z) > 1e-12f ? 1.0f / d.z : 0.0f
         };
         uint32_t stack[64];
         int sp = 0;
-        if (intersect_aabb(nodes[0].bounds, o, inv_d, best.t) >= 1e29f) return best;
+        if (intersect_aabb(nodes[0].bounds, o, d, inv_d, best.t) >= 1e29f) return best;
         stack[sp++] = 0;
 
         while (sp > 0) {
@@ -1432,11 +1473,11 @@ struct BVHResource : IManagedResource {
                 }
             } else {
                 uint32_t c1 = nd.left_first, c2 = nd.left_first + 1;
-                float d1 = intersect_aabb(nodes[c1].bounds, o, inv_d, best.t);
-                float d2 = intersect_aabb(nodes[c2].bounds, o, inv_d, best.t);
+                float d1 = intersect_aabb(nodes[c1].bounds, o, d, inv_d, best.t);
+                float d2 = intersect_aabb(nodes[c2].bounds, o, d, inv_d, best.t);
                 if (d1 > d2) { std::swap(d1, d2); std::swap(c1, c2); }
-                if (d2 < 1e29f && sp < 63) stack[sp++] = c2;
-                if (d1 < 1e29f && sp < 63) stack[sp++] = c1;
+                if (d2 < 1e29f && sp < 64) stack[sp++] = c2;
+                if (d1 < 1e29f && sp < 64) stack[sp++] = c1;
             }
         }
         return best;
@@ -1552,20 +1593,25 @@ void mod_pbr_scene_create(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_END(p)
 }
 
+static inline float dbl_to_f32(double v, float def = 0.0f) noexcept {
+    return static_cast<float>(safe_clamp(v, -1e15, 1e15, static_cast<double>(def)));
+}
+
 void mod_pbr_set_camera(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_BEGIN
     auto sc = g_handles.get<PBRSceneResource>(param_dbl(p, 0, -1.0), HandleKind::PBRScene);
     if (!sc) { p->set_error("gfxlib: invalid PBR scene handle"); return; }
     std::lock_guard<std::mutex> lk(sc->mtx);
-    sc->cam_pos = {static_cast<float>(param_dbl(p, 1, 0.0)),
-                   static_cast<float>(param_dbl(p, 2, 1.5)),
-                   static_cast<float>(param_dbl(p, 3, 4.0))};
-    sc->cam_target = {static_cast<float>(param_dbl(p, 4, 0.0)),
-                      static_cast<float>(param_dbl(p, 5, 0.0)),
-                      static_cast<float>(param_dbl(p, 6, 0.0))};
+    sc->cam_pos = {dbl_to_f32(param_dbl(p, 1, 0.0), 0.0f),
+                   dbl_to_f32(param_dbl(p, 2, 1.5), 1.5f),
+                   dbl_to_f32(param_dbl(p, 3, 4.0), 4.0f)};
+    sc->cam_target = {dbl_to_f32(param_dbl(p, 4, 0.0), 0.0f),
+                      dbl_to_f32(param_dbl(p, 5, 0.0), 0.0f),
+                      dbl_to_f32(param_dbl(p, 6, 0.0), 0.0f)};
     sc->fov_deg = static_cast<float>(safe_clamp(param_dbl(p, 7, 45.0), 5.0, 160.0, 45.0));
     sc->z_near  = static_cast<float>(safe_clamp(param_dbl(p, 8, 0.1), 1e-3, 100.0, 0.1));
-    sc->z_far   = static_cast<float>(safe_clamp(param_dbl(p, 9, 100.0), 1.0, 1e5, 100.0));
+    double min_far = static_cast<double>(sc->z_near) + 0.01;
+    sc->z_far   = static_cast<float>(safe_clamp(param_dbl(p, 9, 100.0), min_far, 1e5, std::max(100.0, min_far)));
     p->push_result_boolean(true);
     AU2_ABI_END(p)
 }
@@ -1578,19 +1624,19 @@ void mod_pbr_add_light(SCRIPT_MODULE_PARAM* p) {
     if (sc->lights.size() >= 16) { p->set_error("gfxlib: max 16 PBR lights"); return; }
     PBRLight l;
     l.kind = std::clamp(param_int(p, 1, 0), 0, 2);
-    l.pos_dir = {static_cast<float>(param_dbl(p, 2, 1.0)),
-                 static_cast<float>(param_dbl(p, 3, 2.0)),
-                 static_cast<float>(param_dbl(p, 4, 2.0))};
-    l.color = {static_cast<float>(std::max(0.0, param_dbl(p, 5, 3.0))),
-               static_cast<float>(std::max(0.0, param_dbl(p, 6, 3.0))),
-               static_cast<float>(std::max(0.0, param_dbl(p, 7, 3.0)))};
+    l.pos_dir = {dbl_to_f32(param_dbl(p, 2, 1.0), 1.0f),
+                 dbl_to_f32(param_dbl(p, 3, 2.0), 2.0f),
+                 dbl_to_f32(param_dbl(p, 4, 2.0), 2.0f)};
+    l.color = {static_cast<float>(safe_clamp(param_dbl(p, 5, 3.0), 0.0, 1e6, 3.0)),
+               static_cast<float>(safe_clamp(param_dbl(p, 6, 3.0), 0.0, 1e6, 3.0)),
+               static_cast<float>(safe_clamp(param_dbl(p, 7, 3.0), 0.0, 1e6, 3.0))};
     l.radius = static_cast<float>(safe_clamp(param_dbl(p, 8, 10.0), 0.1, 1000.0, 10.0));
     l.cast_shadow = param_bool(p, 9, true);
     if (l.kind == 2) {
         if (p->get_param_num() >= 13) {
-            Vec3 sd{static_cast<float>(param_dbl(p, 10, 0.0)),
-                    static_cast<float>(param_dbl(p, 11, -1.0)),
-                    static_cast<float>(param_dbl(p, 12, 0.0))};
+            Vec3 sd{dbl_to_f32(param_dbl(p, 10, 0.0), 0.0f),
+                    dbl_to_f32(param_dbl(p, 11, -1.0), -1.0f),
+                    dbl_to_f32(param_dbl(p, 12, 0.0), 0.0f)};
             l.spot_dir = (length(sd) > 1e-6f) ? normalize(sd) : Vec3{0.0f, -1.0f, 0.0f};
         } else {
             Vec3 to_origin{-l.pos_dir.x, -l.pos_dir.y, -l.pos_dir.z};
@@ -1614,9 +1660,9 @@ void mod_pbr_set_ibl_sh(SCRIPT_MODULE_PARAM* p) {
     auto coeffs = param_array_doubles(p, 1, 27);
     if (coeffs.size() < 27) { p->set_error("gfxlib: pbr_set_ibl_sh requires 27 floats (9 RGB)"); return; }
     for (int i = 0; i < 9; ++i) {
-        sc->sh_ibl[i] = {static_cast<float>(coeffs[3 * i]),
-                         static_cast<float>(coeffs[3 * i + 1]),
-                         static_cast<float>(coeffs[3 * i + 2])};
+        sc->sh_ibl[i] = {dbl_to_f32(coeffs[3 * i]),
+                         dbl_to_f32(coeffs[3 * i + 1]),
+                         dbl_to_f32(coeffs[3 * i + 2])};
     }
     p->push_result_boolean(true);
     AU2_ABI_END(p)
@@ -1678,9 +1724,9 @@ void mod_pbr_add_primitive(SCRIPT_MODULE_PARAM* p) {
     float p1 = static_cast<float>(safe_clamp(param_dbl(p, 3, 0.35), 0.01, 100.0, 0.35));
     int segs = param_int(p, 4, 24);
     int rings = param_int(p, 5, 16);
-    float tx = static_cast<float>(param_dbl(p, 6, 0.0));
-    float ty = static_cast<float>(param_dbl(p, 7, 0.0));
-    float tz = static_cast<float>(param_dbl(p, 8, 0.0));
+    float tx = dbl_to_f32(param_dbl(p, 6, 0.0));
+    float ty = dbl_to_f32(param_dbl(p, 7, 0.0));
+    float tz = dbl_to_f32(param_dbl(p, 8, 0.0));
 
     Mesh3D m;
     if (kind == "cube") m = make_cube_mesh(p0);
@@ -1708,7 +1754,7 @@ void mod_pbr_add_mesh(SCRIPT_MODULE_PARAM* p) {
     size_t nv = v_arr.size() / 3;
     m.verts.resize(nv);
     for (size_t i = 0; i < nv; ++i) {
-        m.verts[i].pos = {static_cast<float>(v_arr[3 * i]), static_cast<float>(v_arr[3 * i + 1]), static_cast<float>(v_arr[3 * i + 2])};
+        m.verts[i].pos = {dbl_to_f32(v_arr[3 * i]), dbl_to_f32(v_arr[3 * i + 1]), dbl_to_f32(v_arr[3 * i + 2])};
     }
     m.indices.reserve(i_arr.size());
     for (int id : i_arr) {
@@ -1739,6 +1785,13 @@ void mod_pbr_load_obj(SCRIPT_MODULE_PARAM* p) {
     Mesh3D m;
     std::istringstream iss(text);
     std::string line;
+    bool any_face_norm = false;
+    bool all_face_norm = true;
+    auto resolve_obj_idx = [](int raw, size_t list_len) noexcept -> int64_t {
+        if (raw > 0) return static_cast<int64_t>(raw);
+        if (raw < 0) return static_cast<int64_t>(list_len) + 1LL + static_cast<int64_t>(raw);
+        return 0;
+    };
     while (std::getline(iss, line)) {
         if (line.size() < 2 || line[0] == '#') continue;
         std::istringstream ls(line);
@@ -1756,18 +1809,34 @@ void mod_pbr_load_obj(SCRIPT_MODULE_PARAM* p) {
             std::vector<uint32_t> face_verts;
             std::string fv;
             while (ls >> fv) {
-                int vi = 0, vti = 0, vni = 0;
-                if (sscanf_s(fv.c_str(), "%d/%d/%d", &vi, &vti, &vni) < 1) {
-                    if (sscanf_s(fv.c_str(), "%d//%d", &vi, &vni) < 1) {
-                        sscanf_s(fv.c_str(), "%d", &vi);
-                    }
+                int vi_raw = 0, vti_raw = 0, vni_raw = 0;
+                if (sscanf_s(fv.c_str(), "%d/%d/%d", &vi_raw, &vti_raw, &vni_raw) == 3) {
+                    // v/vt/vn
+                } else if (sscanf_s(fv.c_str(), "%d//%d", &vi_raw, &vni_raw) == 2) {
+                    vti_raw = 0;
+                } else if (sscanf_s(fv.c_str(), "%d/%d", &vi_raw, &vti_raw) == 2) {
+                    vni_raw = 0;
+                } else if (sscanf_s(fv.c_str(), "%d", &vi_raw) == 1) {
+                    vti_raw = 0; vni_raw = 0;
+                } else {
+                    continue;
                 }
-                if (vi < 0) vi = static_cast<int>(pos_list.size()) + 1 + vi;
+                int64_t vi  = resolve_obj_idx(vi_raw,  pos_list.size());
+                int64_t vti = resolve_obj_idx(vti_raw, uv_list.size());
+                int64_t vni = resolve_obj_idx(vni_raw, norm_list.size());
                 if (vi <= 0 || static_cast<size_t>(vi) > pos_list.size()) continue;
                 Vertex3D vt;
-                vt.pos = pos_list[vi - 1];
-                if (vni > 0 && static_cast<size_t>(vni) <= norm_list.size()) vt.norm = norm_list[vni - 1];
-                if (vti > 0 && static_cast<size_t>(vti) <= uv_list.size()) { vt.u = uv_list[vti - 1].x; vt.v = uv_list[vti - 1].y; }
+                vt.pos = pos_list[static_cast<size_t>(vi - 1)];
+                if (vni > 0 && static_cast<size_t>(vni) <= norm_list.size()) {
+                    vt.norm = norm_list[static_cast<size_t>(vni - 1)];
+                    any_face_norm = true;
+                } else {
+                    all_face_norm = false;
+                }
+                if (vti > 0 && static_cast<size_t>(vti) <= uv_list.size()) {
+                    vt.u = uv_list[static_cast<size_t>(vti - 1)].x;
+                    vt.v = uv_list[static_cast<size_t>(vti - 1)].y;
+                }
                 face_verts.push_back(static_cast<uint32_t>(m.verts.size()));
                 m.verts.push_back(vt);
             }
@@ -1778,7 +1847,7 @@ void mod_pbr_load_obj(SCRIPT_MODULE_PARAM* p) {
             }
         }
     }
-    if (norm_list.empty()) compute_mesh_normals(m);
+    if (!any_face_norm || !all_face_norm) compute_mesh_normals(m);
     else {
         for (auto& v : m.verts) {
             Vec3 up = (std::fabs(v.norm.y) < 0.9f) ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
@@ -1831,10 +1900,10 @@ void mod_pbr_skin_dq(SCRIPT_MODULE_PARAM* p) {
     }
     std::vector<DualQuat> bones(nb);
     for (size_t b = 0; b < nb; ++b) {
-        bones[b].r = {static_cast<float>(bdqs[8 * b + 0]), static_cast<float>(bdqs[8 * b + 1]),
-                      static_cast<float>(bdqs[8 * b + 2]), static_cast<float>(bdqs[8 * b + 3])};
-        bones[b].d = {static_cast<float>(bdqs[8 * b + 4]), static_cast<float>(bdqs[8 * b + 5]),
-                      static_cast<float>(bdqs[8 * b + 6]), static_cast<float>(bdqs[8 * b + 7])};
+        bones[b].r = {dbl_to_f32(bdqs[8 * b + 0]), dbl_to_f32(bdqs[8 * b + 1]),
+                      dbl_to_f32(bdqs[8 * b + 2]), dbl_to_f32(bdqs[8 * b + 3])};
+        bones[b].d = {dbl_to_f32(bdqs[8 * b + 4]), dbl_to_f32(bdqs[8 * b + 5]),
+                      dbl_to_f32(bdqs[8 * b + 6]), dbl_to_f32(bdqs[8 * b + 7])};
         bones[b] = bones[b].normalized();
     }
     std::vector<double> out(verts.size());
@@ -1843,7 +1912,7 @@ void mod_pbr_skin_dq(SCRIPT_MODULE_PARAM* p) {
         Quat ref{0, 0, 0, 1};
         bool has_ref = false;
         for (int k = 0; k < 4; ++k) {
-            float w = static_cast<float>(bwts[4 * i + k]);
+            float w = dbl_to_f32(bwts[4 * i + k]);
             if (w <= 1e-6f) continue;
             int bi = bidx[4 * i + k];
             if (bi < 0 || static_cast<size_t>(bi) >= nb) continue;
@@ -1854,7 +1923,7 @@ void mod_pbr_skin_dq(SCRIPT_MODULE_PARAM* p) {
             blend.r.x += dq.r.x * sw; blend.r.y += dq.r.y * sw; blend.r.z += dq.r.z * sw; blend.r.w += dq.r.w * sw;
             blend.d.x += dq.d.x * sw; blend.d.y += dq.d.y * sw; blend.d.z += dq.d.z * sw; blend.d.w += dq.d.w * sw;
         }
-        Vec3 vp{static_cast<float>(verts[3 * i]), static_cast<float>(verts[3 * i + 1]), static_cast<float>(verts[3 * i + 2])};
+        Vec3 vp{dbl_to_f32(verts[3 * i]), dbl_to_f32(verts[3 * i + 1]), dbl_to_f32(verts[3 * i + 2])};
         Vec3 tp = has_ref ? blend.normalized().transform_point(vp) : vp;
         out[3 * i + 0] = tp.x;
         out[3 * i + 1] = tp.y;
@@ -1930,14 +1999,25 @@ void mod_geom_extrude_bevel(SCRIPT_MODULE_PARAM* p) {
         int base = static_cast<int>(3 * n);
         idx.push_back(base + cap_tris[i]); idx.push_back(base + cap_tris[i + 2]); idx.push_back(base + cap_tris[i + 1]);
     }
+    double area2 = 0.0;
+    for (size_t i = 0; i < n; ++i) {
+        size_t j = (i + 1) % n;
+        area2 += poly[2 * i] * poly[2 * j + 1] - poly[2 * j] * poly[2 * i + 1];
+    }
+    const bool is_cw = (area2 < 0.0);
     for (int r = 0; r < 3; ++r) {
         int b0 = r * static_cast<int>(n);
         int b1 = (r + 1) * static_cast<int>(n);
         for (size_t i = 0; i < n; ++i) {
             int j = static_cast<int>((i + 1) % n);
             int ii = static_cast<int>(i);
-            idx.push_back(b0 + ii); idx.push_back(b1 + ii); idx.push_back(b0 + j);
-            idx.push_back(b0 + j);  idx.push_back(b1 + ii); idx.push_back(b1 + j);
+            if (!is_cw) {
+                idx.push_back(b0 + ii); idx.push_back(b1 + ii); idx.push_back(b0 + j);
+                idx.push_back(b0 + j);  idx.push_back(b1 + ii); idx.push_back(b1 + j);
+            } else {
+                idx.push_back(b0 + ii); idx.push_back(b0 + j);  idx.push_back(b1 + ii);
+                idx.push_back(b0 + j);  idx.push_back(b1 + j);  idx.push_back(b1 + ii);
+            }
         }
     }
     p->push_result_array_double(verts.data(), static_cast<int>(verts.size()));
@@ -1955,7 +2035,7 @@ void mod_geom_subdivide_loop(SCRIPT_MODULE_PARAM* p) {
     }
     std::vector<Vec3> verts(v_arr.size() / 3);
     for (size_t i = 0; i < verts.size(); ++i) {
-        verts[i] = {static_cast<float>(v_arr[3 * i]), static_cast<float>(v_arr[3 * i + 1]), static_cast<float>(v_arr[3 * i + 2])};
+        verts[i] = {dbl_to_f32(v_arr[3 * i]), dbl_to_f32(v_arr[3 * i + 1]), dbl_to_f32(v_arr[3 * i + 2])};
     }
     std::vector<uint32_t> indices(i_arr.size());
     for (size_t i = 0; i < i_arr.size(); ++i) {
@@ -2052,7 +2132,8 @@ void mod_geom_poisson_disk(SCRIPT_MODULE_PARAM* p) {
             double rad = r * (1.0 + rand01());
             double nx = px + rad * std::cos(ang), ny = py + rad * std::sin(ang);
             if (nx < 0.0 || ny < 0.0 || nx >= w || ny >= h) continue;
-            int gx = static_cast<int>(nx / cell), gy = static_cast<int>(ny / cell);
+            int gx = std::clamp(static_cast<int>(nx / cell), 0, gw - 1);
+            int gy = std::clamp(static_cast<int>(ny / cell), 0, gh - 1);
             bool ok = true;
             for (int dy = -2; dy <= 2 && ok; ++dy) {
                 int cy = gy + dy; if (cy < 0 || cy >= gh) continue;
@@ -2109,7 +2190,7 @@ void mod_bvh_build(SCRIPT_MODULE_PARAM* p) {
     }
     std::vector<Vec3> verts(v_arr.size() / 3);
     for (size_t i = 0; i < verts.size(); ++i) {
-        verts[i] = {static_cast<float>(v_arr[3 * i]), static_cast<float>(v_arr[3 * i + 1]), static_cast<float>(v_arr[3 * i + 2])};
+        verts[i] = {dbl_to_f32(v_arr[3 * i]), dbl_to_f32(v_arr[3 * i + 1]), dbl_to_f32(v_arr[3 * i + 2])};
     }
     std::vector<uint32_t> indices(i_arr.size());
     for (size_t i = 0; i < i_arr.size(); ++i) {
@@ -2128,8 +2209,8 @@ void mod_bvh_raycast(SCRIPT_MODULE_PARAM* p) {
     auto bvh = g_handles.get<BVHResource>(param_dbl(p, 0, -1.0), HandleKind::BVH);
     if (!bvh) { p->set_error("gfxlib: invalid BVH handle"); return; }
     std::lock_guard<std::mutex> lk(bvh->mtx);
-    Vec3 o{static_cast<float>(param_dbl(p, 1, 0.0)), static_cast<float>(param_dbl(p, 2, 0.0)), static_cast<float>(param_dbl(p, 3, 0.0))};
-    Vec3 d{static_cast<float>(param_dbl(p, 4, 0.0)), static_cast<float>(param_dbl(p, 5, 0.0)), static_cast<float>(param_dbl(p, 6, -1.0))};
+    Vec3 o{dbl_to_f32(param_dbl(p, 1, 0.0), 0.0f), dbl_to_f32(param_dbl(p, 2, 0.0), 0.0f), dbl_to_f32(param_dbl(p, 3, 0.0), 0.0f)};
+    Vec3 d{dbl_to_f32(param_dbl(p, 4, 0.0), 0.0f), dbl_to_f32(param_dbl(p, 5, 0.0), 0.0f), dbl_to_f32(param_dbl(p, 6, -1.0), -1.0f)};
     float tmax = static_cast<float>(safe_clamp(param_dbl(p, 7, 1e6), 1e-4, 1e12, 1e6));
     auto h = bvh->raycast(o, d, tmax);
     p->push_result_boolean(h.hit);

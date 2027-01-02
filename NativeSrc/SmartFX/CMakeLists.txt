@@ -42,3 +42,6 @@ target_link_libraries(SmartFX PRIVATE kernel32 shell32)
 aul2_add_native_test(test_smartfx_d3d11 SmartFX tests/test_smartfx_d3d11.cpp
     LIBS d3d11 dxgi
 )
+if(TARGET test_smartfx_d3d11)
+    target_sources(test_smartfx_d3d11 PRIVATE src/tensor_simd_avx2.cpp)
+endif()

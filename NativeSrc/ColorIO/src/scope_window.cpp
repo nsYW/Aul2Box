@@ -29,21 +29,23 @@ void fill_rect_solid(HDC dc, const RECT& rc, COLORREF col) noexcept {
 
 void draw_frame(HDC dc, const RECT& rc, COLORREF col) noexcept {
     HPEN pen = CreatePen(PS_SOLID, 1, col);
+    if (!pen) return;
     HGDIOBJ op = SelectObject(dc, pen);
     HGDIOBJ ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
     Rectangle(dc, rc.left, rc.top, rc.right, rc.bottom);
     SelectObject(dc, ob);
     SelectObject(dc, op);
-    if (pen) DeleteObject(pen);
+    DeleteObject(pen);
 }
 
 void draw_line(HDC dc, int x0, int y0, int x1, int y1, COLORREF col, int style = PS_SOLID, int width = 1) noexcept {
     HPEN pen = CreatePen(style, width, col);
+    if (!pen) return;
     HGDIOBJ op = SelectObject(dc, pen);
     MoveToEx(dc, x0, y0, nullptr);
     LineTo(dc, x1, y1);
     SelectObject(dc, op);
-    if (pen) DeleteObject(pen);
+    DeleteObject(pen);
 }
 
 uint32_t pack_bgra(uint8_t r, uint8_t g, uint8_t b) noexcept {
@@ -51,7 +53,7 @@ uint32_t pack_bgra(uint8_t r, uint8_t g, uint8_t b) noexcept {
 }
 
 uint8_t to_u8(float v) noexcept {
-    return static_cast<uint8_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f);
+    return static_cast<uint8_t>(std::clamp(std::lround(static_cast<double>(clamp_f(v, 0.0f, 1.0f)) * 255.0), 0L, 255L));
 }
 
 void blit_dib_bottom_up(HDC dc, const RECT& dst, const uint32_t* bgra, int src_w, int src_h) noexcept {
@@ -145,7 +147,7 @@ void ScopeDockWindow::release_fonts() {
 }
 
 bool ScopeDockWindow::create_and_register(HOST_APP_TABLE* host) {
-    if (m_hwnd) return true;
+    if (m_hwnd.load(std::memory_order_acquire)) return true;
 
     m_hinst = g_dll_module ? g_dll_module : GetModuleHandleW(nullptr);
     m_mode.store(clamp_i(get_project_prefs().scope_mode, kModeQuad, kModeCie), std::memory_order_relaxed);
@@ -165,7 +167,7 @@ bool ScopeDockWindow::create_and_register(HOST_APP_TABLE* host) {
         return false;
     }
 
-    m_hwnd = CreateWindowExW(
+    HWND created = CreateWindowExW(
         0,
         kWindowClass,
         kWindowTitle,
@@ -176,13 +178,14 @@ bool ScopeDockWindow::create_and_register(HOST_APP_TABLE* host) {
         m_hinst,
         this);
 
-    if (!m_hwnd) {
+    if (!created) {
         if (m_class_reg) {
             UnregisterClassW(kWindowClass, m_hinst);
             m_class_reg = false;
         }
         return false;
     }
+    m_hwnd.store(created, std::memory_order_release);
 
     static const wchar_t* kBtnLabels[5] = { L"Quad", L"Waveform", L"Parade", L"Vector", L"CIE 1931" };
     static const int      kBtnIds[5]    = { kBtnQuadId, kBtnWaveId, kBtnParadeId, kBtnVectorId, kBtnCieId };
@@ -192,24 +195,24 @@ bool ScopeDockWindow::create_and_register(HOST_APP_TABLE* host) {
             0, L"BUTTON", kBtnLabels[i],
             WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON,
             10 + i * 74, 34, 70, 24,
-            m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kBtnIds[i])), m_hinst, nullptr);
+            created, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kBtnIds[i])), m_hinst, nullptr);
     }
 
-    ensure_fonts(query_dpi_scale(m_hwnd));
+    ensure_fonts(query_dpi_scale(created));
     RECT rc{};
-    GetClientRect(m_hwnd, &rc);
+    GetClientRect(created, &rc);
     layout_buttons(rc.right - rc.left, rc.bottom - rc.top);
 
-    SetTimer(m_hwnd, kTimerId, get_scope_timer_ms(), nullptr);
+    SetTimer(created, kTimerId, get_scope_timer_ms(), nullptr);
 
     if (host && host->register_window_client) {
-        host->register_window_client(kWindowTitle, m_hwnd);
+        host->register_window_client(kWindowTitle, created);
     }
     return true;
 }
 
 void ScopeDockWindow::shutdown() {
-    HWND hwnd = m_hwnd;
+    HWND hwnd = m_hwnd.exchange(nullptr, std::memory_order_acq_rel);
     if (hwnd && IsWindow(hwnd)) {
         KillTimer(hwnd, kTimerId);
         if (GetWindowThreadProcessId(hwnd, nullptr) == GetCurrentThreadId()) {
@@ -218,7 +221,6 @@ void ScopeDockWindow::shutdown() {
             SendMessageW(hwnd, kMsgDestroyPanel, 0, 0);
         }
     }
-    m_hwnd = nullptr;
     for (HWND& b : m_btns) b = nullptr;
     release_fonts();
     if (m_class_reg && m_hinst) {
@@ -230,21 +232,25 @@ void ScopeDockWindow::shutdown() {
 void ScopeDockWindow::set_mode(int mode) noexcept {
     int clamped = clamp_i(mode, kModeQuad, kModeCie);
     m_mode.store(clamped, std::memory_order_relaxed);
-    ProjectColorPrefs prefs = get_project_prefs();
-    prefs.scope_mode = clamped;
-    set_project_prefs(prefs);
+    try {
+        update_project_prefs([clamped](ProjectColorPrefs& prefs) {
+            prefs.scope_mode = clamped;
+        });
+    } catch (...) {
+    }
 }
 
 void ScopeDockWindow::request_repaint() noexcept {
-    if (m_hwnd && IsWindow(m_hwnd)) {
-        InvalidateRect(m_hwnd, nullptr, FALSE);
+    HWND hwnd = m_hwnd.load(std::memory_order_acquire);
+    if (hwnd && IsWindow(hwnd)) {
+        InvalidateRect(hwnd, nullptr, FALSE);
     }
 }
 
 void ScopeDockWindow::update_refresh_rate(int fps) noexcept {
     const UINT safe_fps = static_cast<UINT>(std::clamp(fps, 10, 60));
     const UINT interval_ms = (std::max)(16u, 1000u / safe_fps);
-    HWND hwnd = m_hwnd;
+    HWND hwnd = m_hwnd.load(std::memory_order_acquire);
     if (hwnd && IsWindow(hwnd)) {
         if (GetWindowThreadProcessId(hwnd, nullptr) == GetCurrentThreadId()) {
             SetTimer(hwnd, kTimerId, interval_ms, nullptr);
@@ -255,8 +261,9 @@ void ScopeDockWindow::update_refresh_rate(int fps) noexcept {
 }
 
 void ScopeDockWindow::layout_buttons(int client_w, int ) {
-    if (!m_hwnd) return;
-    const float dpi = query_dpi_scale(m_hwnd);
+    HWND hwnd = m_hwnd.load(std::memory_order_acquire);
+    if (!hwnd) return;
+    const float dpi = query_dpi_scale(hwnd);
     const int pad   = static_cast<int>(8.0f * dpi);
     const int gap   = static_cast<int>(4.0f * dpi);
     const int top_y = static_cast<int>(34.0f * dpi);
@@ -339,7 +346,7 @@ LRESULT ScopeDockWindow::handle_message(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
 
         case WM_NCDESTROY:
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-            m_hwnd = nullptr;
+            m_hwnd.store(nullptr, std::memory_order_release);
             for (HWND& b : m_btns) b = nullptr;
             return DefWindowProcW(hwnd, msg, wp, lp);
     }
@@ -363,7 +370,7 @@ void ScopeDockWindow::draw_waveform(HDC dc, const RECT& rc, const ScopeSnapshot&
         if (v > max_c) max_c = v;
     }
     const float ceil_ire = (std::max)(snap.hdr_ceiling, 1.0f);
-    const uint32_t row_100 = static_cast<uint32_t>(std::clamp(1.0f / ceil_ire, 0.0f, 1.0f) * 63.0f + 0.5f);
+    const uint32_t row_100 = static_cast<uint32_t>(std::clamp(std::lround(static_cast<double>(clamp_f(1.0f / ceil_ire, 0.0f, 1.0f)) * 63.0), 0L, 63L));
 
     for (uint32_t y = 0; y < kWaveformH; ++y) {
         const bool is_hdr = (y > row_100);
@@ -516,12 +523,14 @@ void ScopeDockWindow::draw_vectorscope(HDC dc, const RECT& rc, const ScopeSnapsh
     const int rad = static_cast<int>(side * 0.45f);
 
     HPEN cpen = CreatePen(PS_SOLID, 1, kColGrid100);
-    HGDIOBJ op = SelectObject(dc, cpen);
-    HGDIOBJ ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
-    Ellipse(dc, cx - rad, cy - rad, cx + rad, cy + rad);
-    SelectObject(dc, ob);
-    SelectObject(dc, op);
-    if (cpen) DeleteObject(cpen);
+    if (cpen) {
+        HGDIOBJ op = SelectObject(dc, cpen);
+        HGDIOBJ ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
+        Ellipse(dc, cx - rad, cy - rad, cx + rad, cy + rad);
+        SelectObject(dc, ob);
+        SelectObject(dc, op);
+        DeleteObject(cpen);
+    }
 
     draw_line(dc, plot.left, cy, plot.right, cy, kColGrid, PS_DOT);
     draw_line(dc, cx, plot.top, cx, plot.bottom, kColGrid, PS_DOT);

@@ -79,12 +79,17 @@ float signed_area_poly(const std::vector<Vec2>& pts) noexcept {
 bool point_in_poly_eo(Vec2 p, const std::vector<Vec2>& poly) noexcept {
     bool inside = false;
     const size_t n = poly.size();
+    const double px = static_cast<double>(p.x);
+    const double py = static_cast<double>(p.y);
     for (size_t i = 0, j = n - 1; i < n; j = i++) {
-        Vec2 a = poly[i];
-        Vec2 b = poly[j];
-        if (((a.y > p.y) != (b.y > p.y)) &&
-            (p.x < (b.x - a.x) * (p.y - a.y) / ((b.y - a.y) + 1e-12f) + a.x)) {
-            inside = !inside;
+        const double ay = static_cast<double>(poly[i].y);
+        const double by = static_cast<double>(poly[j].y);
+        if ((ay > py) != (by > py)) {
+            const double ax = static_cast<double>(poly[i].x);
+            const double bx = static_cast<double>(poly[j].x);
+            if (px < (bx - ax) * (py - ay) / (by - ay) + ax) {
+                inside = !inside;
+            }
         }
     }
     return inside;
@@ -117,6 +122,8 @@ public:
         for (const auto& p : outer) out_verts.push_back(p);
 
         EarNode* outer_node = linked_list(outer, base_v, true);
+        if (!outer_node || outer_node->next == outer_node->prev) return;
+        outer_node = filter_points(outer_node);
         if (!outer_node || outer_node->next == outer_node->prev) return;
 
         float min_x = outer[0].x, max_x = outer[0].x;
@@ -400,8 +407,9 @@ private:
             EarNode* bridge = find_hole_bridge(hole, outer_node);
             if (bridge) {
                 EarNode* b = split_polygon(bridge, hole);
-                filter_points(bridge, bridge->next);
+                EarNode* filtered_a = filter_points(bridge, bridge->next);
                 filter_points(b, b->next);
+                outer_node = filtered_a ? filtered_a : b;
             }
         }
         return outer_node;
@@ -627,8 +635,10 @@ void emit_fan_arc(
     std::vector<Vec2>&     verts,
     std::vector<uint32_t>& indices)
 {
+    if (!std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(radius) || radius <= 0.0f) return;
     float a0 = std::atan2(from_dir.y, from_dir.x);
     float a1 = std::atan2(to_dir.y, to_dir.x);
+    if (!std::isfinite(a0) || !std::isfinite(a1)) return;
     float diff = a1 - a0;
     if (ccw_dir) {
         while (diff < 0.0f) diff += kTwoPi;
@@ -732,20 +742,34 @@ Polyline2D flatten_contour(const PathSubContour& c, const Mat2D& xform, float fl
     pl.closed = c.closed;
     if (c.segs.empty()) return pl;
 
+    auto is_finite_v2 = [](Vec2 p) noexcept {
+        return std::isfinite(p.x) && std::isfinite(p.y);
+    };
+
     float tol2 = (std::max)(flat_tol_px * flat_tol_px, 0.02f);
-    pl.pts.push_back(xform.apply(c.segs[0].p0));
 
     for (const auto& s : c.segs) {
         Vec2 q0 = xform.apply(s.p0);
-        if (len2_sq(q0 - pl.pts.back()) > 1e-4f) {
+        if (!is_finite_v2(q0)) continue;
+        if (pl.pts.empty() || len2_sq(q0 - pl.pts.back()) > 1e-4f) {
             pl.pts.push_back(q0);
         }
         if (s.kind == SegKind::Line) {
-            pl.pts.push_back(xform.apply(s.p1));
+            Vec2 q1 = xform.apply(s.p1);
+            if (is_finite_v2(q1)) pl.pts.push_back(q1);
         } else if (s.kind == SegKind::Quad) {
-            flatten_quad_rec(q0, xform.apply(s.p1), xform.apply(s.p2), tol2, 0, pl.pts);
+            Vec2 q1 = xform.apply(s.p1);
+            Vec2 q2 = xform.apply(s.p2);
+            if (is_finite_v2(q1) && is_finite_v2(q2)) {
+                flatten_quad_rec(q0, q1, q2, tol2, 0, pl.pts);
+            }
         } else {
-            flatten_cubic_rec(q0, xform.apply(s.p1), xform.apply(s.p2), xform.apply(s.p3), tol2, 0, pl.pts);
+            Vec2 q1 = xform.apply(s.p1);
+            Vec2 q2 = xform.apply(s.p2);
+            Vec2 q3 = xform.apply(s.p3);
+            if (is_finite_v2(q1) && is_finite_v2(q2) && is_finite_v2(q3)) {
+                flatten_cubic_rec(q0, q1, q2, q3, tol2, 0, pl.pts);
+            }
         }
     }
     dedup_polyline(pl);
@@ -805,7 +829,9 @@ std::vector<Polyline2D> apply_path_offset(const std::vector<Polyline2D>& polys, 
 }
 
 std::vector<Polyline2D> apply_path_wiggle(const std::vector<Polyline2D>& polys, float amp_px, float freq, float phase) {
-    if (std::abs(amp_px) < 1e-4f) return polys;
+    if (!std::isfinite(amp_px) || std::abs(amp_px) < 1e-4f) return polys;
+    freq  = clamp_f(freq, 0.1f, 100.0f);
+    phase = safe_finite_f(phase, 0.0f);
     std::vector<Polyline2D> out;
     out.reserve(polys.size());
 
@@ -900,6 +926,7 @@ std::vector<Polyline2D> apply_trim_paths(
 {
     float s = clamp_f(trim_start_pct, 0.0f, 100.0f) * 0.01f;
     float e = clamp_f(trim_end_pct,   0.0f, 100.0f) * 0.01f;
+    trim_offset_pct = safe_finite_f(trim_offset_pct, 0.0f);
     if (s > e) std::swap(s, e);
 
     float span = e - s;
@@ -1009,7 +1036,7 @@ std::vector<Polyline2D> apply_dash_pattern(
         period *= 2.0f;
     }
 
-    float phase = std::fmod(dash_offset, period);
+    float phase = std::fmod(safe_finite_f(dash_offset, 0.0f), period);
     if (phase < 0.0f) phase += period;
 
     std::vector<Polyline2D> out;
@@ -1063,8 +1090,13 @@ void triangulate_polygons_earcut(
     rings.reserve(contours.size());
     for (const auto& c : contours) {
         if (c.pts.size() < 3) continue;
+        bool finite_ok = true;
+        for (const auto& q : c.pts) {
+            if (!std::isfinite(q.x) || !std::isfinite(q.y)) { finite_ok = false; break; }
+        }
+        if (!finite_ok) continue;
         const float area = signed_area_poly(c.pts);
-        if (!std::isfinite(area) || area == 0) continue;
+        if (!std::isfinite(area) || std::abs(area) < 1e-7f) continue;
         RingInfo r;
         r.pts = &c.pts;
         r.abs_area = std::abs(area);
@@ -1082,13 +1114,22 @@ void triangulate_polygons_earcut(
     // For non-intersecting contours the smallest enclosing ring is the parent.
     // A 1 -> 2 winding transition changes no pixels. Neither triangulate that
     // boundary nor let it swallow a descendant that really is a hole.
+    auto ring_inside_parent = [](const std::vector<Vec2>& child, const std::vector<Vec2>& parent) noexcept {
+        if (point_in_poly_eo(child.front(), parent)) return true;
+        if (child.size() >= 3) {
+            Vec2 mid = (child[0] + child[1]) * 0.5f;
+            if (point_in_poly_eo(mid, parent)) return true;
+            if (point_in_poly_eo(child[child.size() / 2], parent)) return true;
+        }
+        return false;
+    };
     for (size_t i = 0; i < rings.size(); ++i) {
         auto& r = rings[i];
         int outside = 0;
         for (int j = int(i)-1; j >= 0; --j) {
             const auto& a = rings[j];
             if (r.lo.x < a.lo.x || r.lo.y < a.lo.y || r.hi.x > a.hi.x || r.hi.y > a.hi.y) continue;
-            if (!point_in_poly_eo(r.pts->front(), *a.pts)) continue;
+            if (!ring_inside_parent(*r.pts, *a.pts)) continue;
             outside = a.winding;
             r.parent = a.boundary ? j : a.parent;
             break;
@@ -1119,9 +1160,9 @@ void expand_stroke_polylines(
     std::vector<Vec2>&             out_verts,
     std::vector<uint32_t>&         out_indices)
 {
-    if (stroke_width <= 1e-4f) return;
+    if (!std::isfinite(stroke_width) || stroke_width <= 1e-4f) return;
     const float hw = stroke_width * 0.5f;
-    miter_limit = (std::max)(miter_limit, 1.0f);
+    miter_limit = (std::max)(safe_finite_f(miter_limit, 4.0f), 1.0f);
 
     for (const auto& pl : polys) {
         if (pl.pts.size() < 2) continue;
@@ -1137,8 +1178,9 @@ void expand_stroke_polylines(
         for (size_t i = 0; i < seg_count; ++i) {
             Vec2 a = pl.pts[i];
             Vec2 b = pl.pts[(i + 1) % n];
+            if (!std::isfinite(a.x) || !std::isfinite(a.y) || !std::isfinite(b.x) || !std::isfinite(b.y)) continue;
             float l = len2(b - a);
-            if (l < 1e-5f) continue;
+            if (!std::isfinite(l) || l < 1e-5f) continue;
             Vec2 dir = (b - a) / l;
             Vec2 nrm{ -dir.y, dir.x };
             segs.push_back({ a, b, dir, nrm, true });

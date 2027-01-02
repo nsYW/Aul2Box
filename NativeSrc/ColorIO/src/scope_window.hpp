@@ -40,7 +40,7 @@ public:
 
     void request_repaint() noexcept;
     void update_refresh_rate(int fps) noexcept;
-    HWND hwnd() const noexcept { return m_hwnd; }
+    HWND hwnd() const noexcept { return m_hwnd.load(std::memory_order_acquire); }
 
 private:
     static LRESULT CALLBACK static_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -57,9 +57,9 @@ private:
     void draw_vectorscope(HDC dc, const RECT& rc, const ScopeSnapshot& snap, float dpi);
     void draw_cie1931(HDC dc, const RECT& rc, const ScopeSnapshot& snap, float dpi);
 
-    HINSTANCE        m_hinst      = nullptr;
-    HWND             m_hwnd       = nullptr;
-    HWND             m_btns[5]    = {};
+    HINSTANCE         m_hinst      = nullptr;
+    std::atomic<HWND> m_hwnd{ nullptr };
+    HWND              m_btns[5]    = {};
     bool             m_class_reg  = false;
     std::atomic<int> m_mode{ kModeQuad };
 

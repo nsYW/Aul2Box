@@ -487,34 +487,29 @@ local function eval_order_u(obj, ord, idx, total, seed, cfg)
     return lin
 end
 
-local function resolve_field93_weight(cfg)
-    if raw_type(cfg) ~= "table" then return nil end
+local function resolve_field93_weight(cfg,o,i,n)
     if is_finite(cfg.field_weight) then
         return clamp(cfg.field_weight, 0.0, 4.0, 1.0)
     end
-    local bus = _G._AUL2_BUS
-    local field = nil
-    if is_finite(cfg.field_slot) and cfg.field_slot > 0 and raw_type(bus) == "table" then
-        local sl = math_floor(cfg.field_slot)
-        local ftable = bus.fields93 or bus.field93
-        if raw_type(ftable) == "table" then
-            field = ftable[sl] or ftable
-        end
+    local w
+    if is_finite(cfg.field_slot) and cfg.field_slot>0 then
+        local B=get_aul2box()
+        if not (o and B and B.bus and B.bus.field_weight) then return nil end
+        local rec=B.bus.effect_field(o,cfg.field_slot)
+        w=B.bus.field_weight(o,rec,cfg.pos_x,cfg.pos_y,cfg.pos_z,i+1,n)
+        if w==nil then return nil end
+        w=sat01(math_abs(w))
+    elseif is_finite(cfg.pos_x) and is_finite(cfg.pos_y) and safe_num(cfg.field_radius,0)>1e-4 then
+        -- Explicit local radius is the legacy centre-out order.
+        local dx=cfg.pos_x-safe_num(cfg.field_cx,0)
+        local dy=cfg.pos_y-safe_num(cfg.field_cy,0)
+        local dz=safe_num(cfg.pos_z,0)-safe_num(cfg.field_cz,0)
+        w=sat01(math_sqrt(dx*dx+dy*dy+dz*dz)/cfg.field_radius)
+    else
+        return nil
     end
-    local px = is_finite(cfg.pos_x) and cfg.pos_x or nil
-    local py = is_finite(cfg.pos_y) and cfg.pos_y or nil
-    local cx = safe_num(cfg.field_cx, field and safe_num(field.cx or field.x, 0.0) or 0.0)
-    local cy = safe_num(cfg.field_cy, field and safe_num(field.cy or field.y, 0.0) or 0.0)
-    local rad = safe_num(cfg.field_radius, field and safe_num(field.radius or field.r, 0.0) or 0.0)
-    if px ~= nil and py ~= nil and rad > 1e-4 then
-        local dx, dy = px - cx, py - cy
-        local dist_u = sat01(math_sqrt(dx * dx + dy * dy) / rad)
-        if cfg.field_invert == true or cfg.field_invert == 1 then
-            dist_u = 1.0 - dist_u
-        end
-        return dist_u
-    end
-    return nil
+    if cfg.field_invert==true or cfg.field_invert==1 then w=1-w end
+    return w
 end
 
 function TimeDelayCore.eval_stagger(obj, idx, total, cfg)
@@ -539,19 +534,17 @@ function TimeDelayCore.eval_stagger(obj, idx, total, cfg)
     local wper   = math_max(0.05, clamp(c.wobble_period ~= nil and c.wobble_period or c.dm_wper, 0.05, 60.0, 1.2))
 
     local u_ord = eval_order_u(o, ord, i, n, seed, c)
-    if rev then u_ord = 1.0 - u_ord end
-
-    -- Field93 spatial delay weight: smoothly scales delay by distance from field center
-    local fw = resolve_field93_weight(c)
+    local fw = resolve_field93_weight(c,o,i,n)
     if fw ~= nil then
         local fmix = clamp(c.field_mix, 0.0, 1.0, 1.0)
-        if c.field_mode == "replace" or ord == 13 then
+        if c.field_mode == "replace" or c.field_mode == 0 or ord == 13 then
             u_ord = lerp(u_ord, sat01(fw), fmix)
         else
             u_ord = lerp(u_ord, clamp(u_ord * fw, 0.0, 1.0, u_ord), fmix)
         end
     end
 
+    if rev then u_ord = 1.0 - u_ord end
     local span_n = math_max(0, n - 1)
     if span_m == 1 then
         local tot_s = clamp(c.total_delay ~= nil and c.total_delay or c.dm_total, -60.0, 60.0, 0.6)
@@ -802,28 +795,42 @@ function ModulatorBus.publish(obj, slot, cfg)
         time        = t_now,
         scene_id    = o and safe_num(o.scene_id, 0) or 0,
     }
+    local B = get_aul2box()
+    if o and B and B.bus and raw_type(B.bus.stamp_render) == "function" then
+        B.bus.stamp_render(rec, o)
+    end
     local mods = get_mod_store()
     mods[sl] = rec
     return rec
 end
 
-function ModulatorBus.get(slot)
+function ModulatorBus.get(slot, obj)
     local sl = math_floor(safe_num(slot, 0))
     if sl < 1 or sl > 16 then return nil end
     local bus = _G._AUL2_BUS
     local mods = raw_type(bus) == "table" and bus.modulators
     local rec = raw_type(mods) == "table" and mods[sl]
-    return raw_type(rec) == "table" and rec or nil
+    if raw_type(rec) ~= "table" then return nil end
+    if raw_type(obj) == "table" then
+        if raw_type(rec.matches) == "function" then
+            if not rec:matches(obj) then return nil end
+        elseif rec.scene_id ~= nil and obj.scene_id ~= nil and rec.scene_id ~= obj.scene_id then
+            return nil
+        end
+    end
+    return rec
 end
 
 function ModulatorBus.eval(slot, default_val, opts)
-    local rec = ModulatorBus.get(slot)
-    if not rec then
-        local d = safe_num(default_val, 0.0)
-        return d, 0.0, nil
-    end
     local o = raw_type(opts) == "table" and opts or nil
-    local v = (o and o.bipolar == true) and safe_num(rec.bipolar, 0.0) or safe_num(rec.val01, 0.0)
+    local ctx_obj = (raw_type(default_val) == "table") and default_val or (o and o.obj) or nil
+    local def_v = (raw_type(default_val) == "table") and 0.0 or safe_num(default_val, 0.0)
+    local rec = ModulatorBus.get(slot, ctx_obj)
+    if not rec then
+        return def_v, 0.0, nil
+    end
+    local v = (o and o.bipolar == true) and safe_num(rec.bipolar, 0.0)
+        or safe_num(rec.val01 ~= nil and rec.val01 or (rec.value ~= nil and rec.value or (rec.v ~= nil and rec.v or (rec.weight ~= nil and rec.weight or rec.w))), 0.0)
     if o and o.smooth then
         if o.bipolar == true then
             local u = smoothstep01(v * 0.5 + 0.5)

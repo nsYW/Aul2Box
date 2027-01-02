@@ -78,6 +78,23 @@ inline void set_audiokit_enabled(bool enabled) noexcept {
     g_audiokit_enabled.store(enabled, std::memory_order_relaxed);
 }
 
+// Shared monotonic reset generation for EBU R128 LUFS / True-Peak accumulators (M19)
+inline std::atomic<uint64_t> g_lufs_reset_gen{ 0 };
+
+inline uint64_t lufs_reset_generation() noexcept {
+    return g_lufs_reset_gen.load(std::memory_order_acquire);
+}
+
+inline uint64_t bump_lufs_reset_generation() noexcept {
+    return g_lufs_reset_gen.fetch_add(1, std::memory_order_acq_rel) + 1;
+}
+
+inline int next_pow2_int(int v) noexcept {
+    int p = 1;
+    while (p < v && p < (1 << 29)) p <<= 1;
+    return p;
+}
+
 // Runtime CPUID check for AVX2 + FMA3 + OSXSAVE (safe on SSE2-only CPUs!)
 inline bool cpu_has_avx2_fma() noexcept {
     static const bool supported = []() noexcept -> bool {
@@ -215,6 +232,7 @@ struct BiquadD {
     void set_bypass() noexcept {
         b0 = 1.0; b1 = 0.0; b2 = 0.0;
         a1 = 0.0; a2 = 0.0;
+        z1 = 0.0; z2 = 0.0;
         bypass = true;
     }
 

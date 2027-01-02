@@ -170,6 +170,9 @@ OBJECT_HANDLE mock_create_obj_from_media(LPCWSTR file, int , int , int ) {
     if (file) g_host.dropped_media_created = file;
     return reinterpret_cast<OBJECT_HANDLE>(0x5555);
 }
+HWND g_mock_host_main_hwnd = nullptr;
+HWND mock_get_host_app_window() { return g_mock_host_main_hwnd; }
+
 float mock_get_dpi() { return 1.0f; }
 ID3D11Device3* mock_get_d3d() { return g_host.d3d_device3; }
 EDIT_HANDLE* mock_create_edit_handle() { return &g_mock_edit_handle; }
@@ -473,6 +476,7 @@ int wmain(int argc, wchar_t** argv) {
     g_mock_edit_sec.get_object_name               = &mock_get_obj_name;
     g_mock_edit_sec.get_effect_data_value         = &mock_get_eff_data;
     g_mock_edit_sec.set_effect_data_value         = &mock_set_eff_data;
+    g_mock_edit_handle.get_host_app_window        = &mock_get_host_app_window;
     g_mock_edit_handle.get_high_dpi_ratio         = &mock_get_dpi;
     g_mock_edit_handle.get_direct3d_device        = &mock_get_d3d;
     g_mock_edit_handle.call_edit_section_param    = &mock_call_edit_section_param;
@@ -1567,6 +1571,423 @@ int wmain(int argc, wchar_t** argv) {
             SendMessageW(g_host.grade_hwnd, WM_LBUTTONUP, 0, MAKELPARAM(295, 14));
             CHECK(true, "Deleted bound object handled safely without dangling pointer or crash");
             obj.effect_id = 101;
+        }
+
+        // Regression: Hosted AviUtl2 floating wrapper parent-fill (no right/bottom white padding),
+        // multi-DPI layout audit, no redundant inner X button, single-action WM_CLOSE to floating root,
+        // and strict guard against ever closing/resizing host_main!
+        {
+            struct HostProbe {
+                int close_count = 0;
+                int size_count  = 0;
+            };
+            auto probe_proc = [](HWND h, UINT m, WPARAM w, LPARAM l) -> LRESULT {
+                auto* p = reinterpret_cast<HostProbe*>(GetWindowLongPtrW(h, GWLP_USERDATA));
+                if (m == WM_NCCREATE) {
+                    auto* cs = reinterpret_cast<CREATESTRUCTW*>(l);
+                    SetWindowLongPtrW(h, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
+                    return TRUE;
+                }
+                if (m == WM_CLOSE) {
+                    if (p) ++p->close_count;
+                    ShowWindow(h, SW_HIDE);
+                    return 0;
+                }
+                if (m == WM_SIZE) {
+                    if (p) ++p->size_count;
+                    return 0;
+                }
+                return DefWindowProcW(h, m, w, l);
+            };
+            auto pump_msgs = []() {
+                MSG msg{};
+                while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            };
+
+            const wchar_t* kMockHostCls = L"ColorIO_TestMockHostFrame";
+            WNDCLASSEXW mwc{};
+            mwc.cbSize        = sizeof(mwc);
+            mwc.lpfnWndProc   = probe_proc;
+            mwc.hInstance     = GetModuleHandleW(nullptr);
+            mwc.lpszClassName = kMockHostCls;
+            RegisterClassExW(&mwc);
+
+            HostProbe main_probe{};
+            HostProbe float_probe{};
+            HWND mock_main = CreateWindowExW(
+                0, kMockHostCls, L"MockAviUtl2Main", WS_OVERLAPPEDWINDOW,
+                100, 100, 1000, 700, nullptr, nullptr, GetModuleHandleW(nullptr), &main_probe);
+            HWND mock_float = CreateWindowExW(
+                WS_EX_TOOLWINDOW, kMockHostCls, L"Aul2Box 调色台", WS_OVERLAPPEDWINDOW,
+                140, 140, 640, 520, mock_main, nullptr, GetModuleHandleW(nullptr), &float_probe);
+            g_mock_host_main_hwnd = mock_main;
+
+            // Simulate AviUtl2 register_window_client reparenting grade_hwnd into mock_float at a smaller stale size
+            LONG_PTR orig_style = GetWindowLongPtrW(g_host.grade_hwnd, GWL_STYLE);
+            SetWindowLongPtrW(g_host.grade_hwnd, GWL_STYLE, (orig_style & ~WS_POPUP) | WS_CHILD);
+            SetParent(g_host.grade_hwnd, mock_float);
+            MoveWindow(g_host.grade_hwnd, 0, 0, 320, 360, FALSE);
+            ShowWindow(mock_float, SW_HIDE);
+
+            auto fn_open_gw  = find_mod_fn(L"open_grade_window");
+            auto fn_close_gw = find_mod_fn(L"close_grade_window");
+            CHECK(fn_open_gw && fn_close_gw, "Resolved open_grade_window & close_grade_window on ColorIO module");
+
+            // 1. Opening panel must resize child hwnd to 100% fill mock_float's client rect (zero white padding)
+            g_call = MockModCall{};
+            g_call.num_args = { 1.0, 0.0 }; // slot 1, toggle=false
+            fn_open_gw(&mp);
+            pump_msgs();
+
+            RECT frc{}, grc{};
+            GetClientRect(mock_float, &frc);
+            GetClientRect(g_host.grade_hwnd, &grc);
+            CHECK(IsWindowVisible(mock_float) != FALSE && IsWindowVisible(g_host.grade_hwnd) != FALSE &&
+                  grc.right == frc.right && grc.bottom == frc.bottom && grc.right > 400 && grc.bottom > 400,
+                  "Hosted floating Grading Panel fills 100% of host client rect immediately (zero right/bottom white padding)");
+
+            // 2. Resizing mock_float without directly resizing child must auto-sync on paint/timer
+            SetWindowPos(mock_float, nullptr, 0, 0, 780, 580, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            InvalidateRect(g_host.grade_hwnd, nullptr, FALSE);
+            UpdateWindow(g_host.grade_hwnd);
+            GetClientRect(mock_float, &frc);
+            GetClientRect(g_host.grade_hwnd, &grc);
+            CHECK(grc.right == frc.right && grc.bottom == frc.bottom,
+                  "Hosted floating Grading Panel stays 100% synced after host resize");
+
+            // 3. Multi-DPI layout audit (100% / 125% / 150% / 200%) while hosted (no inner close button)
+            {
+                struct GradeLayoutAudit {
+                    int width, height, requested_mode, effective_mode, overlap_count, out_of_bounds_count;
+                    int curve_w, curve_h, min_wheel_dia, sliders_left, left_panel_right, visible_slider_count;
+                };
+                constexpr UINT kMsgQueryLayout = WM_APP + 3;
+                bool all_dpi_clean = true;
+                for (UINT dpi_pct : { 100u, 125u, 150u, 200u }) {
+                    const int w = static_cast<int>(480u * dpi_pct / 100u);
+                    const int h = static_cast<int>(440u * dpi_pct / 100u);
+                    for (int mode = 0; mode <= 3; ++mode) {
+                        GradeLayoutAudit aud{};
+                        aud.width = w; aud.height = h; aud.requested_mode = mode;
+                        LRESULT ok = SendMessageW(g_host.grade_hwnd, kMsgQueryLayout, dpi_pct, reinterpret_cast<LPARAM>(&aud));
+                        if (ok != 1 || aud.overlap_count != 0 || aud.out_of_bounds_count != 0) {
+                            all_dpi_clean = false;
+                        }
+                    }
+                }
+                CHECK(all_dpi_clean, "Hosted Grading Panel layout passes 0 overlaps & 0 OOB at 100%/125%/150%/200% DPI");
+            }
+
+            // 4. Shrink mock_float to narrow width (<420 so Reset sits at top-right, not Export .cube),
+            //    verify child syncs to narrow parent, and clicking top-right (where inner X used to be)
+            //    does NOT hide panel or close float_host (no redundant inner X!).
+            SetWindowPos(mock_float, nullptr, 0, 0, 360, 420, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            InvalidateRect(g_host.grade_hwnd, nullptr, FALSE);
+            UpdateWindow(g_host.grade_hwnd);
+            GetClientRect(mock_float, &frc);
+            GetClientRect(g_host.grade_hwnd, &grc);
+            const bool synced_narrow = (grc.right == frc.right && grc.bottom == frc.bottom && grc.right < 400);
+            const int prev_float_closes = float_probe.close_count;
+            SendMessageW(g_host.grade_hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(grc.right - 10, 12));
+            SendMessageW(g_host.grade_hwnd, WM_LBUTTONUP, 0, MAKELPARAM(grc.right - 10, 12));
+            pump_msgs();
+            CHECK(synced_narrow && IsWindowVisible(mock_float) != FALSE && IsWindowVisible(g_host.grade_hwnd) != FALSE &&
+                  float_probe.close_count == prev_float_closes,
+                  "Hosted Grading Panel syncs on shrink and suppresses redundant inner X button when parent host provides titlebar X");
+
+            // 5. Closing via close_grade_window() must send WM_CLOSE to mock_float in ONE action, NEVER host_main,
+            //    and keep grade_hwnd WS_VISIBLE so reopening mock_float via View menu immediately shows content!
+            g_call = MockModCall{};
+            fn_close_gw(&mp);
+            pump_msgs();
+            const bool child_still_ws_visible = (GetWindowLongPtrW(g_host.grade_hwnd, GWL_STYLE) & WS_VISIBLE) != 0;
+            CHECK(float_probe.close_count == prev_float_closes + 1 &&
+                  IsWindowVisible(mock_float) == FALSE &&
+                  main_probe.close_count == 0 &&
+                  child_still_ws_visible,
+                  "close_grade_window() closes floating host frame in ONE action via WM_CLOSE, never touches host_main, and preserves WS_VISIBLE for View-menu reopen");
+
+            // 6. When docked directly inside host_main, hide_panel() must NEVER send WM_CLOSE to host_main
+            //    and sync_size_to_parent() must NEVER resize grade_hwnd to fill host_main!
+            SetParent(g_host.grade_hwnd, mock_main);
+            MoveWindow(g_host.grade_hwnd, 10, 20, 320, 360, FALSE);
+            ShowWindow(mock_main, SW_SHOWNOACTIVATE);
+            ShowWindow(g_host.grade_hwnd, SW_SHOW);
+            InvalidateRect(g_host.grade_hwnd, nullptr, FALSE);
+            UpdateWindow(g_host.grade_hwnd);
+            GetClientRect(g_host.grade_hwnd, &grc);
+            const bool kept_dock_size = (grc.right == 320 && grc.bottom == 360);
+            g_call = MockModCall{};
+            fn_close_gw(&mp);
+            pump_msgs();
+            CHECK(kept_dock_size && main_probe.close_count == 0 && IsWindowVisible(mock_main) != FALSE,
+                  "Docked-in-host_main Grading Panel never resizes over host_main and never sends WM_CLOSE to host_main");
+
+            // Restore standalone state cleanly before subsequent tests & shutdown
+            SetParent(g_host.grade_hwnd, nullptr);
+            SetWindowLongPtrW(g_host.grade_hwnd, GWL_STYLE, (orig_style & ~WS_CHILD) | WS_POPUP);
+            g_mock_host_main_hwnd = nullptr;
+            DestroyWindow(mock_float);
+            DestroyWindow(mock_main);
+            UnregisterClassW(kMockHostCls, GetModuleHandleW(nullptr));
+        }
+    }
+
+    // Regression Suite: .cube malformed/1e+0 validation, malformed EXR/HDR/PFM rejection,
+    // premultiplied alpha=0 safety, pure black gamma preservation, extreme HDR stability, and -0.0f scopes max
+    {
+        wchar_t tmp_dir[MAX_PATH]{};
+        GetTempPathW(MAX_PATH, tmp_dir);
+
+        auto wide_to_u8_local = [](const std::wstring& ws) -> std::string {
+            int need = WideCharToMultiByte(CP_UTF8, 0, ws.c_str(), -1, nullptr, 0, nullptr, nullptr);
+            std::string out(static_cast<size_t>(need > 1 ? need - 1 : 0), '\0');
+            if (need > 1) WideCharToMultiByte(CP_UTF8, 0, ws.c_str(), -1, out.data(), need, nullptr, nullptr);
+            return out;
+        };
+
+        auto write_text_file = [](const std::wstring& path, const char* text) -> bool {
+            FILE* fp = nullptr;
+            if (_wfopen_s(&fp, path.c_str(), L"wb") != 0 || !fp) return false;
+            const size_t len = std::strlen(text);
+            const bool ok = (std::fwrite(text, 1, len, fp) == len);
+            std::fclose(fp);
+            return ok;
+        };
+
+        auto try_load_cube_via_gpu = [&](const std::wstring& wpath, Pixel4f in_px, Pixel4f& out_px) -> bool {
+            g_call = MockModCall{};
+            fn_clear(&mp);
+            auto img = make_uniform_poisoned(in_px.r, in_px.g, in_px.b, in_px.a);
+            upload_fp16(raw_ctx, hdr_tex.Get(), img);
+            g_call = MockModCall{};
+            g_call.num_args.assign(45, 0.0);
+            g_call.num_args[0]  = 0.0;
+            g_call.num_args[1]  = 0.0;
+            g_call.num_args[5]  = 1.0;
+            g_call.num_args[9]  = 1.0;
+            g_call.num_args[14] = 1.0; g_call.num_args[15] = 1.0; g_call.num_args[16] = 1.0; g_call.num_args[17] = 1.0;
+            g_call.num_args[18] = 1.0; g_call.num_args[19] = 1.0; g_call.num_args[20] = 1.0; g_call.num_args[21] = 1.0;
+            g_call.num_args[36] = 1.0;
+            g_call.num_args[41] = 100.0;
+            g_call.str_args[42] = wide_to_u8_local(wpath);
+            g_call.num_args[43] = 1.0;
+            g_call.num_args[44] = 0.0;
+            fn_prep_aces(&mp);
+            if (g_call.res_int <= 0 || !dispatch_token(g_call.res_int)) return false;
+            auto out = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            out_px = out[64 * kW + 64];
+            ComPtr<ID3D11ShaderResourceView> srv;
+            srv.Attach(fn_lut3d());
+            return srv != nullptr;
+        };
+
+        // 1. Malformed .cube rows (inverted DOMAIN_MIN >= DOMAIN_MAX, truncated triplet, extra 4th float, NaN row)
+        const std::wstring bad_cube_path = std::wstring(tmp_dir) + L"colorio_reg_bad.cube";
+        const char* kBadCubes[] = {
+            "LUT_3D_SIZE 2\nDOMAIN_MIN 1.0 0.0 0.0\nDOMAIN_MAX 0.5 1.0 1.0\n"
+            "0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n",
+            "LUT_3D_SIZE 2\n"
+            "0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n",
+            "LUT_3D_SIZE 2\n"
+            "0 0 0 0.5\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n",
+            "LUT_3D_SIZE 2\n"
+            "NaN 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n",
+        };
+        bool all_bad_cubes_rejected = true;
+        for (const char* src : kBadCubes) {
+            Pixel4f dummy{};
+            if (!write_text_file(bad_cube_path, src) || try_load_cube_via_gpu(bad_cube_path, { 0.5f, 0.5f, 0.5f, 1.0f }, dummy)) {
+                all_bad_cubes_rejected = false;
+            }
+        }
+        DeleteFileW(bad_cube_path.c_str());
+        CHECK(all_bad_cubes_rejected,
+              "Regression: .cube parser rejected inverted domain, truncated triplet, 4-float row, and NaN row");
+
+        // 2. Valid .cube with positive exponents (1e+0, +0.5e+0)
+        const std::wstring sci_cube_path = std::wstring(tmp_dir) + L"colorio_reg_sci.cube";
+        const char* kSciCube =
+            "LUT_3D_SIZE 2\nDOMAIN_MIN 0e+0 0e+0 0e+0\nDOMAIN_MAX 1e+0 1e+0 1e+0\n"
+            "0e+0 0e+0 0e+0\n"
+            "+1e+0 0e+0 0e+0\n"
+            "0e+0 1e+0 0e+0\n"
+            "1e+0 1e+0 0e+0\n"
+            "0e+0 0e+0 1e+0\n"
+            "1e+0 0e+0 1e+0\n"
+            "0e+0 1e+0 1e+0\n"
+            "5e-1 2.5e-1 7.5e-1\n";
+        Pixel4f sci_out{};
+        bool sci_ok = write_text_file(sci_cube_path, kSciCube) &&
+                      try_load_cube_via_gpu(sci_cube_path, { 1.0f, 1.0f, 1.0f, 1.0f }, sci_out) &&
+                      std::abs(sci_out.r - 0.5f) < 0.01f &&
+                      std::abs(sci_out.g - 0.25f) < 0.01f &&
+                      std::abs(sci_out.b - 0.75f) < 0.01f;
+        DeleteFileW(sci_cube_path.c_str());
+        CHECK(sci_ok, "Regression: .cube parser accepted positive exponents (1e+0, +1e+0) accurately");
+
+        // 3. Malformed EXR (unterminated header), malformed HDR (invalid axis sign), malformed PFM (non-numeric token)
+        {
+            const std::wstring bad_exr = std::wstring(tmp_dir) + L"colorio_reg_bad.exr";
+            const std::wstring bad_hdr = std::wstring(tmp_dir) + L"colorio_reg_bad.hdr";
+            const std::wstring bad_pfm = std::wstring(tmp_dir) + L"colorio_reg_bad.pfm";
+            // Truncated EXR header (missing terminating 0x00 after attributes)
+            {
+                std::vector<uint8_t> exr;
+                auto put = [&](const void* p, size_t n) {
+                    const auto* u = static_cast<const uint8_t*>(p);
+                    exr.insert(exr.end(), u, u + n);
+                };
+                uint32_t magic = 0x01312F76u, ver = 2u;
+                put(&magic, 4); put(&ver, 4);
+                const char* an = "compression"; const char* at = "compression";
+                int32_t asz = 1; uint8_t comp = 0;
+                put(an, std::strlen(an) + 1); put(at, std::strlen(at) + 1); put(&asz, 4); put(&comp, 1);
+                FILE* fp = nullptr;
+                if (_wfopen_s(&fp, bad_exr.c_str(), L"wb") == 0 && fp) {
+                    std::fwrite(exr.data(), 1, exr.size(), fp);
+                    std::fclose(fp);
+                }
+            }
+            write_text_file(bad_hdr, "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\nXY 4 ZX 4\n0123456789abcdef");
+            write_text_file(bad_pfm, "PF\n4abc 4\n-1.0\n0123456789abcdef0123456789abcdef");
+
+            INPUT_HANDLE h_exr = g_host.input_tbl->func_open(bad_exr.c_str());
+            INPUT_HANDLE h_hdr = g_host.input_tbl->func_open(bad_hdr.c_str());
+            INPUT_HANDLE h_pfm = g_host.input_tbl->func_open(bad_pfm.c_str());
+            if (h_exr) g_host.input_tbl->func_close(h_exr);
+            if (h_hdr) g_host.input_tbl->func_close(h_hdr);
+            if (h_pfm) g_host.input_tbl->func_close(h_pfm);
+
+            g_call = MockModCall{};
+            g_call.str_args[0] = wide_to_u8_local(bad_exr);
+            fn_list_aov(&mp);
+            const bool aov_empty = g_call.res_str.empty();
+
+            DeleteFileW(bad_exr.c_str());
+            DeleteFileW(bad_hdr.c_str());
+            DeleteFileW(bad_pfm.c_str());
+            CHECK(!h_exr && !h_hdr && !h_pfm && aov_empty,
+                  "Regression: malformed EXR/HDR/PFM files rejected cleanly without leaks or crashes");
+        }
+
+        // 4. Null SCRIPT_MODULE_PARAM safety on prepare_aces_grade
+        fn_prep_aces(nullptr);
+        CHECK(true, "Regression: prepare_aces_grade(nullptr) returned safely without crashing");
+
+        // 5. Premultiplied alpha=0 safety in ACES & Log Grading (with positive lift/offset) and Curves & Wheels
+        {
+            std::vector<Pixel4f> alpha0_img(kW * kH, { 0.0f, 0.0f, 0.0f, 0.0f });
+            alpha0_img[64 * kW + 64] = { 0.0f, 0.0f, 0.0f, 0.0f };
+            alpha0_img[64 * kW + 65] = { 0.5f, 0.5f, 0.5f, 0.0f }; // corrupt RGB with alpha=0
+            upload_fp16(raw_ctx, hdr_tex.Get(), alpha0_img);
+
+            g_call = MockModCall{};
+            g_call.num_args.assign(42, 0.0);
+            g_call.num_args[0]  = 0.0;  // Linear IDT
+            g_call.num_args[1]  = 1.0;  // ACES 2.0 ODT
+            g_call.num_args[5]  = 1.0;  // contrast
+            g_call.num_args[9]  = 1.0;  // sat
+            g_call.num_args[10] = 0.4; g_call.num_args[11] = 0.4; g_call.num_args[12] = 0.4; g_call.num_args[13] = 0.2; // positive lift
+            g_call.num_args[14] = 1.0; g_call.num_args[15] = 1.0; g_call.num_args[16] = 1.0; g_call.num_args[17] = 1.0;
+            g_call.num_args[18] = 1.0; g_call.num_args[19] = 1.0; g_call.num_args[20] = 1.0; g_call.num_args[21] = 1.0;
+            g_call.num_args[36] = 1.0;
+            g_call.num_args[37] = 0.3; g_call.num_args[38] = 0.3; g_call.num_args[39] = 0.3; g_call.num_args[40] = 0.2; // positive offset
+            g_call.num_args[41] = 100.0;
+            fn_prep_aces(&mp);
+            bool aces_a0_ok = (g_call.res_int > 0) && dispatch_token(g_call.res_int);
+            auto out_a0 = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            Pixel4f p0 = out_a0[64 * kW + 64];
+            Pixel4f p1 = out_a0[64 * kW + 65];
+            CHECK(aces_a0_ok && count_non_finite(out_a0) == 0 &&
+                  p0.r == 0.0f && p0.g == 0.0f && p0.b == 0.0f && p0.a == 0.0f &&
+                  p1.r == 0.0f && p1.g == 0.0f && p1.b == 0.0f && p1.a == 0.0f,
+                  "Regression: ACES & Log Grading writes exact (0,0,0,0) for transparent alpha=0 pixels");
+
+            // Curves & Wheels pure black preservation under positive Gamma wheel + alpha=0 preservation
+            auto fn_gwheel = find_mod_fn(L"set_grade_wheels");
+            auto fn_grst   = find_mod_fn(L"reset_grade_slot");
+            g_call = MockModCall{};
+            g_call.num_args = { 2.0, 0.0, 0.0, 0.0,  0.0, 0.0, 1.0,  0.0, 0.0, 0.0,  0.0, 0.0, 0.0, 0.0 }; // gamma_y = +1.0
+            fn_gwheel(&mp);
+
+            std::vector<Pixel4f> blk_img(kW * kH, { 0.0f, 0.0f, 0.0f, 1.0f });
+            blk_img[64 * kW + 65] = { 0.0f, 0.0f, 0.0f, 0.0f };
+            upload_fp16(raw_ctx, hdr_tex.Get(), blk_img);
+
+            auto* cw_mode = static_cast<FILTER_ITEM_SELECT*>(f_cw->items[1]);
+            auto* cw_mix  = static_cast<FILTER_ITEM_TRACK*>(f_cw->items[2]);
+            cw_mode->value = 2; // Shared Slot 2
+            cw_mix->value  = 100.0;
+            bool cw_blk_ok = f_cw->func_proc_video(&fpv);
+            auto out_blk = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            Pixel4f pb = out_blk[64 * kW + 64];
+            Pixel4f pa = out_blk[64 * kW + 65];
+            g_call = MockModCall{}; g_call.num_args = { 2.0 }; fn_grst(&mp);
+            CHECK(cw_blk_ok && count_non_finite(out_blk) == 0 &&
+                  pb.r < 1e-4f && pb.g < 1e-4f && pb.b < 1e-4f && pb.a > 0.99f &&
+                  pa.r == 0.0f && pa.g == 0.0f && pa.b == 0.0f && pa.a == 0.0f,
+                  "Regression: Curves & Wheels preserves pure black (0,0,0,1) under +1.0 gamma and exact (0,0,0,0) for alpha=0");
+        }
+
+        // 6. Extreme HDR highlight stability (no +Inf -> NaN -> black collapse under high exposure + low gamma + high contrast)
+        {
+            auto ext_hdr = make_uniform_poisoned(100.0f, 80.0f, 60.0f, 1.0f);
+            upload_fp16(raw_ctx, hdr_tex.Get(), ext_hdr);
+            g_call = MockModCall{};
+            g_call.num_args.assign(42, 0.0);
+            g_call.num_args[0]  = 0.0;
+            g_call.num_args[1]  = 1.0;  // ACES 2.0 JMh
+            g_call.num_args[2]  = 6.0;  // +6 EV
+            g_call.num_args[5]  = 3.0;  // high contrast
+            g_call.num_args[9]  = 1.0;
+            g_call.num_args[14] = 0.25; g_call.num_args[15] = 0.25; g_call.num_args[16] = 0.25; g_call.num_args[17] = 1.0;
+            g_call.num_args[18] = 1.0;  g_call.num_args[19] = 1.0;  g_call.num_args[20] = 1.0;  g_call.num_args[21] = 1.0;
+            g_call.num_args[36] = 1.0;
+            g_call.num_args[41] = 100.0;
+            fn_prep_aces(&mp);
+            bool ext_ok = (g_call.res_int > 0) && dispatch_token(g_call.res_int);
+            auto out_ext = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            Pixel4f ce = out_ext[64 * kW + 64];
+            CHECK(ext_ok && count_non_finite(out_ext) == 0 && ce.r > 0.8f && ce.g > 0.8f && ce.b > 0.8f,
+                  "Regression: extreme HDR (+6 EV, gamma 0.25, contrast 3.0) stays finite and bright without Inf->NaN->black collapse");
+        }
+
+        // 7. GPU Scopes -0.0f InterlockedMax immunity
+        {
+            std::vector<Pixel4f> negz_img(kW * kH, { -0.0f, -0.0f, -0.0f, 1.0f });
+            negz_img[64 * kW + 64] = { 4.5f, 1.2f, 0.25f, 1.0f };
+            upload_fp16(raw_ctx, hdr_tex.Get(), negz_img);
+            auto submit_negz = [&] {
+                g_call = MockModCall{};
+                g_call.num_args = { 0.0, 0.0, 1.5, 1.0, 0.0 };
+                fn_prep_scopes(&mp);
+                return g_call.res_int > 0 && dispatch_token(g_call.res_int);
+            };
+            bool negz_ok = true;
+            for (int sf = 0; sf < 4; ++sf) {
+                if (!submit_negz()) negz_ok = false;
+            }
+            ComPtr<ID3D11Query> qev;
+            D3D11_QUERY_DESC qd{ D3D11_QUERY_EVENT, 0 };
+            raw_dev->CreateQuery(&qd, qev.GetAddressOf());
+            if (qev) {
+                raw_ctx->End(qev.Get());
+                raw_ctx->Flush();
+                BOOL done_flag = FALSE;
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+                while (raw_ctx->GetData(qev.Get(), &done_flag, sizeof(done_flag), 0) == S_FALSE &&
+                       std::chrono::steady_clock::now() < deadline) {}
+            }
+            negz_ok = negz_ok && submit_negz();
+            g_call = MockModCall{};
+            fn_scope_stats(&mp);
+            const auto& st_nz = g_call.res_table_double;
+            CHECK(negz_ok && st_nz.at("valid") == 1.0 && st_nz.at("max_r") >= 4.4 && st_nz.at("max_luma") >= 1.5,
+                  "Regression: GPU Scopes -0.0f pixels do not clobber InterlockedMax peak metrics");
         }
     }
 

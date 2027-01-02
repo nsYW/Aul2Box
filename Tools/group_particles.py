@@ -1,4 +1,4 @@
-"""Build the stack inside Hunyuan Particles from its saved-project modifier sections."""
+"""Build the stack inside Wanxiang Particles from its saved-project modifier sections."""
 from pathlib import Path
 import re
 
@@ -7,6 +7,7 @@ from group_families import DECL, fields, put, split_source, translations
 
 ROOT = Path(__file__).resolve().parents[1]
 PACK = ROOT / "Script/[Aul2Box_Pack]/@Aul2Box_Particle.anm2"
+ENGINE = ROOT / "Script/aul2_lib/particle_engine.lua"
 STEM = "@Aul2Box_Particle"
 BODY = "粒子本体"
 OUT = "粒子出力"
@@ -32,7 +33,7 @@ TEXT = {
 }
 HELP = (
     "放出・線と面・子アニメを同じ本体で設定。式や素材分解などは同時に最大3000粒。旧式外部連携のみ粒子出力が必要です。",
-    "在同一个混元粒子里设置发射、连线、三角面和子动画。逐粒表达式、素材拆分等复杂组合同时最多处理 3000 粒。仅旧版外接链需要粒子输出。",
+    "在同一个万象粒子里设置发射、连线、三角面和子动画。逐粒表达式、素材拆分等复杂组合同时最多处理 3000 粒。仅旧版外接链需要粒子输出。",
     "Combine emission, links, facets and child animation here. Expressions and advanced sprite stacks handle up to 3,000 live particles. Only legacy external chains need Particle Output.",
     "방출, 선, 면, 자식 애니메이션을 한 곳에서 설정합니다. 수식과 소재 분해 등은 동시 최대 3,000개입니다. 기존 외부 연결만 별도 출력이 필요합니다.",
 )
@@ -59,6 +60,14 @@ DUP = {"pm_cols", "pm_rows", "po_pad"}
 START = "--group@grp_stack:修飾の組合せ,true"
 MARK = "    -- BEGIN generated modifier stack (Tools/group_particles.py)"
 END = "    -- END generated modifier stack"
+DELEGATE = (
+    "if p_defer == 2 then\n"
+    "    if PE then return PE.run_deferred_stack(obj, B, frame_params) end\n"
+    "    return\n"
+    "elseif defer_on then\n"
+    "    return\n"
+    "end"
+)
 
 
 def controls(body):
@@ -149,9 +158,20 @@ def panel(sections):
     chunks.append(END)
     header.append("--group@grp_p_ef:")
     body = body.replace("--group@grp_p_ef:", "\n".join(header), 1)
-    original = "if defer_on then\n    return\nend"
-    assert body.count(original) == 1
-    body = body.replace(original, "if p_defer == 2 then\n" + "\n".join(chunks) + "\nelseif defer_on then\n    return\nend")
+    delegated = DELEGATE in body
+    if delegated:
+        # Verify the shared engine forwards every modifier switch and exposed control.
+        engine_src = ENGINE.read_text(encoding="utf-8-sig")
+        stack_src = engine_src.split("function M.run_deferred_stack(", 1)[1]
+        for short in MODS.values():
+            assert f"fp.join_{short}" in stack_src, f"Missing join_{short} in particle_engine.run_deferred_stack"
+        for key in EXPOSE:
+            assert f"fp.{key}" in stack_src, f"Missing exposed control {key} in particle_engine.run_deferred_stack"
+        assert "M.run_output(" in stack_src
+    else:
+        original = "if defer_on then\n    return\nend"
+        assert body.count(original) == 1
+        body = body.replace(original, "if p_defer == 2 then\n" + "\n".join(chunks) + "\nelseif defer_on then\n    return\nend")
     # A separate frame keeps the existing emitter's temporaries out of the
     # Script2 control scope. Never exceed LuaJIT's 200-local limit in either.
     names = controls(body)
@@ -161,7 +181,8 @@ def panel(sections):
     arguments = [f"    {k} = {k}," for k in names]
     # Don't duplicate readonly controls as locals in the emitter's frame.
     # Some field parameters are only used once, in the native request.
-    emitter = body.split(MARK, 1)[0].split("local _abok, _ablib", 1)[1]
+    emitter_src = body.split(DELEGATE if delegated else MARK, 1)[0]
+    emitter = emitter_src.split("local _abok, _ablib", 1)[1]
     used = set(re.findall(r"(?<![.\w])\w+", emitter))
     wrapper = [WRAP, "return (function(frame_params)", *[f"local {k} = frame_params.{k}" for k in base if k in used]]
     body = body.replace("local _abok, _ablib", "\n".join(wrapper) + "\nlocal _abok, _ablib", 1)

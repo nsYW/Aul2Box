@@ -1701,7 +1701,11 @@ local cells=_AUL2_BUS.table_cells.latest
 assert(#cells==100 and #cells[100]==100 and cells[1][34].w>cells[1][38].w*3)
 local num=0
 o.pixelshader=function(name,tgt,src,cb)
-    if name=="ps_bidir_mls_morph" then num=cb[3]; assert(#cb==152) end
+    if name=="ps_bidir_mls_morph" then
+        num=cb[3]
+        assert(#cb==156)
+        for i=153,156 do assert(type(cb[i])=="number" and cb[i]==cb[i]) end
+    end
 end
 run("morph",o,{im_mode=0,im_n=32,im_lock4=1})
 assert(num==36)

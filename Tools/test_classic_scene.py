@@ -235,36 +235,48 @@ def check_pmd(vm):
     sections3d = dict(split_bundle(path.read_text("utf-8"), path.stem))
     for key in ("3Dモデル", "立体モデル"):
         body = sections3d[key]
-        read = "local verts,idx,pose=build_geometry()"
-        assert body.count(read) == 1
-        body = body.replace(read, read + "\n        if idx then capture(idx); return end")
+        assert "_rt.run_model(" in body, f"Missing model3d_rt dispatch in {key}"
         init = literal(controls(body, False, "fmt_mode=1"))
         print(run(vm, "local init,src=" + init + "," + literal(body) + PMD, "PMD " + key))
 
 
 PMD = r"""
+local B = require("aul2box")
+local rt = assert(B.lib("model3d_rt"))
+local orig_load = rt.load_pmd_mesh
+local orig_io = _G.io
 local zero=string.char(0)
 local function u16(n) return string.char(n,0) end
 local function u32(n) return u16(n)..u16(0) end
 local function mat(n) return zero:rep(46)..u32(n)..zero:rep(20) end
 local mesh="Pmd"..zero:rep(280)..u32(4)..zero:rep(4*38)..u32(6)..u16(0)..u16(1)..u16(2)
     ..u16(0)..u16(2)..u16(3)..u32(2)..mat(3)
-for _,c in ipairs({
-    {{},3,"012023"}, {{1},3,"023"}, {{2},3,"012"}, {{1,2},3,""}, {{5},3,"012023"},
-    {{1},2,"012023"}, {{2},6,"012023"}
-}) do
-    local seen
-    local function open(path)
-        assert(path=="sample.pmd")
-        return {read=function() return mesh..mat(c[2])..u16(0) end,close=function() end}
+local ok_all, err_all = pcall(function()
+    for _,c in ipairs({
+        {{},3,"012023"}, {{1},3,"023"}, {{2},3,"012"}, {{1,2},3,""}, {{5},3,"012023"},
+        {{1},2,"012023"}, {{2},6,"012023"}
+    }) do
+        local seen
+        local function open(path)
+            assert(path=="sample.pmd")
+            return {read=function() return mesh..mat(c[2])..u16(0) end,close=function() end}
+        end
+        _G.io = {open=open}
+        rt.load_pmd_mesh = function(...)
+            local v, ids, skin = orig_load(...)
+            if ids then seen = table.concat(ids) end
+            return nil, nil, nil
+        end
+        local e=setmetatable({obj=__aul2_make_obj(12,60,.4,2,false),io=_G.io},{__index=_G})
+        setfenv(assert(loadstring(init)),e)()
+        e.model_file,e.pmd_skip="sample.pmd",c[1]
+        setfenv(assert(loadstring(src)),e)()
+        assert(seen==c[3],tostring(seen).." expected "..c[3])
     end
-    local e=setmetatable({obj=__aul2_make_obj(12,60,.4,2,false),io={open=open},
-        capture=function(ids) seen=table.concat(ids) end},{__index=_G})
-    setfenv(assert(loadstring(init)),e)()
-    e.model_file,e.pmd_skip="sample.pmd",c[1]
-    setfenv(assert(loadstring(src)),e)()
-    assert(seen==c[3],tostring(seen).." expected "..c[3])
-end
+end)
+rt.load_pmd_mesh = orig_load
+_G.io = orig_io
+assert(ok_all, err_all)
 return "PMD material ranges passed"
 """
 

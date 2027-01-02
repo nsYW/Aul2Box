@@ -915,6 +915,10 @@ float3 lin_to_srgb_cb(float3 c) {
 
 float read_map_cb(float2 uv, float aspect) {
     float v = 0.0f;
+    if (mapScaleX > 0.0f && mapScaleY > 0.0f) {
+        uv = (uv - 0.5f) * float2(mapScaleX, mapScaleY) + 0.5f;
+        aspect *= mapScaleY / mapScaleX;
+    }
     if (mapMode > 4.5f) {
         float2 p = uv - 0.5f;
         float2 dir = float2(cos(gradAngle), sin(gradAngle));
@@ -924,11 +928,7 @@ float read_map_cb(float2 uv, float aspect) {
         float maxR = length(float2(0.5f * aspect, 0.5f));
         v = saturate(length(p) / max(maxR, 1e-4f));
     } else {
-        float2 muv = uv;
-        if (mapScaleX > 0.0f) {
-            muv = (uv - 0.5f) * float2(mapScaleX, mapScaleY) + 0.5f;
-        }
-        float4 m = mapTex.SampleLevel(smp, saturate(muv), 0.0f);
+        float4 m = mapTex.SampleLevel(smp, saturate(uv), 0.0f);
         float ma = safe_cb(m.a, 0.0f, 1.0f);
         float3 mst = (ma > 1e-5f) ? saturate(m.rgb / max(ma, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
         uint ch = (uint)clamp(round(chanMode), 0.0f, 4.0f);
@@ -1100,7 +1100,11 @@ local function run_thin_lens(w, h, str_scale, lin_flag, is_filter, mix_v)
         if not is_filter and b_rad > 0.2 then
             local pad = math_floor(math_min(240.0, b_rad * 1.25) + 0.5)
             if pad > 0 then
-                obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+                if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+                    _abgpu.render.expand_object(obj,pad,pad)
+                else
+                    obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+                end
                 w, h = obj.w, obj.h
                 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return false end
             end
@@ -1124,20 +1128,24 @@ local function run_thin_lens(w, h, str_scale, lin_flag, is_filter, mix_v)
         local rx = math_max(0,safe_num(gauss_rx,0,300,12)+delta) * str_scale
         local ry = math_max(0,safe_num(gauss_ry,0,300,12)+delta) * str_scale
         if rx > 0.05 or ry > 0.05 then
+            local q = safe_int(gauss_quality, 0, 2, 1)
+            local iters = (q == 0) and 1 or ((q == 1) and 2 or 3)
+            local sub_x = rx / math_sqrt(iters)
+            local sub_y = ry / math_sqrt(iters)
             if not is_filter and adc_fix ~= 1 then
-                local px = math_floor(math_min(240.0, rx * 2.5) + 0.5)
-                local py = math_floor(math_min(240.0, ry * 2.5) + 0.5)
+                local render=(_abgpu or require("aul2box")).render
+                local px,py=render.gaussian_margin(rx,iters),render.gaussian_margin(ry,iters)
                 if px > 0 or py > 0 then
-                    obj.effect("領域拡張", "上", py, "下", py, "左", px, "右", px)
+                    if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+                        _abgpu.render.expand_object(obj,px,py)
+                    else
+                        obj.effect("領域拡張", "上", py, "下", py, "左", px, "右", px)
+                    end
                     w, h = obj.w, obj.h
                     if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return false end
                 end
             end
             if mix_v > 0.001 then obj.copybuffer("cache:aul2_b3_orig", "object") end
-            local q = safe_int(gauss_quality, 0, 2, 1)
-            local iters = (q == 0) and 1 or ((q == 1) and 2 or 3)
-            local sub_x = rx / math_sqrt(iters)
-            local sub_y = ry / math_sqrt(iters)
             obj.copybuffer("cache:aul2_gblur_tmp", "object")
             for it = 1, iters do
                 local phase_h = (lin_flag > 0.5 and it == 1) and 1.0 or 0.0
@@ -1227,9 +1235,13 @@ local function run_camera_dof(w, h, str_scale, lin_flag, is_filter, mix_v)
     if coc_px <= 0.05 and fog_amt <= 1e-4 and shader_alp_mul >= 0.9999 then return false end
 
     if not is_filter and coc_px > 0.05 then
-        local pad = math_floor(math_min(200.0, coc_px * 1.25) + 0.5)
+        local pad = math.ceil(coc_px * 1.25) + 1
         if pad > 0 then
-            obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+            if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+                _abgpu.render.expand_object(obj,pad,pad)
+            else
+                obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+            end
             w, h = obj.w, obj.h
             if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return false end
         end
@@ -1270,9 +1282,13 @@ local function run_depthmap_dof(w, h, str_scale, lin_flag, is_filter, mix_v)
     end
     local max_coc = safe_num(dm_max_coc, 1.0, 100.0, 24.0) * str_scale
     if not is_filter and max_coc > 0.2 then
-        local pad = math_floor(math_min(200.0, max_coc * 1.25) + 0.5)
+        local pad = math.ceil(max_coc * 1.25) + 1
         if pad > 0 then
-            obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+            if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+                _abgpu.render.expand_object(obj,pad,pad)
+            else
+                obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+            end
             w, h = obj.w, obj.h
             if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return false end
         end
@@ -1307,9 +1323,13 @@ local function run_custom_fig_bokeh(w, h, str_scale, lin_flag, is_filter, mix_v)
     local rad = safe_num(bk_img_r, 1.0, 120.0, 24.0) * str_scale
     if rad <= 0.1 then return false end
     if not is_filter and rad > 0.2 then
-        local pad = math_floor(math_min(200.0, rad * 1.15) + 0.5)
+        local pad = math.ceil(rad * 1.15) + 1
         if pad > 0 then
-            obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+            if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+                _abgpu.render.expand_object(obj,pad,pad)
+            else
+                obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+            end
             w, h = obj.w, obj.h
             if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return false end
         end
@@ -1383,9 +1403,13 @@ local function run_compound_blur(w, h, str_scale, lin_flag, is_filter, mix_v)
         map_buf = "cache:aul2_cb_self"
     end
     if not is_filter and max_rad > 0.2 then
-        local pad = math_floor(math_min(200.0, max_rad * 1.15) + 0.5)
+        local pad = math.ceil(max_rad * 1.15) + 1
         if pad > 0 then
-            obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+            if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+                _abgpu.render.expand_object(obj,pad,pad)
+            else
+                obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+            end
             w, h = obj.w, obj.h
             if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return false end
         end
@@ -1393,8 +1417,7 @@ local function run_compound_blur(w, h, str_scale, lin_flag, is_filter, mix_v)
     obj.copybuffer("cache:aul2_cb_src", "object")
     if mix_v > 0.001 then obj.copybuffer("cache:aul2_b3_orig", "object") end
 
-    local sx = (src_m <= 3) and (w / src_w) or 0.0
-    local sy = (src_m <= 3) and (h / src_h) or 0.0
+    local sx, sy = w / src_w, h / src_h
     local write = mix_v <= 0.001 and _ablast or _abpx
     write(obj, "ps_blur_compound", "object", { "cache:aul2_cb_src", map_buf }, {
         w, h, max_rad, foc,
@@ -1410,6 +1433,7 @@ if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 local str_scale = safe_num(strength, 0.0, 200.0, 100.0) * 0.01
 local lin_flag  = (linear_light and linear_light ~= 0) and 1.0 or 0.0
 local mix_v     = safe_num(mix_orig, 0.0, 100.0, 0.0)
+if mix_v >= 100 then return end
 local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
 
 local _em_s = safe_int(em_slot, 0, 16, 0)
@@ -1444,9 +1468,13 @@ elseif preset == 1 then
 elseif preset == 2 then
     local ts_coc = safe_num(dof_max_coc, 1.0, 80.0, 18.0) * str_scale
     if not is_filter and ts_coc > 0.2 then
-        local pad = math_floor(math_min(200.0, ts_coc * 1.25) + 0.5)
+        local pad = math.ceil(ts_coc * 1.25) + 1
         if pad > 0 then
-            obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+            if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+                _abgpu.render.expand_object(obj,pad,pad)
+            else
+                obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+            end
             w, h = obj.w, obj.h
             if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
         end
@@ -1730,24 +1758,13 @@ if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 local str_scale = safe_num(strength, 0.0, 200.0, 100.0) * 0.01
 local lin_flag  = (linear_light and linear_light ~= 0) and 1.0 or 0.0
 local mix_v     = safe_num(mix_orig, 0.0, 100.0, 0.0)
+if mix_v >= 100 then return end
 local levels    = safe_int(jb_levels, 1, 6, 5)
 local rad       = safe_num(jb_radius, 0.25, 8.0, 1.25)
 local th        = safe_num(jb_thresh, 0.0, 4.0, 0.8)
 local kn        = safe_num(jb_knee, 0.05, 1.5, 0.5)
 local scat      = safe_num(jb_scatter, 0.1, 1.4, 0.72)
 local add_only  = (jb_add_only and jb_add_only ~= 0)
-
-local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
-if not is_filter and str_scale > 1e-4 then
-    local pad = math_floor(math_min(320.0, math_max(16.0, rad * (2 ^ (levels - 1)) * 2.5)) + 0.5)
-    if pad > 0 then
-        obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
-        w, h = obj.w, obj.h
-        if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
-    end
-end
-
-if mix_v > 0.001 then obj.copybuffer("cache:aul2_b0_orig", "object") end
 
 local _em_s = safe_int(em_slot, 0, 16, 0)
 local _em_mod = (_em_s > 0) and safe_require("aul2_mask_vector") or nil
@@ -1756,6 +1773,28 @@ if _em_on then
     obj.copybuffer("cache:__aul2_emask_pre", "object")
     _ablast = _abpx
 end
+
+local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
+if not is_filter and str_scale > 1e-4 then
+    -- Down/up passes use 2x/1x offsets (Kawase reverses them).
+    -- Sum the actual bilinear footprints over all levels.
+    local pad = 1
+    for i = 1, levels do
+        local step = math_max(0.5, rad * 2 ^ (i - 1))
+        pad = pad + math.ceil(step) + math.ceil(2 * step)
+    end
+    if pad > 0 then
+        if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+            _abgpu.render.expand_object(obj,pad,pad)
+        else
+            obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+        end
+        w, h = obj.w, obj.h
+        if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+    end
+end
+
+if mix_v > 0.001 then obj.copybuffer("cache:aul2_b0_orig", "object") end
 
 local done = false
 if safe_int(bl_mode, 0, 1, 0) == 0 then
@@ -1896,6 +1935,11 @@ end
 --hide@hb_seed:hb_teeth_on==0
 --group@grp_ab:自動追従,true
 --hide@grp_ab:mb_preset~=3
+--select@ab_path:軌跡の参照=0,速度差分=0,描画軌跡=1,カメラと描画軌跡=2
+--hide@ab_path:mb_preset~=3
+--track@ab_view:露光視点槽,1,32,1,1
+--hide@ab_view:mb_preset~=3
+--hide@ab_view:ab_path~=2
 --track@ab_shutter:シャッタ角,0,360,180,1
 --hide@ab_shutter:mb_preset~=3
 --track@ab_gain:速度感度,0,500,100,1
@@ -2337,7 +2381,7 @@ float4 ps_band_meter(float4 pos:SV_Position,float2 uv:TEXCOORD) : SV_Target {
     return c;
 }
 ]]
---[[pixelshader@ps_auto_vel_blur:
+--[[pixelshader@ps_auto_vel_blur_path:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
 
@@ -2353,7 +2397,8 @@ cbuffer constant0 : register(b0) {
     float chromaType;
     float linearLight;
     float frameSeed;
-    float pad0;
+    float trajectory;
+    float4 poses[5];
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -2388,7 +2433,7 @@ float4 sample_vel_ch(float2 uv, float lin) {
     return float4(st * a, a);
 }
 
-float4 ps_auto_vel_blur(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+float4 ps_auto_vel_blur_path(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float W = max(width, 1.0f);
     float H = max(height, 1.0f);
     float2 invS = float2(1.0f / W, 1.0f / H);
@@ -2413,6 +2458,14 @@ float4 ps_auto_vel_blur(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
         float2 rd = float2(d.x * ca - d.y * sa, d.x * sa + d.y * ca);
         float sc = clamp(1.0f + t * vZoom, 0.25f, 4.0f);
         float2 suv = (rd * sc) / float2(aspect, 1.0f) + 0.5f - velUv * t;
+        if (trajectory > .5f) {
+            float phase = saturate(t + .5f) * 4;
+            int j = min((int)phase,3);
+            float4 m = lerp(poses[j],poses[j+1],phase-j);
+            float2 p = (uv-.5f)*float2(W,H)-m.xy;
+            float cs=cos(m.z), sn=sin(m.z);
+            suv = .5f + float2(cs*p.x+sn*p.y,cs*p.y-sn*p.x)*invS/(1+m.w);
+        }
 
         float4 s = sample_vel_ch(suv, linearLight);
         if (chromaPx > 0.1f) {
@@ -2505,6 +2558,40 @@ local function safe_gv(key, t, def)
 end
 
 local function run_auto_velocity_blur(w, h, smps, lin_flag, fr, is_filter, mix_v)
+    local mode=safe_int(ab_path,0,2,0)
+    if mode>0 and not is_filter then
+        local geom=require("aul2_geometry_support")
+        local lib=geom.load(obj,"aul2_lib.shot_link")
+        local bus=geom.load(obj,"aul2box").bus
+        local poses=mode==2 and bus.read_exposure(obj,global,safe_int(ab_view,1,32,1))
+        if poses then geom.load(obj,"aul2_sdk") end
+        local points,peak,turn,zoom=lib.exposure(obj,poses,safe_num(ab_shutter,0,360,180),
+            safe_num(ab_gain,0,500,100)*.01,safe_num(ab_clamp,4,400,140)*.5,
+            ab_use_rot~=0,ab_use_z~=0,ab_diff==1)
+        if points then
+            if peak*2<safe_num(ab_dead,0,20,.4) then
+                peak=0
+                for _,p in ipairs(points) do p[1],p[2]=0,0 end
+            end
+            if peak<1e-3 and turn<1e-4 and zoom<1e-4 then return false end
+            local chroma=peak*safe_num(ab_chroma,0,300,0)*.01
+            local ax,ay=0,0
+            for _,p in ipairs(points) do
+                local co,si=math_abs(math_cos(p[3])),math_abs(math_sin(p[3]))
+                ax=math_max(ax,math_abs(p[1])+((co*w+si*h)*(1+p[4])-w)*.5)
+                ay=math_max(ay,math_abs(p[2])+((co*h+si*w)*(1+p[4])-h)*.5)
+            end
+            local edge=chroma*2+2
+            geom.expand(obj,geom.load(obj,"aul2box").render,ax+edge,ay+edge)
+            local cb={obj.w,obj.h,points[5][1]-points[1][1],points[5][2]-points[1][2],
+                0,0,smps,chroma,safe_int(ab_ctype,0,2,0),lin_flag,fr,1}
+            for _,p in ipairs(points) do for j=1,4 do cb[#cb+1]=p[j] end end
+            if mix_v>.001 then obj.copybuffer("cache:aul2_b4_orig","object") end
+            local write=mix_v<=.001 and _ablast or _abpx
+            write(obj,"ps_auto_vel_blur_path","object","object",cb,"copy","clamp")
+            return true
+        end
+    end
     local shutter_mul = safe_num(ab_shutter, 0.0, 360.0, 180.0) / 180.0
     local gain = safe_num(ab_gain, 0.0, 500.0, 100.0) * 0.01 * shutter_mul
     if gain <= 1e-4 then return false end
@@ -2592,17 +2679,22 @@ local function run_auto_velocity_blur(w, h, smps, lin_flag, fr, is_filter, mix_v
 
     local chroma_px = math_min(max_px * 0.5, spd * safe_num(ab_chroma, 0.0, 300.0, 0.0) * 0.005)
     if not is_filter then
-        local rot_pad = math_abs(vrot) * math_max(w, h) * 0.25
-        local pad = math_floor(math_min(300.0, math_max(spd * 0.6 + chroma_px, rot_pad)) + 0.5)
-        if pad > 0 then
-            obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
-            w, h = obj.w, obj.h
-            if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return false end
+        -- Bound translation, shutter zoom and rotation together. A pure
+        -- horizontal translation should not allocate extra rows.
+        local r=math_min(1,math_abs(vrot)*.5)
+        local z=math_abs(vzm)*.5
+        local shift=0.5+(spd>0 and chroma_px/spd or 0)
+        local px=(shift*(math_abs(lvx)+r*math_abs(lvy))+.5*(h*r+w*z))/(1-z)
+        local py=(shift*(math_abs(lvy)+r*math_abs(lvx))+.5*(w*r+h*z))/(1-z)
+        if px>0 or py>0 then
+            local render=(_abgpu or require("aul2box")).render
+            render.expand_object(obj,px>0 and px+2 or 0,py>0 and py+2 or 0)
+            w,h=obj.w,obj.h
         end
     end
     if mix_v > 0.001 then obj.copybuffer("cache:aul2_b4_orig", "object") end
     local write = mix_v <= 0.001 and _ablast or _abpx
-    write(obj,"ps_auto_vel_blur", "object", "object", {
+    write(obj,"ps_auto_vel_blur_path", "object", "object", {
         w, h, lvx, lvy,
         vrot, vzm, smps, chroma_px,
         safe_int(ab_ctype, 0, 2, 0), lin_flag,
@@ -2658,6 +2750,7 @@ end
 local str_scale = safe_num(strength, 0.0, 200.0, 100.0) * 0.01
 local lin_flag  = (linear_light and linear_light ~= 0) and 1.0 or 0.0
 local mix_v     = safe_num(mix_orig, 0.0, 100.0, 0.0)
+if mix_v >= 100 then return end
 local smps      = safe_int(blur_samples, 8, 64, 24)
 local ang_v     = safe_num(blur_angle, -360.0, 360.0, 25.0)
 local preset    = safe_int(mb_preset, 0, 5, 0)
@@ -2673,6 +2766,43 @@ end
 
 local fr = safe_num(obj.frame, 0.0, 1e6, 0.0)
 local did_proc = false
+
+-- The shader maps output to source, so a shrinking UV scale expands
+-- the footprint by its reciprocal. Preserve the source-space pivot.
+local function pad_motion(mode, bias, multiplier, length_px)
+    if is_filter or str_scale <= 1e-4 then return end
+    local reach = (0.5 + 0.5 * math_abs(bias)) * multiplier
+    local hw, hh = w * 0.5, h * 0.5
+    local cx = math_abs(safe_num(blur_cx, -4000.0, 4000.0, 0.0))
+    local cy = math_abs(safe_num(blur_cy, -4000.0, 4000.0, 0.0))
+    local x, y
+    if mode == 2 then
+        local length = length_px or 48.0 * str_scale * reach
+        x = math_abs(math_cos(ang_v * DEG2RAD)) * length
+        y = math_abs(math_sin(ang_v * DEG2RAD)) * length
+    elseif mode == 1 then
+        local amount = ang_v * str_scale * 0.01
+        local grow = 1 / math_max(0.05, 1 - (math_abs(amount) - bias * amount) * 0.5 * multiplier) - 1
+        x, y = (hw + cx) * grow, (hh + cy) * grow
+    else
+        local angle = math_abs(ang_v * str_scale) * DEG2RAD * (mode == 3 and 1 + 0.5 * bias or reach)
+        local diag = math_sqrt(hw * hw + hh * hh)
+        local bw = angle >= math.atan2(hh, hw) and diag or hw * math_cos(angle) + hh * math_sin(angle)
+        local bh = angle >= math.atan2(hw, hh) and diag or hh * math_cos(angle) + hw * math_sin(angle)
+        local s, c = math_sin(math_min(angle, math.pi * 0.5)), 1 - math_cos(math_min(angle, math.pi))
+        x, y = bw - hw + cx * c + cy * s, bh - hh + cy * c + cx * s
+    end
+    x, y = x > 1e-5 and math.ceil(x) + 1 or 0, y > 1e-5 and math.ceil(y) + 1 or 0
+    if x == 0 and y == 0 then return end
+    if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+        _abgpu.render.expand_object(obj, x, y)
+    else
+        x = math_min(x, math_max(0, math_floor((8192-w)*0.5)))
+        y = math_min(y, math_max(0, math_floor((8192-h)*0.5)))
+        obj.effect("領域拡張", "上", y, "下", y, "左", x, "右", x)
+    end
+    w, h = obj.w, obj.h
+end
 
 local guide
 if preset == 5 then
@@ -2723,9 +2853,10 @@ if preset == 5 then
     if extent>0 and mix_v<100 then
         local rad=ang_v*DEG2RAD
         local offset=extent*safe_num(ab_chroma,0,300,0)*.01
+        pad_motion(2, 1, 1, extent * 0.5 + offset)
         if mix_v>0.001 then obj.copybuffer("cache:aul2_b4_orig","object") end
         local draw=not guide and mix_v<=.001 and _ablast or _abpx
-        draw(obj,"ps_auto_vel_blur","object","object",{
+        draw(obj,"ps_auto_vel_blur_path","object","object",{
             w,h,extent*math_cos(rad),extent*math_sin(rad),0,0,smps,offset,
             safe_int(ab_ctype,0,2,0),lin_flag,fr,0
         },"copy","clamp")
@@ -2735,13 +2866,8 @@ elseif preset == 3 then
     did_proc = run_auto_velocity_blur(w, h, smps, lin_flag, fr, is_filter, mix_v)
 elseif preset == 4 then
     local os_l = safe_num(os_len, 0.0, 400.0, 48.0) * str_scale
-    if not is_filter and os_l > 0.2 then
-        local pad = math_floor(math_min(400.0, os_l) + 0.5)
-        if pad > 0 then
-            obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
-            w, h = obj.w, obj.h
-            if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
-        end
+    if not is_filter and os_l > 0.1 then
+        pad_motion(2, 1, 1, os_l)
     end
     if mix_v > 0.001 then obj.copybuffer("cache:aul2_b4_orig", "object") end
     local rad = ang_v * DEG2RAD
@@ -2759,51 +2885,7 @@ elseif sty == 0 then
     -- Soft motion blur: preset 0=dir(subMode=2), 1=radial(subMode=1), 2=rot(subMode=0 or swirl=3)
     local sub_m = (preset == 0) and 2 or ((preset == 1) and 1 or ((mb_swirl and mb_swirl ~= 0) and 3 or 0))
     local bias_v = safe_num(blur_bias, -100.0, 100.0, 0.0) * 0.01
-    if not is_filter and str_scale > 1e-4 then
-        local max_w, max_h = 4096, 4096
-        if type(obj.getinfo) == "function" then
-            local ok_m, iw, ih = pcall(obj.getinfo, "image_max")
-            if ok_m and type(iw) == "number" and type(ih) == "number" and iw >= 256 and ih >= 256 then
-                max_w = math_min(4096, math_floor(iw))
-                max_h = math_min(4096, math_floor(ih))
-            end
-        end
-        local pad_x, pad_y = 0, 0
-        if sub_m == 2 then
-            local rad = ang_v * DEG2RAD
-            local reach = 48.0 * str_scale * (0.5 + 0.5 * math_abs(bias_v))
-            pad_x = math.ceil(math_abs(math_cos(rad)) * reach) + 4
-            pad_y = math.ceil(math_abs(math_sin(rad)) * reach) + 4
-        elseif math_abs(ang_v) > 0.1 then
-            local hw, hh = w * 0.5, h * 0.5
-            local max_t = 0.5 + 0.5 * math_abs(bias_v)
-            if sub_m == 0 or sub_m == 3 then
-                local amt_rad = math_abs(ang_v * str_scale) * DEG2RAD
-                local max_ang = amt_rad * (sub_m == 3 and (1.0 + 0.5 * math_abs(bias_v)) or max_t)
-                local diag_r = math_sqrt(hw * hw + hh * hh)
-                local bw = (max_ang >= math.atan2(hh, hw)) and diag_r or (hw * math_cos(max_ang) + hh * math_sin(max_ang))
-                local bh = (max_ang >= math.atan2(hw, hh)) and diag_r or (hw * math_sin(max_ang) + hh * math_cos(max_ang))
-                local cx_off = math_min(256.0, math_abs(safe_num(blur_cx, -4000.0, 4000.0, 0.0)))
-                local cy_off = math_min(256.0, math_abs(safe_num(blur_cy, -4000.0, 4000.0, 0.0)))
-                local s_ang = math_sin(math_min(max_ang, math.pi * 0.5))
-                pad_x = math.ceil(math_max(0.0, bw - hw) + cy_off * s_ang) + 4
-                pad_y = math.ceil(math_max(0.0, bh - hh) + cx_off * s_ang) + 4
-            else
-                local z_amt = math_abs(ang_v * str_scale) * 0.01
-                local min_sc = math_max(0.35, 1.0 - max_t * z_amt)
-                local exp_r = math_min(0.65, (1.0 / min_sc) - 1.0)
-                pad_x = math.ceil(hw * exp_r) + 4
-                pad_y = math.ceil(hh * exp_r) + 4
-            end
-        end
-        pad_x = math_min(pad_x, math_max(0, math_floor((max_w - w) * 0.5)))
-        pad_y = math_min(pad_y, math_max(0, math_floor((max_h - h) * 0.5)))
-        if pad_x > 0 or pad_y > 0 then
-            obj.effect("領域拡張", "上", pad_y, "下", pad_y, "左", pad_x, "右", pad_x)
-            w, h = obj.w, obj.h
-            if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
-        end
-    end
+    pad_motion(sub_m, bias_v, 1)
     if mix_v > 0.001 then obj.copybuffer("cache:aul2_b4_orig", "object") end
     local cu = 0.5 + safe_num(blur_cx, -4000.0, 4000.0, 0.0) / w
     local cv = 0.5 + safe_num(blur_cy, -4000.0, 4000.0, 0.0) / h
@@ -2828,51 +2910,8 @@ else
     -- Hard / anime-teeth smear blur: preset 0=dir(hbt=2), 1=radial(hbt=1), 2=rot(hbt=0)
     local hbt = (preset == 0) and 2 or ((preset == 1) and 1 or 0)
     local piv_v = safe_num(hb_pivot, -100.0, 100.0, 0.0) * 0.01
-    if not is_filter and str_scale > 1e-4 then
-        local max_w, max_h = 4096, 4096
-        if type(obj.getinfo) == "function" then
-            local ok_m, iw, ih = pcall(obj.getinfo, "image_max")
-            if ok_m and type(iw) == "number" and type(ih) == "number" and iw >= 256 and ih >= 256 then
-                max_w = math_min(4096, math_floor(iw))
-                max_h = math_min(4096, math_floor(ih))
-            end
-        end
-        local pad_x, pad_y = 0, 0
-        local max_t = 0.5 + 0.5 * math_abs(piv_v)
-        local teeth_mul = (hb_teeth_on and hb_teeth_on ~= 0) and (1.0 + 0.5 * safe_num(hb_rand, 0.0, 100.0, 55.0) * 0.01) or 1.0
-        if hbt == 2 then
-            local rad = ang_v * DEG2RAD
-            local reach = 48.0 * str_scale * 1.5 * max_t * teeth_mul
-            pad_x = math.ceil(math_abs(math_cos(rad)) * reach) + 4
-            pad_y = math.ceil(math_abs(math_sin(rad)) * reach) + 4
-        elseif math_abs(ang_v) > 0.1 then
-            local hw, hh = w * 0.5, h * 0.5
-            if hbt == 0 then
-                local max_ang = math_abs(ang_v * str_scale) * DEG2RAD * max_t * teeth_mul
-                local diag_r = math_sqrt(hw * hw + hh * hh)
-                local bw = (max_ang >= math.atan2(hh, hw)) and diag_r or (hw * math_cos(max_ang) + hh * math_sin(max_ang))
-                local bh = (max_ang >= math.atan2(hw, hh)) and diag_r or (hw * math_sin(max_ang) + hh * math_cos(max_ang))
-                local cx_off = math_min(256.0, math_abs(safe_num(blur_cx, -4000.0, 4000.0, 0.0)))
-                local cy_off = math_min(256.0, math_abs(safe_num(blur_cy, -4000.0, 4000.0, 0.0)))
-                local s_ang = math_sin(math_min(max_ang, math.pi * 0.5))
-                pad_x = math.ceil(math_max(0.0, bw - hw) + cy_off * s_ang) + 4
-                pad_y = math.ceil(math_max(0.0, bh - hh) + cx_off * s_ang) + 4
-            else
-                local z_amt = math_abs(ang_v * str_scale) * 0.01 * teeth_mul
-                local min_sc = math_max(0.35, 1.0 - max_t * z_amt)
-                local exp_r = math_min(0.65, (1.0 / min_sc) - 1.0)
-                pad_x = math.ceil(hw * exp_r) + 4
-                pad_y = math.ceil(hh * exp_r) + 4
-            end
-        end
-        pad_x = math_min(pad_x, math_max(0, math_floor((max_w - w) * 0.5)))
-        pad_y = math_min(pad_y, math_max(0, math_floor((max_h - h) * 0.5)))
-        if pad_x > 0 or pad_y > 0 then
-            obj.effect("領域拡張", "上", pad_y, "下", pad_y, "左", pad_x, "右", pad_x)
-            w, h = obj.w, obj.h
-            if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
-        end
-    end
+    local teeth_mul = (hb_teeth_on and hb_teeth_on ~= 0) and (1 + 0.005 * safe_num(hb_rand, 0, 100, 55)) or 1
+    pad_motion(hbt, piv_v, teeth_mul)
     if mix_v > 0.001 then obj.copybuffer("cache:aul2_b4_orig", "object") end
     local cu = 0.5 + safe_num(blur_cx, -4000.0, 4000.0, 0.0) / w
     local cv = 0.5 + safe_num(blur_cy, -4000.0, 4000.0, 0.0) / h
@@ -3209,22 +3248,18 @@ local gr = safe_int(gl_rays, 2, 12, 6)
 local ga = safe_num(gl_angle, -360.0, 360.0, 15.0)
 local gc = safe_num(gl_chroma, 0.0, 2.0, 0.45)
 local mix_v = safe_num(mix_orig, 0.0, 100.0, 0.0)
+if mix_v >= 100 then return end
 
 local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
 if not is_filter and gi > 1e-4 and gl > 0.5 then
-    local max_w, max_h = 4096, 4096
-    if type(obj.getinfo) == "function" then
-        local ok_m, iw, ih = pcall(obj.getinfo, "image_max")
-        if ok_m and type(iw) == "number" and type(ih) == "number" and iw >= 256 and ih >= 256 then
-            max_w = math_min(4096, math_floor(iw))
-            max_h = math_min(4096, math_floor(ih))
-        end
-    end
-    local pad = math_min(600, math.ceil(gl * 1.35))
-    local px = math_min(pad, math.max(0, math_floor((max_w - w) * 0.5)))
-    local py = math_min(pad, math.max(0, math_floor((max_h - h) * 0.5)))
+    local px = math.ceil(gl * 1.35) + 1
+    local py = px
     if px > 0 or py > 0 then
-        obj.effect("領域拡張", "上", py, "下", py, "左", px, "右", px)
+        if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+            _abgpu.render.expand_object(obj,px,py)
+        else
+            obj.effect("領域拡張", "上", py, "下", py, "左", px, "右", px)
+        end
         w, h = obj.w, obj.h
         if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
     end
@@ -3804,6 +3839,7 @@ end
 local str_scale = safe_num(strength, 0.0, 200.0, 100.0) * 0.01
 local lin_flag  = (linear_light and linear_light ~= 0) and 1.0 or 0.0
 local mix_v     = safe_num(mix_orig, 0.0, 100.0, 0.0)
+if mix_v >= 100 then return end
 local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
 
 local em = safe_int(ep_mode, 0, 6, 0)
@@ -3818,22 +3854,43 @@ if em == 3 then
     local keep_sz = (rand_keep_sz and rand_keep_sz ~= 0)
     local rt = safe_int(rand_type, 0, 3, 0)
     local d_flags = ((rand_dx and rand_dx ~= 0) and 1 or 0) + ((rand_dy and rand_dy ~= 0) and 2 or 0)
-    if not is_filter and not keep_sz and spr > 0.5 then
-        local pad_x = math_floor(math.min(200.0, spr) + 0.5)
-        local pad_y = pad_x
-        if rt == 3 then
-            if (d_flags % 2) == 0 then pad_x = 0 end
-            if d_flags < 2 then pad_y = 0 end
+    local rcx = safe_num(rand_cx, -4000.0, 4000.0, 0.0)
+    local rcy = safe_num(rand_cy, -4000.0, 4000.0, 0.0)
+    local angle = safe_num(rand_ang, -360.0, 360.0, 0.0) * DEG2RAD
+    local pivot = safe_num(rand_piv, -100.0, 100.0, 0.0) * 0.01
+    if not is_filter and not keep_sz and spr > 0.001 then
+        local span = spr * (1 + math.abs(pivot)) * 0.5
+        local pad_x, pad_y
+        if rt == 0 then
+            pad_x, pad_y = math.abs(math.cos(angle)) * span, math.abs(math.sin(angle)) * span
+        elseif rt == 1 then
+            local a = span * DEG2RAD
+            local s, c = math.sin(math.min(a, math.pi * 0.5)), 1 - math.cos(math.min(a, math.pi))
+            local hw, hh = w * 0.5, h * 0.5
+            local diag = math.sqrt(hw * hw + hh * hh)
+            local bw = a >= math.atan2(hh, hw) and diag or hw * math.cos(a) + hh * s
+            local bh = a >= math.atan2(hw, hh) and diag or hh * math.cos(a) + hw * s
+            pad_x = bw - hw + math.abs(rcx) * c + math.abs(rcy) * s
+            pad_y = bh - hh + math.abs(rcy) * c + math.abs(rcx) * s
+        elseif rt == 2 then
+            local grow = 1 / math.max(0.1, 1 - spr * (1 - pivot) * 0.005) - 1
+            pad_x, pad_y = (w * 0.5 + math.abs(rcx)) * grow, (h * 0.5 + math.abs(rcy)) * grow
+        else
+            pad_x, pad_y = (d_flags % 2) == 1 and spr or 0, d_flags >= 2 and spr or 0
         end
+        pad_x = pad_x > 1e-5 and math.ceil(pad_x) + 1 or 0
+        pad_y = pad_y > 1e-5 and math.ceil(pad_y) + 1 or 0
         if pad_x > 0 or pad_y > 0 then
-            obj.effect("領域拡張", "上", pad_y, "下", pad_y, "左", pad_x, "右", pad_x)
+            if _abgpu and _abgpu.render and _abgpu.render.expand_object then
+                _abgpu.render.expand_object(obj,pad_x,pad_y)
+            else
+                obj.effect("領域拡張", "上", pad_y, "下", pad_y, "左", pad_x, "右", pad_x)
+            end
             w, h = obj.w, obj.h
             if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
         end
     end
     if mix_v > 0.001 then obj.copybuffer("cache:aul2_b5_orig", "object") end
-    local rcx = safe_num(rand_cx, -4000.0, 4000.0, 0.0)
-    local rcy = safe_num(rand_cy, -4000.0, 4000.0, 0.0)
     local write = mix_v <= 0.001 and _ablast or _abpx
     write(obj,"wang_random_blur", "object", "object", {
         w, h,
@@ -3842,8 +3899,8 @@ if em == 3 then
         spr,
         safe_int(rand_samples, 4, 48, 16),
         lin_flag,
-        safe_num(rand_ang, -360.0, 360.0, 0.0) * DEG2RAD,
-        safe_num(rand_piv, -100.0, 100.0, 0.0) * 0.01,
+        angle,
+        pivot,
         0.5 + rcx / w,
         0.5 + rcy / h,
         d_flags
@@ -4179,7 +4236,17 @@ if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
 local lin_flag = (linear_light and linear_light ~= 0) and 1.0 or 0.0
 local mix_v    = safe_num(mix_orig, 0.0, 100.0, 0.0)
+if mix_v >= 100 then return end
 local pid      = safe_int(kb_preset, 0, 8, 0)
+-- Presets 0..7 preserve the centre alpha. Only the box filter convolves it.
+if pid==8 and (safe_num(kb_strength,0,400,100)>0 or (kb_unnorm and kb_unnorm~=0)) then
+    local rx=math_floor(safe_int(kb_bx,1,300,12)*.5)
+    local ry=math_floor(safe_int(kb_by,1,300,12)*.5)
+    if _abgpu and _abgpu.render then
+        _abgpu.render.expand_object(obj,rx,ry)
+        w,h=obj.w,obj.h
+    end
+end
 if mix_v > 0.001 then obj.copybuffer("cache:aul2_b6_orig", "object") end
 
 if pid == 8 then

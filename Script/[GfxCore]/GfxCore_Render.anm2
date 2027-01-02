@@ -61,7 +61,59 @@
 --track@g_post_lut_strength:LUT Strength,0.0,1.0,0.0,0.01
 --hide@g_post_lut_strength:pipeline==0
 
+--[[pixelshader@film_object_edges:
+Texture2D<float4> src : register(t0);
+cbuffer constant0 : register(b0) {
+    float2 canvas;
+    float2 margin;
+};
+float4 film_object_edges(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 edge = min(pos.xy, canvas-pos.xy) - .5f;
+    float2 outside = saturate((margin-edge)/max(margin,1.0f));
+    float fade = 1.0f - smoothstep(.06f,1.0f,length(outside));
+    return src.Load(int3(int2(pos.xy),0)) * fade;
+}
+]]
+
 local _abok, _ablib = pcall(require, "aul2box")
+-- The script folder can be the only package root on a fresh load.
+if not _abok and type(obj.getinfo)=="function" and package and package.path then
+    local dir=(obj.getinfo("script_path") or ""):gsub("[/\\]+$","")
+    if dir~="" then
+        local old=package.path
+        package.path=old..";"..dir.."\\..\\?.lua"
+        _abok,_ablib=pcall(require,"aul2box")
+        package.path=old
+    end
+end
+_abok = _abok and type(_ablib)=="table"
+local render = _abok and _ablib.render
+local px,py=0,0
+if render and render.expand_object and type(obj.pixelshader)=="function" then
+    -- Reserve room once for both passes. Film grain and sky illumination
+    -- can extend beyond the emission, even where the original alpha was zero.
+    local radius=0
+    if pipeline~=1 and g_rc_gi_intensity>0 then
+        radius=math.max(48,g_rc_interval*(2^math.floor(g_rc_cascades+.5)+16))
+    end
+    if pipeline~=0 then
+        -- Bloom and halation read the GI result, so their footprints
+        -- run in parallel with each other and in series with GI.
+        local bloom=g_post_bloom_int>0 and 80*g_post_bloom_radius or 0
+        local halo=g_post_hal_strength>0 and 64*g_post_hal_radius or 0
+        radius=radius+math.max(bloom,halo)
+        radius=radius+math.max(tonumber(obj.w) or 0,tonumber(obj.h) or 0)*g_post_dispersion+4*g_post_gate_weave
+    end
+    if radius>0 then
+        local pad=math.min(512,math.ceil(radius)+2)
+        px,py=render.expand_object(obj,pad,pad)
+    end
+end
+local function finish_object()
+    if px==0 and py==0 then return end
+    local draw=render.final_pixel or render.pixel
+    draw(obj,"film_object_edges","object","object",{obj.w,obj.h,px,py},"copy","clamp")
+end
 if pipeline == 2 and _abok and _ablib.gpu_chain then
     -- This pair writes the host texture only at the final color pass. If
     -- preparation or execution fails, retry the original independent filters.
@@ -80,7 +132,7 @@ if pipeline == 2 and _abok and _ablib.gpu_chain then
             lut_slot=g_post_lut_slot, lut_strength=g_post_lut_strength
         }}
     })
-    if ok and done then return end
+    if ok and done then return finish_object() end
 end
 if pipeline ~= 1 then
     obj.effect("GfxCore HDR Radiance GI",
@@ -114,3 +166,4 @@ if pipeline ~= 0 then
         "LUT Slot", g_post_lut_slot,
         "LUT Strength", g_post_lut_strength)
 end
+finish_object()

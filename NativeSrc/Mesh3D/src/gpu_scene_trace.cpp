@@ -92,7 +92,9 @@ struct Tree {
     }
 
     bool append(const SceneModel& item,bool ground) {
-        const auto& mesh=ground ? *item.floor : *item.mesh;
+        const auto& src_ptr=ground ? item.floor : item.mesh;
+        if (!src_ptr) return false;
+        const auto& mesh=*src_ptr;
         const auto& points=!ground && !item.deformed.empty() ? item.deformed : mesh.vertices;
         const auto world=XMLoadFloat4x4(ground? &item.floor_world:&item.world);
         const auto& req=item.request;
@@ -137,6 +139,7 @@ struct Tree {
             if (f.color.w<=.001f) continue;
             f.map=map_slot(albedo);
             for (size_t i=part.index_offset;i<end;i+=3) {
+                if (input.size()>=max_faces) return false;
                 const auto* idx=mesh.indices.data()+i;
                 if ((std::max)({idx[0],idx[1],idx[2]})>=positions.size()) return false;
                 const auto a=XMLoadFloat3(&positions[idx[0]]), b=XMLoadFloat3(&positions[idx[1]]), c0=XMLoadFloat3(&positions[idx[2]]);
@@ -174,6 +177,7 @@ bool upload(ID3D11Device* dev,const std::vector<T>& data,SceneTrace::View& resul
 } // namespace
 
 bool SceneTrace::prepare(ID3D11Device* dev,const SceneBatch& batch) {
+    if (!dev) return false;
     if (!opaque && FAILED(dev->CreatePixelShader(g_scene_ps_dxbc,sizeof(g_scene_ps_dxbc),nullptr,&opaque))) return false;
     if (!collect && FAILED(dev->CreatePixelShader(g_scene_collect_dxbc,sizeof(g_scene_collect_dxbc),nullptr,&collect))) return false;
     if (!constants) {

@@ -31,7 +31,12 @@ cbuffer Field : register(b0) {
     float reflectionFocalPx, historyDt, historyDrag; uint historyAction;
     uint gridFlags; float gridProgress, gridLineY, gridDiagonal;
     uint childMotion, extraMotion; float childAmplitude, childFrequency;
-    float2 srcSize; uint useLifeLut; float _padSrc;
+    float2 srcSize; uint useLifeLut; uint influence;
+    float4 effA, effB, effExtent, effShift;
+    float4 effResponse, effWave, effNoiseParams, effWorld;
+    uint pairMode; float pairRange, pairPull, pairPush;
+    float netFeather, netGuard; float2 netOrigin;
+    float2 netInvRadius; float depthNear, depthFar;
 };
 
 cbuffer FieldLifeLut : register(b2) {
@@ -83,7 +88,10 @@ void finishParticle(uint id,GpuParticle pt) {
         se.idx=id;
         // Use all 16 radix bits around the emitter. Quantizing focalPx+z
         // by its high float bits merged layers many pixels apart at 4K.
-        float extent=.5*depthRange+(sourceMode==3 ? radius : 0)+(sourceMode==0 ? .5*abs(lumaZ) : 0);
+        float extent=.5*depthRange+(sourceMode==3 ? radius : 0)+(sourceMode==0 ? .5*abs(lumaZ) : 0)
+            +(childMotion==6 ? (180+childAmplitude*3.5)*.45 : 0)
+            +(childMotion==12 ? (260+childAmplitude*4) : 0)
+            +(extraMotion==4 ? 80.0 : 0);
         float z=pos.z/(max(1,extent)+abs(pos.z));
         se.key=(uint)round(saturate(.5-.5*z)*65535);
         keys[id]=se;
@@ -94,7 +102,13 @@ void finishParticle(uint id,GpuParticle pt) {
         float2 delta=frac(grid)-.5;
         // 12-bit rank + 20-bit particle id. Unique tie-break independent of scheduling.
         uint rank=(uint)round(8188*dot(delta,delta));
-        InterlockedMin(bins[cell.y*cols+cell.x],(rank<<20)|id);
+        // Keep the runner-up too. Displaced minima and losing candidates are
+        // precisely the set of non-winners, independent of thread scheduling.
+        uint key=(rank<<20)|id, slot=cell.y*cols+cell.x, prev;
+        InterlockedMin(bins[slot],key,prev);
+        uint other=max(prev,key);
+        if (other!=0xffffffffu && prev!=key)
+            InterlockedMin(bins[slot+cols*rows],other);
     }
 }
 
@@ -166,6 +180,111 @@ void animatePoint(uint id, float4 rnd, float age, float life, float u,
     }
 }
 
+// Use the same 16 gradient directions and integer hash as B.simplex3.
+float effNoiseCorner(int3 cell, float3 v) {
+    uint code=asuint(cell.x)*374761393u+asuint(cell.y)*668265263u+asuint(cell.z)*2147483647u;
+    code=((code^(code>>16))*1274126177u>>16)&15u;
+    float a=(code&1u)!=0u ? -1.0 : 1.0;
+    float b=(code&2u)!=0u ? -1.0 : 1.0;
+    float g=code<4u ? a*v.x+b*v.y : (code<8u ? a*v.x+b*v.z : a*v.y+b*v.z);
+    g=code<12u ? g*.70710678 : (a*b*v.x+b*v.y+a*v.z)*.57735027;
+    float t=max(0.0,.5-dot(v,v));
+    return g*t*t*t*t;
+}
+float effNoise(float3 q) {
+    int3 c=(int3)floor(q+dot(q,float3(1,1,1))/3.0);
+    float3 v=q-(float3)c+float(c.x+c.y+c.z)/6.0;
+    int3 first,second;
+    if (v.x>=v.y) {
+        first=v.x>=v.z ? int3(1,0,0) : int3(0,0,1);
+        second=v.y>=v.z ? int3(1,1,0) : int3(1,0,1);
+    } else {
+        first=v.y>=v.z ? int3(0,1,0) : int3(0,0,1);
+        second=v.x>=v.z ? int3(1,1,0) : int3(0,1,1);
+    }
+    return 105.0*(effNoiseCorner(c,v)+effNoiseCorner(c+first,v-first+1.0/6.0)
+        +effNoiseCorner(c+second,v-second+1.0/3.0)+effNoiseCorner(c+1,v-.5));
+}
+float3 effUnit(float3 v) {
+    float d2=dot(v,v);
+    return d2>1e-8 ? v*rsqrt(max(d2,1e-8)) : float3(0,-1,0);
+}
+// Runs before perspective projection. All particles, including those outside
+// the camera, sample the same field as the text and delay consumers.
+void applyEffector(uint id,float age,inout float2 xyPos,inout float zPos,
+                   inout float sizeFactor,inout float alpha) {
+    float3 pt=float3(xyPos,zPos), v=pt-effA.xyz;
+    float3 normal=effUnit(v);
+    float rad=effA.w, feather=effB.w, t=clockSec+effNoiseParams.w;
+    float dist=length(v);
+    float u=1.0-smoothstep(rad-feather,rad,dist);
+    uint flags=(uint)effWorld.w;
+    if (influence==1u) {
+        if (effWave.x>.01) u*=.5+.5*cos(SV_TWO_PI*effWave.x*dist/rad-effWave.y*t);
+    } else if (influence==2u) {
+        float3 ab=effB.xyz-effA.xyz;
+        float lenSq=dot(ab,ab);
+        if (effResponse.w>2.5) {
+            normal=lenSq>1e-10 ? ab*rsqrt(max(lenSq,1e-10)) : float3(1,0,0);
+            dist=max(0.0,-dot(v,normal));
+        } else if (effResponse.w>.5 && lenSq>1e-5) {
+            float k=dot(ab,v)/lenSq;
+            v-=ab*(effResponse.w>1.5 ? saturate(k) : k);
+            normal=effUnit(v);
+            dist=length(v);
+        }
+        u=1.0-smoothstep(rad-feather,rad,dist);
+        if ((flags&1u)!=0u) u=1-u;
+    } else if (influence==3u) {
+        float3 q=(pt+effWorld.xyz)*effNoiseParams.x+float3(t*effNoiseParams.y,0,effNoiseParams.z*.13);
+        u=.5+.5*effNoise(q);
+        normal=effUnit(effShift.xyz);
+    } else if (influence==4u) {
+        float angle=degrees(atan2(v.y,dot(v.xy,v.xy)==0 ? 1e-6 : v.x))+90;
+        float d=abs(frac((angle-effWave.z)/360+.5)-.5)*360;
+        if ((flags&2u)!=0u) d=min(d,180-d);
+        u=1.0-smoothstep(0.0,effWave.w,d);
+        normal=float3(cos(radians(effWave.z-90)),sin(radians(effWave.z-90)),0);
+    } else if (influence==5u) {
+        u=1.0-smoothstep(0.0,rad,length(v.xy));
+        normal=effUnit(float3(v.xy,0));
+    } else {
+        float3 sg=step(0.0,v)*2-1;
+        float rho=length(v.xy);
+        float2 dir=rho>1e-6 ? v.xy/max(rho,1e-6) : float2(1,0);
+        if (influence==6u) {
+            float3 d=abs(v)-effExtent.xyz;
+            float edge=max(d.x,max(d.y,d.z));
+            dist=length(max(d,0.0))+min(edge,0.0);
+            normal=edge>0 ? effUnit(max(d,0.0)*sg) : (edge==d.x ? float3(sg.x,0,0) :
+                (edge==d.y ? float3(0,sg.y,0) : float3(0,0,sg.z)));
+        } else if (influence==7u) {
+            float2 d=float2(rho-rad,abs(v.z)-effExtent.z);
+            float edge=max(d.x,d.y);
+            dist=length(max(d,0.0))+min(edge,0.0);
+            normal=edge>0 ? effUnit(float3(dir*max(d.x,0),sg.z*max(d.y,0))) :
+                (d.x>=d.y ? float3(dir,0) : float3(0,0,sg.z));
+        } else {
+            float3 a=float3(dir*(rho-rad),v.z);
+            float magnitude=length(a);
+            dist=magnitude-effExtent.w;
+            normal=magnitude>1e-6 ? a/max(magnitude,1e-6) : float3(dir,0);
+        }
+        u=smoothstep(0.0,feather,-dist);
+        if ((flags&1u)!=0u) u=1-u;
+    }
+    float weight=clamp(u*effShift.w,-1.0,1.0)*effResponse.z;
+    if (abs(weight)<=1e-5) return;
+    float3 phase=float3(1,1.31,1.73)*((id+1)*.137*SV_TWO_PI)+age*2.1*float3(1,1.13,-.87);
+    float3 osc=pt.yzx*.014+phase;
+    float3 jitter=float3(sin(osc.x),cos(osc.y),sin(osc.z));
+    float3 offset=(normal*88+jitter*34+effShift.xyz)*weight;
+    xyPos+=offset.xy;
+    zPos+=offset.z;
+    sizeFactor*=max(.05,1+weight*effResponse.x);
+    alpha*=saturate(1+weight*effResponse.y);
+}
+
 [numthreads(256,1,1)]
 void field_cs(uint id : SV_DispatchThreadID) {
     if (id>=count) return;
@@ -191,7 +310,7 @@ void field_cs(uint id : SV_DispatchThreadID) {
     float u=saturate(age/life);
     float alpha=(age>=0 && age<life) ? opacity*(1-jitterAlpha*j.y) : 0;
     float4 lifeStyle;
-    float cumSpeedFrac=u;
+    float cumSpeedFrac=u, velocityScale=1, extraRoll=0;
     [branch] if (useLifeLut!=0) {
         float fp=u*64.0;
         uint i0=min((uint)fp,63u);
@@ -199,7 +318,9 @@ void field_cs(uint id : SV_DispatchThreadID) {
         lifeStyle=lerp(lifeRgbSize[i0],lifeRgbSize[i0+1],fr);
         float4 asVal=lerp(lifeAlphaSpeed[i0],lifeAlphaSpeed[i0+1],fr);
         alpha*=saturate(asVal.x);
+        velocityScale=asVal.y;
         cumSpeedFrac=asVal.z;
+        extraRoll=asVal.w*life;
     } else {
         if (fadeIn>0) alpha*=smoothstep(0,fadeIn,u);
         if (fadeOut>0) alpha*=1-smoothstep(1-fadeOut,1,u);
@@ -272,9 +393,14 @@ void field_cs(uint id : SV_DispatchThreadID) {
     float decay=exp(-attraction*t);
     p=target+rel*decay;
     vel=(vel-rel*attraction)*decay;
-    float roll=rotation*max(age,0)+jitterRot*r.z*SV_TWO_PI;
+    // Position uses integrated travel time. Use its derivative for the
+    // instantaneous velocity used by collision residuals and motion streaks.
+    vel*=velocityScale;
+    float roll=rotation*max(age,0)+jitterRot*r.z*SV_TWO_PI+extraRoll;
     [branch] if ((childMotion|extraMotion)!=0 && age>=0 && age<life)
         animatePoint(id,r,age,life,u,p,pos.z,alpha,sizeFactor,roll);
+    [branch] if (influence!=0 && age>=0 && age<life && alpha>0)
+        applyEffector(id,age,p,pos.z,sizeFactor,alpha);
     float focal=focalPx;
     float scale=focal/max(focal+pos.z,.1*focal);
     pos.xy=p*scale+.5*canvas;
@@ -322,6 +448,43 @@ void field_cs(uint id : SV_DispatchThreadID) {
 StructuredBuffer<GpuParticle> stream : register(t0);
 StructuredBuffer<SortEntry> order : register(t1);
 StructuredBuffer<uint> cells : register(t2);
+
+// Distance alone cannot hide a link that loses its endpoint to another
+// cell. Fade before crossing a cell boundary or exchanging representatives.
+// No temporal cache: scrubbing and a linear render use exactly the same keys.
+float cellContinuity(uint slot, uint winner, float2 pos) {
+    // A regular, stationary GetColor lattice often has perfectly tied
+    // distances. Its winner never changes, so keep its full support.
+    if (sourceMode==0u && motion==0. && childMotion==0u && influence==0u) return 1.;
+    float2 offset=abs(frac(pos*float2(cols,rows)/canvas)-.5);
+    float border=1.-smoothstep(.36,.5,max(offset.x,offset.y));
+    uint second=cells[slot+cols*rows];
+    if (second==0xffffffffu) return border;
+    float rank=float(winner>>20);
+    float gap=float(second>>20)-rank;
+    return border*smoothstep(0.,min(96.,max(1.,.12*rank)),gap);
+}
+
+// Minimum distance to the *primitive*, in the unit ellipse. Endpoints
+// alone miss long crossing edges and faces that enclose the subject.
+float segmentRadius2(float2 a, float2 b) {
+    float2 d=b-a;
+    float2 p=a-d*saturate(dot(a,d)/max(dot(d,d),1e-20));
+    return dot(p,p);
+}
+float graphClearance(float2 a, float2 b, float2 c, bool face) {
+    float2 center=.5*canvas+netOrigin;
+    a=(a-center)*netInvRadius;
+    b=(b-center)*netInvRadius;
+    c=(c-center)*netInvRadius;
+    float d=segmentRadius2(a,b);
+    if (face) {
+        float3 s=float3(a.x*b.y-a.y*b.x,b.x*c.y-b.y*c.x,c.x*a.y-c.y*a.x);
+        if (all(s>0) || all(s<0)) d=0;
+        else d=min(d,min(segmentRadius2(b,c),segmentRadius2(c,a)));
+    }
+    return 1-netGuard*(1-smoothstep(.60,1.,sqrt(d)));
+}
 
 struct FieldVertex {
     float4 position : SV_Position;
@@ -507,7 +670,12 @@ void buildFieldVertex(uint v, uint inst, bool scene, inout FieldVertex o) {
     float dist=length(ab);
     if (face) dist=max(dist,max(length(pc.pos-pa.pos),length(pc.pos-pb.pos)));
     if (dist>=reach || len<.01) return;
-    float coverage=1-smoothstep(.6*reach,reach,dist);
+    float coverage=1-smoothstep((1-max(.01,netFeather))*reach,reach,dist);
+    [branch] if (netGuard>0) coverage*=graphClearance(pa.pos.xy,pb.pos.xy,pc.pos.xy,face);
+    if (coverage<=0) return;
+    float support=min(cellContinuity(a,ia,pa.pos.xy),cellContinuity(b,ib,pb.pos.xy));
+    if (face) support=min(support,cellContinuity(c,ic,pc.pos.xy));
+    coverage*=support;
     if (face) {
         float3 n=cross(ab,pc.pos-pa.pos);
         if (scene) {
@@ -638,43 +806,72 @@ float depthCoverage(float gap) {
     return softness>0 ? smoothstep(-softness,softness,gap) : step(0,gap);
 }
 
+float decodeExternalDepth(float raw) {
+    float d = au2_sanitize_scalar(raw);
+    if (depthSource == 1u) {
+        return (d > 1e-4f && d < 1000.0f) ? d : 1.0e6f;
+    }
+    if (depthSource == 2u) {
+        if (d <= 1e-4f) return 1.0e6f;
+        float zn = max(depthNear, 1e-3f);
+        float zf = max(depthFar, zn + 1e-3f);
+        return lerp(zf, zn, saturate(d));
+    }
+    return 1.0e6f;
+}
+
 float4 shadeField(FieldVertex i, bool scene) {
     float4 c=i.color;
     if (!scene && depthSource!=0) {
         float2 depthUV=i.position.xy/canvas;
         float viewZ=1e-4/max(i.position.z,1e-20);
-        if (depthSource==2) {
-            float d=planeDepth*2*(1-saturate(depthImage.SampleLevel(linearSampler,depthUV,0)));
-            c.a*=depthCoverage(d+depthBias-viewZ);
+        // Compare before filtering for both linear (Mesh3D) and normalized (SmartFX) depth
+        // so background sentinel depth never blends with foreground edges.
+        uint w,h;
+        depthImage.GetDimensions(w,h);
+        [branch] if (all(float2(w,h)==canvas)) {
+            float d=decodeExternalDepth(depthImage.Load(int3(int2(i.position.xy),0)));
+            c.a*=d<1.0e5f ? depthCoverage(d+depthBias-viewZ) : 1;
         } else {
-            // Compare before filtering. Blending background sentinel depth
-            // with a foreground edge would leak particles through geometry.
-            uint w,h;
-            depthImage.GetDimensions(w,h);
-            [branch] if (all(float2(w,h)==canvas)) {
-                float d=depthImage.Load(int3(int2(i.position.xy),0));
-                c.a*=d>0 ? depthCoverage(d+depthBias-viewZ) : 1;
-            } else {
-                float2 q=depthUV*float2(w,h)-.5;
-                int2 hi=int2(w,h)-1;
-                int2 p=int2(floor(q));
-                float2 t=frac(q);
-                float4 covered;
-                [unroll] for (int k=0;k<4;++k) {
-                    int2 tap=clamp(p+int2(k&1,k>>1),int2(0,0),hi);
-                    float d=depthImage.Load(int3(tap,0));
-                    covered[k]=d>0 ? depthCoverage(d+depthBias-viewZ) : 1;
-                }
-                c.a*=lerp(lerp(covered.x,covered.y,t.x),lerp(covered.z,covered.w,t.x),t.y);
+            float2 q=depthUV*float2(w,h)-.5;
+            int2 hi=int2(w,h)-1;
+            int2 p=int2(floor(q));
+            float2 t=frac(q);
+            float4 covered;
+            [unroll] for (int k=0;k<4;++k) {
+                int2 tap=clamp(p+int2(k&1,k>>1),int2(0,0),hi);
+                float d=decodeExternalDepth(depthImage.Load(int3(tap,0)));
+                covered[k]=d<1.0e5f ? depthCoverage(d+depthBias-viewZ) : 1;
             }
+            c.a*=lerp(lerp(covered.x,covered.y,t.x),lerp(covered.z,covered.w,t.x),t.y);
         }
     }
     if (passId==1) {
-        c.a*=saturate((1-abs(i.uv.y))*(lineWidth*.5+.5))*saturate(lineWidth);
+        // Perpendicular distance in output pixels, also under perspective.
+        // Difference of two saturated ramps integrates a subpixel strip.
+        float span=rcp(max(length(float2(ddx(i.uv.y),ddy(i.uv.y))),1e-5));
+        float sampleY=i.uv.y*span;
+        c.a*=saturate(span-sampleY)-saturate(1.0-span-sampleY);
     } else if (passId==0) {
         float r2=dot(i.uv,i.uv);
         if (sprite==3) {
-            float4 s=image.SampleLevel(linearSampler,.5+.5*i.uv,0);
+            // The layer SRV has no mip chain. Integrate a rotated four-tap
+            // footprint only during minification; keep RGBA premultiplied
+            // until after the reconstruction to avoid dark alpha fringes.
+            float2 tex=.5+.5*i.uv;
+            float2 dx=ddx(tex), dy=ddy(tex);
+            float2 sz=all(srcSize>0) ? srcSize : canvas;
+            float2 tx=dx*sz, ty=dy*sz;
+            float fp=max(dot(tx,tx),dot(ty,ty));
+            float4 s;
+            [branch] if (fp>1.0) {
+                float radius=.125*smoothstep(1.0,4.0,fp);
+                float2 du=(3*dx+dy)*radius, dv=(dx-3*dy)*radius;
+                s=.25*(image.SampleLevel(linearSampler,tex+du,0)
+                      +image.SampleLevel(linearSampler,tex-du,0)
+                      +image.SampleLevel(linearSampler,tex+dv,0)
+                      +image.SampleLevel(linearSampler,tex-dv,0));
+            } else s=image.SampleLevel(linearSampler,tex,0);
             c.rgb*=s.rgb/max(s.a,1e-5);
             c.a*=s.a;
         } else if (sprite==1) c.a*=exp2(-5*r2)*saturate(2-2*r2);
@@ -841,6 +1038,73 @@ void resolveContact(uint id,uint other,GpuParticle p,GpuParticle b,inout Proposa
 
 bool participates(GpuParticle p) {
     return p.alpha_wt>0 && p.age>=(collisionSteps-iteration-1)*stepSec;
+}
+
+// Sum independently of the traversal order. The denominator caps the net
+// acceleration of dense regions without weakening an isolated pair.
+void addPair(uint id,uint other,float3 pos,float reachPx,float samples,inout float4 force) {
+    if (id==other) return;
+    GpuParticle b=particles[other];
+    if (!participates(b)) return;
+    float3 n=pos-b.pos;
+    float d2=dot(n,n);
+    if (d2>=reachPx*reachPx) return;
+    uint mode=pairMode>=5 ? pairMode-3 : pairMode;
+    float q=sqrt(d2)/reachPx;
+    if (d2<1e-10) {
+        if (mode==2) return;
+        n=releaseAxis(id)-releaseAxis(other);
+        if (dot(n,n)<1e-10) n=float3(id<other ? -1 : 1,0,0);
+    }
+    float w=(1-q)*(1-q);
+    float a=(mode==2 ? -pairPull : pairPush)*w;
+    if (mode==4) {
+        // Short-range repulsion balances a smooth shell of attraction.
+        // Both lobes meet at a stable separation of 30% of the search radius.
+        float push=saturate(1-q/.3);
+        float pull=saturate(1-abs(q-.65)/.35);
+        a=pairPush*push-pairPull*pull;
+        w=push+pull;
+    }
+    force+=samples*float4(n*(a*rsqrt(max(dot(n,n),1e-10))),w);
+}
+
+void gatherPairs(uint id) {
+    Proposal acc=(Proposal)0;
+    if (pairMode>=5) acc=impulses[id];
+    GpuParticle p=particles[id];
+    if (participates(p)) {
+        float4 force=0;
+        float reachPx=radiusPx*pairRange;
+        if (count<DIRECT_LIMIT) {
+            [loop] for (uint j=0;j<count;++j) addPair(id,j,p.pos,reachPx,1,force);
+        } else {
+            // The coarser hash uses a cell width of reachPx. Stratify
+            // oversubscribed buckets by stable id, never by render order.
+            // This caps work even if every particle occupies a single cell.
+            bool volume=volumeContacts();
+            int3 home=(int3)floor(p.pos/reachPx);
+            float3 offset=p.pos/reachPx-float3(home);
+            [loop] for (uint c=0;c<(volume ? 27u : 9u);++c) {
+                int3 delta=int3(int(c%3)-1,int(c/3%3)-1,volume ? int(c/9)-1 : 0);
+                float3 gap=max(abs(.5-offset+float3(delta))-.5,0);
+                if (dot(gap,gap)>1.0001) continue;
+                uint h=cellHash(home+delta);
+                uint first=buckets[4+2*h],end=buckets[5+2*h];
+                if (end<=first) continue;
+                uint len=end-first;
+                uint take=min(len,volume ? 12u : 24u);
+                uint jitter=len>take ? mixBits(id^h^seed)%len : 0;
+                [loop] for (uint k=0;k<take;++k) {
+                    uint rank=((k*len)/take+jitter)%len;
+                    addPair(id,keys[first+rank].idx,p.pos,reachPx,float(len)/take,force);
+                }
+            }
+        }
+        float dt=clamp(p.age-(collisionSteps-iteration-1)*stepSec,0,stepSec);
+        acc.dv+=force.xyz*(dt/max(1.0,force.w));
+    }
+    impulses[id]=acc;
 }
 
 // A single workgroup is cheaper than the radix pipeline for small emitters.
@@ -1134,6 +1398,7 @@ void gatherContacts(uint i,bool resume,out uint total) {
 [numthreads(256,1,1)]
 void field_contact(uint i:SV_DispatchThreadID) {
     if (i>=count) return;
+    [branch] if (passId==6) { gatherPairs(i); return; }
     if (count<DIRECT_LIMIT) { directContacts(i); return; }
     if (passId==0) {
         // Dispatched only for a potential pile, before any coordinate sort.

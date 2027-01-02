@@ -2,9 +2,9 @@
 frame=0,89
 [Object.0]
 effect.name=テキスト
-サイズ=108
+サイズ=122
 フォント=Yu Gothic UI
-文字色=f7f4df
+文字色=58ddcd
 文字揃え=中央揃え[中]
 B=1
 テキスト=MOTION
@@ -21,4 +21,10 @@ Z軸回転=0
 [Object.2]
 effect.name=2D間接光@Aul2Box_Light
 段数=4
-GI強度=1.65
+GI強度=0.52
+発光倍率=0.80
+探索距離=6
+AgX調=0
+発光着色=78ffdf
+天空強度=0
+環境光=0

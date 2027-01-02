@@ -467,9 +467,9 @@ ColorGpuEngine::ScopedTex ColorGpuEngine::acquire_tex_locked(
         return ScopedTex();
     }
 
-    m_vram_used_bytes += bytes;
     PooledTex* raw = entry.get();
     m_pool.push_back(std::move(entry));
+    m_vram_used_bytes += bytes;
     return ScopedTex(raw);
 }
 
@@ -578,7 +578,7 @@ bool ColorGpuEngine::run_aces_grade_locked(
         cb.lut_flags[1] = 0u;
     }
     cb.lut_flags[3] = p.look_only;
-    if (p.look_only > 1u) cb.lut_dmin[3] = p.lut_strength;
+    if (p.look_only > 1u) cb.lut_dmin[3] = clamp_f(p.lut_strength, 0.0f, 1.0f);
 
     if (!update_cb_locked(ctx, &cb, sizeof(cb))) return false;
 
@@ -902,7 +902,8 @@ bool ColorGpuEngine::run_curves_wheels_locked(
 }
 
 bool ColorGpuEngine::execute_curves_wheels(ID3D11Texture2D* obj_tex, int frame, const BakedGradeSlot& baked, float mix) {
-    if (!obj_tex || !baked.active || mix <= 1e-4f) return true;
+    if (!obj_tex) return false;
+    if (!baked.active || mix <= 1e-4f) return true;
 
     const double cpu_t0 = qpc_now_us();
 

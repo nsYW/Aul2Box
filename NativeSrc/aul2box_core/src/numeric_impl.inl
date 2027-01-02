@@ -123,9 +123,7 @@ void arclen(Input a,Output out) {
     double U[23]{};
     for(int j=1;j<n-p;++j) U[p+j]=double(j)/(n-p);
     std::fill_n(U+n,p+1,1.);
-    int k=p;
-    auto speed=[&](double u) {
-        while(k<n-1 && u>=U[k+1]) ++k;
+    auto speed_in_span=[&](double u,int k) {
         double B[6]={1},D[6]{},L[6]{},R[6]{};
         for(int j=1;j<=p;++j) {
             L[j]=u-U[k+1-j];R[j]=U[k+j]-u;
@@ -152,11 +150,49 @@ void arclen(Input a,Output out) {
         double inv=1./point[3];
         return norm((delta-(point*inv)*delta[3])*inv);
     };
+    auto gl5=[&](double lo,double hi,int span) {
+        double mid=.5*(lo+hi),h=.5*(hi-lo),v=0;
+        for(int j=0;j<5;++j) v+=W[j]*speed_in_span(mid+h*X[j],span);
+        return h*v;
+    };
+    auto integrate_smooth=[&](double lo,double hi,int span) {
+        struct Seg { double a,b; int depth; };
+        Seg stk[64];
+        int top=0;
+        stk[top++]={lo,hi,0};
+        double acc=0;
+        while(top>0) {
+            Seg s=stk[--top];
+            double mid=.5*(s.a+s.b);
+            double whole=gl5(s.a,s.b,span);
+            double split=gl5(s.a,mid,span)+gl5(mid,s.b,span);
+            if(s.depth>=10 || (s.b-s.a)<=1e-13 ||
+               abs(split-whole)<=1e-11*max(1.,abs(split)) ||
+               top+2>64) {
+                acc+=split;
+            } else {
+                stk[top++]={mid,s.b,s.depth+1};
+                stk[top++]={s.a,mid,s.depth+1};
+            }
+        }
+        return acc;
+    };
     double sum=0;
+    int span=p;
     for(int i=0;i<count;++i) {
-        double l=double(i)/count,r=double(i+1)/count,mid=.5*(l+r),h=.5*(r-l),v=0;
-        for(int j=0;j<5;++j) v+=W[j]*speed(mid+h*X[j]);
-        out[i]=sum+=h*v;
+        double l=double(i)/count,r=double(i+1)/count;
+        while(span<n-1 && U[span+1]<=l) ++span;
+        double cur=l,seg=0;
+        int sp=span;
+        while(cur<r) {
+            double knot_hi=(sp<n-1)?U[sp+1]:1.;
+            double nxt=min(r,knot_hi);
+            if(nxt>cur) seg+=integrate_smooth(cur,nxt,sp);
+            cur=nxt;
+            if(sp<n-1 && cur>=knot_hi) ++sp;
+        }
+        span=sp;
+        out[i]=sum+=seg;
     }
 }
 
@@ -500,9 +536,24 @@ bool collide(const double* c,V& x,V& v,V jitter) {
     auto sphere=[&](V center,double radius,bool inside,bool random) {
         V d=x-center;
         double q=dot(d,d);
-        if(q<=1e-4 || (inside?q<=radius*radius:q>=radius*radius)) return;
-        V normal=d/(inside?-sqrt(q):sqrt(q));
-        x=center+normal*(inside?-radius:radius);
+        if(inside) {
+            if(q<=radius*radius) return;
+            V normal=d/(-sqrt(q));
+            x=center-normal*radius;
+            double vn=dot(v,normal);
+            if(vn>=0) return;
+            double impulse=-(1+rest)*vn;
+            v=(v-normal*vn)*damp+normal*(vn+impulse);
+            if(random) {
+                V r=jitter*impulse;
+                v=v+(r-normal*dot(r,normal));
+            }
+            hit=true;
+            return;
+        }
+        if(q>=radius*radius) return;
+        V normal=(q>1e-12)?(d/sqrt(q)):V(0.,1.,0.);
+        x=center+normal*radius;
         double vn=dot(v,normal);
         if(vn>=0) return;
         double impulse=-(1+rest)*vn;

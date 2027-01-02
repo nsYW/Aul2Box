@@ -32,6 +32,7 @@
 #include "../../PublicSDK/gfxcore_render.hpp"
 #include "../../PublicSDK/aul2box_control.hpp"
 #include "../../PublicSDK/aul2_dispatch.hpp"
+#include "../src/command_queue.hpp"
 #include "../src/particle_animation.hpp"
 
 using Microsoft::WRL::ComPtr;
@@ -1212,6 +1213,60 @@ void check_sprites(FILTER_PLUGIN_TABLE* filter,FILTER_PROC_VIDEO video,
               post_wrap.b==.5f && post_wrap.a==.71875f,
               "Sprite ring-buffer wraparound and partial backdrop copy preserve exact FP16 pixels");
     }
+    // Regression: NaN batch/life/scale in quads::sprites must clamp safely (no integer divide-by-zero).
+    {
+        auto nan_params=params;
+        nan_params.get_param_table_double=[](int,LPCSTR key) -> double {
+            if (!std::strcmp(key,"batch") || !std::strcmp(key,"life") || !std::strcmp(key,"scale"))
+                return std::numeric_limits<double>::quiet_NaN();
+            if (!std::strcmp(key,"time")) return .05;
+            if (!std::strcmp(key,"count") || !std::strcmp(key,"fade")) return 2;
+            return 0;
+        };
+        g_call=MockModCall{};
+        g_call.num_args={1.0,0.0,double(kW),double(kH),0.0,0.0,0.0};
+        g_call.array_arg_index=1;
+        prepare(&nan_params);
+        CHECK(g_call.res_int!=0,"NaN batch/life/scale in prepare_quads mode 1 handled safely without divide-by-zero");
+        if (g_call.res_int>0) {
+            static_cast<FILTER_ITEM_TRACK*>(filter->items[0])->value=double(g_call.res_int);
+            CHECK(filter->func_proc_video(&video),"Dispatched NaN-sanitized sprite emitter batch cleanly");
+        }
+    }
+    // Regression: full 65535-vertex VERTEX_COLOR batch + immediate follow-up draw must not underflow sprite_vb_cursor.
+    {
+        std::vector<float> full_tris(65535u*7u,0.f);
+        for (size_t i=0;i<65535u;i+=3) {
+            const size_t b=i*7u;
+            full_tris[b+0]=-8.f; full_tris[b+1]=-8.f; full_tris[b+5]=1.f; full_tris[b+6]=1.f;
+            full_tris[b+7]= 8.f; full_tris[b+8]=-8.f; full_tris[b+12]=1.f; full_tris[b+13]=1.f;
+            full_tris[b+14]=0.f; full_tris[b+15]= 8.f; full_tris[b+19]=1.f; full_tris[b+20]=1.f;
+        }
+        const std::vector<float> follow_tri={
+            -32.f,-32.f,0.f,0.f,1.f,0.f,1.f,
+             32.f,-32.f,0.f,0.f,1.f,0.f,1.f,
+              0.f, 32.f,0.f,0.f,1.f,0.f,1.f};
+        const std::vector<Pixel4f> empty_tb(kW*kH,{0.f,0.f,0.f,0.f});
+        upload_fp16(ctx,out.Get(),empty_tb);
+        CHECK(run(11,full_tris)==1 && run(11,follow_tri)==1,
+              "Full 65535-vertex VERTEX_COLOR draw followed by another draw stays inside VB bounds");
+        const auto after_vb=readback_fp16(ctx,out.Get(),staging);
+        CHECK(after_vb[64*kW+64].g>0.9f,"Follow-up draw after 65535-vertex batch rendered accurately");
+    }
+    // Regression: extreme near-plane blended quad must not overflow snapshot bounds into skipping backdrop copy.
+    {
+        const std::vector<Pixel4f> bg_blue(kW*kH,{0.0f,0.0f,0.8f,1.0f});
+        upload_fp16(ctx,out.Get(),bg_blue);
+        const std::vector<float> huge_quad={
+            -1e6f,-1e6f,-1022.99f, 0.5f,0.0f,0.0f,1.0f,
+             1e6f,-1e6f,-1022.99f, 0.5f,0.0f,0.0f,1.0f,
+             1e6f, 1e6f,-1022.99f, 0.5f,0.0f,0.0f,1.0f,
+            -1e6f, 1e6f,-1022.99f, 0.5f,0.0f,0.0f,1.0f};
+        CHECK(run(20,huge_quad,0,6)==1,"Near-plane huge blended quad rendered cleanly");
+        const auto after_huge=readback_fp16(ctx,out.Get(),staging);
+        CHECK(std::isfinite(after_huge[64*kW+64].b) && after_huge[64*kW+64].r>0.45f && after_huge[64*kW+64].b>0.75f,
+              "Near-plane huge blended quad preserved backdrop via safe bounds clamping");
+    }
     target=nullptr;
     CHECK(run(30,front,0,256)==2 && host_calls==previous_calls,
           "A failed options draw is not silently retried with default winding");
@@ -1449,7 +1504,10 @@ int wmain(int argc, wchar_t** argv) {
             return true;
         };
         setting->value=L"plan1:mosaic:26";
+        CHECK(f_disp->func_proc_video(&v) && fallback==0,"Empty object never calls a named effect");
+        actor.width=kW; actor.height=kH;
         CHECK(f_disp->func_proc_video(&v) && fallback==1,"Missing texture replays the exact stock effect once");
+        actor.width=actor.height=0;
         setting->value=L"plan1:motion:obj.ox=obj.frame*2+obj.index";
         CHECK(f_disp->func_proc_video(&v) && pose.x==11,"Compiled pose reads the current object");
         actor.frame=8;
@@ -1746,6 +1804,49 @@ int wmain(int argc, wchar_t** argv) {
                     ran_cascades, st8.non_finite_count, out8[64 * kW + 64].r, out8[64 * kW + 64].g, out8[64 * kW + 64].b);
         CHECK(ran_cascades == 8 && st8.non_finite_count == 0 && out8[64 * kW + 64].r > 0.1f,
               "8-cascade Radiance Cascades GI executed all 8 cascades cleanly with exterior-only ceil(log2) JFA");
+
+        // Regression: Lua table path preserves explicit zero gi_intensity/ambient (via has_* presence bits)
+        // while keeping defaults when keys are omitted.
+        {
+            static bool s_explicit_zero = false;
+            auto tbl_mp = mp;
+            tbl_mp.get_param_num = []() { return 1; };
+            tbl_mp.get_param_type = [](int idx) { return idx == 0 ? PARAM_TYPE::TABLE : PARAM_TYPE::NONE; };
+            tbl_mp.get_param_table_int = [](int, LPCSTR key) {
+                return (key && std::strcmp(key, "num_cascades") == 0) ? 4 : 0;
+            };
+            tbl_mp.get_param_table_double = [](int, LPCSTR key) -> double {
+                if (!key || !s_explicit_zero) return 0.0;
+                if (std::strcmp(key, "has_gi_intensity") == 0 ||
+                    std::strcmp(key, "has_ambient_r") == 0 ||
+                    std::strcmp(key, "has_ambient_g") == 0 ||
+                    std::strcmp(key, "has_ambient_b") == 0 ||
+                    std::strcmp(key, "has_sky_strength") == 0) return 1.0;
+                return 0.0;
+            };
+
+            s_explicit_zero = true;
+            upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+            g_call = MockModCall{};
+            fn_rc(&tbl_mp);
+            CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 2),
+                  "Executed radiance_cascades table path with explicit zero GI & pure-black ambient");
+            auto out_zero = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            auto st_zero  = analyze_output(out_zero, base_scene);
+            CHECK(st_zero.non_finite_count == 0 && out_zero[64 * kW + 64].r < 1e-4f && out_zero[64 * kW + 64].b < 1e-4f,
+                  "Radiance Cascades table path strictly preserved explicit zero gi_intensity & pure-black ambient");
+
+            s_explicit_zero = false;
+            upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+            g_call = MockModCall{};
+            fn_rc(&tbl_mp);
+            CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 3),
+                  "Executed radiance_cascades table path with omitted optional keys");
+            auto out_def = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            auto st_def  = analyze_output(out_def, base_scene);
+            CHECK(st_def.non_finite_count == 0 && out_def[64 * kW + 64].r > 0.1f,
+                  "Radiance Cascades table path preserved default GI when optional keys were omitted");
+        }
     }
 
     {
@@ -2618,6 +2719,76 @@ int wmain(int argc, wchar_t** argv) {
                 CHECK(stbn_on != nullptr, "stbn_dither=1 restored GfxCore_GetStbnSRV()");
                 stbn_on.Reset();
 
+                // X02 regression: High quality (5-level) & Fast quality (2-level) CinematicPost
+                // halation radius must NOT jump across the threshold delta 0.02 reuse boundary.
+                {
+                    auto fn_agx_post = find_mod_fn(L"prepare_agx_spectral");
+                    CHECK(fn_agx_post != nullptr, "Resolved prepare_agx_spectral for X02 halation regression");
+                    if (fn_agx_post) {
+                        std::vector<Pixel4f> spot(kW * kH, { 0.0f, 0.0f, 0.0f, 1.0f });
+                        for (uint32_t y = 63; y <= 64; ++y) {
+                            for (uint32_t x = 63; x <= 64; ++x) {
+                                spot[y * kW + x] = { 16.0f, 16.0f, 16.0f, 1.0f };
+                            }
+                        }
+                        auto measure_halo_radius = [&](double hal_thresh, int frame_idx) -> double {
+                            upload_fp16(raw_ctx, hdr_tex.Get(), spot);
+                            g_call = MockModCall{};
+                            g_call.num_args = {
+                                0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0,
+                                1.5, 1.0, hal_thresh, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0,
+                                0.5, 0.80, 1.0
+                            };
+                            fn_agx_post(&mp);
+                            if (g_call.res_int <= 0 || !dispatch_token(g_call.res_int, frame_idx)) return -1.0;
+                            auto out = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+                            double w_sum = 0.0, r2_sum = 0.0;
+                            for (uint32_t y = 0; y < kH; ++y) {
+                                for (uint32_t x = 0; x < kW; ++x) {
+                                    const Pixel4f& px = out[y * kW + x];
+                                    const double red_excess = (std::max)(0.0, static_cast<double>(px.r - px.b));
+                                    const double dx = static_cast<double>(x) - 63.5;
+                                    const double dy = static_cast<double>(y) - 63.5;
+                                    const double r2 = dx * dx + dy * dy;
+                                    if (r2 >= 4.0) {
+                                        w_sum  += red_excess;
+                                        r2_sum += red_excess * r2;
+                                    }
+                                }
+                            }
+                            return (w_sum > 1e-6) ? std::sqrt(r2_sum / w_sum) : -1.0;
+                        };
+
+                        // Cinema High (bloom_quality = 2, 5 halation mip levels)
+                        const double r_reuse_hi = measure_halo_radius(0.81, 40);
+                        const double r_stand_hi = measure_halo_radius(0.83, 41);
+                        const double rel_diff_hi = (r_reuse_hi > 0.0 && r_stand_hi > 0.0)
+                            ? std::abs(r_reuse_hi - r_stand_hi) / (std::max)(r_reuse_hi, r_stand_hi)
+                            : 1.0;
+                        std::printf("  [INFO] X02 High-Quality Halation Radius: reuse(0.81)=%.3f px, standalone(0.83)=%.3f px (rel_diff=%.4f)\n",
+                                    r_reuse_hi, r_stand_hi, rel_diff_hi);
+                        CHECK(r_reuse_hi > 4.0 && r_stand_hi > 4.0 && rel_diff_hi < 0.05,
+                              "X02: High-quality 5-level halation has no radius jump across threshold delta 0.02");
+
+                        // Fast quality (bloom_quality = 0, 2 halation mip levels: mip 0 inner, mip 1 outer)
+                        aul2box_ctrl::write_setting(aul2box_ctrl::kPluginGfxCore, 2, 0);
+                        ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+                        const double r_reuse_lo = measure_halo_radius(0.81, 42);
+                        const double r_stand_lo = measure_halo_radius(0.83, 43);
+                        const double rel_diff_lo = (r_reuse_lo > 0.0 && r_stand_lo > 0.0)
+                            ? std::abs(r_reuse_lo - r_stand_lo) / (std::max)(r_reuse_lo, r_stand_lo)
+                            : 1.0;
+                        std::printf("  [INFO] X02 Fast-Quality Halation Radius: reuse(0.81)=%.3f px, standalone(0.83)=%.3f px (rel_diff=%.4f)\n",
+                                    r_reuse_lo, r_stand_lo, rel_diff_lo);
+                        CHECK(r_reuse_lo > 2.0 && r_stand_lo > 2.0 && rel_diff_lo < 0.05 && r_reuse_lo < r_reuse_hi,
+                              "X02: Fast-quality 2-level halation matches reuse vs standalone consistently");
+
+                        // Restore Cinema High
+                        aul2box_ctrl::write_setting(aul2box_ctrl::kPluginGfxCore, 2, 2);
+                        ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+                    }
+                }
+
                 // 3. enabled=0 -> dispatch explicitly marks receipt unavailable
                 CHECK(ctrl(aul2box_ctrl::kCtrlSetEnabled, 0, nullptr, 0), "GfxCore disabled via Control Center");
                 g_call = MockModCall{};
@@ -2636,6 +2807,77 @@ int wmain(int argc, wchar_t** argv) {
                 RemoveDirectoryW((cfg_dir + L"\\Aul2Box").c_str());
                 RemoveDirectoryW(cfg_dir.c_str());
             }
+        }
+
+        // X01: Unified TTL queue liveness unit test (TTL=256 alive, 257 expired, capacity=512, double consume, combine)
+        {
+            gfxcore::CommandQueue q;
+            gfxcore::GpuCommand cmd_a{};
+            cmd_a.op = gfxcore::GpuOp::KawaseBloom;
+            cmd_a.bloom.threshold = 1.25f;
+            gfxcore::GpuCommand cmd_dummy{};
+            cmd_dummy.op = gfxcore::GpuOp::Kuwahara;
+
+            // Boundary 1: TTL = 256 subsequent enqueues -> still alive, double consume rejected
+            const int32_t tok_256 = q.enqueue(cmd_a);
+            for (uint64_t i = 0; i < gfxcore::CommandQueue::kSlotTtlEnqueues; ++i) {
+                q.enqueue(cmd_dummy);
+            }
+            CHECK(q.pending_count() == static_cast<int>(gfxcore::CommandQueue::kSlotTtlEnqueues + 1u),
+                  "X01 GfxCore: pending_count includes token at exact TTL=256");
+            gfxcore::GpuCommand out{};
+            CHECK(q.consume(tok_256, out) && out.op == gfxcore::GpuOp::KawaseBloom && out.bloom.threshold == 1.25f,
+                  "X01 GfxCore: consume succeeds at exact TTL=256");
+            CHECK(!q.consume(tok_256, out),
+                  "X01 GfxCore: double consume is rejected");
+
+            // Boundary 2: TTL + 1 = 257 subsequent enqueues -> expired even before slot overwrite
+            q.clear();
+            const int32_t tok_257 = q.enqueue(cmd_a);
+            for (uint64_t i = 0; i < gfxcore::CommandQueue::kSlotTtlEnqueues + 1u; ++i) {
+                q.enqueue(cmd_dummy);
+            }
+            CHECK(q.pending_count() == static_cast<int>(gfxcore::CommandQueue::kSlotTtlEnqueues + 1u),
+                  "X01 GfxCore: pending_count excludes expired token at TTL+1=257");
+            CHECK(!q.consume(tok_257, out),
+                  "X01 GfxCore: consume rejects expired token at TTL+1=257");
+
+            // Boundary 3: capacity = 512 subsequent enqueues -> rejected
+            q.clear();
+            const int32_t tok_cap = q.enqueue(cmd_a);
+            for (uint32_t i = 0; i < gfxcore::CommandQueue::kCapacity; ++i) {
+                q.enqueue(cmd_dummy);
+            }
+            CHECK(!q.consume(tok_cap, out),
+                  "X01 GfxCore: consume rejects overwritten token at capacity=512");
+
+            // Boundary 4: combine() rejects expired token WITHOUT mutating valid sibling token
+            q.clear();
+            const int32_t tok_expired = q.enqueue(cmd_a);
+            for (uint64_t i = 0; i < gfxcore::CommandQueue::kSlotTtlEnqueues + 1u; ++i) {
+                q.enqueue(cmd_dummy);
+            }
+            gfxcore::GpuCommand cmd_b{};
+            cmd_b.op = gfxcore::GpuOp::AgxLut3dSpectral;
+            cmd_b.agx.exposure_ev = 2.5f;
+            const int32_t tok_valid = q.enqueue(cmd_b);
+            const int32_t bad_pair[2] = { tok_expired, tok_valid };
+            CHECK(q.combine(bad_pair, 2) == 0,
+                  "X01 GfxCore: combine rejects batch containing an expired token");
+            CHECK(q.consume(tok_valid, out) && out.op == gfxcore::GpuOp::AgxLut3dSpectral && out.agx.exposure_ev == 2.5f,
+                  "X01 GfxCore: failed combine preserves valid sibling token intact");
+
+            // Boundary 5: successful combine refreshes first slot enqueue_seq to m_seq
+            q.clear();
+            const int32_t tok_c = q.enqueue(cmd_a);
+            for (int i = 0; i < 200; ++i) q.enqueue(cmd_dummy);
+            const int32_t tok_d = q.enqueue(cmd_b);
+            const int32_t good_pair[2] = { tok_c, tok_d };
+            const int32_t tok_chain = q.combine(good_pair, 2);
+            CHECK(tok_chain > 0, "X01 GfxCore: combine succeeds for two alive tokens");
+            for (int i = 0; i < 200; ++i) q.enqueue(cmd_dummy);
+            CHECK(q.consume(tok_chain, out) && out.chain && out.chain->size() == 2u,
+                  "X01 GfxCore: combined token refreshes TTL to m_seq and consumes cleanly");
         }
 
         g_host_state.clear_cache_fn(nullptr);

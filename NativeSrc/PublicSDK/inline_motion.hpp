@@ -2,6 +2,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <string_view>
 
 // A deliberately closed subset of Script Control. The group classifier
@@ -23,30 +24,36 @@ struct Program {
     // Only a successfully compiled program reaches this interpreter. Each
     // instruction pushes at most one value; statements consume their result.
     bool run(float* values,int frame,double time,int index=0) const noexcept {
+        if (!values || !count || count>limit) return false;
+        float local[variables];
+        std::memcpy(local,values,sizeof(local));
         double stack[limit];
         int sp=0;
         for (unsigned i=0;i<count;++i) {
             const auto& ins=code[i];
             switch (ins.op) {
-            case Op::number: stack[sp++]=ins.value; break;
-            case Op::load: stack[sp++]=values[ins.field]; break;
-            case Op::frame: stack[sp++]=frame; break;
-            case Op::time: stack[sp++]=time; break;
-            case Op::index: stack[sp++]=index; break;
+            case Op::number: if (sp>=int(limit)) return false; stack[sp++]=ins.value; break;
+            case Op::load: if (sp>=int(limit) || ins.field>=variables) return false; stack[sp++]=local[ins.field]; break;
+            case Op::frame: if (sp>=int(limit)) return false; stack[sp++]=frame; break;
+            case Op::time: if (sp>=int(limit)) return false; stack[sp++]=time; break;
+            case Op::index: if (sp>=int(limit)) return false; stack[sp++]=index; break;
             case Op::store:
+                if (sp<1 || ins.field>=variables) return false;
                 if (!std::isfinite(stack[--sp]) || std::abs(stack[sp])>1e30) return false;
-                values[ins.field]=float(stack[sp]); break;
-            case Op::neg: stack[sp-1]=-stack[sp-1]; break;
-            case Op::sine: stack[sp-1]=std::sin(stack[sp-1]); break;
-            case Op::cosine: stack[sp-1]=std::cos(stack[sp-1]); break;
-            case Op::abs: stack[sp-1]=std::abs(stack[sp-1]); break;
-            case Op::add: --sp; stack[sp-1]+=stack[sp]; break;
-            case Op::sub: --sp; stack[sp-1]-=stack[sp]; break;
-            case Op::mul: --sp; stack[sp-1]*=stack[sp]; break;
-            case Op::div: --sp; stack[sp-1]/=stack[sp]; break;
+                local[ins.field]=float(stack[sp]); break;
+            case Op::neg: if (sp<1) return false; stack[sp-1]=-stack[sp-1]; break;
+            case Op::sine: if (sp<1) return false; stack[sp-1]=std::sin(stack[sp-1]); break;
+            case Op::cosine: if (sp<1) return false; stack[sp-1]=std::cos(stack[sp-1]); break;
+            case Op::abs: if (sp<1) return false; stack[sp-1]=std::abs(stack[sp-1]); break;
+            case Op::add: if (sp<2) return false; --sp; stack[sp-1]+=stack[sp]; break;
+            case Op::sub: if (sp<2) return false; --sp; stack[sp-1]-=stack[sp]; break;
+            case Op::mul: if (sp<2) return false; --sp; stack[sp-1]*=stack[sp]; break;
+            case Op::div: if (sp<2 || stack[sp-1]==0.0) return false; --sp; stack[sp-1]/=stack[sp]; break;
             }
         }
-        return count && !sp;
+        if (sp!=0) return false;
+        std::memcpy(values,local,sizeof(local));
+        return true;
     }
 };
 

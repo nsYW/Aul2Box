@@ -11,28 +11,35 @@
 #include <algorithm>
 #include <cctype>
 #include <cwctype>
+#include <limits>
 
 namespace qfx {
 
 std::wstring utf8_to_wide(std::string_view s) {
-    if (s.empty()) return {};
+    if (s.empty() || s.size() > static_cast<size_t>((std::numeric_limits<int>::max)())) return {};
+    const int src_len = static_cast<int>(s.size());
     const int needed = MultiByteToWideChar(
-        CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+        CP_UTF8, 0, s.data(), src_len, nullptr, 0);
     if (needed <= 0) return {};
     std::wstring out(static_cast<size_t>(needed), L'\0');
-    MultiByteToWideChar(
-        CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), needed);
+    const int written = MultiByteToWideChar(
+        CP_UTF8, 0, s.data(), src_len, out.data(), needed);
+    if (written <= 0) return {};
+    out.resize(static_cast<size_t>(written));
     return out;
 }
 
 std::string wide_to_utf8(std::wstring_view s) {
-    if (s.empty()) return {};
+    if (s.empty() || s.size() > static_cast<size_t>((std::numeric_limits<int>::max)())) return {};
+    const int src_len = static_cast<int>(s.size());
     const int needed = WideCharToMultiByte(
-        CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0, nullptr, nullptr);
+        CP_UTF8, 0, s.data(), src_len, nullptr, 0, nullptr, nullptr);
     if (needed <= 0) return {};
     std::string out(static_cast<size_t>(needed), '\0');
-    WideCharToMultiByte(
-        CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), needed, nullptr, nullptr);
+    const int written = WideCharToMultiByte(
+        CP_UTF8, 0, s.data(), src_len, out.data(), needed, nullptr, nullptr);
+    if (written <= 0) return {};
+    out.resize(static_cast<size_t>(written));
     return out;
 }
 
@@ -671,16 +678,20 @@ std::vector<RankedResult> rank_catalog(
     const std::unordered_map<std::wstring, uint32_t>& mru_ranks,
     size_t max_results)
 {
+    if (max_results == 0 || items.empty()) return {};
     const QuerySpec spec = parse_query_prefix(raw_query, ui_chip_mode);
 
-    // Split clean_query into space-separated tokens
+    // Split clean_query into whitespace-separated tokens (ASCII space/tab + CJK ideographic space)
+    auto is_tok_sep = [](wchar_t ch) noexcept {
+        return ch == L' ' || ch == L'\t' || ch == L'\u3000';
+    };
     std::vector<std::wstring> tokens;
     {
         size_t i = 0;
         while (i < spec.clean_query.size()) {
-            while (i < spec.clean_query.size() && spec.clean_query[i] == L' ') ++i;
+            while (i < spec.clean_query.size() && is_tok_sep(spec.clean_query[i])) ++i;
             const size_t start = i;
-            while (i < spec.clean_query.size() && spec.clean_query[i] != L' ') ++i;
+            while (i < spec.clean_query.size() && !is_tok_sep(spec.clean_query[i])) ++i;
             if (i > start) {
                 tokens.emplace_back(spec.clean_query.substr(start, i - start));
             }
@@ -698,8 +709,9 @@ std::vector<RankedResult> rank_catalog(
         }
     }
 
+    const size_t cap = std::min(items.size(), max_results);
     std::vector<RankedResult> results;
-    results.reserve(std::min(items.size(), max_results * 2));
+    results.reserve(cap);
 
     for (size_t idx = 0; idx < items.size(); ++idx) {
         const CatalogItem& item = items[idx];
@@ -748,12 +760,17 @@ std::vector<RankedResult> rank_catalog(
             // Gentle tie-break priority: FilterEffect over NativePlugin unless user explicitly prefixed '!'
             int kind_tiebreak = 0;
             if (spec.mode != FilterMode::Plugins) {
-                if (item.kind == ItemKind::FilterEffect)      kind_tiebreak = 14;
-                else if (item.kind == ItemKind::CustomObject) kind_tiebreak = 8;
-                else if (item.kind == ItemKind::Camera)       kind_tiebreak = 8;
-                else if (item.kind == ItemKind::Scene)        kind_tiebreak = 8;
-                else if (item.kind == ItemKind::PresetObject) kind_tiebreak = 6;
-                else                                          kind_tiebreak = 0;
+                if (item.kind == ItemKind::FilterEffect) {
+                    kind_tiebreak = 14;
+                } else if (item.kind == ItemKind::CustomObject ||
+                           item.kind == ItemKind::Camera ||
+                           item.kind == ItemKind::Scene) {
+                    kind_tiebreak = 8;
+                } else if (item.kind == ItemKind::PresetObject) {
+                    kind_tiebreak = 6;
+                } else {
+                    kind_tiebreak = 0;
+                }
             }
             // Slight boost for shorter display names on tie, plus MRU boost
             const int brevity = (item.display_zh.size() < 24)
@@ -770,9 +787,9 @@ std::vector<RankedResult> rank_catalog(
         return ia.effect_name < ib.effect_name;
     };
 
-    if (results.size() > max_results) {
-        std::partial_sort(results.begin(), results.begin() + static_cast<std::ptrdiff_t>(max_results), results.end(), cmp);
-        results.resize(max_results);
+    if (results.size() > cap) {
+        std::partial_sort(results.begin(), results.begin() + static_cast<std::ptrdiff_t>(cap), results.end(), cmp);
+        results.resize(cap);
     } else {
         std::sort(results.begin(), results.end(), cmp);
     }
@@ -1008,12 +1025,10 @@ std::vector<DisplayRow> build_folder_display_rows(
         bool expanded = b.spec.default_expanded;
         // When user explicitly filters to a dedicated tab (e.g. !插件, @物件, #预设, $摄像),
         // auto-expand its matching folders unless the user manually toggled them.
-        if (single_bucket) {
+        if (single_bucket || (mode == FilterMode::Camera && b.spec.tier == 1)) {
             expanded = true;
         } else if (mode == FilterMode::Objects && b.spec.tier == 1) {
             expanded = (b.spec.sub_order <= 30);
-        } else if (mode == FilterMode::Camera && b.spec.tier == 1) {
-            expanded = true;
         }
 
         if (auto oit = expand_overrides.find(b.spec.key); oit != expand_overrides.end()) {

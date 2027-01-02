@@ -4,6 +4,7 @@
 #include "../src/timeline_automator.hpp"
 #include <map>
 #include <set>
+#include <thread>
 
 namespace saudio {
 std::atomic<DWORD> g_host_ver{ kVerMarkFrame };
@@ -149,6 +150,89 @@ int main() {
     marks.clear();
     menu_auto_mark_drums(&edit);
     CHECK(writes == 0);
+
+    // M18: Host provides set_grid_bpm_list WITHOUT get_grid_bpm_list -> preserve existing 3-segment tempo map with zero writes!
+    {
+        position = "1.00";
+        speed = "200.00";
+        data.support = 1.0;
+        focus = &music;
+        const std::vector<BPM_INFO> orig_grid = {{90.f, 3, 0.0, 0.f}, {128.f, 4, 4.0, 0.f}, {150.f, 4, 10.0, 0.f}};
+        grid = orig_grid;
+        writes = 0;
+        EDIT_SECTION no_getter_edit = make_edit(&info);
+        no_getter_edit.get_grid_bpm_list = nullptr;
+        menu_auto_detect_bpm_grid(&no_getter_edit);
+        CHECK(writes == 0);
+        CHECK(grid.size() == 3u && grid[0].tempo == 90.f && grid[1].tempo == 128.f && grid[2].tempo == 150.f);
+    }
+
+    // M17: Concurrent soundregister with one PostMessageW failure must NOT drop another thread's request or execute the failed one!
+    {
+        static std::vector<std::wstring> created_paths;
+        created_paths.clear();
+
+        static EDIT_SECTION sr_edit{};
+        static EDIT_INFO sr_info{};
+        sr_edit.info = &sr_info;
+        sr_edit.create_object_from_media_file = [](LPCWSTR file, int, int, int) -> OBJECT_HANDLE {
+            created_paths.emplace_back(file ? file : L"");
+            return reinterpret_cast<OBJECT_HANDLE>(0x1);
+        };
+        static EDIT_HANDLE sr_handle{};
+        sr_handle.call_edit_section_param = [](void* param, void (*fn)(void*, EDIT_SECTION*)) {
+            if (fn) fn(param, &sr_edit);
+            return true;
+        };
+        g_edit_handle = &sr_handle;
+        CHECK(init_ui_marshaler());
+
+        static std::atomic<int> post_calls{ 0 };
+        set_post_message_fn_for_test([](HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) -> BOOL {
+            const int call_idx = post_calls.fetch_add(1, std::memory_order_acq_rel);
+            if (call_idx == 0) {
+                return FALSE; // Inject deterministic failure on the first PostMessageW call
+            }
+            return PostMessageW(hwnd, msg, wp, lp);
+        });
+
+        g_soundreg_queued.store(0, std::memory_order_relaxed);
+        g_soundreg_applied.store(0, std::memory_order_relaxed);
+
+        std::atomic<bool> ok_a{ false }, ok_b{ false };
+        std::atomic<bool> go{ false };
+        std::thread ta([&]() {
+            while (!go.load(std::memory_order_acquire)) {}
+            ok_a.store(enqueue_soundregister_request(L"C:\\test\\req_A.wav", 1, 10, 60));
+        });
+        std::thread tb([&]() {
+            while (!go.load(std::memory_order_acquire)) {}
+            ok_b.store(enqueue_soundregister_request(L"C:\\test\\req_B.wav", 2, 20, 120));
+        });
+        go.store(true, std::memory_order_release);
+        ta.join();
+        tb.join();
+
+        set_post_message_fn_for_test(nullptr);
+
+        // Exactly one succeeded and one failed
+        CHECK(ok_a.load() != ok_b.load());
+        const std::wstring expected_path = ok_a.load() ? L"C:\\test\\req_A.wav" : L"C:\\test\\req_B.wav";
+
+        MSG msg{};
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+
+        CHECK(created_paths.size() == 1u);
+        CHECK(created_paths[0] == expected_path);
+        CHECK(g_soundreg_queued.load() == 1 && g_soundreg_applied.load() == 1);
+
+        shutdown_ui_marshaler();
+        g_edit_handle = nullptr;
+    }
+
     std::puts("AudioKit timeline checks passed");
     return 0;
 }

@@ -93,12 +93,13 @@ def test_camera(vm):
 local times={0,18,45,71,89}
 local cam,out
 obj={framerate=30,totaltime=3,screen_h=720}
-function obj.getpoint(k,i)
-    if k=="num" then return #times end
-    if k=="time" then return times[i+1]/30 end
-    if rail[k] then return rail[k][i+1] end
-end
-function obj.getvalue(k,t)
+local bad_calls=0
+function obj.getpoint() bad_calls=bad_calls+1; error("not movement script") end
+function obj.getvalue(k,t,section)
+    if k=="time" then return times[section==-1 and #times or section+1]/30 end
+    if k=="カメラ制御" then
+        k,t=({["目標X"]="tx",["目標Y"]="ty",["目標Z"]="tz"})[t],section
+    elseif k=="tx" or k=="ty" or k=="tz" then return end
     local vals=rail[k]
     if not vals then return end
     local j=2
@@ -106,7 +107,7 @@ function obj.getvalue(k,t)
     local a=(t*30-times[j-1])/(times[j]-times[j-1])
     return vals[j-1]*(1-a)+vals[j]*a
 end
-function obj.getoption(k) if k=="camera_param" then return cam end end
+function obj.getoption(k) if k=="section_num" then return #times-1 elseif k=="camera_param" then return cam end end
 function obj.setoption(k,v) if k=="camera_param" then out=v end end
 """+params+"\nlocal function evaluate()\n"+body+"""
 end
@@ -117,6 +118,7 @@ for frame=0,89 do
     out=nil
     for k in pairs(rail) do cam[k]=obj.getvalue(k,obj.time) end
     evaluate()
+    assert(bad_calls==0, "cam2 must not call the trackbar-only API")
     out=out or cam
     for _,k in ipairs({"x","y","z","tx","ty","tz","rz","d"}) do trace[#trace+1]=out[k] end
 end

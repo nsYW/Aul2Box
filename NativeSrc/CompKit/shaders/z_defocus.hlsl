@@ -54,7 +54,9 @@ void cs_zdefocus_coc(uint3 gid : SV_DispatchThreadID) {
         float piv   = max(g_depth_scale, 0.5);
         depth = saturate(raw_d / (raw_d + piv));
     } else if (g_depth_mode == 2u) {
-        depth = saturate(au2_sanitize_scalar(g_depth_or_coc.SampleLevel(g_samp_lin, uv, 0.0).r));
+        // SmartFX encoding 2 publishes reversed normalized depth (1=near, 0=far);
+        // normalize to canonical (0=near, 1=far) before applying optional user invert_depth.
+        depth = 1.0 - saturate(au2_sanitize_scalar(g_depth_or_coc.SampleLevel(g_samp_lin, uv, 0.0).r));
     } else if (g_depth_mode == 3u) {
         float4 c = au2_sanitize_hdr_color(g_src_color.Load(int3((int)gid.x, (int)gid.y, 0)));
         float  y = au2_luma(c.rgb);

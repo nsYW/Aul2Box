@@ -176,6 +176,13 @@ Z軸回転=0
 [8.2]
 effect.name=GfxCore_Render
 Render pass=Light then film
+GI Intensity=0.68
+Emission Boost=1.15
+Cascades=5
+Sky Strength=0
+Bloom Intensity=0.48
+Bloom Radius=1.25
+Halation Strength=0.12
 [9]
 layer=5
 frame=90,179

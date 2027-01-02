@@ -61,15 +61,11 @@ local function safe_require(name)
     return nil
 end
 
-local jit         = raw_type(_G.jit)=="table" and _G.jit or safe_require("jit")
-local jit_opt     = raw_type(jit)=="table" and jit.opt or safe_require("jit.opt")
-local jit_util    = safe_require("jit.util")
-local jit_profile = safe_require("jit.profile")
-local ffi         = safe_require("ffi")
-local bit         = safe_require("bit")
-local tnew        = safe_require("table.new")
-local tclear      = safe_require("table.clear")
-local strbuf      = safe_require("string.buffer")
+local jit    = raw_type(_G.jit)=="table" and _G.jit or safe_require("jit")
+local ffi    = safe_require("ffi")
+local bit    = safe_require("bit")
+local tnew   = safe_require("table.new")
+local tclear = safe_require("table.clear")
 
 if raw_type(tnew) ~= "function" then tnew = nil end
 if raw_type(tclear) ~= "function" then tclear = nil end
@@ -83,14 +79,6 @@ B._HAS_FFI           = HAS_FFI
 B._HAS_BIT           = HAS_BIT
 B._HAS_TABLE_NEW     = (tnew ~= nil)
 B._HAS_TABLE_CLEAR   = (tclear ~= nil)
-B._HAS_STRING_BUFFER = (strbuf ~= nil)
-B._HAS_JIT_UTIL      = (jit_util ~= nil)
-B._HAS_JIT_PROFILE   = (jit_profile ~= nil)
-
-local CT_F32_ARR = HAS_FFI and ffi.typeof("float[?]")    or nil
-local CT_F64_ARR = HAS_FFI and ffi.typeof("double[?]")   or nil
-local CT_I32_ARR = HAS_FFI and ffi.typeof("int32_t[?]")  or nil
-local CT_U32_ARR = HAS_FFI and ffi.typeof("uint32_t[?]") or nil
 
 -- ============================================================================
 -- 1. NaN-Safe Scalar Math & Bitwise Primitives
@@ -155,6 +143,12 @@ local function safe_num(x, default)
         return x
     end
     return default or 0.0
+end
+
+local function safe_clamp(v, lo, hi, def)
+    if raw_type(v) == "boolean" then v = v and 1 or 0 end
+    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+    return clamp(v, lo, hi)
 end
 
 local function fast_div(a, b, default)
@@ -429,7 +423,7 @@ do
     -- Raw host names and resolved suite names differ when a plugin has
     -- aliases. Only the fixed names in KEY_TO_SPEC enter the second cache.
     local _plugin_cache, _resolved = {}, {}
-    local field_provider, field_supported, grid_supported, field_motion, look_provider, look_supported
+    local field_provider, field_supported, grid_supported, field_motion, field_effector, field_lifetime, field_pairs, look_provider, look_supported
     local _caps_map = {
         core = false, gfx = false, perfopt = false, audio = false, mesh3d = false,
         smartfx = false, particlefx = false, compkit = false, colorio = false, textvec = false,
@@ -445,7 +439,7 @@ do
     end
 
     local function clear_plugin_cache()
-        field_provider, field_supported, grid_supported, field_motion = nil, nil, nil, nil
+        field_provider, field_supported, grid_supported, field_motion, field_effector, field_lifetime, field_pairs = nil, nil, nil, nil, nil, nil, nil
         look_provider, look_supported = nil, nil
         if tclear then
             tclear(_plugin_cache)
@@ -519,7 +513,7 @@ do
 
     -- get_capabilities also gathers live GPU metrics. Only cache the stable
     -- feature flag, not the queue size, memory use or currently available depth.
-    function render.field(host, require_grid, require_motion)
+    function render.field(host, require_grid, require_motion, require_effector, require_lifetime, require_pairs)
         local mod = resolve("particlefx", host)
         if not mod then return nil end
         if field_provider ~= mod then
@@ -528,9 +522,13 @@ do
             field_provider, field_supported = mod, caps.has_particle_field == 1
             grid_supported = caps.has_getcolor_grid == 1
             field_motion = caps.has_field_animation == 1
+            field_effector = caps.has_spatial_effector == 1
+            field_lifetime = caps.has_lifetime_spin == 1
+            field_pairs = caps.has_particle_pair_forces == 1
         end
         return field_supported and (not require_grid or grid_supported)
-            and (not require_motion or field_motion) and mod or nil
+            and (not require_motion or field_motion) and (not require_effector or field_effector)
+            and (not require_lifetime or field_lifetime) and (not require_pairs or field_pairs) and mod or nil
     end
 
     local labels = {gfx="Lua::GfxCore",colorio="Lua::ColorIO",textvec="Lua::TextVec",
@@ -792,6 +790,96 @@ do
             end
         end
         return host.effect(name,...)
+    end
+
+    function render.is_filter(host)
+        host=B.unbind(host)
+        local fixed=raw_type(host)=="table" and rawget(host,"filter")
+        if fixed==true or fixed==1 then return true end
+        if raw_type(host.getinfo)=="function" then
+            local ok,value=pcall(host.getinfo,"filter")
+            if ok then return value==true or value==1 end
+        end
+        return false
+    end
+
+    -- Compute margins independently of the backing store. A filter object has
+    -- a scene-sized render target. Never resize it, even on the tempbuffer path.
+    function render.margins(host, requested_x, requested_y)
+        host = B.unbind(host)
+        local w,h = tonumber(host.w),tonumber(host.h)
+        if not (w and h and w>0 and h>0) then return 0,0 end
+        local x,y = tonumber(requested_x) or 0,tonumber(requested_y) or 0
+        if not (x>0 or y>0) then return 0,0 end
+        local limit_x,limit_y=8192,8192
+        if render.is_filter(host) then return 0,0 end
+        if raw_type(host.getinfo)=="function" then
+            local valid,mw,mh=pcall(host.getinfo,"image_max")
+            if valid then
+                mw,mh=tonumber(mw),tonumber(mh)
+                if mw and mw>0 then limit_x=math_min(mw,16384) end
+                if mh and mh>0 then limit_y=math_min(mh,16384) end
+            end
+        end
+        local function cap(need,available)
+            if not (need>0 and need<math_huge and available>=2) then return 0 end
+            return math_min(math_ceil(need), math_floor(available*.5))
+        end
+        return cap(x,limit_x-w),cap(y,limit_y-h)
+    end
+
+    -- Match gauss_sep_1d. Standard deviations combine in quadrature,
+    -- but the sampling footprints of successive passes add.
+    function render.gaussian_margin(sigma,passes)
+        local s=sigma/math_sqrt(passes)
+        return s>=.15 and passes*math_min(48,math_ceil(2.5*s)) or 0
+    end
+
+    -- Pixel kernels need transparent neighbours before the first pass.
+    -- Report what the host actually allocated, not the requested amount.
+    function render.expand_object(host, requested_x, requested_y)
+        host = B.unbind(host)
+        if raw_type(host.effect)~="function" then return 0,0 end
+        local px,py=render.margins(host,requested_x,requested_y)
+        if px==0 and py==0 then return 0,0 end
+        local w,h=host.w,host.h
+        local ok=pcall(host.effect,"領域拡張","上",py,"下",py,"左",px,"右",px)
+        if not ok then return 0,0 end
+        return math_max(0,((tonumber(host.w) or w)-w)*.5),math_max(0,((tonumber(host.h) or h)-h)*.5)
+    end
+
+    -- Inverse warps must keep the input and all auxiliary maps at their
+    -- original resolution. Only the output grows. Shaders consume a final
+    -- float4 with the actual offset and the reciprocal input dimensions.
+    function render.canvas_pixel(host,name,source,constants,sampler,x,y,intermediate)
+        host=B.unbind(host)
+        local px,py=render.margins(host,x,y)
+        local w,h=tonumber(host.w),tonumber(host.h)
+        if not (w and h and w>0 and h>0) then return false end
+        local dst="object"
+        if (px>0 or py>0) and raw_type(host.clearbuffer)=="function" and raw_type(host.copybuffer)=="function" then
+            local cache="cache:aul2_warp_canvas"
+            local ok,done=pcall(host.clearbuffer,cache,w+2*px,h+2*py)
+            if ok and done~=false then dst=cache end
+        end
+        if dst=="object" then px,py=0,0 end
+        local n=#constants
+        -- Callers may reuse the same base constants across passes and frames.
+        local cb={}
+        for i=1,n do cb[i]=constants[i] end
+        cb[n+1],cb[n+2],cb[n+3],cb[n+4]=px,py,1/w,1/h
+        if dst~="object" then
+            local ok,done=pcall(render.pixel,host,name,dst,source,cb,"copy",sampler)
+            if ok and done~=false then
+                local copied,result=pcall(host.copybuffer,"object",dst)
+                if copied and result~=false then return true end
+            end
+            -- A host may reject a large temporary render target. The input
+            -- is still intact, so the same effect can run at original size.
+            cb[n+1],cb[n+2]=0,0
+        end
+        local run=intermediate and render.pixel or render.final_pixel
+        return run(host,name,"object",source,cb,"copy",sampler)
     end
 
     function render.pixel(host,...)
@@ -2463,13 +2551,34 @@ do
         local cx = 3.0 * x1; local bx = 3.0 * (x2 - x1) - cx; local ax = 1.0 - cx - bx
         local cy = 3.0 * y1; local by = 3.0 * (y2 - y1) - cy; local ay = 1.0 - cy - by
         if t <= 0.0 then
-            local slope = (cx > 1e-12) and (cy / cx) or 0.0
+            local slope = 0.0
+            if math_abs(cx) > 1e-12 then
+                slope = cy / cx
+            elseif math_abs(cy) <= 1e-12 then
+                if math_abs(bx) > 1e-12 then
+                    slope = by / bx
+                elseif math_abs(by) <= 1e-12 and math_abs(ax) > 1e-12 then
+                    slope = ay / ax
+                end
+            end
             return 0.0, slope
         end
         if t >= 1.0 then
             local dx1 = 3.0 * ax + 2.0 * bx + cx
             local dy1 = 3.0 * ay + 2.0 * by + cy
-            return 1.0, (dx1 > 1e-12) and (dy1 / dx1) or 0.0
+            local slope = 0.0
+            if math_abs(dx1) > 1e-12 then
+                slope = dy1 / dx1
+            elseif math_abs(dy1) <= 1e-12 then
+                local ddx1 = 6.0 * ax + 2.0 * bx
+                local ddy1 = 6.0 * ay + 2.0 * by
+                if math_abs(ddx1) > 1e-12 then
+                    slope = ddy1 / ddx1
+                elseif math_abs(ddy1) <= 1e-12 and math_abs(ax) > 1e-12 then
+                    slope = ay / ax
+                end
+            end
+            return 1.0, slope
         end
         local u  = cubic_bezier_solve_x(t, x1, x2)
         local y  = ((ay * u + by) * u + cy) * u
@@ -3702,868 +3811,10 @@ do
 end
 
 -- ============================================================================
--- 9. Geometry, Spatial Hash, Earcut, Topology & Number Theory
-
-do
-    function B.fibonacci_sphere(i, n, radius)
-        local rad = radius or 1.0
-        if not (n and n > 0) then return 0.0, 0.0, 0.0, 0.0, 1.0, 0.0 end
-        local ny = 1.0 - (2.0 * i + 1.0) / n
-        local r = math_sqrt(max_safe(0.0, 1.0 - ny * ny))
-        local theta = GOLDEN_ANGLE * i
-        local nx, nz = math_cos(theta) * r, math_sin(theta) * r
-        return nx * rad, ny * rad, nz * rad, nx, ny, nz
-    end
-
-    local function mat3_mul(A, B_)
-        return {
-            A[1]*B_[1]+A[2]*B_[4]+A[3]*B_[7], A[1]*B_[2]+A[2]*B_[5]+A[3]*B_[8], A[1]*B_[3]+A[2]*B_[6]+A[3]*B_[9],
-            A[4]*B_[1]+A[5]*B_[4]+A[6]*B_[7], A[4]*B_[2]+A[5]*B_[5]+A[6]*B_[8], A[4]*B_[3]+A[5]*B_[6]+A[6]*B_[9],
-            A[7]*B_[1]+A[8]*B_[4]+A[9]*B_[7], A[7]*B_[2]+A[8]*B_[5]+A[9]*B_[8], A[7]*B_[3]+A[8]*B_[6]+A[9]*B_[9],
-        }
-    end
-    local function mat3_inv(H)
-        local a,b,c, d,e,f, g,h,i = H[1],H[2],H[3], H[4],H[5],H[6], H[7],H[8],H[9]
-        local c11,c12,c13 = e*i-f*h, -(d*i-f*g), d*h-e*g
-        local c21,c22,c23 = -(b*i-c*h), a*i-c*g, -(a*h-b*g)
-        local c31,c32,c33 = b*f-c*e, -(a*f-c*d), a*e-b*d
-        local det = a*c11 + b*c12 + c*c13
-        if math_abs(det) < 1e-18 then return nil end
-        local inv = 1.0 / det
-        return { c11*inv,c21*inv,c31*inv, c12*inv,c22*inv,c32*inv, c13*inv,c23*inv,c33*inv }
-    end
-
-    function B.homography_apply(H, x, y)
-        local w = H[7] * x + H[8] * y + H[9]
-        if math_abs(w) < 1e-18 then return 0.0, 0.0 end
-        local inv = 1.0 / w
-        return (H[1] * x + H[2] * y + H[3]) * inv, (H[4] * x + H[5] * y + H[6]) * inv
-    end
-
-    function B.solve_homography_dlt(s1x,s1y,s2x,s2y,s3x,s3y,s4x,s4y, d1x,d1y,d2x,d2y,d3x,d3y,d4x,d4y)
-        local sx, sy = {s1x,s2x,s3x,s4x}, {s1y,s2y,s3y,s4y}
-        local dx, dy = {d1x,d2x,d3x,d4x}, {d1y,d2y,d3y,d4y}
-        local smx, smy = (s1x+s2x+s3x+s4x)*0.25, (s1y+s2y+s3y+s4y)*0.25
-        local dmx, dmy = (d1x+d2x+d3x+d4x)*0.25, (d1y+d2y+d3y+d4y)*0.25
-        local sdist, ddist = 0.0, 0.0
-        for k = 1, 4 do
-            sdist = sdist + math_sqrt((sx[k]-smx)^2 + (sy[k]-smy)^2)
-            ddist = ddist + math_sqrt((dx[k]-dmx)^2 + (dy[k]-dmy)^2)
-        end
-        if sdist < 1e-15 or ddist < 1e-15 then return nil, nil end
-        local ss, ds = (4.0 * math_sqrt(2.0)) / sdist, (4.0 * math_sqrt(2.0)) / ddist
-        local M8 = {}
-        for k = 1, 4 do
-            local x, y = (sx[k]-smx)*ss, (sy[k]-smy)*ss
-            local u, v = (dx[k]-dmx)*ds, (dy[k]-dmy)*ds
-            M8[2*k-1] = { x,y,1, 0,0,0, -u*x,-u*y, u }
-            M8[2*k]   = { 0,0,0, x,y,1, -v*x,-v*y, v }
-        end
-        for col = 1, 8 do
-            local piv, maxv = col, math_abs(M8[col][col])
-            for row = col + 1, 8 do
-                local v = math_abs(M8[row][col])
-                if v > maxv then maxv = v; piv = row end
-            end
-            if maxv < 1e-14 then return nil, nil end
-            if piv ~= col then M8[col], M8[piv] = M8[piv], M8[col] end
-            local prow = M8[col]; local inv_p = 1.0 / prow[col]
-            for j = col, 9 do prow[j] = prow[j] * inv_p end
-            for row = 1, 8 do
-                if row ~= col then
-                    local r = M8[row]; local f = r[col]
-                    if f ~= 0.0 then
-                        for j = col, 9 do r[j] = r[j] - f * prow[j] end
-                    end
-                end
-            end
-        end
-        local Hn = { M8[1][9],M8[2][9],M8[3][9], M8[4][9],M8[5][9],M8[6][9], M8[7][9],M8[8][9],1.0 }
-        local Ts = { ss,0,-ss*smx, 0,ss,-ss*smy, 0,0,1 }
-        local Td_inv = { 1/ds,0,dmx, 0,1/ds,dmy, 0,0,1 }
-        local H = mat3_mul(Td_inv, mat3_mul(Hn, Ts))
-        if math_abs(H[9]) > 1e-12 then
-            local inv9 = 1.0 / H[9]
-            for k = 1, 9 do H[k] = H[k] * inv9 end
-        end
-        return H, mat3_inv(H)
-    end
-
-    local SpatialHashGrid = {}
-    SpatialHashGrid.__index = SpatialHashGrid
-    function SpatialHashGrid.new(cell_size, is_3d)
-        local cs = (cell_size and cell_size > 1e-9) and cell_size or 64.0
-        return setmt({
-            cell_size = cs, inv_cell = 1.0 / cs, is_3d = is_3d and true or false,
-            buckets = {}, counts = {}, active_keys = {}, num_active = 0,
-        }, SpatialHashGrid)
-    end
-    local function shg_key2(cx, cy) return (cx + 33554432) * 67108864 + (cy + 33554432) end
-    local function shg_key3(cx, cy, cz) return ((cx + 65536) * 131072 + (cy + 65536)) * 131072 + (cz + 65536) end
-    function SpatialHashGrid:clear()
-        local counts, active = self.counts, self.active_keys
-        for i = 1, self.num_active do counts[active[i]] = 0 end
-        self.num_active = 0
-    end
-    function SpatialHashGrid:insert(id, x, y, z)
-        local inv = self.inv_cell
-        local key = self.is_3d and shg_key3(math_floor(x*inv), math_floor(y*inv), math_floor((z or 0.0)*inv))
-                                or shg_key2(math_floor(x*inv), math_floor(y*inv))
-        local cnt = self.counts[key]
-        if not cnt or cnt == 0 then
-            local na = self.num_active + 1; self.num_active = na; self.active_keys[na] = key; cnt = 0
-        end
-        local b = self.buckets[key]
-        if not b then b = {}; self.buckets[key] = b end
-        cnt = cnt + 1; b[cnt] = id; self.counts[key] = cnt
-    end
-    function SpatialHashGrid:query_radius(x, y, radius, out_or_cb, z)
-        local inv = self.inv_cell
-        local is_cb = (raw_type(out_or_cb) == "function")
-        local out = (not is_cb) and (out_or_cb or {}) or nil
-        local out_n = 0
-        local buckets, counts = self.buckets, self.counts
-        local x0, x1 = math_floor((x - radius) * inv), math_floor((x + radius) * inv)
-        local y0, y1 = math_floor((y - radius) * inv), math_floor((y + radius) * inv)
-        if self.is_3d then
-            local zc = z or 0.0
-            local z0, z1 = math_floor((zc - radius) * inv), math_floor((zc + radius) * inv)
-            for cz = z0, z1 do
-                for cy = y0, y1 do
-                    for cx = x0, x1 do
-                        local key = shg_key3(cx, cy, cz); local cnt = counts[key]
-                        if cnt and cnt > 0 then
-                            local b = buckets[key]
-                            if is_cb then for i = 1, cnt do out_or_cb(b[i]) end
-                            else for i = 1, cnt do out_n = out_n + 1; out[out_n] = b[i] end end
-                        end
-                    end
-                end
-            end
-        else
-            for cy = y0, y1 do
-                for cx = x0, x1 do
-                    local key = shg_key2(cx, cy); local cnt = counts[key]
-                    if cnt and cnt > 0 then
-                        local b = buckets[key]
-                        if is_cb then for i = 1, cnt do out_or_cb(b[i]) end
-                        else for i = 1, cnt do out_n = out_n + 1; out[out_n] = b[i] end end
-                    end
-                end
-            end
-        end
-        if not is_cb then
-            for i = out_n + 1, #out do out[i] = nil end
-            return out, out_n
-        end
-    end
-    B.SpatialHashGrid = SpatialHashGrid
-
-    local function part1by2(n)
-        n = band(n, 0x3FF)
-        n = band(bor(n, lshift(n, 16)), 0x030000FF)
-        n = band(bor(n, lshift(n, 8)),  0x0300F00F)
-        n = band(bor(n, lshift(n, 4)),  0x030C30C3)
-        n = band(bor(n, lshift(n, 2)),  0x09249249)
-        return n
-    end
-    function B.morton3d(x, y, z)
-        local ix = clamp(math_floor(safe_num(x, 0)), 0, 1023)
-        local iy = clamp(math_floor(safe_num(y, 0)), 0, 1023)
-        local iz = clamp(math_floor(safe_num(z, 0)), 0, 1023)
-        return bor(part1by2(ix), lshift(part1by2(iy), 1), lshift(part1by2(iz), 2))
-    end
-
-    function B.clip_polygon_halfplane(poly, ax, ay, bx, by)
-        if not poly or #poly == 0 then return {} end
-        local is_pairs = (raw_type(poly[1]) == "table")
-        local ex, ey = bx - ax, by - ay
-        local out, out_n = {}, 0
-        if is_pairs then
-            local n = #poly
-            local px, py = poly[n][1], poly[n][2]
-            local dp = ex * (py - ay) - ey * (px - ax)
-            for i = 1, n do
-                local qx, qy = poly[i][1], poly[i][2]
-                local dq = ex * (qy - ay) - ey * (qx - ax)
-                if dq >= 0.0 then
-                    if dp < 0.0 then
-                        local t = dp / (dp - dq)
-                        out_n = out_n + 1; out[out_n] = { px + (qx - px) * t, py + (qy - py) * t }
-                    end
-                    out_n = out_n + 1; out[out_n] = { qx, qy }
-                elseif dp >= 0.0 then
-                    local t = dp / (dp - dq)
-                    out_n = out_n + 1; out[out_n] = { px + (qx - px) * t, py + (qy - py) * t }
-                end
-                px, py, dp = qx, qy, dq
-            end
-        else
-            local n = math_floor(#poly * 0.5)
-            if n == 0 then return {} end
-            local px, py = poly[2*n-1], poly[2*n]
-            local dp = ex * (py - ay) - ey * (px - ax)
-            for i = 1, n do
-                local qx, qy = poly[2*i-1], poly[2*i]
-                local dq = ex * (qy - ay) - ey * (qx - ax)
-                if dq >= 0.0 then
-                    if dp < 0.0 then
-                        local t = dp / (dp - dq)
-                        out_n = out_n + 2; out[out_n-1] = px + (qx - px) * t; out[out_n] = py + (qy - py) * t
-                    end
-                    out_n = out_n + 2; out[out_n-1] = qx; out[out_n] = qy
-                elseif dp >= 0.0 then
-                    local t = dp / (dp - dq)
-                    out_n = out_n + 2; out[out_n-1] = px + (qx - px) * t; out[out_n] = py + (qy - py) * t
-                end
-                px, py, dp = qx, qy, dq
-            end
-        end
-        return out
-    end
-
-    function B.polygon_moments(poly)
-        if not poly or #poly == 0 then return 0.0, 0.0, 0.0, 0.0, 0.0 end
-        local is_pairs = (raw_type(poly[1]) == "table")
-        local n = is_pairs and #poly or math_floor(#poly * 0.5)
-        if n < 3 then return 0.0, 0.0, 0.0, 0.0, 0.0 end
-        local a2, cx6, cy6, i12 = 0.0, 0.0, 0.0, 0.0
-        local x0 = is_pairs and poly[n][1] or poly[2*n-1]
-        local y0 = is_pairs and poly[n][2] or poly[2*n]
-        for i = 1, n do
-            local x1 = is_pairs and poly[i][1] or poly[2*i-1]
-            local y1 = is_pairs and poly[i][2] or poly[2*i]
-            local cr = x0 * y1 - x1 * y0
-            a2 = a2 + cr
-            cx6 = cx6 + (x0 + x1) * cr; cy6 = cy6 + (y0 + y1) * cr
-            i12 = i12 + cr * (x0*x0 + x0*x1 + x1*x1 + y0*y0 + y0*y1 + y1*y1)
-            x0, y0 = x1, y1
-        end
-        local signed_area = a2 * 0.5
-        local area = math_abs(signed_area)
-        if area < 1e-18 then return 0.0, 0.0, 0.0, 0.0, 0.0 end
-        local inv6a = 1.0 / (3.0 * a2)
-        local cx, cy = cx6 * inv6a, cy6 * inv6a
-        return area, cx, cy, max_safe(0.0, math_abs(i12 / 12.0) - area * (cx * cx + cy * cy)), signed_area
-    end
-
-    -- Mapbox Earcut 2D triangulation (supports concave polygons & holes; delegates to native core if available)
-    local function ec_signed_area(data, start_i, end_i, dim)
-        local sum, j = 0.0, end_i - dim
-        for i = start_i, end_i - dim, dim do sum = sum + (data[j] - data[i]) * (data[i+1] + data[j+1]); j = i end
-        return sum
-    end
-    local function ec_area(p, q, r) return (q.y - p.y) * (r.x - q.x) - (q.x - p.x) * (r.y - q.y) end
-    local function ec_eq(p1, p2) return p1.x == p2.x and p1.y == p2.y end
-    local function ec_in_tri(ax,ay,bx,by,cx,cy,px,py)
-        return (cx-px)*(ay-py)>=(ax-px)*(cy-py) and (ax-px)*(by-py)>=(bx-px)*(ay-py) and (bx-px)*(cy-py)>=(cx-px)*(by-py)
-    end
-    local function ec_on_seg(p,q,r)
-        return q.x<=max_safe(p.x,r.x) and q.x>=min_safe(p.x,r.x) and q.y<=max_safe(p.y,r.y) and q.y>=min_safe(p.y,r.y)
-    end
-    local function ec_sgn(v) return v > 0 and 1 or (v < 0 and -1 or 0) end
-    local function ec_isect(p1,q1,p2,q2)
-        local o1,o2,o3,o4 = ec_sgn(ec_area(p1,q1,p2)), ec_sgn(ec_area(p1,q1,q2)), ec_sgn(ec_area(p2,q2,p1)), ec_sgn(ec_area(p2,q2,q1))
-        if o1~=o2 and o3~=o4 then return true end
-        if o1==0 and ec_on_seg(p1,p2,q1) then return true end
-        if o2==0 and ec_on_seg(p1,q2,q1) then return true end
-        if o3==0 and ec_on_seg(p2,p1,q2) then return true end
-        if o4==0 and ec_on_seg(p2,q1,q2) then return true end
-        return false
-    end
-    local function ec_loc_in(a,b)
-        if ec_area(a.prev,a,a.next) < 0.0 then return ec_area(a,b,a.next)>=0.0 and ec_area(a,a.prev,b)>=0.0 end
-        return ec_area(a,b,a.prev)<0.0 or ec_area(a,a.next,b)<0.0
-    end
-    local function ec_mid_in(a,b)
-        local p, inside = a, false
-        local px, py = (a.x+b.x)*0.5, (a.y+b.y)*0.5
-        repeat
-            if ((p.y>py)~=(p.next.y>py)) and p.next.y~=p.y and (px<(p.next.x-p.x)*(py-p.y)/(p.next.y-p.y)+p.x) then
-                inside = not inside
-            end
-            p = p.next
-        until p == a
-        return inside
-    end
-    local function ec_isect_poly(a,b)
-        local p = a
-        repeat
-            if p.i~=a.i and p.next.i~=a.i and p.i~=b.i and p.next.i~=b.i and ec_isect(p,p.next,a,b) then return true end
-            p = p.next
-        until p == a
-        return false
-    end
-    local function ec_valid_diag(a,b)
-        return a.next.i~=b.i and a.prev.i~=b.i and not ec_isect_poly(a,b)
-            and ((ec_loc_in(a,b) and ec_loc_in(b,a) and ec_mid_in(a,b) and (ec_area(a.prev,a,b.prev)~=0.0 or ec_area(a,b.prev,b)~=0.0))
-                 or (ec_eq(a,b) and ec_area(a.prev,a,a.next)>0.0 and ec_area(b.prev,b,b.next)>0.0))
-    end
-    local function ec_ins(i,x,y,last)
-        local p = { i=i, x=x, y=y, prev=nil, next=nil }
-        if not last then p.prev=p; p.next=p
-        else p.next=last.next; p.prev=last; last.next.prev=p; last.next=p end
-        return p
-    end
-    local function ec_rem(p) p.next.prev = p.prev; p.prev.next = p.next end
-    local function ec_list(data,s,e,dim,cw)
-        local last = nil
-        local want = (ec_signed_area(data,s,e,dim) > 0.0)
-        if cw == want then
-            for i = s, e - dim, dim do last = ec_ins(math_floor((i-1)/dim)+1, data[i], data[i+1], last) end
-        else
-            for i = e - dim, s, -dim do last = ec_ins(math_floor((i-1)/dim)+1, data[i], data[i+1], last) end
-        end
-        if last and ec_eq(last, last.next) then ec_rem(last); last = last.next end
-        return last
-    end
-    local function ec_filter(start, finish)
-        if not start then return start end
-        if not finish then finish = start end
-        local p, again = start, false
-        repeat
-            again = false
-            if ec_eq(p, p.next) or ec_area(p.prev, p, p.next) == 0.0 then
-                ec_rem(p); p = p.prev; finish = p
-                if p == p.next then break end
-                again = true
-            else p = p.next end
-        until (not again) and (p == finish)
-        return finish
-    end
-    local function ec_split_poly(a,b)
-        local a2 = { i=a.i, x=a.x, y=a.y }; local b2 = { i=b.i, x=b.x, y=b.y }
-        local an, bp = a.next, b.prev
-        a.next=b; b.prev=a; a2.next=an; an.prev=a2; b2.next=a2; a2.prev=b2; bp.next=b2; b2.prev=bp
-        return b2
-    end
-    local function ec_is_ear(ear)
-        local a,b,c = ear.prev, ear, ear.next
-        if ec_area(a,b,c) >= 0.0 then return false end
-        local ax,bx,cx, ay,by,cy = a.x,b.x,c.x, a.y,b.y,c.y
-        local x0,y0,x1,y1 = min_safe(ax,bx,cx), min_safe(ay,by,cy), max_safe(ax,bx,cx), max_safe(ay,by,cy)
-        local p = c.next
-        while p ~= a do
-            if p.x>=x0 and p.x<=x1 and p.y>=y0 and p.y<=y1 and ec_in_tri(ax,ay,bx,by,cx,cy,p.x,p.y) and ec_area(p.prev,p,p.next)>=0.0 then
-                return false
-            end
-            p = p.next
-        end
-        return true
-    end
-    local function ec_hole_bridge(hole, outer)
-        local p, hx, hy, qx, m = outer, hole.x, hole.y, -math_huge, nil
-        repeat
-            if hy<=p.y and hy>=p.next.y and p.next.y~=p.y then
-                local x = p.x + (hy-p.y)*(p.next.x-p.x)/(p.next.y-p.y)
-                if x<=hx and x>qx then qx=x; m=(p.x<p.next.x) and p or p.next; if x==hx then return m end end
-            end
-            p = p.next
-        until p == outer
-        if not m then return nil end
-        local stop, mx, my, tan_min = m, m.x, m.y, math_huge
-        p = m
-        repeat
-            if hx>=p.x and p.x>=mx and hx~=p.x and ec_in_tri(hy<my and hx or qx,hy,mx,my,hy<my and qx or hx,hy,p.x,p.y) then
-                local tan = math_abs(hy-p.y)/(hx-p.x)
-                if ec_loc_in(p,hole) and (tan<tan_min or (tan==tan_min and p.x>m.x)) then m=p; tan_min=tan end
-            end
-            p = p.next
-        until p == stop
-        return m
-    end
-    local function ec_leftmost(start)
-        local p, lm = start, start
-        repeat if p.x<lm.x or (p.x==lm.x and p.y<lm.y) then lm=p end; p=p.next until p==start
-        return lm
-    end
-    local function ec_cmp_x(a, b) return a.x < b.x end
-    local ec_linked
-    local function ec_cure(start, tris)
-        local p = start
-        repeat
-            local a,b = p.prev, p.next.next
-            if not ec_eq(a,b) and ec_isect(a,p,p.next,b) and ec_loc_in(a,b) and ec_loc_in(b,a) then
-                tris[#tris+1]=a.i; tris[#tris+1]=p.i; tris[#tris+1]=b.i
-                ec_rem(p); ec_rem(p.next); p=b; start=b
-            end
-            p = p.next
-        until p == start
-        return ec_filter(p)
-    end
-    local function ec_split_run(start, tris, depth)
-        if depth > 32 then return end
-        local a = start
-        repeat
-            local b = a.next.next
-            while b ~= a.prev do
-                if a.i~=b.i and ec_valid_diag(a,b) then
-                    local c = ec_split_poly(a,b)
-                    ec_linked(ec_filter(a,a.next), tris, 0, depth + 1)
-                    ec_linked(ec_filter(c,c.next), tris, 0, depth + 1)
-                    return
-                end
-                b = b.next
-            end
-            a = a.next
-        until a == start
-    end
-    ec_linked = function(ear, tris, pass, depth)
-        if not ear then return end
-        local stop = ear
-        while ear.prev ~= ear.next do
-            local prev, nxt = ear.prev, ear.next
-            if ec_is_ear(ear) then
-                tris[#tris+1]=prev.i; tris[#tris+1]=ear.i; tris[#tris+1]=nxt.i
-                ec_rem(ear); ear = nxt.next; stop = nxt.next
-            else
-                ear = nxt
-                if ear == stop then
-                    if pass == 0 then ec_linked(ec_filter(ear), tris, 1, depth)
-                    elseif pass == 1 then ec_linked(ec_cure(ec_filter(ear), tris), tris, 2, depth)
-                    elseif pass == 2 then ec_split_run(ear, tris, depth) end
-                    break
-                end
-            end
-        end
-    end
-    -- The jigsaw effect rotates its pieces after triangulation. Reuse only
-    -- exact, untransformed outlines. A hash collision is just a cache miss.
-    local ec_cache={}
-    local function ec_native(coords,n)
-        local core=B.core()
-        local cut=core and core.geom_earcut
-        if raw_type(cut)~="function" then return end
-        local slot
-        if n<=256 and is_finite(coords[1]) and is_finite(coords[2]) then
-            slot=math_floor(64*((coords[1]*.618033989+coords[2]*.414213562+n*.37)%1))
-            local saved=ec_cache[slot]
-            if saved and #saved.xy==2*n then
-                local k=1
-                while k<=2*n and saved.xy[k]==coords[k] do k=k+1 end
-                if k>2*n then
-                    local result={}
-                    for i=1,#saved.indices do result[i]=saved.indices[i] end
-                    return result
-                end
-            end
-        end
-        -- Lua filters collinear vertices before cutting, the native engine
-        -- filters them during recovery. Preserve the original ordering there.
-        local area=0
-        for i=1,2*n,2 do
-            local x,y=coords[i],coords[i+1]
-            if not is_finite(x) or not is_finite(y) or math_abs(x)>1e9 or math_abs(y)>1e9 then return end
-        end
-        local prev=2*n-1
-        for i=1,2*n,2 do
-            local next_i=i==2*n-1 and 1 or i+2
-            local x,y=coords[i],coords[i+1]
-            local dx,dy=coords[prev]-x,coords[prev+1]-y
-            if dx*(coords[next_i+1]-y)==dy*(coords[next_i]-x) then return end
-            area=area+dx*(y+coords[prev+1])
-            prev=i
-        end
-        if area==0 then return end
-        local ok,raw=pcall(cut,coords)
-        if not ok or raw_type(raw)~="table" or #raw~=3*(n-2) then return end
-        local indices={}
-        for i=1,#raw do
-            local k=raw[i]
-            if not is_finite(k) or k<0 or k>=n or k~=math_floor(k) then return end
-            indices[i]=k+1
-        end
-        local covered=0
-        for i=1,#indices,3 do
-            local a,b,c=2*indices[i],2*indices[i+1],2*indices[i+2]
-            local abx,aby=coords[b-1]-coords[a-1],coords[b]-coords[a]
-            local delta=abx*(coords[c]-coords[a])-aby*(coords[c-1]-coords[a-1])
-            if delta<=0 then return end
-            covered=covered+delta
-        end
-        if math_abs(covered-math_abs(area))>1e-8*covered then return end
-        if slot then
-            local xy,copy={},{}
-            for i=1,2*n do xy[i]=coords[i] end
-            for i=1,#indices do copy[i]=indices[i] end
-            ec_cache[slot]={xy=xy,indices=copy}
-        end
-        return indices
-    end
-    function B.earcut(coords, hole_indices, dim)
-        dim = dim or 2
-        local has_holes = hole_indices and #hole_indices > 0
-        if not has_holes and dim==2 and raw_type(coords)=="table" and
-           #coords>=256 and #coords<=200000 and #coords%2==0 then
-            local result=ec_native(coords,#coords/2)
-            if result then return result end
-        end
-        local outer_len = has_holes and ((hole_indices[1]-1)*dim+1) or (#coords+1)
-        local outer = ec_list(coords, 1, outer_len, dim, true)
-        local tris = {}
-        if not outer or outer.next == outer.prev then return tris end
-        if has_holes then
-            local queue = {}
-            local nh, dlen = #hole_indices, #coords
-            for i = 1, nh do
-                local si = (hole_indices[i]-1)*dim + 1
-                local ei = (i < nh) and ((hole_indices[i+1]-1)*dim + 1) or (dlen + 1)
-                local lst = ec_list(coords, si, ei, dim, false)
-                if lst then queue[#queue+1] = ec_leftmost(lst) end
-            end
-            tbl_sort(queue, ec_cmp_x)
-            for i = 1, #queue do
-                local br = ec_hole_bridge(queue[i], outer)
-                if br then
-                    local brev = ec_split_poly(br, queue[i])
-                    ec_filter(brev, brev.next)
-                    outer = ec_filter(br, br.next)
-                end
-            end
-        end
-        ec_linked(ec_filter(outer), tris, 0, 0)
-        return tris
-    end
-
-    -- Number theory: deterministic Miller-Rabin + Wheel-30 sieve
-    local function mulmod(a, b, m)
-        if m <= 67108864 then return (a * b) % m end
-        local res = 0; a = a % m
-        while b > 0 do
-            if b % 2 == 1 then res = res + a; if res >= m then res = res - m end end
-            b = math_floor(b * 0.5); a = a + a; if a >= m then a = a - m end
-        end
-        return res
-    end
-    local function powmod(base, exp, m)
-        local res = 1; base = base % m
-        while exp > 0 do
-            if exp % 2 == 1 then res = mulmod(res, base, m) end
-            exp = math_floor(exp * 0.5)
-            if exp > 0 then base = mulmod(base, base, m) end
-        end
-        return res
-    end
-    local MR32 = { 2, 7, 61 }
-    local MR64 = { 2, 325, 9375, 28178, 450775, 9780504, 1795265022 }
-    function B.is_prime(n)
-        if not is_finite(n) or n ~= math_floor(n) or n < 2 then return false end
-        if n==2 or n==3 or n==5 then return true end
-        if n%2==0 or n%3==0 or n%5==0 then return false end
-        if n < 49 then return true end
-        if n%7==0 or n%11==0 or n%13==0 or n%17==0 or n%19==0 or n%23==0 or n%29==0 then
-            return n==7 or n==11 or n==13 or n==17 or n==19 or n==23 or n==29
-        end
-        local d, s = n - 1, 0
-        while d % 2 == 0 do d = d * 0.5; s = s + 1 end
-        local bases = (n < 4759123141) and MR32 or MR64
-        for i = 1, #bases do
-            local a = bases[i] % n
-            if a ~= 0 then
-                local x = powmod(a, d, n)
-                if x ~= 1 and x ~= n - 1 then
-                    local comp = true
-                    for _ = 1, s - 1 do
-                        x = mulmod(x, x, n)
-                        if x == n - 1 then comp = false; break end
-                    end
-                    if comp then return false end
-                end
-            end
-        end
-        return true
-    end
-
-    local W30_RES  = { 1, 7, 11, 13, 17, 19, 23, 29 }
-    local W30_INV  = { [1]=1, [7]=2, [11]=3, [13]=4, [17]=5, [19]=6, [23]=7, [29]=8 }
-    local W30_MASK = { 1, 2, 4, 8, 16, 32, 64, 128 }
-    local cached_primes, cached_limit = { 2, 3, 5 }, 5
-    local function ensure_sieve(limit)
-        limit = math_floor(limit)
-        if limit <= cached_limit then return end
-        if limit < cached_limit * 2 then limit = max_safe(limit, cached_limit * 2) end
-        local max_block = math_floor(limit / 30)
-        local comp = {}
-        for b = 0, max_block do comp[b] = 0 end
-        comp[0] = 1
-        local sq = math_floor(math_sqrt(limit))
-        local p_max_block = math_floor(sq / 30)
-        for b = 0, p_max_block do
-            local base = b * 30; local cb = comp[b]
-            for r = 1, 8 do
-                if band(cb, W30_MASK[r]) == 0 then
-                    local p = base + W30_RES[r]
-                    if p <= sq then
-                        local qb, qr = b, r
-                        while true do
-                            local m = p * (qb * 30 + W30_RES[qr])
-                            if m > limit then break end
-                            local mb = math_floor(m / 30)
-                            comp[mb] = bor(comp[mb], W30_MASK[W30_INV[m - mb * 30]])
-                            qr = qr + 1; if qr > 8 then qr = 1; qb = qb + 1 end
-                        end
-                    end
-                    cb = comp[b]
-                end
-            end
-        end
-        local primes, pn = { 2, 3, 5 }, 3
-        for b = 0, max_block do
-            local base = b * 30; local cb = comp[b]
-            for r = 1, 8 do
-                local v = base + W30_RES[r]
-                if v > limit then break end
-                if band(cb, W30_MASK[r]) == 0 then pn = pn + 1; primes[pn] = v end
-            end
-        end
-        cached_primes, cached_limit = primes, limit
-    end
-    function B.prime_nth(k)
-        k = math_floor(safe_num(k, 0))
-        if k < 1 then return nil end
-        if k <= #cached_primes then return cached_primes[k] end
-        local lim = (k < 6) and 15 or (math_ceil(k * (math_log(k) + math_log(math_log(k)))) + 32)
-        while #cached_primes < k do ensure_sieve(lim); lim = math_floor(lim * 1.25) + 64 end
-        return cached_primes[k]
-    end
-    function B.prime_count(limit)
-        limit = math_floor(safe_num(limit, 0))
-        if limit < 2 then return 0 end
-        ensure_sieve(limit)
-        local lo, hi, ans = 1, #cached_primes, 0
-        while lo <= hi do
-            local mid = math_floor((lo + hi) * 0.5)
-            if cached_primes[mid] <= limit then ans = mid; lo = mid + 1 else hi = mid - 1 end
-        end
-        return ans
-    end
-    function B.primes_upto(limit)
-        local cnt = B.prime_count(limit)
-        local out = {}
-        for i = 1, cnt do out[i] = cached_primes[i] end
-        return out
-    end
-end
+-- 9. Geometry, Spatial Hash, Earcut, Topology & Number Theory (lazy: aul2_lib.core_ext)
 
 -- ============================================================================
--- 10. Frontier Native Core Wrappers (MLS-MPM, Heat Geodesic, Helmholtz, Poisson, Topology)
-
-do
-    local mpm = {}
-    mpm.MAT_LIQUID = 0
-    mpm.MAT_JELLY  = 1
-    mpm.MAT_SNOW   = 2
-    mpm.MAT_SAND   = 3
-
-    function mpm.available()
-        local c = B.core()
-        return c ~= nil and raw_type(c.mpm_create) == "function"
-    end
-    function mpm.create(grid_res, max_particles)
-        local c = B.core()
-        if not (c and raw_type(c.mpm_create) == "function") then return nil end
-        local g = math_floor(clamp(safe_num(grid_res, 96), 16, 256))
-        local mp = math_floor(clamp(safe_num(max_particles, 32768), 64, 200000))
-        local ok, h = pcall(c.mpm_create, g, mp)
-        return ok and h or nil
-    end
-    function mpm.clear(h)
-        local c = B.core()
-        if not (c and h and raw_type(c.mpm_clear) == "function") then return false end
-        local ok, res = pcall(c.mpm_clear, h)
-        return ok and (res == true) or false
-    end
-    function mpm.add_rect(h, x0, y0, x1, y1, mat, r, g, b, vx, vy, spacing)
-        local c = B.core()
-        if not (c and h and raw_type(c.mpm_add_rect) == "function") then return 0 end
-        local rv, gv, bv = safe_num(r, 0.25), safe_num(g, 0.75), safe_num(b, 1.0)
-        local cr, cg, cb
-        if rv <= 1.0 and gv <= 1.0 and bv <= 1.0 then
-            cr = math_floor(saturate(rv) * 255.0 + 0.5)
-            cg = math_floor(saturate(gv) * 255.0 + 0.5)
-            cb = math_floor(saturate(bv) * 255.0 + 0.5)
-        else
-            cr = math_floor(clamp(rv, 0.0, 255.0) + 0.5)
-            cg = math_floor(clamp(gv, 0.0, 255.0) + 0.5)
-            cb = math_floor(clamp(bv, 0.0, 255.0) + 0.5)
-        end
-        local ok, res = pcall(c.mpm_add_rect, h,
-            safe_num(x0, 0.2), safe_num(y0, 0.2), safe_num(x1, 0.5), safe_num(y1, 0.5),
-            math_floor(clamp(safe_num(mat, 0), 0, 3)),
-            cr, cg, cb,
-            safe_num(vx, 0.0), safe_num(vy, 0.0),
-            clamp(safe_num(spacing, 0.008), 0.002, 0.1))
-        return (ok and raw_type(res) == "number") and res or 0
-    end
-    function mpm.add_image(h, data, w, h_img, mat, stride, vx, vy)
-        local c = B.core()
-        if not (c and h and data and raw_type(c.mpm_add_image) == "function") then return 0 end
-        local wi, hi = math_floor(safe_num(w, 0)), math_floor(safe_num(h_img, 0))
-        if wi <= 0 or hi <= 0 then return 0 end
-        local ok, res = pcall(c.mpm_add_image, h, data, wi, hi,
-            math_floor(clamp(safe_num(mat, 0), 0, 3)),
-            math_floor(clamp(safe_num(stride, 2), 1, 32)),
-            safe_num(vx, 0.0), safe_num(vy, 0.0))
-        return (ok and raw_type(res) == "number") and res or 0
-    end
-    function mpm.step(h, target_frame, substeps, gx, gy, young, nu, theta_c, theta_s, friction_deg)
-        local c = B.core()
-        if not (c and h and raw_type(c.mpm_step) == "function") then return false end
-        local ok, res = pcall(c.mpm_step, h,
-            math_floor(clamp(safe_num(target_frame, 0), 0, 600000)),
-            math_floor(clamp(safe_num(substeps, 10), 1, 32)),
-            safe_num(gx, 0.0), safe_num(gy, 9.8),
-            clamp(safe_num(young, 14000.0), 10.0, 2e6),
-            clamp(safe_num(nu, 0.22), 0.01, 0.48),
-            clamp(safe_num(theta_c, 0.025), 0.001, 0.5),
-            clamp(safe_num(theta_s, 0.0075), 0.001, 0.5),
-            clamp(safe_num(friction_deg, 35.0), 5.0, 75.0))
-        if ok and res ~= nil and res ~= false then return res end
-        return false
-    end
-    function mpm.render(h, dst, w, h_img, radius)
-        local c = B.core()
-        if not (c and h and dst and raw_type(c.mpm_render) == "function") then return false end
-        local wi, hi = math_floor(safe_num(w, 0)), math_floor(safe_num(h_img, 0))
-        if wi <= 0 or hi <= 0 then return false end
-        local ok, res = pcall(c.mpm_render, h, dst, wi, hi,
-            clamp(safe_num(radius, 2.5), 0.5, 32.0))
-        return ok and (res == true) or false
-    end
-    function mpm.info(h)
-        local c = B.core()
-        if not (c and h and raw_type(c.mpm_info) == "function") then return nil end
-        local ok, res = pcall(c.mpm_info, h)
-        return ok and res or nil
-    end
-    function mpm.destroy(h)
-        local c = B.core()
-        if not (c and h and raw_type(c.destroy) == "function") then return false end
-        local ok, res = pcall(c.destroy, h)
-        return ok and (res == true) or false
-    end
-    B.mpm = mpm
-
-    function B.geodesic_heat(mask_data, seed_x, seed_y, w, h, out_data)
-        local c = B.core()
-        local wi, hi = math_floor(safe_num(w, 0)), math_floor(safe_num(h, 0))
-        if wi <= 0 or hi <= 0 or not mask_data or not out_data then return false end
-        if c and raw_type(c.geodesic_heat_2d) == "function" then
-            local ok, res = pcall(c.geodesic_heat_2d, mask_data, safe_num(seed_x, 0), safe_num(seed_y, 0),
-                wi, hi, out_data)
-            if ok and res ~= nil and res ~= false then return res end
-            return false
-        end
-        return false
-    end
-
-    function B.helmholtz_decompose(vx_tbl, vy_tbl, w, h)
-        local c = B.core()
-        local wi, hi = math_floor(safe_num(w, 0)), math_floor(safe_num(h, 0))
-        if wi <= 0 or hi <= 0 or raw_type(vx_tbl) ~= "table" or raw_type(vy_tbl) ~= "table" then return nil end
-        if #vx_tbl < wi * hi or #vy_tbl < wi * hi then return nil end
-        if c and raw_type(c.helmholtz_decompose_2d) == "function" then
-            local ok, res = pcall(c.helmholtz_decompose_2d, vx_tbl, vy_tbl, wi, hi)
-            return ok and res or nil
-        end
-        return nil
-    end
-
-    function B.poisson_blend(src_data, dst_data, mask_data, w, h, screen_alpha)
-        local c = B.core()
-        local wi, hi = math_floor(safe_num(w, 0)), math_floor(safe_num(h, 0))
-        if wi <= 0 or hi <= 0 or not src_data or not dst_data or not mask_data then return false end
-        if c and raw_type(c.poisson_blend_2d) == "function" then
-            local ok, res = pcall(c.poisson_blend_2d, src_data, dst_data, mask_data,
-                wi, hi, clamp(safe_num(screen_alpha, 0.01), 0.0, 100.0))
-            return ok and (res == true) or false
-        end
-        return false
-    end
-
-    -- Jacobson 2013 Generalized Winding Number (delegates to native core when available)
-    function B.winding_2d(px, py, poly_xy)
-        px, py = safe_num(px, 0.0), safe_num(py, 0.0)
-        if not poly_xy then return 0.0 end
-        local is_pairs = (raw_type(poly_xy[1]) == "table")
-        local c = B.core()
-        if c and raw_type(c.winding_2d) == "function" then
-            local flat = poly_xy
-            if is_pairs then
-                flat = {}
-                for i = 1, #poly_xy do
-                    flat[2 * i - 1] = safe_num(poly_xy[i][1], 0.0)
-                    flat[2 * i]     = safe_num(poly_xy[i][2], 0.0)
-                end
-            end
-            local ok, w = pcall(c.winding_2d, px, py, flat)
-            if ok and raw_type(w) == "number" then return w end
-        end
-        local n = is_pairs and #poly_xy or math_floor(#poly_xy * 0.5)
-        if n < 2 then return 0.0 end
-        local sum = 0.0
-        for i = 1, n do
-            local j = (i < n) and (i + 1) or 1
-            local ax = is_pairs and poly_xy[i][1] or poly_xy[2*i-1]
-            local ay = is_pairs and poly_xy[i][2] or poly_xy[2*i]
-            local bx = is_pairs and poly_xy[j][1] or poly_xy[2*j-1]
-            local by = is_pairs and poly_xy[j][2] or poly_xy[2*j]
-            local ux, uy = ax - px, ay - py
-            local vx, vy = bx - px, by - py
-            local u2, v2 = ux*ux + uy*uy, vx*vx + vy*vy
-            local cr = ux*vy - uy*vx
-            local dt = ux*vx + uy*vy
-            if u2 < 1e-12 or v2 < 1e-12 or (math_abs(cr) < 1e-12 and dt <= 0.0) then
-                return 0.5
-            end
-            sum = sum + math_atan2(cr, dt)
-        end
-        return sum / TWO_PI
-    end
-
-    -- Robust 2D orientation & incircle (delegates to Shewchuk FMA native core when available)
-    function B.orient2d(ax, ay, bx, by, cx, cy)
-        ax, ay = safe_num(ax, 0.0), safe_num(ay, 0.0)
-        bx, by = safe_num(bx, 0.0), safe_num(by, 0.0)
-        cx, cy = safe_num(cx, 0.0), safe_num(cy, 0.0)
-        local c = B.core()
-        if c and raw_type(c.orient2d) == "function" then
-            return c.orient2d(ax, ay, bx, by, cx, cy)
-        end
-        return (ax - cx) * (by - cy) - (ay - cy) * (bx - cx)
-    end
-
-    function B.incircle(ax, ay, bx, by, cx, cy, dx, dy)
-        ax, ay = safe_num(ax, 0.0), safe_num(ay, 0.0)
-        bx, by = safe_num(bx, 0.0), safe_num(by, 0.0)
-        cx, cy = safe_num(cx, 0.0), safe_num(cy, 0.0)
-        dx, dy = safe_num(dx, 0.0), safe_num(dy, 0.0)
-        local c = B.core()
-        if c and raw_type(c.incircle) == "function" then
-            return c.incircle(ax, ay, bx, by, cx, cy, dx, dy)
-        end
-        local adx, ady = ax - dx, ay - dy
-        local bdx, bdy = bx - dx, by - dy
-        local cdx, cdy = cx - dx, cy - dy
-        local al = adx * adx + ady * ady
-        local bl = bdx * bdx + bdy * bdy
-        local cl = cdx * cdx + cdy * cdy
-        return al * (bdx * cdy - cdx * bdy) + bl * (cdx * ady - adx * cdy) + cl * (adx * bdy - bdx * ady)
-    end
-
-    function B.persistence_filter(data, w, h, min_persistence)
-        local c = B.core()
-        local wi, hi = math_floor(safe_num(w, 0)), math_floor(safe_num(h, 0))
-        if wi <= 0 or hi <= 0 or not data then return false end
-        if c and raw_type(c.persistence_filter_2d) == "function" then
-            local ok, res = pcall(c.persistence_filter_2d, data, wi, hi,
-                clamp(safe_num(min_persistence, 0.08), 0.0, 1.0))
-            if ok and raw_type(res) == "table" then return res end
-            return ok and (res == true) or false
-        end
-        return false
-    end
-end
+-- 10. Frontier Native Core Wrappers (lazy: aul2_lib.core_ext)
 
 -- Core Native Dispatch Receipt & Explicit-Zero Parameter Tagging
 do
@@ -4598,1073 +3849,7 @@ do
 end
 
 -- ============================================================================
--- 12. Zero-GC Performance, Profiling & PerfOpt.aux2 Bridge (B.opt)
-
-do
-    local opt = {}
-    opt._VERSION          = B._VERSION
-    opt._NAME             = "aul2box.opt"
-    opt._HAS_JIT          = HAS_JIT
-    opt._HAS_FFI          = HAS_FFI
-    opt._HAS_BIT          = HAS_BIT
-    opt._HAS_TABLE_NEW    = B._HAS_TABLE_NEW
-    opt._HAS_TABLE_CLEAR  = B._HAS_TABLE_CLEAR
-    opt._HAS_STRING_BUFFER= B._HAS_STRING_BUFFER
-    opt._HAS_JIT_UTIL     = B._HAS_JIT_UTIL
-    opt._HAS_JIT_PROFILE  = B._HAS_JIT_PROFILE
-
-    function opt.native() return B.render.module(obj, "perfopt") end
-    function opt.reset_native_probe() B.reset_core_probe() end
-    function opt.has_native() return opt.native() ~= nil end
-
-    function opt.is_saving()
-        if raw_type(obj) == "table" and raw_type(obj.getinfo) == "function" then
-            local ok, v = pcall(obj.getinfo, "saving")
-            if ok and v then return true end
-        end
-        return false
-    end
-
-    local function get_rendering_id()
-        if raw_type(obj) == "table" and raw_type(obj.getinfo) == "function" then
-            local ok, rid = pcall(obj.getinfo, "rendering_id")
-            if ok and rid ~= nil then return rid end
-        end
-        return nil
-    end
-
-    local function get_host_cache_gen()
-        local nat = opt.native()
-        if nat and raw_type(nat.get_metrics) == "function" then
-            local ok, m = pcall(nat.get_metrics)
-            if ok and raw_type(m) == "table" and m.cache_gen ~= nil then return m.cache_gen end
-        end
-        return 0
-    end
-    opt.cache_gen = get_host_cache_gen
-
-    function opt.vram_info()
-        local nat = opt.native()
-        if nat and raw_type(nat.get_metrics) == "function" then
-            local ok, m = pcall(nat.get_metrics)
-            if ok and raw_type(m) == "table" then
-                local pool_kb = m.pool_kb or 0
-                local ram_mb  = m.ram_mb or 0
-                return {
-                    available = true, vram_used_mb = m.vram_used_mb or 0, vram_budget_mb = m.vram_budget_mb or 0,
-                    pool_mb = pool_kb / 1024.0, pool_kb = pool_kb, ram_ws_mb = ram_mb, ram_mb = ram_mb,
-                    ram_private_mb = ram_mb, pressure = m.pressure_level or 0, evictions = m.evictions or 0, cache_gen = m.cache_gen or 0,
-                }
-            end
-        end
-        return { available = false, vram_used_mb = 0, vram_budget_mb = 0, pool_mb = 0, ram_ws_mb = 0, ram_private_mb = 0, pressure = 0 }
-    end
-
-    -- LuaJIT options belong to the VM, including any other scripts using it.
-    -- Changing hotloop resets hot counters. Preserve tuning across a module
-    -- reload within the same VM, including an explicitly selected profile.
-    local _active_jit_profile = "host"
-    local registry = raw_type(rawget)=="function" and raw_type(rawset)=="function" and
-                     raw_type(package)=="table" and raw_type(package.loaded)=="table" and package.loaded
-    local vm_key = "aul2box.runtime.jit.v2"
-    local vm = registry and rawget(registry,vm_key)
-    if registry and (raw_type(vm)~="table" or vm.engine~=jit or vm.optimizer~=jit_opt) then
-        vm={engine=jit,optimizer=jit_opt,profile="host"}
-        rawset(registry,vm_key,vm)
-    end
-    local JIT_PROFILES = {
-        -- Machine code pages are allocated on demand. Leave recording and
-        -- unrolling thresholds intact for short, host-call-heavy scripts.
-        render     = { "maxtrace=8192", "maxrecord=10000", "maxirconst=1024", "maxsnap=1024",
-                       "hotloop=16", "hotexit=8", "loopunroll=24", "maxmcode=16384" },
-        balanced   = { "maxtrace=4000", "maxrecord=8000",  "hotloop=16", "loopunroll=24", "maxmcode=4096" },
-        throughput = { "maxtrace=6000", "maxrecord=12000", "hotloop=12", "loopunroll=32", "maxmcode=8192" },
-        loop_heavy = { "maxtrace=4000", "maxrecord=16000", "hotloop=8",  "loopunroll=40", "maxmcode=8192" },
-        default    = { "maxtrace=1000", "maxrecord=4000", "maxirconst=500", "maxsnap=500",
-                       "hotloop=56", "hotexit=10", "loopunroll=15", "maxmcode=2048" },
-    }
-    function opt.jit_tune(profile)
-        if not HAS_JIT or not jit_opt or raw_type(jit_opt.start) ~= "function" then return false, "jit_opt_unavailable" end
-        local flags, pname
-        if raw_type(profile) == "table" then flags = profile; pname = "custom"
-        else
-            pname = profile or "balanced"; flags = JIT_PROFILES[pname]
-            if not flags then return false, "unknown_profile:" .. tostring(pname) end
-        end
-        local ok, err = pcall(jit_opt.start, _unpack(flags))
-        if ok then
-            _active_jit_profile = pname
-            if vm then vm.profile=pname end
-            return true,pname
-        end
-        return false, tostring(err)
-    end
-    -- Loading a Script2 section must leave the host VM and other scripts alone.
-    if vm and vm.profile then _active_jit_profile=vm.profile end
-
-    function opt.info(compact)
-        local jit_on, jit_flags_str = false, ""
-        if HAS_JIT and raw_type(jit.status) == "function" then
-            local st
-            if compact then
-                jit_on = jit.status() == true
-            else
-                st = { jit.status() }
-                jit_on = st[1] == true
-            end
-            if st and #st > 1 then
-                local parts = {}
-                for i = 2, #st do parts[i - 1] = tostring(st[i]) end
-                jit_flags_str = tbl_concat(parts, ",")
-            end
-        end
-        local has_obj = (raw_type(obj) == "table")
-        return {
-            name = opt._NAME, version = opt._VERSION,
-            vm = HAS_JIT and (jit.version or "LuaJIT 2.1") or (_VERSION or "Lua 5.1"),
-            is_luajit = HAS_JIT, jit_on = jit_on, jit_flags = jit_flags_str,
-            jit_profile = vm and vm.profile or _active_jit_profile,
-            has_ffi = HAS_FFI, has_bit = HAS_BIT, has_table_new = (tnew ~= nil), has_table_clear = (tclear ~= nil),
-            has_string_buffer = (strbuf ~= nil), has_jit_util = (jit_util ~= nil), has_jit_profile = (jit_profile ~= nil),
-            has_native = (opt.native() ~= nil), has_core = (B.core() ~= nil),
-            has_shader = has_obj and (raw_type(obj.pixelshader) == "function"),
-            has_computeshader = has_obj and (raw_type(obj.computeshader) == "function"),
-        }
-    end
-
-    -- Zero-GC table/buffer helpers + string.buffer factory
-    local function table_new(narr, nrec)
-        if tnew then return tnew(narr or 0, nrec or 0) end
-        return {}
-    end
-    local function table_clear(t)
-        if tclear then tclear(t); return t end
-        for k in pairs(t) do t[k] = nil end
-        return t
-    end
-    opt.table_new   = table_new
-    opt.table_clear = table_clear
-    function opt.strbuf_new(cap)
-        if strbuf and raw_type(strbuf.new) == "function" then return strbuf.new(cap or 4096) end
-        return nil
-    end
-
-    local function alloc_typed(ctype, cap)
-        if HAS_FFI and ctype then return ctype(cap) end
-        return table_new(cap, 1)
-    end
-    local function next_pow2(n) local c = 16; while c < n do c = c * 2 end; return c end
-
-    -- math_fast alias table + 1D LUT cache
-    local _lut_cache = {}
-    local LUT1D_MT = {}
-    LUT1D_MT.__index = LUT1D_MT
-    function LUT1D_MT:sample(x)
-        local t = (x - self.x_min) * self.inv_span
-        if not (t >= 0.0) then return self.data[0] end
-        local last = self.last
-        if t >= last then return self.data[last] end
-        local i0 = math_floor(t)
-        local d = self.data
-        local v0 = d[i0]
-        return v0 + (d[i0 + 1] - v0) * (t - i0)
-    end
-
-    local _orig_math_min, _orig_math_max, _nan_guard_installed = math.min, math.max, false
-    local math_fast = {
-        min = min_safe, max = max_safe, min_safe = min_safe, max_safe = max_safe,
-        clamp = clamp, clamp_safe = clamp, saturate = saturate, saturate_safe = saturate,
-        is_finite = is_finite, safe_num = safe_num, fast_div = fast_div,
-        in_bounds = in_bounds, in_bounds1 = in_bounds1, lerp = lerp, smoothstep = smoothstep,
-        band = band, bor = bor, bxor = bxor, bnot = bnot, lshift = lshift, rshift = rshift, arshift = arshift, tobit = tobit, shift = shift,
-        lut1d = function(name, n, fn, x_min, x_max)
-            if name and _lut_cache[name] then return _lut_cache[name] end
-            n = max_safe(2, math_floor(n or 256))
-            x_min, x_max = x_min or 0.0, x_max or 1.0
-            local span = x_max - x_min; if span == 0.0 then span = 1.0 end
-            local data = alloc_typed(CT_F32_ARR, n)
-            local inv_n = 1.0 / (n - 1)
-            for i = 0, n - 1 do data[i] = fn(x_min + span * (i * inv_n)) end
-            local lut = setmt({ data = data, n = n, last = n - 1, x_min = x_min, x_max = x_max, inv_span = (n - 1) / span, is_ffi = HAS_FFI }, LUT1D_MT)
-            if name then _lut_cache[name] = lut end
-            return lut
-        end,
-        install_nan_safe_math = function()
-            if not _nan_guard_installed then
-                _orig_math_min, _orig_math_max = math.min, math.max
-                math.min, math.max = min_safe, max_safe
-                _nan_guard_installed = true
-            end
-            return true
-        end,
-        uninstall_nan_safe_math = function()
-            if _nan_guard_installed then
-                math.min, math.max = _orig_math_min, _orig_math_max
-                _nan_guard_installed = false
-            end
-            return true
-        end,
-    }
-    opt.math_fast = math_fast
-    opt.min = min_safe; opt.max = max_safe; opt.clamp = clamp; opt.saturate = saturate; opt.in_bounds = in_bounds
-    opt.band = band; opt.bor = bor; opt.bxor = bxor; opt.bnot = bnot
-    opt.lshift = lshift; opt.rshift = rshift; opt.arshift = arshift; opt.tobit = tobit; opt.shift = shift
-    opt.hex_to_rgb = B.hex_to_rgb
-
-    -- FrameArena
-    local FrameArena = {}
-    FrameArena.__index = FrameArena
-    opt.FrameArena = FrameArena
-    function FrameArena.new(opts)
-        opts = opts or {}
-        local init_t = opts.init_tables or 0
-        local t_pool = table_new(max_safe(16, init_t), 0)
-        for i = 1, init_t do t_pool[i] = table_new(opts.init_narr or 16, opts.init_nrec or 8) end
-        return setmt({
-            _t_pool = t_pool, _t_count = init_t, _t_cursor = 0, _t_peak = 0,
-            _f32_pool = table_new(8, 0), _f32_caps = table_new(8, 0), _f32_cursor = 0,
-            _f64_pool = table_new(8, 0), _f64_caps = table_new(8, 0), _f64_cursor = 0,
-            _i32_pool = table_new(8, 0), _i32_caps = table_new(8, 0), _i32_cursor = 0,
-            _u32_pool = table_new(8, 0), _u32_caps = table_new(8, 0), _u32_cursor = 0,
-            _last_rid = nil, is_ffi = HAS_FFI,
-        }, FrameArena)
-    end
-    function FrameArena:reset()
-        self._t_cursor = 0; self._f32_cursor = 0; self._f64_cursor = 0; self._i32_cursor = 0; self._u32_cursor = 0
-        return self
-    end
-    function FrameArena:begin_frame()
-        local rid = get_rendering_id()
-        if rid == nil or rid ~= self._last_rid then self._last_rid = rid; self:reset() end
-        return self
-    end
-    function FrameArena:table(narr, nrec)
-        local idx = self._t_cursor + 1; self._t_cursor = idx
-        if idx > self._t_peak then self._t_peak = idx end
-        local t = self._t_pool[idx]
-        if t ~= nil then table_clear(t); return t end
-        t = table_new(narr or 16, nrec or 8); self._t_pool[idx] = t
-        if idx > self._t_count then self._t_count = idx end
-        return t
-    end
-    local function acquire_typed_buf(pool, caps, cursor_val, ctype, count)
-        count = max_safe(1, math_floor(count or 16))
-        local buf, cap = pool[cursor_val], caps[cursor_val] or 0
-        if buf == nil or cap < count then
-            local new_cap = next_pow2(count)
-            buf = alloc_typed(ctype, new_cap); pool[cursor_val] = buf; caps[cursor_val] = new_cap
-        end
-        return buf
-    end
-    function FrameArena:f32(count) self._f32_cursor = self._f32_cursor + 1; return acquire_typed_buf(self._f32_pool, self._f32_caps, self._f32_cursor, CT_F32_ARR, count) end
-    function FrameArena:f64(count) self._f64_cursor = self._f64_cursor + 1; return acquire_typed_buf(self._f64_pool, self._f64_caps, self._f64_cursor, CT_F64_ARR, count) end
-    function FrameArena:i32(count) self._i32_cursor = self._i32_cursor + 1; return acquire_typed_buf(self._i32_pool, self._i32_caps, self._i32_cursor, CT_I32_ARR, count) end
-    function FrameArena:u32(count) self._u32_cursor = self._u32_cursor + 1; return acquire_typed_buf(self._u32_pool, self._u32_caps, self._u32_cursor, CT_U32_ARR, count) end
-    function FrameArena:stats()
-        return { tables_pooled = self._t_count, tables_used = self._t_cursor, tables_peak = self._t_peak,
-                 f32_pooled = #self._f32_pool, f64_pooled = #self._f64_pool, i32_pooled = #self._i32_pool, u32_pooled = #self._u32_pool, is_ffi = HAS_FFI }
-    end
-    opt.arena = { new = FrameArena.new }
-
-    -- Named Pool
-    local _nf32, _nf64, _ni32, _nu32, _ntbl = {}, {}, {}, {}, {}
-    local function get_named_typed(store, ctype, tag, count)
-        count = max_safe(1, math_floor(count or 16))
-        local e = store[tag]
-        if e and e.cap >= count then return e.buf, e.cap end
-        local cap = next_pow2(count); local buf = alloc_typed(ctype, cap)
-        store[tag] = { buf = buf, cap = cap }
-        return buf, cap
-    end
-    opt.pool = {
-        f32 = function(tag, count) return get_named_typed(_nf32, CT_F32_ARR, tag, count) end,
-        f64 = function(tag, count) return get_named_typed(_nf64, CT_F64_ARR, tag, count) end,
-        i32 = function(tag, count) return get_named_typed(_ni32, CT_I32_ARR, tag, count) end,
-        u32 = function(tag, count) return get_named_typed(_nu32, CT_U32_ARR, tag, count) end,
-        table = function(tag, narr, nrec)
-            local t = _ntbl[tag]
-            if t then table_clear(t); return t end
-            t = table_new(narr or 16, nrec or 8); _ntbl[tag] = t; return t
-        end,
-        clear_all = function() table_clear(_nf32); table_clear(_nf64); table_clear(_ni32); table_clear(_nu32); table_clear(_ntbl) end,
-    }
-    opt.Pool = opt.pool
-
-    -- SoAVec3
-    local SoAVec3 = {}
-    SoAVec3.__index = SoAVec3
-    function opt.soa_vec3(capacity, dtype)
-        local cap = max_safe(16, math_floor(capacity or 256))
-        local use_f64 = (dtype == "f64" or dtype == "double")
-        local ctype = use_f64 and CT_F64_ARR or CT_F32_ARR
-        return setmt({
-            x = alloc_typed(ctype, cap), y = alloc_typed(ctype, cap), z = alloc_typed(ctype, cap),
-            capacity = cap, count = 0, _ctype = ctype, _elem_sz = use_f64 and 8 or 4, is_ffi = HAS_FFI,
-        }, SoAVec3)
-    end
-    opt.SoAVec3 = { new = opt.soa_vec3 }
-    function SoAVec3:reset() self.count = 0; return self end
-    function SoAVec3:reserve(new_cap)
-        if new_cap <= self.capacity then return self end
-        local cap = self.capacity; while cap < new_cap do cap = cap * 2 end
-        local nx, ny, nz = alloc_typed(self._ctype, cap), alloc_typed(self._ctype, cap), alloc_typed(self._ctype, cap)
-        local n = self.count
-        if n > 0 then
-            if HAS_FFI then
-                local bytes = n * self._elem_sz
-                ffi.copy(nx, self.x, bytes); ffi.copy(ny, self.y, bytes); ffi.copy(nz, self.z, bytes)
-            else
-                local ox, oy, oz = self.x, self.y, self.z
-                for i = 0, n - 1 do nx[i] = ox[i]; ny[i] = oy[i]; nz[i] = oz[i] end
-            end
-        end
-        self.x, self.y, self.z, self.capacity = nx, ny, nz, cap
-        return self
-    end
-    function SoAVec3:push(px, py, pz)
-        local i = self.count; if i >= self.capacity then self:reserve(i + 1) end
-        self.x[i] = px; self.y[i] = py; self.z[i] = pz; self.count = i + 1; return i
-    end
-    function SoAVec3:get(i) return self.x[i], self.y[i], self.z[i] end
-    function SoAVec3:set(i, px, py, pz) self.x[i] = px; self.y[i] = py; self.z[i] = pz end
-    function SoAVec3:swap_remove(i)
-        local last = self.count - 1
-        if not (i >= 0 and i <= last) then return false end
-        i = math_floor(i)
-        if i ~= last then self.x[i] = self.x[last]; self.y[i] = self.y[last]; self.z[i] = self.z[last] end
-        self.count = last; return true
-    end
-    function SoAVec3:fill(px, py, pz, n)
-        n = n or self.capacity; if n > self.capacity then self:reserve(n) end
-        local xs, ys, zs = self.x, self.y, self.z
-        for i = 0, n - 1 do xs[i] = px; ys[i] = py; zs[i] = pz end
-        self.count = n; return self
-    end
-
-    -- Zero-GC PolyBatch (batched obj.drawpoly)
-    local PolyBatch = {}
-    PolyBatch.__index = PolyBatch
-    local function alloc_poly_soa(cap)
-        return {
-            x0=alloc_typed(CT_F64_ARR,cap), y0=alloc_typed(CT_F64_ARR,cap), z0=alloc_typed(CT_F64_ARR,cap),
-            x1=alloc_typed(CT_F64_ARR,cap), y1=alloc_typed(CT_F64_ARR,cap), z1=alloc_typed(CT_F64_ARR,cap),
-            x2=alloc_typed(CT_F64_ARR,cap), y2=alloc_typed(CT_F64_ARR,cap), z2=alloc_typed(CT_F64_ARR,cap),
-            x3=alloc_typed(CT_F64_ARR,cap), y3=alloc_typed(CT_F64_ARR,cap), z3=alloc_typed(CT_F64_ARR,cap),
-            u0=alloc_typed(CT_F32_ARR,cap), v0=alloc_typed(CT_F32_ARR,cap),
-            u1=alloc_typed(CT_F32_ARR,cap), v1=alloc_typed(CT_F32_ARR,cap),
-            u2=alloc_typed(CT_F32_ARR,cap), v2=alloc_typed(CT_F32_ARR,cap),
-            u3=alloc_typed(CT_F32_ARR,cap), v3=alloc_typed(CT_F32_ARR,cap),
-            order=alloc_typed(CT_I32_ARR,cap), depth=alloc_typed(CT_F64_ARR,cap),
-        }
-    end
-    function opt.poly_batch(max_quads, opts)
-        opts = opts or {}
-        local cap = max_safe(16, math_floor(max_quads or 1024))
-        local chunk_q = min_safe(cap, max_safe(16, math_floor(opts.chunk_quads or 2048)))
-        local pv_n = chunk_q * 6
-        local pool_verts = table_new(pv_n, 0)
-        for k = 1, pv_n do local vt = table_new(5, 0); vt[1]=0; vt[2]=0; vt[3]=0; vt[4]=0; vt[5]=0; pool_verts[k] = vt end
-        return setmt({
-            _cap = cap, _chunk_quads = chunk_q, _soa = alloc_poly_soa(cap),
-            _pool_verts = pool_verts, _submit_verts = table_new(pv_n, 0), _prev_submitted = 0,
-            _sort_stack_lo = alloc_typed(CT_I32_ARR, 64), _sort_stack_hi = alloc_typed(CT_I32_ARR, 64),
-            count = 0, culled = 0, draw_calls = 0, _sorted = false,
-            _tex_w = 1.0, _tex_h = 1.0, _inv_w = 1.0, _inv_h = 1.0,
-            _uv_mode = opts.uv_mode or "auto", _backface_cull = (opts.backface_cull == true),
-            _frustum_hw = opts.frustum_hw or 0.0, _frustum_hh = opts.frustum_hh or 0.0,
-        }, PolyBatch)
-    end
-    function PolyBatch:_grow(min_cap)
-        local new_cap = self._cap; while new_cap < min_cap do new_cap = new_cap * 2 end
-        local old, ns, n = self._soa, alloc_poly_soa(new_cap), self.count
-        if n > 0 then
-            if HAS_FFI then
-                local b64, b32 = n * 8, n * 4
-                ffi.copy(ns.x0,old.x0,b64); ffi.copy(ns.y0,old.y0,b64); ffi.copy(ns.z0,old.z0,b64)
-                ffi.copy(ns.x1,old.x1,b64); ffi.copy(ns.y1,old.y1,b64); ffi.copy(ns.z1,old.z1,b64)
-                ffi.copy(ns.x2,old.x2,b64); ffi.copy(ns.y2,old.y2,b64); ffi.copy(ns.z2,old.z2,b64)
-                ffi.copy(ns.x3,old.x3,b64); ffi.copy(ns.y3,old.y3,b64); ffi.copy(ns.z3,old.z3,b64)
-                ffi.copy(ns.u0,old.u0,b32); ffi.copy(ns.v0,old.v0,b32); ffi.copy(ns.u1,old.u1,b32); ffi.copy(ns.v1,old.v1,b32)
-                ffi.copy(ns.u2,old.u2,b32); ffi.copy(ns.v2,old.v2,b32); ffi.copy(ns.u3,old.u3,b32); ffi.copy(ns.v3,old.v3,b32)
-            else
-                for i = 0, n - 1 do
-                    ns.x0[i]=old.x0[i]; ns.y0[i]=old.y0[i]; ns.z0[i]=old.z0[i]
-                    ns.x1[i]=old.x1[i]; ns.y1[i]=old.y1[i]; ns.z1[i]=old.z1[i]
-                    ns.x2[i]=old.x2[i]; ns.y2[i]=old.y2[i]; ns.z2[i]=old.z2[i]
-                    ns.x3[i]=old.x3[i]; ns.y3[i]=old.y3[i]; ns.z3[i]=old.z3[i]
-                    ns.u0[i]=old.u0[i]; ns.v0[i]=old.v0[i]; ns.u1[i]=old.u1[i]; ns.v1[i]=old.v1[i]
-                    ns.u2[i]=old.u2[i]; ns.v2[i]=old.v2[i]; ns.u3[i]=old.u3[i]; ns.v3[i]=old.v3[i]
-                end
-            end
-        end
-        self._soa, self._cap = ns, new_cap
-    end
-    function PolyBatch:begin(w, h, opts)
-        local tw = w or (raw_type(obj) == "table" and obj.w) or 1.0
-        local th = h or (raw_type(obj) == "table" and obj.h) or 1.0
-        if not (tw > 0.0) then tw = 1.0 end; if not (th > 0.0) then th = 1.0 end
-        self._tex_w, self._tex_h, self._inv_w, self._inv_h = tw, th, 1.0 / tw, 1.0 / th
-        self.count, self.culled, self._sorted = 0, 0, false
-        if opts then
-            if opts.uv_mode ~= nil then self._uv_mode = opts.uv_mode end
-            if opts.backface_cull ~= nil then self._backface_cull = (opts.backface_cull == true) end
-            if opts.frustum_w ~= nil then self._frustum_hw = (opts.frustum_w > 0) and (opts.frustum_w * 0.5) or 0.0 end
-            if opts.frustum_h ~= nil then self._frustum_hh = (opts.frustum_h > 0) and (opts.frustum_h * 0.5) or 0.0 end
-        end
-        return self
-    end
-    function PolyBatch:quad(x0,y0,z0, x1,y1,z1, x2,y2,z2, x3,y3,z3, u0,v0, u1,v1, u2,v2, u3,v3)
-        if self._backface_cull then
-            if not (((x1-x0)*(y2-y0) - (y1-y0)*(x2-x0)) > 0.0) then self.culled = self.culled + 1; return false end
-        end
-        local fhw, fhh = self._frustum_hw, self._frustum_hh
-        if fhw > 0.0 and fhh > 0.0 then
-            local minx = min_safe(x0,x1,x2,x3); local maxx = max_safe(x0,x1,x2,x3)
-            local miny = min_safe(y0,y1,y2,y3); local maxy = max_safe(y0,y1,y2,y3)
-            if not (maxx >= -fhw and minx <= fhw and maxy >= -fhh and miny <= fhh) then self.culled = self.culled + 1; return false end
-        end
-        if u0 == nil then
-            u0,v0,u1,v1,u2,v2,u3,v3 = 0.0,0.0, 1.0,0.0, 1.0,1.0, 0.0,1.0
-        else
-            local mode = self._uv_mode
-            if mode == "pixel" or (mode == "auto" and (self._tex_w > 1.0 or self._tex_h > 1.0)
-               and (math_abs(u0)>1.0001 or math_abs(u1)>1.0001 or math_abs(u2)>1.0001 or math_abs(u3)>1.0001
-                    or math_abs(v0)>1.0001 or math_abs(v1)>1.0001 or math_abs(v2)>1.0001 or math_abs(v3)>1.0001)) then
-                local iw, ih = self._inv_w, self._inv_h
-                u0,v0,u1,v1,u2,v2,u3,v3 = u0*iw,v0*ih, u1*iw,v1*ih, u2*iw,v2*ih, u3*iw,v3*ih
-            end
-        end
-        local idx = self.count; if idx >= self._cap then self:_grow(idx + 1) end
-        local s = self._soa
-        s.x0[idx]=x0; s.y0[idx]=y0; s.z0[idx]=z0; s.x1[idx]=x1; s.y1[idx]=y1; s.z1[idx]=z1
-        s.x2[idx]=x2; s.y2[idx]=y2; s.z2[idx]=z2; s.x3[idx]=x3; s.y3[idx]=y3; s.z3[idx]=z3
-        s.u0[idx]=u0; s.v0[idx]=v0; s.u1[idx]=u1; s.v1[idx]=v1; s.u2[idx]=u2; s.v2[idx]=v2; s.u3[idx]=u3; s.v3[idx]=v3
-        self.count = idx + 1; self._sorted = false
-        return true
-    end
-    function PolyBatch:sprite(cx, cy, cz, hw, hh, rot_rad, u0, v0, u1, v1)
-        local x0,y0,x1,y1,x2,y2,x3,y3
-        if not rot_rad or rot_rad == 0.0 then
-            x0,y0,x1,y1,x2,y2,x3,y3 = cx-hw,cy-hh, cx+hw,cy-hh, cx+hw,cy+hh, cx-hw,cy+hh
-        else
-            local c, s = math_cos(rot_rad), math_sin(rot_rad)
-            local hwc, hws, hhc, hhs = hw*c, hw*s, hh*c, hh*s
-            x0,y0 = cx-hwc+hhs, cy-hws-hhc; x1,y1 = cx+hwc+hhs, cy+hws-hhc
-            x2,y2 = cx+hwc-hhs, cy+hws+hhc; x3,y3 = cx-hwc-hhs, cy-hws+hhc
-        end
-        local z = cz or 0.0
-        if u0 == nil then return self:quad(x0,y0,z, x1,y1,z, x2,y2,z, x3,y3,z) end
-        local uu1, vv1 = u1 or 1.0, v1 or 1.0
-        return self:quad(x0,y0,z, x1,y1,z, x2,y2,z, x3,y3,z, u0,v0, uu1,v0, uu1,vv1, u0,vv1)
-    end
-    function PolyBatch:sort_back_to_front(cam_x, cam_y, cam_z)
-        local n, s = self.count, self._soa
-        local order, depth = s.order, s.depth
-        if n <= 1 then if n == 1 then order[0] = 0 end; self._sorted = true; return self end
-        local x0,y0,z0, x2,y2,z2 = s.x0,s.y0,s.z0, s.x2,s.y2,s.z2
-        if cam_x ~= nil then
-            local cy, cz = cam_y or 0.0, cam_z or 0.0
-            for i = 0, n - 1 do
-                order[i] = i
-                local dx, dy, dz = 0.5*(x0[i]+x2[i])-cam_x, 0.5*(y0[i]+y2[i])-cy, 0.5*(z0[i]+z2[i])-cz
-                depth[i] = dx*dx + dy*dy + dz*dz
-            end
-        else
-            for i = 0, n - 1 do order[i] = i; depth[i] = 0.5*(z0[i]+z2[i]) end
-        end
-        local slo, shi, top = self._sort_stack_lo, self._sort_stack_hi, 0
-        slo[0], shi[0] = 0, n - 1
-        while top >= 0 do
-            local lo, hi = slo[top], shi[top]; top = top - 1
-            while hi - lo > 16 do
-                local mid = math_floor((lo + hi) * 0.5)
-                local a, b, c = depth[order[lo]], depth[order[mid]], depth[order[hi]]
-                local pivot = (a >= b) and ((b >= c) and b or ((a >= c) and c or a)) or ((a >= c) and a or ((b >= c) and c or b))
-                local i, j = lo - 1, hi + 1
-                while true do
-                    repeat i = i + 1 until depth[order[i]] <= pivot
-                    repeat j = j - 1 until depth[order[j]] >= pivot
-                    if i >= j then break end
-                    order[i], order[j] = order[j], order[i]
-                end
-                if (j - lo) > (hi - (j + 1)) then top = top + 1; slo[top] = lo; shi[top] = j; lo = j + 1
-                else top = top + 1; slo[top] = j + 1; shi[top] = hi; hi = j end
-            end
-            for i = lo + 1, hi do
-                local idx = order[i]; local key = depth[idx]; local j = i - 1
-                while j >= lo and depth[order[j]] < key do order[j + 1] = order[j]; j = j - 1 end
-                order[j + 1] = idx
-            end
-        end
-        self._sorted = true; return self
-    end
-    function PolyBatch:flush(alpha)
-        local n = self.count
-        if n <= 0 then return 0 end
-        if (raw_type(obj) ~= "table" and raw_type(obj) ~= "userdata") or raw_type(obj.drawpoly) ~= "function" then
-            self.count = 0; return 0
-        end
-        local s = self._soa
-        local x0,y0,z0,x1,y1,z1,x2,y2,z2,x3,y3,z3 = s.x0,s.y0,s.z0,s.x1,s.y1,s.z1,s.x2,s.y2,s.z2,s.x3,s.y3,s.z3
-        local u0,v0,u1,v1,u2,v2,u3,v3 = s.u0,s.v0,s.u1,s.v1,s.u2,s.v2,s.u3,s.v3
-        local order, sorted = s.order, self._sorted
-        local pool, submit, chunk_q, prev_sub = self._pool_verts, self._submit_verts, self._chunk_quads, self._prev_submitted
-        local submitted_q, calls, start_q = 0, 0, 0
-        while start_q < n do
-            local end_q = min_safe(start_q + chunk_q, n)
-            local k = 0
-            for qi = start_q, end_q - 1 do
-                local idx = sorted and order[qi] or qi
-                local px0,py0,pz0,pu0,pv0 = x0[idx],y0[idx],z0[idx],u0[idx],v0[idx]
-                local px1,py1,pz1,pu1,pv1 = x1[idx],y1[idx],z1[idx],u1[idx],v1[idx]
-                local px2,py2,pz2,pu2,pv2 = x2[idx],y2[idx],z2[idx],u2[idx],v2[idx]
-                local px3,py3,pz3,pu3,pv3 = x3[idx],y3[idx],z3[idx],u3[idx],v3[idx]
-                k=k+1; local vt=pool[k]; vt[1]=px0;vt[2]=py0;vt[3]=pz0;vt[4]=pu0;vt[5]=pv0; submit[k]=vt
-                k=k+1; vt=pool[k];       vt[1]=px1;vt[2]=py1;vt[3]=pz1;vt[4]=pu1;vt[5]=pv1; submit[k]=vt
-                k=k+1; vt=pool[k];       vt[1]=px2;vt[2]=py2;vt[3]=pz2;vt[4]=pu2;vt[5]=pv2; submit[k]=vt
-                k=k+1; vt=pool[k];       vt[1]=px0;vt[2]=py0;vt[3]=pz0;vt[4]=pu0;vt[5]=pv0; submit[k]=vt
-                k=k+1; vt=pool[k];       vt[1]=px2;vt[2]=py2;vt[3]=pz2;vt[4]=pu2;vt[5]=pv2; submit[k]=vt
-                k=k+1; vt=pool[k];       vt[1]=px3;vt[2]=py3;vt[3]=pz3;vt[4]=pu3;vt[5]=pv3; submit[k]=vt
-            end
-            for j = k + 1, prev_sub do submit[j] = nil end
-            prev_sub = k
-            if end_q-start_q==1 then B.unbind(obj).drawpoly(submit,3,alpha or 1)
-            else B.render.drawpoly(obj,submit,3,alpha or 1) end
-            submitted_q = submitted_q + (end_q - start_q); calls = calls + 1; start_q = end_q
-        end
-        self._prev_submitted = prev_sub; self.draw_calls = self.draw_calls + calls; self.count = 0; self._sorted = false
-        return submitted_q, calls
-    end
-
-    -- LRU Memoization & Frame Cache
-    local _memo_ns, _memo_gen = {}, 0
-    local function mul32_fnv(h)
-        local lo, hi = band(h, 0xffff), band(rshift(h, 16), 0xffff)
-        return tobit(lo * 16777619 + lshift(tobit(hi * 16777619), 16))
-    end
-    local function hash_step(h, x)
-        local t = raw_type(x)
-        if t == "number" then
-            local v = tobit(math_floor(safe_num(x, 0) * 1024.0 + 0.5))
-            h = mul32_fnv(bxor(h, band(v, 0xff)))
-            h = mul32_fnv(bxor(h, band(rshift(v, 8), 0xff)))
-            h = mul32_fnv(bxor(h, band(rshift(v, 16), 0xff)))
-            h = mul32_fnv(bxor(h, band(rshift(v, 24), 0xff)))
-        elseif t == "string" then
-            for i = 1, #x do h = mul32_fnv(bxor(h, str_byte(x, i))) end
-        elseif t == "boolean" then
-            h = mul32_fnv(bxor(h, x and 1 or 0))
-        else
-            h = mul32_fnv(bxor(h, 0x5a))
-        end
-        return h
-    end
-    function opt.memo_hash(...)
-        local h = tobit(2166136261)
-        for i = 1, select("#", ...) do h = hash_step(h, select(i, ...)) end
-        return h
-    end
-    local function lru_detach(ns, node)
-        local prev, nxt = node.prev, node.nxt
-        if prev then prev.nxt = nxt else ns.head = nxt end
-        if nxt then nxt.prev = prev else ns.tail = prev end
-        node.prev, node.nxt = nil, nil
-    end
-    local function lru_push_front(ns, node)
-        node.prev, node.nxt = nil, ns.head
-        if ns.head then ns.head.prev = node else ns.tail = node end
-        ns.head = node
-    end
-    function opt.memo(key, sig, compute_fn, max_entries)
-        local gen = get_host_cache_gen()
-        if gen ~= _memo_gen then _memo_gen = gen; table_clear(_memo_ns) end
-        local ns = _memo_ns[key]
-        local cap = max_safe(1, math_floor(max_entries or 64))
-        if not ns then
-            ns = { map = table_new(0, cap), head = nil, tail = nil, count = 0, max_cap = cap, hits = 0, misses = 0, evictions = 0 }
-            _memo_ns[key] = ns
-        else ns.max_cap = cap end
-        local node = ns.map[sig]
-        if node ~= nil then
-            ns.hits = ns.hits + 1
-            if ns.head ~= node then lru_detach(ns, node); lru_push_front(ns, node) end
-            return node.val, true
-        end
-        ns.misses = ns.misses + 1
-        local val = compute_fn()
-        local reuse = nil
-        while ns.count >= ns.max_cap and ns.tail ~= nil do
-            local old = ns.tail; lru_detach(ns, old); ns.map[old.sig] = nil
-            ns.count = ns.count - 1; ns.evictions = ns.evictions + 1; reuse = old
-        end
-        if reuse then reuse.sig, reuse.val = sig, val; node = reuse
-        else node = { sig = sig, val = val, prev = nil, nxt = nil } end
-        ns.map[sig] = node; lru_push_front(ns, node); ns.count = ns.count + 1
-        return val, false
-    end
-    opt.lru = opt.memo
-    function opt.memo_stats(key)
-        if key ~= nil then
-            local ns = _memo_ns[key]
-            if not ns then return { count = 0, hits = 0, misses = 0, evictions = 0 } end
-            return { count = ns.count, max_cap = ns.max_cap, hits = ns.hits, misses = ns.misses, evictions = ns.evictions }
-        end
-        local out = {}
-        for k, ns in pairs(_memo_ns) do
-            out[k] = { count = ns.count, max_cap = ns.max_cap, hits = ns.hits, misses = ns.misses, evictions = ns.evictions }
-        end
-        return out
-    end
-    function opt.memo_invalidate(key)
-        if key == nil then table_clear(_memo_ns) else _memo_ns[key] = nil end
-    end
-
-    local _fc_rid, _fc_store, _fc_sigs = nil, table_new(0, 32), table_new(0, 32)
-    local function fc_sync()
-        local rid = get_rendering_id()
-        if rid ~= nil and rid ~= _fc_rid then _fc_rid = rid; table_clear(_fc_store); table_clear(_fc_sigs) end
-    end
-    opt.frame_cache = {
-        get = function(key, sig) fc_sync(); if sig == nil or _fc_sigs[key] == sig then return _fc_store[key] end; return nil end,
-        set = function(key, sig, value) fc_sync(); _fc_sigs[key] = sig; _fc_store[key] = value; return value end,
-        get_or_compute = function(key, sig, fn)
-            fc_sync()
-            if _fc_sigs[key] == sig and _fc_store[key] ~= nil then return _fc_store[key], true end
-            local v = fn(); _fc_sigs[key] = sig; _fc_store[key] = v; return v, false
-        end,
-        clear = function() table_clear(_fc_store); table_clear(_fc_sigs) end,
-    }
-
-    -- Shader Pack, PingPong & PerfOpt.aux2 GPU Fast Bridge
-    local shader_pack, _cb_pool = {}, {}
-    local function get_cb(n)
-        n = max_safe(1, math_floor(n or 4))
-        local t = _cb_pool[n]
-        if not t then t = table_new(n, 0); for i = 1, n do t[i] = 0.0 end; _cb_pool[n] = t end
-        return t
-    end
-    shader_pack.cb = get_cb; opt.cb = get_cb
-    function shader_pack.pack4(a,b,c,d) local t=get_cb(4); t[1]=a or 0;t[2]=b or 0;t[3]=c or 0;t[4]=d or 0; return t end
-    function shader_pack.pack8(a,b,c,d,e,f,g,h) local t=get_cb(8); t[1]=a or 0;t[2]=b or 0;t[3]=c or 0;t[4]=d or 0; t[5]=e or 0;t[6]=f or 0;t[7]=g or 0;t[8]=h or 0; return t end
-    function shader_pack.pack12(a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12)
-        local t=get_cb(12); t[1]=a1 or 0;t[2]=a2 or 0;t[3]=a3 or 0;t[4]=a4 or 0;t[5]=a5 or 0;t[6]=a6 or 0
-        t[7]=a7 or 0;t[8]=a8 or 0;t[9]=a9 or 0;t[10]=a10 or 0;t[11]=a11 or 0;t[12]=a12 or 0; return t
-    end
-    function shader_pack.pack16(a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16)
-        local t=get_cb(16); t[1]=a1 or 0;t[2]=a2 or 0;t[3]=a3 or 0;t[4]=a4 or 0;t[5]=a5 or 0;t[6]=a6 or 0;t[7]=a7 or 0;t[8]=a8 or 0
-        t[9]=a9 or 0;t[10]=a10 or 0;t[11]=a11 or 0;t[12]=a12 or 0;t[13]=a13 or 0;t[14]=a14 or 0;t[15]=a15 or 0;t[16]=a16 or 0; return t
-    end
-
-    local PingPong = {}
-    PingPong.__index = PingPong
-    function shader_pack.pingpong(buf_a, buf_b)
-        return setmt({ buf_a = buf_a or "cache:aul2_pp0", buf_b = buf_b or "cache:aul2_pp1", current = "object",
-            _init_a = false, _init_b = false, _src_template = "object", _res_pair = table_new(4, 0), passes = 0, copies = 0 }, PingPong)
-    end
-    function PingPong:begin(src_buf)
-        local src = src_buf or "object"
-        self.current, self._src_template = src, src
-        self._init_a, self._init_b = (src == self.buf_a), (src == self.buf_b)
-        self.passes, self.copies = 0, 0
-        return self
-    end
-    function PingPong:next_dst() return (self.current ~= self.buf_a) and self.buf_a or self.buf_b end
-    function PingPong:_ensure_sized(dst)
-        if dst == self.buf_a and not self._init_a then obj.copybuffer(dst, self._src_template); self._init_a = true; self.copies = self.copies + 1
-        elseif dst == self.buf_b and not self._init_b then obj.copybuffer(dst, self._src_template); self._init_b = true; self.copies = self.copies + 1 end
-    end
-    function PingPong:_build_resources(extra)
-        if extra == nil then return self.current end
-        local r = self._res_pair; r[1] = self.current
-        if raw_type(extra) == "string" then r[2] = extra; r[3] = nil; r[4] = nil
-        else local n = #extra; for i = 1, n do r[i + 1] = extra[i] end; for j = n + 2, 4 do r[j] = nil end end
-        return r
-    end
-    function PingPong:pixelshader(shader_name, constants, blend, sampler, extra)
-        local dst = self:next_dst(); self:_ensure_sized(dst)
-        B.render.pixel(obj,shader_name, dst, self:_build_resources(extra), constants, blend or "copy", sampler or "clamp")
-        self.current = dst; self.passes = self.passes + 1; return dst
-    end
-    function PingPong:finish_into(shader_name, final_target, constants, blend, sampler, extra)
-        local target = final_target or "object"
-        B.render.pixel(obj,shader_name, target, self:_build_resources(extra), constants, blend or "copy", sampler or "clamp")
-        self.current = target; self.passes = self.passes + 1; return target
-    end
-    function PingPong:finish(final_target)
-        local target = final_target or "object"
-        if self.current ~= target then obj.copybuffer(target, self.current); self.current = target; self.copies = self.copies + 1 end
-        return target
-    end
-    opt.shader_pack = shader_pack
-    opt.PingPong = shader_pack.pingpong
-
-    local noise_provider, fractal_supported
-    function opt.gpu_fast(op, params)
-        params = params or {}
-        local nat = opt.native()
-        local has_effect = (raw_type(obj) == "table" and raw_type(obj.effect) == "function")
-        if nat and has_effect then
-            local tok = nil
-            if (op == "blur" or op == "fast_blur") then
-                local fn = nat.prepare_fast_blur
-                if raw_type(fn) == "function" then
-                    local rx = max_safe(safe_num(params.radius_x or params.radius, 8.0), 0.0)
-                    local ry = max_safe(safe_num(params.radius_y, rx), 0.0)
-                    local radius = (rx >= ry) and rx or ry
-                    local aspect = (params.aspect ~= nil) and clamp(params.aspect, -1.0, 1.0)
-                                   or ((radius > 1e-6) and ((rx >= ry) and (1.0 - ry / radius) or (rx / radius - 1.0)) or 0.0)
-                    local quality = clamp(math_floor(safe_num(params.quality or params.mode, 0)), 0, 2)
-                    local keep_alpha = (params.keep_alpha == nil) and true or (params.keep_alpha ~= false and params.keep_alpha ~= 0)
-                    tok = fn(radius, aspect, quality, keep_alpha, params.legacy_radius == true or params.legacy_radius == 1)
-                end
-            elseif (op == "glow" or op == "fast_glow") then
-                local fn = nat.prepare_fast_glow
-                if raw_type(fn) == "function" then
-                    local r, g, b = B.hex_to_rgb(params.color or params.tint or 0xffffff)
-                    tok = fn(safe_num(params.threshold, 0.75), safe_num(params.soft_knee, 0.5),
-                        safe_num(params.intensity, 1.0), safe_num(params.radius, 16.0),
-                        clamp(math_floor(safe_num(params.blend_mode or params.mode, 0)), 0, 2),
-                        r, g, b, clamp(safe_num(params.anamorphic, 0.0), -1.0, 1.0),
-                        params.legacy_radius == true or params.legacy_radius == 1)
-                end
-            elseif (op == "outline" or op == "fast_outline" or op == "shadow") then
-                local fn = nat.prepare_fast_outline
-                if raw_type(fn) == "function" then
-                    local is_sh = (op == "shadow" or params.mode == 1)
-                    local ol_r, ol_g, ol_b = B.hex_to_rgb(params.color or 0xffffff)
-                    local sh_r, sh_g, sh_b = B.hex_to_rgb(params.shadow_color or (is_sh and params.color or 0x000000))
-                    tok = fn(is_sh and 0.0 or safe_num(params.width or params.radius, 4.0), ol_r, ol_g, ol_b,
-                        is_sh and 0.0 or saturate(safe_num(params.alpha or params.intensity, 1.0)),
-                        safe_num(params.shadow_off_x or params.offset_x, is_sh and 6.0 or 0.0),
-                        safe_num(params.shadow_off_y or params.offset_y, is_sh and 6.0 or 0.0),
-                        safe_num(params.shadow_blur or (is_sh and (params.blur or params.softness) or 0.0), 0.0),
-                        sh_r, sh_g, sh_b, saturate(safe_num(params.shadow_alpha, is_sh and safe_num(params.alpha or params.intensity, 0.75) or 0.0)),
-                        clamp(safe_num(params.alpha_thresh, 0.5), 0.005, 0.995))
-                end
-            elseif op == "cas" and raw_type(nat.prepare_cas) == "function" then
-                tok = nat.prepare_cas(saturate(safe_num(params.sharpness, .85)),
-                    params.hdr_mode ~= false and params.hdr_mode ~= 0,
-                    clamp(safe_num(params.scale, 1), .1, 4))
-            elseif (op == "resize" or op == "upscale" or op == "anime4k") then
-                local fn = nat.prepare_anime4k
-                if raw_type(fn) == "function" then
-                    tok = fn(clamp(safe_num(params.scale, 1.0), 0.1, 4.0),
-                        clamp(math_floor(safe_num(params.filter_mode or params.filter, 0)), 0, 2),
-                        clamp(safe_num(params.a4k_strength or params.sharpen, 0.0), 0.0, 2.0),
-                        clamp(safe_num(params.line_thin, 0.0), 0.0, 1.0),
-                        clamp(safe_num(params.anti_ring, 0.5), 0.0, 1.0))
-                end
-            elseif (op == "chromakey" or op == "fast_chromakey" or op == "oklab_key") then
-                local fn = nat.prepare_oklab_key
-                if raw_type(fn) == "function" then
-                    local r, g, b = B.hex_to_rgb(params.key_color or 0x00ff00)
-                    tok = fn(r, g, b, clamp(safe_num(params.tolerance or params.threshold, 0.18), 0.005, 1.0),
-                        clamp(safe_num(params.softness, 0.12), 0.001, 0.5), saturate(safe_num(params.despill, 0.75)),
-                        clamp(safe_num(params.feather, 0.0), 0.0, 8.0), clamp(safe_num(params.choke, 0.0), -4.0, 4.0),
-                        (params.view_matte == true or params.view_matte == 1))
-                end
-            elseif (op == "noise" or op == "grain" or op == "noise_grain") then
-                local fn = nat.prepare_noise_grain
-                if raw_type(fn) == "function" then
-                    local mode = clamp(math_floor(safe_num(params.mode, 0)), 0, 4)
-                    local scale = clamp(safe_num(params.scale, 32.0), 1.0, 512.0)
-                    local seed = math_floor(safe_num(params.seed, 0))
-                    if mode == 4 then
-                        -- Older binaries clamp the mode to Worley. Let the caller
-                        -- choose a fallback instead of silently returning that image.
-                        if noise_provider ~= nat then
-                            local ok, caps = pcall(nat.get_capabilities)
-                            if not ok or raw_type(caps) ~= "table" then return false, "native_unavailable" end
-                            noise_provider, fractal_supported = nat, caps.has_fractal_noise == 1
-                        end
-                        if not fractal_supported then return false, "native_unavailable" end
-                        tok = fn(mode, saturate(safe_num(params.strength, 1)), scale,
-                            math_floor(safe_num(params.octaves, 4)), safe_num(params.speed, 1), 0, seed,
-                            math_floor(safe_num(params.kind, 0)), math_floor(safe_num(params.output, 0)),
-                            safe_num(params.roughness, 0.5), safe_num(params.evolution, 0),
-                            math_floor(safe_num(params.loop_frames, 0)), safe_num(params.stretch, 1),
-                            safe_num(params.offset_x, 0), safe_num(params.offset_y, 0),
-                            safe_num(params.contrast, 1), safe_num(params.threshold, 0.5),
-                            safe_num(params.softness, 0), params.invert == true or params.invert == 1)
-                    else
-                        tok = fn(mode, clamp(safe_num(params.strength, 0.15), 0.0, 4.0), scale,
-                            clamp(math_floor(safe_num(params.octaves, 3)), 1, 6), clamp(safe_num(params.speed, 0.0), 0.0, 20.0),
-                            saturate(safe_num(params.chroma, 0.0)), seed)
-                    end
-                end
-            elseif (op == "stats" or op == "luma_stats" or op == "histogram" or op == "bbox") then
-                local fn = nat.prepare_stats
-                if raw_type(fn) == "function" then tok = fn(saturate(safe_num(params.alpha_threshold or params.threshold, 0.01))) end
-            end
-            if tok and tok > 0 then
-                if B.render.submit(obj, "perfopt", nat, tok) then
-                    if (op == "stats" or op == "luma_stats" or op == "histogram" or op == "bbox") and raw_type(nat.get_last_stats) == "function" then
-                        local ok_s, res = pcall(nat.get_last_stats)
-                        if ok_s then return true, "perfopt_native", res end
-                    end
-                    return true, "perfopt_native"
-                end
-            end
-        end
-        return false, "native_unavailable"
-    end
-    shader_pack.gpu_fast = opt.gpu_fast
-
-    -- Profiler, Trace-Abort X-Ray & Readback Audit
-    local _custom_clock_us = nil
-    function opt.set_clock(fn_us) _custom_clock_us = fn_us end
-    local function now_us()
-        if _custom_clock_us then return _custom_clock_us() end
-        local nat = opt.native()
-        if nat and raw_type(nat.qpc_us) == "function" then
-            local ok, us = pcall(nat.qpc_us); if ok and raw_type(us) == "number" then return us end
-        end
-        if raw_type(obj) == "table" and raw_type(obj.getinfo) == "function" then
-            local ok, sec = pcall(obj.getinfo, "clock"); if ok and raw_type(sec) == "number" then return sec * 1e6 end
-            local ok2, ms = pcall(obj.getinfo, "script_time"); if ok2 and raw_type(ms) == "number" then return ms * 1e3 end
-        end
-        return 0.0
-    end
-    opt.now_us = now_us
-
-    local PROF_WINDOW, PROF_ALPHA = 60, 2.0 / 61.0
-    local _prof_records, _prof_scratch = {}, table_new(PROF_WINDOW, 0)
-    local function get_prof_rec(tag)
-        local rec = _prof_records[tag]
-        if not rec then
-            rec = { tag = tag, active = false, start_us = 0.0, start_gc_kb = 0.0, calls = 0, last_us = 0.0, ema_us = 0.0,
-                    min_us = math_huge, max_us = 0.0, p95_us = 0.0, last_gc_kb = 0.0, ema_gc_kb = 0.0, max_gc_kb = 0.0,
-                    ring = table_new(PROF_WINDOW, 0), ring_pos = 0, ring_count = 0 }
-            _prof_records[tag] = rec
-        end
-        return rec
-    end
-    local function compute_p95(ring, count)
-        if count <= 0 then return 0.0 end
-        for i = 1, count do _prof_scratch[i] = ring[i] end
-        for i = 2, count do
-            local v, j = _prof_scratch[i], i - 1
-            while j >= 1 and _prof_scratch[j] > v do _prof_scratch[j + 1] = _prof_scratch[j]; j = j - 1 end
-            _prof_scratch[j + 1] = v
-        end
-        return _prof_scratch[clamp(math_floor(count * 0.95 + 0.5), 1, count)]
-    end
-    function opt.profile_begin(tag)
-        local rec = get_prof_rec(tag or "default")
-        rec.start_gc_kb = collectgarbage("count"); rec.start_us = now_us(); rec.active = true
-        return rec.start_us
-    end
-    function opt.profile_end(tag)
-        local rec = _prof_records[tag or "default"]
-        if not rec or not rec.active then return 0.0, 0.0 end
-        local dt_us = now_us() - rec.start_us; if not (dt_us >= 0.0) then dt_us = 0.0 end
-        local gc_delta = collectgarbage("count") - rec.start_gc_kb
-        rec.active = false; rec.calls = rec.calls + 1; rec.last_us = dt_us; rec.last_gc_kb = gc_delta
-        if rec.calls == 1 then
-            rec.ema_us, rec.min_us, rec.max_us, rec.ema_gc_kb, rec.max_gc_kb = dt_us, dt_us, dt_us, gc_delta, gc_delta
-        else
-            rec.ema_us = rec.ema_us + PROF_ALPHA * (dt_us - rec.ema_us)
-            if dt_us < rec.min_us then rec.min_us = dt_us end
-            if dt_us > rec.max_us then rec.max_us = dt_us end
-            rec.ema_gc_kb = rec.ema_gc_kb + PROF_ALPHA * (gc_delta - rec.ema_gc_kb)
-            if gc_delta > rec.max_gc_kb then rec.max_gc_kb = gc_delta end
-        end
-        local pos = (rec.ring_pos % PROF_WINDOW) + 1
-        rec.ring_pos = pos; rec.ring[pos] = dt_us
-        if rec.ring_count < PROF_WINDOW then rec.ring_count = rec.ring_count + 1 end
-        rec.p95_us = compute_p95(rec.ring, rec.ring_count)
-        local nat = opt.native()
-        if nat and raw_type(nat.record_metric) == "function" then pcall(nat.record_metric, rec.tag, dt_us, gc_delta) end
-        return dt_us, gc_delta
-    end
-    function opt.profile(tag, fn, ...)
-        opt.profile_begin(tag)
-        local ok, r1, r2, r3, r4 = pcall(fn, ...)
-        opt.profile_end(tag)
-        if not ok then error(r1, 2) end
-        return r1, r2, r3, r4
-    end
-    local function cmp_ema_desc(a, b) return a.ema_us > b.ema_us end
-    function opt.profile_report(tag)
-        if tag ~= nil then
-            local r = _prof_records[tag]
-            if not r then return nil end
-            return { tag = r.tag, calls = r.calls, last_us = r.last_us, last_ms = r.last_us*1e-3, ema_us = r.ema_us, ema_ms = r.ema_us*1e-3,
-                     p95_us = r.p95_us, p95_ms = r.p95_us*1e-3, min_us = (r.min_us == math_huge) and 0.0 or r.min_us,
-                     max_us = r.max_us, max_ms = r.max_us*1e-3, last_gc_kb = r.last_gc_kb, ema_gc_kb = r.ema_gc_kb, max_gc_kb = r.max_gc_kb }
-        end
-        local list, idx = {}, 0
-        for _, r in pairs(_prof_records) do
-            idx = idx + 1
-            list[idx] = { tag = r.tag, calls = r.calls, last_us = r.last_us, last_ms = r.last_us*1e-3, ema_us = r.ema_us, ema_ms = r.ema_us*1e-3,
-                          p95_us = r.p95_us, p95_ms = r.p95_us*1e-3, min_us = (r.min_us == math_huge) and 0.0 or r.min_us,
-                          max_us = r.max_us, max_ms = r.max_us*1e-3, last_gc_kb = r.last_gc_kb, ema_gc_kb = r.ema_gc_kb, max_gc_kb = r.max_gc_kb }
-        end
-        tbl_sort(list, cmp_ema_desc)
-        return { gc_kb = collectgarbage("count"), entries = list }
-    end
-    function opt.profile_reset(tag)
-        if tag ~= nil then _prof_records[tag] = nil else table_clear(_prof_records) end
-    end
-
-    local BC_NAMES = { [48]="BC_UCLO", [49]="BC_TNEW", [50]="BC_TDUP", [51]="BC_FNEW", [52]="BC_GGET", [53]="BC_GSET", [61]="BC_TSETM", [67]="BC_ITERC", [69]="BC_VARG" }
-    local TRERR_NAMES = { [0]="error/hook", [1]="trace short", [2]="maxrecord", [3]="maxsnap", [4]="blacklisted", [5]="retry", [6]="NYI feature", [7]="NYI bytecode", [8]="NYI fastfunc", [11]="NYI C func", [14]="guard fail", [17]="STORENN", [18]="type instability", [20]="mcode limit", [21]="loop unroll" }
-    local function fmt_abort(ec, ex)
-        if raw_type(ec) == "string" then return ex ~= nil and (ec .. " (" .. tostring(ex) .. ")") or ec end
-        if ec == 7 then return "NYI bytecode " .. (BC_NAMES[ex] or tostring(ex)) end
-        return (TRERR_NAMES[ec] or ("trace abort " .. tostring(ec))) .. (ex ~= nil and (" [" .. tostring(ex) .. "]") or "")
-    end
-
-    local _tr_act, _tr_ab, _tr_st, _tr_ok, _tr_fl = false, 0, 0, 0, 0
-    local _tr_map, _tr_list, _tr_top = {}, {}, {}
-    local _tr_counts_only = false
-    local HUD_EVENTS = 6
-
-    -- LuaJIT can use the entire source (including embedded shaders) as the chunk name.
-    local function trace_label(src, id)
-        local first = src:sub(1, 1)
-        if first == "@" or first == "=" or (#src <= 256 and not src:find("[%c;()]")) then
-            local tail = src:sub(-256)
-            local sep = tail:reverse():find("[/\\]")
-            local name = sep and tail:sub(#tail - sep + 2) or tail:gsub("^[@=]", "")
-            if #name > 0 and #name <= 48 and not name:find("%c") then return name end
-        end
-        local hint = src:sub(1, 512):match("%-%-information:([%w_.%-]+)")
-        return (hint or "chunk"):sub(1, 24) .. "#" .. id
-    end
-
-    local function cmp_tr_ev(a, b)
-        if a.kind ~= b.kind then return a.kind == "abort" end
-        if a.count ~= b.count then return a.count > b.count end
-        return a.order < b.order
-    end
-    -- Counts only increase. A changed record can move up, never down.
-    local function update_trace_top(rec)
-        local i = 1
-        while i <= HUD_EVENTS and _tr_top[i] and cmp_tr_ev(_tr_top[i], rec) do i = i + 1 end
-        if i > HUD_EVENTS or _tr_top[i] == rec then return end
-        local moved = rec
-        for j = i, HUD_EVENTS do
-            local old = _tr_top[j]
-            _tr_top[j] = moved
-            if not old or old == rec then break end
-            moved = old
-        end
-    end
-    local function trace_cb(what, tr, func, pc, otr, oex)
-        if what == "stop" then _tr_ok = _tr_ok + 1; return
-        elseif what == "flush" then _tr_fl = _tr_fl + 1; return end
-        local is_ab = (what == "abort"); local is_st = (what == "start" and oex == -1)
-        if not is_ab and not is_st then return end
-        if is_ab then _tr_ab = _tr_ab+1 else _tr_st = _tr_st+1 end
-        -- The standard HUD only displays counts. Resolve source locations and
-        -- cross the native alert bridge only for the detailed trace view.
-        if _tr_counts_only then return end
-        local src, line = "<unknown>", 0
-        if func and jit_util and raw_type(jit_util.funcinfo) == "function" then
-            local ok, fi = pcall(jit_util.funcinfo, func, pc)
-            if ok and raw_type(fi) == "table" then src = fi.source or "<unknown>"; line = fi.currentline or fi.linedefined or 0 end
-        end
-        local kind, code
-        if is_ab then kind = "abort"; code = otr
-        else kind = "stitch"; code = -1 end
-        local group = _tr_map[src]
-        if not group then
-            group = { label = trace_label(src, #_tr_list + 1) }
-            _tr_map[src] = group
-        end
-        local key = kind .. "|" .. tostring(line) .. "|" .. tostring(code)
-        local rec = group[key]
-        if rec then rec.count = rec.count + 1
-        else
-            local reason = is_ab and fmt_abort(otr, oex) or "C-call / NYI stitch"
-            rec = { kind = kind, source = src, label = group.label, line = line, code = code,
-                    extra = oex, reason = reason, count = 1, order = #_tr_list + 1 }
-            group[key] = rec; _tr_list[rec.order] = rec
-        end
-        update_trace_top(rec)
-        local nat = opt.native()
-        if nat and raw_type(nat.record_alert) == "function" then
-            rec.alert = rec.alert or str_format("JIT %s %s:%s %s", kind, rec.label, tostring(line), rec.reason)
-            pcall(nat.record_alert, is_ab and 2 or 1, rec.alert)
-        end
-    end
-    function opt.trace_audit_start(reset_stats, counts_only)
-        if not HAS_JIT or raw_type(jit.attach) ~= "function" then return false, "luajit_unavailable" end
-        if opt.is_saving() then return false, "suppressed_while_saving" end
-        _tr_counts_only = counts_only == true
-        if reset_stats ~= false then
-            _tr_ab, _tr_st, _tr_ok, _tr_fl = 0, 0, 0, 0
-            table_clear(_tr_map); table_clear(_tr_list); table_clear(_tr_top)
-        end
-        if not _tr_act then
-            local ok, err = pcall(jit.attach, trace_cb, "trace")
-            if not ok then return false, tostring(err) end
-            _tr_act = true
-        end
-        return true, "attached"
-    end
-    function opt.trace_audit_stop()
-        if _tr_act and HAS_JIT and raw_type(jit.attach) == "function" then pcall(jit.attach, trace_cb) end
-        _tr_act = false; return true
-    end
-    function opt.trace_audit_report(limit)
-        local events = {}
-        local list = _tr_top
-        limit = math_max(0, math_floor(safe_num(limit, #_tr_list)))
-        if limit > HUD_EVENTS then
-            list = {}
-            for i = 1, #_tr_list do list[i] = _tr_list[i] end
-            tbl_sort(list, cmp_tr_ev)
-        end
-        for i = 1, math_min(limit, #list) do
-            local r = list[i]
-            events[i] = { kind = r.kind, source = r.source, label = r.label, line = r.line, code = r.code, extra = r.extra, reason = r.reason, count = r.count }
-        end
-        return { available = HAS_JIT and (jit_util ~= nil), active = _tr_act, compiled_traces = _tr_ok,
-                 abort_count = _tr_ab, stitch_count = _tr_st, flush_count = _tr_fl, events = events }
-    end
-    opt.trace_audit = { start = opt.trace_audit_start, stop = opt.trace_audit_stop, report = opt.trace_audit_report }
-
-    local _rb_act, _rb_orig = false, {}
-    local _rb_st = { getpixeldata_calls=0, putpixeldata_calls=0, getpixel_calls=0, putpixel_calls=0, copypixel_calls=0, total_stall_us=0.0 }
-    function opt.readback_audit_reset()
-        _rb_st.getpixeldata_calls=0; _rb_st.putpixeldata_calls=0; _rb_st.getpixel_calls=0; _rb_st.putpixel_calls=0; _rb_st.copypixel_calls=0; _rb_st.total_stall_us=0.0
-    end
-    function opt.readback_audit_start()
-        if _rb_act or raw_type(obj) ~= "table" or opt.is_saving() then return _rb_act end
-        local function wrap(name, ck)
-            local orig = obj[name]
-            if raw_type(orig) ~= "function" then return end
-            _rb_orig[name] = orig
-            obj[name] = function(...)
-                local t0 = now_us(); local r1, r2, r3, r4 = orig(...); local dt = now_us() - t0
-                if dt > 0.0 then _rb_st.total_stall_us = _rb_st.total_stall_us + dt end
-                _rb_st[ck] = _rb_st[ck] + 1
-                return r1, r2, r3, r4
-            end
-        end
-        wrap("getpixeldata", "getpixeldata_calls"); wrap("putpixeldata", "putpixeldata_calls")
-        wrap("getpixel", "getpixel_calls"); wrap("putpixel", "putpixel_calls"); wrap("copypixel", "copypixel_calls")
-        _rb_act = true; return true
-    end
-    function opt.readback_audit_stop()
-        if not _rb_act or raw_type(obj) ~= "table" then return true end
-        for name, orig in pairs(_rb_orig) do obj[name] = orig end
-        table_clear(_rb_orig); _rb_act = false; return true
-    end
-    function opt.readback_audit_report()
-        return {
-            active = _rb_act, getpixeldata_calls = _rb_st.getpixeldata_calls, putpixeldata_calls = _rb_st.putpixeldata_calls,
-            getpixel_calls = _rb_st.getpixel_calls, putpixel_calls = _rb_st.putpixel_calls, copypixel_calls = _rb_st.copypixel_calls,
-            total_readbacks = _rb_st.getpixeldata_calls + _rb_st.putpixeldata_calls,
-            total_perpixel_cs = _rb_st.putpixel_calls + _rb_st.copypixel_calls,
-            total_stall_us = _rb_st.total_stall_us, total_stall_ms = _rb_st.total_stall_us * 1e-3,
-        }
-    end
-
-    B.opt = opt
-end
+-- 12. Zero-GC Performance, Profiling & PerfOpt.aux2 Bridge (lazy: aul2_lib.opt)
 
 -- ============================================================================
 -- 13. Cross-Layer Communication Bus (B.bus)
@@ -5795,6 +3980,106 @@ do
         return tostring(scene) .. "_" .. tostring(slot)
     end
 
+    -- Object scripts and effects can have different Lua states. Material
+    -- consumers need falloff as well as position, and clearing a material
+    -- light must not clear the optical flare or Mesh3D version of the lamp.
+    local function light_pass(o)
+        local info = o.getinfo
+        return table.concat({o.scene_id or 0, render_frame(o),
+            info and info("rendering_id") or 0,
+            info and info("reference_frame")==true and 1 or 0}, ":") .. "|"
+    end
+
+    -- Camera and object effects may run in separate Lua VMs. Match the
+    -- scene, evaluation, time and reference pass before applying a lens.
+    function bus.publish_view(o,g,slot,c,poses)
+        if not g or not slot or slot<1 or not c then return end
+        local key="Aul2Box_view_"..bus.render_key(o,slot)
+        local tag=light_pass(o)
+        g[key] = tag..
+            table.concat({c.x,c.y,c.z,c.tx,c.ty,c.tz,c.rz or 0,c.d or 0},",")
+        -- Keep the eight-number payload used by Mesh3D unchanged.
+        if not poses then
+            if g[key.."_exposure"] then g[key.."_exposure"]="" end
+            return
+        end
+        local out={}
+        for i,p in ipairs(poses) do
+            out[i]=table.concat({p.dt,p.x,p.y,p.z,p.tx,p.ty,p.tz,p.ux,p.uy,p.uz,p.rz,p.d},",")
+        end
+        g[key.."_exposure"]=tag..table.concat(out,";")
+    end
+    function bus.read_exposure(o,g,slot)
+        if not g or not slot or slot<1 then return end
+        local s=g["Aul2Box_view_"..bus.render_key(o,slot).."_exposure"]
+        local tag=light_pass(o)
+        if raw_type(s)~="string" or #s>2048 or s:sub(1,#tag)~=tag then return end
+        local result={}
+        for row in s:sub(#tag+1):gmatch("[^;]+") do
+            local v={}
+            for word in row:gmatch("[^,]+") do
+                local x=tonumber(word)
+                if not x or not (x>=-1e8 and x<=1e8) then return end
+                v[#v+1]=x
+            end
+            if #v~=12 or v[12]<=0 or math.abs(v[1])>1 or
+                (#result>0 and v[1]<result[#result].dt) then return end
+            result[#result+1]={dt=v[1],x=v[2],y=v[3],z=v[4],tx=v[5],ty=v[6],tz=v[7],
+                ux=v[8],uy=v[9],uz=v[10],rz=v[11],d=v[12]}
+        end
+        if #result==5 and result[3].dt==0 then return result end
+    end
+    function bus.read_view(o,g,slot)
+        if not g or not slot or slot<1 then return end
+        local data=g["Aul2Box_view_"..bus.render_key(o,slot)]
+        local tag=light_pass(o)
+        if raw_type(data)~="string" or #data>512 or data:sub(1,#tag)~=tag then return end
+        local v={}
+        for part in data:sub(#tag+1):gmatch("[^,]+") do
+            local n=tonumber(part)
+            if not n or not (n>=-1e8 and n<=1e8) then return end
+            v[#v+1]=n
+        end
+        if #v==8 and v[8]>0 then return v end
+    end
+
+    function bus.publish_material_light(o, g, slot, lamp)
+        if not g then return end
+        local key = "Aul2Box_material_" .. bus.render_key(o,slot)
+        local prefix = light_pass(o)
+        if not lamp then g[key]=prefix return end
+        local data = prefix .. table.concat({lamp.kind,lamp.x,lamp.y,lamp.z,
+            lamp.dx,lamp.dy,lamp.dz,lamp.r,lamp.g,lamp.b,lamp.intensity,
+            lamp.radius,lamp.falloff,lamp.cone_deg,lamp.softness}, ",")
+        lamp.material_packet = data
+        g[key] = data
+    end
+
+    function bus.material_reader(o, g)
+        if not g then return end
+        local prefix = light_pass(o)
+        return function(slot, lamp)
+            local raw = g["Aul2Box_material_" .. bus.render_key(o,slot)]
+            if raw_type(raw) ~= "string" or #raw > 640 or raw:sub(1,#prefix) ~= prefix then
+                -- Legacy publishers only wrote the in-state slot.
+                if lamp and not lamp.material_packet then return lamp end
+                return nil
+            end
+            if raw == prefix then return nil end
+            if lamp and lamp.material_packet == raw then return lamp end
+            local a = {}
+            for token in raw:sub(#prefix+1):gmatch("[^,]+") do
+                local v = tonumber(token)
+                if not v or not (v > -1e8 and v < 1e8) or #a == 15 then return nil end
+                a[#a+1] = v
+            end
+            if #a ~= 15 then return nil end
+            return {kind=a[1],x=a[2],y=a[3],z=a[4],dx=a[5],dy=a[6],dz=a[7],
+                r=a[8],g=a[9],b=a[10],intensity=a[11],radius=a[12],falloff=a[13],
+                cone_deg=a[14],softness=a[15],material_packet=raw}
+        end
+    end
+
     function bus.read_render(kind, o, slot, hold)
         local sub = peek_sub(kind)
         if not sub then return nil end
@@ -5807,6 +4092,31 @@ do
             and raw_type(record.frame) == "number" and record.frame < render_frame(o) then
             return record
         end
+    end
+
+    -- One producer per slot. Copy only numbers and the immutable contact
+    -- snapshot. Re-evaluation of the same frame must also clear a missed hit.
+    function bus.publish_motion(o, slot, record)
+        if not slot or slot<1 or slot>16 then return end
+        return bounded_set("motion_link",bus.render_key(o,slot),
+            record and bus.stamp_render(record,o) or nil,128)
+    end
+    function bus.motion(o,slot)
+        if not slot or slot<1 or slot>16 then return end
+        return bus.read_render("motion_link",o,slot)
+    end
+    function bus.contact(o,slot)
+        local r=bus.motion(o,slot)
+        if r and r.hit and r.age and r.age>=0 then return r.hit,r.age end
+    end
+    function bus.contact_local(o,hit)
+        local x=hit.x-(o.x or 0)-(o.ox or 0)
+        local y=hit.y-(o.y or 0)-(o.oy or 0)
+        local angle=math.rad(o.rz or 0)
+        local c,s=math.cos(angle),math.sin(angle)
+        local sx,sy=(o.sx or 1)*(o.zoom or 1),(o.sy or 1)*(o.zoom or 1)
+        if math.abs(sx)<1e-6 or math.abs(sy)<1e-6 then return 0,0 end
+        return (c*x+s*y)/sx+(o.cx or 0),(c*y-s*x)/sy+(o.cy or 0)
     end
 
     -- TA, fragments, split animation and particle emitters share this reader.
@@ -5830,11 +4140,74 @@ do
             or read(peek_sub("fields93")) or read(peek_sub("field93"))
     end
 
+    -- lx/ly/lz are offsets from the object's world origin. Native independent
+    -- pieces already carry their own offset. TA callbacks include strength.
+    function bus.field_weight(o, rec, lx, ly, lz, i, n)
+        if not rec or not o then return nil end
+        local r = raw_type(rec)=="table" and rec or nil
+        local x,y,z = safe_num(lx,safe_num(o.ox)),safe_num(ly,safe_num(o.oy)),safe_num(lz,safe_num(o.oz))
+        if not r or not (r.local_space==true or r.local_space==1) then
+            x,y,z=x+safe_num(o.x),y+safe_num(o.y),z+safe_num(o.z)
+            if raw_type(o)=="table" and rawget(o,"_aul2_field_x") then
+                x,y,z=x+o._aul2_field_x,y+o._aul2_field_y,z+o._aul2_field_z
+            end
+        end
+        local fn = r and (r.eval or r.sample) or rec
+        if raw_type(fn)=="function" then
+            local ok,w,nx,ny,nz
+            if r and (r.eval_takes_obj==true or r.eval_takes_obj==1 or (r.eval and r.eval_takes_obj==nil)) then
+                ok,w,nx,ny,nz=pcall(fn,o,x,y,z,i,n)
+            else
+                ok,w,nx,ny,nz=pcall(fn,x,y,z,safe_num(o.time),i,n)
+            end
+            if ok and is_finite(w) then return w,nx,ny,nz end
+            return nil
+        end
+        if not r then return nil end
+        local rad=safe_num(r.radius or r.rad or r.r)
+        if rad<=0 then return nil end
+        x,y,z=x-safe_num(r.ax or r.cx or r.x),y-safe_num(r.ay or r.cy or r.y),z-safe_num(r.az or r.cz or r.z)
+        local d=math_sqrt(x*x+y*y+z*z)
+        local u=saturate((rad-d)/math_max(.001,safe_num(r.fade or r.falloff,rad)))
+        local w=u*u*(3-2*u)
+        if r.invert==true or r.invert==1 or r.inv==true or r.inv==1 then w=1-w end
+        local inv=d>1e-6 and 1/d or 0
+        return w*safe_num(r.strength or r.str,1),x*inv,y*inv,z*inv
+    end
+
+    function bus.field_delay(o, rec, cfg, u, lx, ly, lz, i, n)
+        local mix=saturate(safe_num(cfg.field_mix,1))
+        if not rec or mix==0 then return u end
+        local w=bus.field_weight(o,rec,lx,ly,lz,i,n)
+        if not w then return u end
+        w=saturate(math_abs(w))
+        if cfg.field_invert==1 or cfg.field_invert==true then w=1-w end
+        if cfg.field_mode==1 or cfg.field_mode=="multiply" then w=u*w end
+        return u+(w-u)*mix
+    end
+
     function bus.render_buffer(o, slot, luma)
         local record = bus.read_render(luma and "luma_masks" or "buffers", o, slot)
         if record and (not luma or record.valid) and raw_type(record.name) == "string" and record.name ~= "" then
             return record
         end
+    end
+
+    -- A named texture can outlive its producer's Lua VM. Only resolve its
+    -- canonical cache name when LayerBus stamped this exact scene and pass.
+    function bus.shared_texture(o, g, slot)
+        if not slot or slot < 1 or slot > 300 then return nil end
+        local index = math_floor(slot)
+        local key = bus.render_key(o, index)
+        local tag = g and g["Aul2Box_shared_" .. key]
+        if tag ~= nil then
+            if tag == render_frame(o) .. ":" .. (o.getinfo and o.getinfo("rendering_id") or 0) then
+                return "cache:aul2_bus_" .. key
+            end
+            return nil
+        end
+        local rec = bus.render_buffer(o, index)
+        return rec and rec.name
     end
 
     function bus.raw()
@@ -6003,699 +4376,6 @@ do
     B.bus = bus
 end
 
-do
-local function safe_clamp(v, lo, hi, def)
-    if raw_type(v) == "boolean" then v = v and 1 or 0 end
-    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
-    return clamp(v, lo, hi)
-end
-
-function B.bus.parallax(obj, px_depth, px_rand_on, px_dmin, px_seed, px_str, px_cx, px_cy, px_auto,
-        px_cam_basis, px_camd, px_fog)
-
-    local function vec3_norm(x, y, z, dx, dy, dz)
-        local l2 = x * x + y * y + z * z
-        if not (l2 > 1e-24) then return dx or 0.0, dy or 0.0, dz or 1.0 end
-        local inv = 1.0 / math_sqrt(l2)
-        return x * inv, y * inv, z * inv
-    end
-
-    local depth  = safe_clamp(px_depth, -2000.0, 4000.0, 400.0)
-    local rand_on = (safe_clamp(px_rand_on, 0, 1, 0) >= 0.5)
-    local dmin   = safe_clamp(px_dmin, -2000.0, 4000.0, 0.0)
-    local pseed  = math_floor(safe_clamp(px_seed, 0, 99999, 1))
-    local str    = safe_clamp(px_str, 0.0, 300.0, 100.0) * 0.01
-    local vcam_x = safe_clamp(px_cx, -4000.0, 4000.0, 0.0)
-    local vcam_y = safe_clamp(px_cy, -4000.0, 4000.0, 0.0)
-    local autosc = (safe_clamp(px_auto, 0, 1, 0) >= 0.5)
-    local use_cb = (safe_clamp(px_cam_basis, 0, 1, 1) >= 0.5)
-    local ref_d  = safe_clamp(px_camd, 200.0, 4000.0, 1024.0)
-    local fog_d  = safe_clamp(px_fog, 0.0, 6000.0, 0.0)
-
-    if rand_on then
-        local idx = math_floor(safe_clamp(obj.index, 0, 100000, 0))
-        local h = math_sin((idx + 1) * 127.1 + pseed * 311.7 + (obj.layer or 0) * 53.3) * 43758.5453123
-        local u = h - math_floor(h)
-        depth = dmin + (depth - dmin) * u
-    end
-
-    local cam_mode, cam = 0, nil
-    if raw_type(obj.getoption) == "function" then
-        local ok_cm, cm = pcall(obj.getoption, "camera_mode")
-        if ok_cm and raw_type(cm) == "number" then cam_mode = cm end
-        if cam_mode > 0 then
-            local ok_cp, cp = pcall(obj.getoption, "camera_param")
-            if ok_cp and raw_type(cp) == "table" then cam = cp end
-        end
-    end
-
-    local d_eff = (cam and safe_clamp(tonumber(cam.d), 100.0, 8000.0, ref_d)) or ref_d
-    local eff_z = depth * str
-    local scale_comp = math_max(0.05, (d_eff + eff_z) / math_max(d_eff, 100.0))
-
-    if cam_mode > 0 then
-        if use_cb and cam then
-            local ex = safe_clamp(cam.x, -1e7, 1e7, 0.0)
-            local ey = safe_clamp(cam.y, -1e7, 1e7, 0.0)
-            local ez = safe_clamp(cam.z, -1e7, 1e7, -1024.0)
-            local tx = safe_clamp(cam.tx, -1e7, 1e7, 0.0)
-            local ty = safe_clamp(cam.ty, -1e7, 1e7, 0.0)
-            local tz = safe_clamp(cam.tz, -1e7, 1e7, 0.0)
-            local fx, fy, fz = vec3_norm(tx - ex, ty - ey, tz - ez, 0.0, 0.0, 1.0)
-            local wx = safe_clamp(obj.x, -1e5, 1e5, 0.0) + safe_clamp(obj.ox, -1e5, 1e5, 0.0)
-            local wy = safe_clamp(obj.y, -1e5, 1e5, 0.0) + safe_clamp(obj.oy, -1e5, 1e5, 0.0)
-            local wz = safe_clamp(obj.z, -1e5, 1e5, 0.0) + safe_clamp(obj.oz, -1e5, 1e5, 0.0)
-            local vx, vy, vz = wx - ex, wy - ey, wz - ez
-            local cur_depth = math_max(10.0, vx * fx + vy * fy + vz * fz)
-            local new_depth = math_max(10.0, cur_depth + eff_z)
-            local ratio = new_depth / cur_depth
-            local nwx = ex + vx * ratio
-            local nwy = ey + vy * ratio
-            local nwz = ez + vz * ratio
-            obj.ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0) + (nwx - wx)
-            obj.oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0) + (nwy - wy)
-            obj.oz = safe_clamp(obj.oz, -1e5, 1e5, 0.0) + (nwz - wz)
-            if autosc then obj.zoom = safe_clamp(obj.zoom, 0.001, 100.0, 1.0) * math_max(0.05, ratio) end
-        else
-            obj.oz = safe_clamp(obj.oz, -1e5, 1e5, 0.0) + eff_z
-            if autosc then obj.zoom = safe_clamp(obj.zoom, 0.001, 100.0, 1.0) * scale_comp end
-        end
-    else
-        local pf = 1.0 - (d_eff / math_max(120.0, d_eff + eff_z))
-        obj.ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0) - vcam_x * pf
-        obj.oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0) - vcam_y * pf
-        if not autosc then obj.zoom = safe_clamp(obj.zoom, 0.001, 100.0, 1.0) / scale_comp end
-    end
-
-    if fog_d > 1.0 and eff_z > 0.0 then
-        obj.alpha = saturate(safe_clamp(obj.alpha, 0.0, 1.0, 1.0) * saturate(1.0 - eff_z / fog_d))
-    end
-end
-
-function B.bus.follow_layout(obj, bf_mode, bf_tslot, bf_row, bf_col, bf_seq, bf_fit, bf_pad, bf_tip_lyr, bf_frot,
-        bf_rot_off, bf_tip_hide, bf_ox, bf_oy, bf_aff)
-
-    local mode     = math_floor(safe_clamp(bf_mode, 0, 1, 0) + 0.5)
-    local tslot    = math_floor(safe_clamp(bf_tslot, 1, 16, 1) + 0.5)
-    local row_i    = math_floor(safe_clamp(bf_row, 1, 100, 1) + 0.5)
-    local col_i    = math_floor(safe_clamp(bf_col, 1, 100, 1) + 0.5)
-    local seq_m    = math_floor(safe_clamp(bf_seq, 0, 2, 0) + 0.5)
-    local fit_m    = math_floor(safe_clamp(bf_fit, 0, 3, 0) + 0.5)
-    local pad_px   = safe_clamp(bf_pad, 0.0, 200.0, 8.0)
-    local tip_lyr  = math_floor(safe_clamp(bf_tip_lyr, 0, 100, 0) + 0.5)
-    local frot     = (safe_clamp(bf_frot, 0, 1, 1) >= 0.5)
-    local rot_off  = safe_clamp(bf_rot_off, -360.0, 360.0, 0.0)
-    local tip_hide = (safe_clamp(bf_tip_hide, 0, 1, 0) >= 0.5)
-    local add_ox   = safe_clamp(bf_ox, -2000.0, 2000.0, 0.0)
-    local add_oy   = safe_clamp(bf_oy, -2000.0, 2000.0, 0.0)
-    local aff      = safe_clamp(bf_aff, 0.0, 100.0, 100.0) * 0.01
-
-    local cur_x  = safe_clamp(obj.x, -1e6, 1e6, 0.0)
-    local cur_y  = safe_clamp(obj.y, -1e6, 1e6, 0.0)
-    local cur_ox = safe_clamp(obj.ox, -1e6, 1e6, 0.0)
-    local cur_oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0)
-    local frame  = math_floor(safe_clamp(obj.frame, 0, 10000000, 0) + 0.5)
-
-    if mode == 0 then
-        local tbl = B.bus.read_render("table_cells", obj, tslot)
-        if raw_type(tbl) ~= "table" then return end
-        local rows = math_max(1, math_floor(safe_clamp(tbl.rows, 1, 100, 1) + 0.5))
-        local cols = math_max(1, math_floor(safe_clamp(tbl.cols, 1, 100, 1) + 0.5))
-        local r0 = math_min(rows, math_max(1, row_i))
-        local c0 = math_min(cols, math_max(1, col_i))
-        local idx = math_floor(safe_clamp(obj.index, 0, 100000, 0))
-        local r, c = r0, c0
-        if seq_m == 1 then
-            local lin = (r0 - 1) * cols + (c0 - 1) + idx
-            r = (math_floor(lin / cols) % rows) + 1
-            c = (lin % cols) + 1
-        elseif seq_m == 2 then
-            local lin = (c0 - 1) * rows + (r0 - 1) + idx
-            c = (math_floor(lin / rows) % cols) + 1
-            r = (lin % rows) + 1
-        end
-        local cell = (raw_type(tbl[r]) == "table") and tbl[r][c] or nil
-        if raw_type(cell) ~= "table" then return end
-        local tx = safe_clamp(cell.cx, -1e6, 1e6, 0.0) + add_ox
-        local ty = safe_clamp(cell.cy, -1e6, 1e6, 0.0) + add_oy
-        obj.ox = cur_ox + (tx - (cur_x + cur_ox)) * aff
-        obj.oy = cur_oy + (ty - (cur_y + cur_oy)) * aff
-        if fit_m > 0 then
-            local ow, oh = obj.w, obj.h
-            if not ow or not oh then ow, oh = obj.getpixel() end
-            if raw_type(ow) == "number" and raw_type(oh) == "number" and ow >= 1 and oh >= 1 then
-                local cw = safe_clamp(cell.w, 1.0, 16384.0, ow)
-                local ch = safe_clamp(cell.h, 1.0, 16384.0, oh)
-                local aw = math_max(1.0, cw - pad_px * 2.0)
-                local ah = math_max(1.0, ch - pad_px * 2.0)
-                local sxf = aw / ow
-                local syf = ah / oh
-                local sc = 1.0
-                if fit_m == 1 then
-                    sc = math_min(sxf, syf)
-                elseif fit_m == 2 then
-                    sc = math_max(sxf, syf)
-                else
-                    sc = math_min(1.0, math_min(sxf, syf))
-                end
-                local cur_zm = safe_clamp(obj.zoom, 0.001, 100.0, 1.0)
-                obj.zoom = math_max(0.001, cur_zm * (1.0 + (sc - 1.0) * aff))
-            end
-        end
-    else
-        local sbus = _G._AUL2_BUS and _G._AUL2_BUS.stroke_tip
-        local tip = nil
-        if raw_type(sbus) == "table" then
-            if tip_lyr > 0 then
-                tip = sbus[tip_lyr]
-            else
-                tip = sbus.latest or sbus[1]
-            end
-        end
-        if raw_type(tip) ~= "table" or (tip.scene_id and tip.scene_id ~= (obj.scene_id or 0)) then
-            if tip_hide then obj.alpha = 0.0 end
-            return
-        end
-        if tip_hide and ((tip.matches and not tip:matches(obj)) or (not tip.matches and tip.frame ~= frame)) then
-            obj.alpha = 0.0
-            return
-        end
-        local tx = safe_clamp(tip.x, -1e6, 1e6, 0.0) + add_ox
-        local ty = safe_clamp(tip.y, -1e6, 1e6, 0.0) + add_oy
-        obj.ox = cur_ox + (tx - (cur_x + cur_ox)) * aff
-        obj.oy = cur_oy + (ty - (cur_y + cur_oy)) * aff
-        if frot then
-            local tdeg = safe_clamp(tip.deg, -1e5, 1e5, 0.0) + rot_off
-            obj.rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0) + tdeg * aff
-        end
-    end
-end
-
-function B.bus.virtual_group(obj, pg_role, pg_slot, pg_hide_parent, pg_obj_idx, pg_delay, pg_mult, pg_pos, pg_rot,
-        pg_zoom, pg_alpha, pg_child_layout, pg_cl_cnt, pg_cl_rad, pg_cl_seed, ring)
-    obj = B.bind(obj)
-    local DEG2RAD    = math.pi / 180.0
-
-    local function h01_pg(i, salt, sd)
-        local x = math_sin(i * 127.1 + salt * 311.7 + sd * 74.7) * 43758.5453123
-        return x - math_floor(x)
-    end
-
-    local function quat_from_euler_deg(rx, ry, rz)
-        if B and raw_type(B.quat_from_euler_zyx_deg) == "function" then return B.quat_from_euler_zyx_deg(rx, ry, rz) end
-        local hx, hy, hz = rx * DEG2RAD * 0.5, ry * DEG2RAD * 0.5, rz * DEG2RAD * 0.5
-        local cx, sx = math_cos(hx), math_sin(hx)
-        local cy, sy = math_cos(hy), math_sin(hy)
-        local cz, sz = math_cos(hz), math_sin(hz)
-        return cx * cy * cz - sx * sy * sz, cx * sy * sz + sx * cy * cz,
-               cx * sy * cz - sx * cy * sz, cx * cy * sz + sx * sy * cz
-    end
-
-    local function quat_rot(qw, qx, qy, qz, vx, vy, vz)
-        local tx = 2.0 * (qy * vz - qz * vy)
-        local ty = 2.0 * (qz * vx - qx * vz)
-        local tz = 2.0 * (qx * vy - qy * vx)
-        return vx + qw * tx + (qy * tz - qz * ty),
-               vy + qw * ty + (qz * tx - qx * tz),
-               vz + qw * tz + (qx * ty - qy * tx)
-    end
-
-    local frame = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
-    _G._AUL2_BUS = _G._AUL2_BUS or {}
-    _G._AUL2_BUS.groups = _G._AUL2_BUS.groups or {}
-
-    local role      = math_floor(safe_clamp(pg_role, 0, 1, 0))
-    local slot      = B.bus.render_key(obj, math_floor(safe_clamp(pg_slot, 1, 100, 1)))
-    local hide_p    = (safe_clamp(pg_hide_parent, 0, 1, 0) >= 0.5)
-    local obj_idx_f = math_floor(safe_clamp(pg_obj_idx, -1, 128, -1))
-    local delay     = math_floor(safe_clamp(pg_delay, 0, 120, 0))
-    local mult      = safe_clamp(pg_mult, -200.0, 200.0, 100.0) * 0.01
-    local u_pos     = (safe_clamp(pg_pos, 0, 1, 1) >= 0.5)
-    local u_rot     = (safe_clamp(pg_rot, 0, 1, 1) >= 0.5)
-    local u_zm      = (safe_clamp(pg_zoom, 0, 1, 1) >= 0.5)
-    local u_alp     = (safe_clamp(pg_alpha, 0, 1, 1) >= 0.5)
-    local c_lay     = math_floor(safe_clamp(pg_child_layout, 0, 2, 0))
-    local cl_cnt    = math_floor(safe_clamp(pg_cl_cnt, 1, 5000, 6))
-    local cl_rad    = safe_clamp(pg_cl_rad, -10000, 10000, 180)
-    local cl_seed   = math_floor(safe_clamp(pg_cl_seed, -99999, 99999, 1))
-
-    local function publish(slot,snap)
-        local g = B.bus.motion_history(_G._AUL2_BUS.groups[slot],obj)
-        _G._AUL2_BUS.groups[slot] = g
-        if raw_type(g.head) ~= "number" then g.head = 1; g.tail = #g.order + 1 end
-        g.latest = snap
-        if not g.history[frame] then
-            g.order[g.tail] = frame
-            g.tail = g.tail + 1
-            while (g.tail - g.head) > 160 do
-                local ev = g.order[g.head]
-                g.order[g.head] = nil
-                g.head = g.head + 1
-                if ev ~= nil then g.history[ev] = nil end
-            end
-        end
-        g.history[frame] = snap
-    end
-
-    if role == 0 then
-        local cur_idx = math_floor(safe_clamp(obj.index, 0, 100000, 0))
-        if obj_idx_f < 0 or cur_idx == obj_idx_f then
-            local snap = {
-                x = safe_clamp(obj.x, -1e5, 1e5, 0.0), y = safe_clamp(obj.y, -1e5, 1e5, 0.0), z = safe_clamp(obj.z, -1e5, 1e5, 0.0),
-                ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0), oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0), oz = safe_clamp(obj.oz, -1e5, 1e5, 0.0),
-                rx = safe_clamp(obj.rx, -1e5, 1e5, 0.0), ry = safe_clamp(obj.ry, -1e5, 1e5, 0.0), rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0),
-                zoom = safe_clamp(obj.zoom, 0.001, 100.0, 1.0), alpha = saturate(safe_clamp(obj.alpha, 0.0, 1.0, 1.0)), frame = frame
-            }
-            publish(slot,snap)
-        end
-        if hide_p then obj.alpha = 0.0 end
-        return
-    end
-
-    local g = _G._AUL2_BUS.groups[slot]
-    if raw_type(g) ~= "table" or raw_type(g.latest) ~= "table" then return end
-    local source_frame = B.bus.history_frame(g,obj,frame)
-    if not source_frame then return end
-    local p = g.history[math_max(0, source_frame - delay)] or g.latest
-    local prx, pry, prz = p.rx * mult, p.ry * mult, p.rz * mult
-    local pzm = math_max(0.001, 1.0 + (p.zoom - 1.0) * mult)
-
-    local cx = safe_clamp(obj.x, -1e5, 1e5, 0.0) + safe_clamp(obj.ox, -1e5, 1e5, 0.0)
-    local cy = safe_clamp(obj.y, -1e5, 1e5, 0.0) + safe_clamp(obj.oy, -1e5, 1e5, 0.0)
-    local cz = safe_clamp(obj.z, -1e5, 1e5, 0.0) + safe_clamp(obj.oz, -1e5, 1e5, 0.0)
-
-    local piv_x = u_pos and 0.0 or (p.x + p.ox)
-    local piv_y = u_pos and 0.0 or (p.y + p.oy)
-    local piv_z = u_pos and 0.0 or (p.z + p.oz)
-    local s_fac = u_zm and pzm or 1.0
-    local has_rot = u_rot and (math_abs(prx) > 1e-4 or math_abs(pry) > 1e-4 or math_abs(prz) > 1e-4)
-    local qw, qx, qy, qz = 1.0, 0.0, 0.0, 0.0
-    if has_rot then qw, qx, qy, qz = quat_from_euler_deg(prx, pry, prz) end
-
-    local base_alp = u_alp and saturate(1.0 + (p.alpha - 1.0) * math_abs(mult)) or 1.0
-
-    if c_lay == 0 then
-        local rel_x = (cx - piv_x) * s_fac
-        local rel_y = (cy - piv_y) * s_fac
-        local rel_z = (cz - piv_z) * s_fac
-        if has_rot then
-            rel_x, rel_y, rel_z = quat_rot(qw, qx, qy, qz, rel_x, rel_y, rel_z)
-        end
-        if u_rot then
-            obj.rx = safe_clamp(obj.rx, -1e5, 1e5, 0.0) + prx
-            obj.ry = safe_clamp(obj.ry, -1e5, 1e5, 0.0) + pry
-            obj.rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0) + prz
-        end
-        local tx = piv_x + rel_x + (u_pos and ((p.x + p.ox) * mult) or 0.0)
-        local ty = piv_y + rel_y + (u_pos and ((p.y + p.oy) * mult) or 0.0)
-        local tz = piv_z + rel_z + (u_pos and ((p.z + p.oz) * mult) or 0.0)
-        obj.ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0) + (tx - cx)
-        obj.oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0) + (ty - cy)
-        obj.oz = safe_clamp(obj.oz, -1e5, 1e5, 0.0) + (tz - cz)
-        if u_zm then obj.zoom = safe_clamp(obj.zoom, 0.001, 100.0, 1.0) * pzm end
-        if u_alp then obj.alpha = saturate(safe_clamp(obj.alpha, 0.0, 1.0, 1.0) * base_alp) end
-    else
-        ring = raw_type(ring)=="table" and ring or {}
-        local scatter = c_lay==2 and ring.dynamic==1
-        local dir = ring.reverse==1 and -1 or 1
-        local arc = safe_clamp(ring.arc,0,800,100)*3.6*dir
-        local phase = safe_clamp(ring.phase,-3600,3600,0)
-        local shift = safe_clamp(ring.shift,-20000,20000,0)
-        local first,last,stride=0,cl_cnt-1,1
-        if scatter and (obj.num or 1)>1 then
-            -- Distribute the requested total among independent pieces.
-            stride=math_floor(safe_clamp(obj.num,1,100000,1))
-            first=math_floor(safe_clamp(obj.index,0,stride-1,0))
-            if first>last then obj.alpha=0; return end
-        elseif ring.individual==1 then
-            -- Independent pieces replace their local offsets with the new ring positions.
-            cx,cy,cz=cx-(obj.ox or 0),cy-(obj.oy or 0),cz-(obj.oz or 0)
-            cl_cnt=math_floor(safe_clamp(obj.num,1,100000,1))
-            first=math_floor(safe_clamp(obj.index,0,cl_cnt-1,0))
-            last=first
-        end
-        local targets={}
-        if raw_type(ring.links)=="table" then
-            for j=1,math_min(#ring.links-1,511),2 do
-                local child=math_floor(safe_clamp(ring.links[j],0,100000,0))
-                local id=ring.links[j+1]
-                if child>=1 and raw_type(id)=="number" and id>=1 and id<=100 then
-                    local dest=B.bus.render_key(obj,math_floor(id))
-                    if dest~=slot then targets[child-1]=dest end
-                end
-            end
-        end
-        local random_copy,draw_prop,flush_props
-        if scatter then
-            local spatial=ring.spatial==1
-            local t=safe_clamp(obj.time,-1e6,1e6,0)
-            local drift=safe_clamp(ring.speed,-1000,1000,0)*t
-            local spin=ring.spin
-            local function rate(k)
-                local value=spin
-                if raw_type(spin)=="table" then value=spin[k] end
-                return safe_clamp(value,-36000,36000,0)*t*.001
-            end
-            local sx,sy,sz=rate(1),rate(2),rate(3)
-            local offset=math_abs(cl_seed)*11+(obj.index or 0)*13+1
-            local function rnd(a,b,i,k)
-                if obj.rand then return obj.rand(a,b,i,k) end
-                return a+math_floor(h01_pg(i,k,cl_seed)*(b-a+1))
-            end
-            if ring.bill==1 then obj.setoption("billboard",3) end
-            local prop=math_floor(safe_clamp(ring.prop,0,4,0))
-            if prop>0 then
-                local size=.5*s_fac*safe_clamp(ring.size,1,4000,20)
-                local color=safe_clamp(ring.color,0,0xffffff,0xffffff)
-                local verts={}
-                local cube={1,2,3,4,8,7,6,5,2,6,7,3,5,1,4,8,1,5,6,2,8,4,3,7}
-                flush_props=function()
-                    if #verts>0 then obj.drawpoly(verts,(prop==1 or prop==4) and 3 or 4);verts={} end
-                end
-                draw_prop=function(ci,x,y,z,alpha,rx,ry,rz)
-                    local i=(cl_seed<0 and -1 or 1)*(ci+1)
-                    local r,g,b=math_floor(color/65536)/255,math_floor(color/256)%256/255,color%256/255
-                    if ring.hue==1 then
-                        local hue=(rnd(0,100,i,offset+70)-50)*.01*math.pi
-                        r,g,b=math_max(0,math_sin(hue)),math_cos(hue),math_max(0,-math_sin(hue))
-                    end
-                    local aw,ax,ay,az=quat_from_euler_deg(rx,ry,rz)
-                    local function point(u,v,w,bright)
-                        local dx,dy,dz=quat_rot(aw,ax,ay,az,u*size,v*size,w*size)
-                        local a=alpha*(bright or 1)
-                        return {x+dx,y+dy,z+dz,r*a,g*a,b*a,alpha}
-                    end
-                    local function add(p) verts[#verts+1]=p end
-                    if prop==1 then
-                        local center,prev=point(0,0,0),point(1,0,0,.6)
-                        for k=1,16 do
-                            local t=k*math.pi/8
-                            local nextp=point(math_cos(t),math_sin(t),0,.6)
-                            add(center);add(prev);add(nextp)
-                            prev=nextp
-                        end
-                    elseif prop==2 then
-                        for k=0,3 do
-                            local d=rnd(1,1000,i,offset+50+k)*.001
-                            add(point((k==0 or k==3) and -d or d,k<2 and -d or d,0))
-                        end
-                    elseif prop==3 then
-                        local p={}
-                        for k=-1,1,2 do
-                            p[#p+1]=point(-1,-1,k)
-                            p[#p+1]=point(1,-1,k)
-                            p[#p+1]=point(1,1,k)
-                            p[#p+1]=point(-1,1,k)
-                        end
-                        for k=1,#cube do add(p[cube[k]]) end
-                    else
-                        local p={point(-.5,-.5,0),point(.5,-.5,0),point(.5,.5,0),point(-.5,.5,0)}
-                        local north,south=point(0,0,2),point(0,0,-2)
-                        for k=1,4 do
-                            add(p[k%4+1]);add(p[k]);add(north)
-                            add(p[k]);add(p[k%4+1]);add(south)
-                        end
-                    end
-                    if #verts>=12288 then flush_props() end
-                end
-            end
-            random_copy=function(ci)
-                local i=(cl_seed<0 and -1 or 1)*(ci+1)
-                local function sample(k) return .0001*rnd(0,10000,i,offset+k) end
-                local function signed(k) return .0001*rnd(-10000,10000,i,offset+k) end
-                local x,y,z=0,0,0
-                -- Radial CDFs preserve uniform area/volume instead of concentrating samples at the origin.
-                if ring.shape==1 then
-                    local r=cl_rad*sample(1)^(spatial and (1/3) or .5)
-                    local phi=math.pi*.0001*rnd(0,20000,i,offset+2)
-                    if spatial then
-                        local ca=1-2*sample(3)
-                        local rho=r*math.sqrt(math_max(0,1-ca*ca))
-                        x,y,z=r*ca,rho*math_sin(phi),rho*math_cos(phi)
-                    else
-                        x,y=r*math_cos(phi),r*math_sin(phi)
-                    end
-                elseif ring.shape==2 then
-                    if spatial then
-                        local h,r=sample(1)^(1/3),math.sqrt(sample(2))
-                        x=cl_rad*h*r*signed(3)
-                        y=cl_rad*(h-.75)*2*math.sqrt(6)/3
-                        z=cl_rad*h*(3*r-2)/math.sqrt(3)
-                    else
-                        local h=math.sqrt(sample(1))
-                        x,y=cl_rad*h*signed(2),cl_rad*(h-2/3)*math.sqrt(3)
-                    end
-                else
-                    x,y,z=cl_rad*signed(1),cl_rad*signed(2),spatial and cl_rad*signed(3) or 0
-                end
-                local az=math.pi*.002*rnd(0,1000,i,offset+5)
-                local dz=spatial and 1-.002*rnd(0,1000,i,offset+4) or 0
-                local d=drift*math.sqrt(math_max(0,1-dz*dz))
-                local function turn(axis,speed)
-                    local start=ring.random_angle==1 and rnd(0,359,i,offset+5+axis) or 0
-                    local sign=axis<3 and rnd(0,1,i,7+axis*2)==0 and -1 or 1
-                    return start+speed*sign*rnd(0,1000,i,offset+8+axis*2)
-                end
-                return x+d*math_cos(az),y+d*math_sin(az),z+drift*dz,turn(1,sx),turn(2,sy),turn(3,sz)
-            end
-        end
-        for ci = first,last,stride do
-            local lx, ly, lz
-            local rx,ry,rz=0,0,0
-            if c_lay == 1 then
-                local angle=phase+ci*arc/cl_cnt
-                local ang=angle*DEG2RAD
-                lx = math_cos(ang)*cl_rad
-                ly = math_sin(ang)*cl_rad
-                lz = ci*shift/cl_cnt
-                if ring.turn==1 then rz=angle-90*dir end
-                if ring.horiz==1 then
-                    ly,lz=lz,ly
-                    ry,rz=180-rz,0
-                end
-            elseif random_copy then
-                lx,ly,lz,rx,ry,rz=random_copy(ci)
-            else
-                lx = (h01_pg(ci + 1, 11, cl_seed) * 2.0 - 1.0) * cl_rad
-                ly = (h01_pg(ci + 1, 23, cl_seed) * 2.0 - 1.0) * cl_rad
-                lz = (h01_pg(ci + 1, 37, cl_seed) * 2.0 - 1.0) * cl_rad
-            end
-            local rel_x = (cx - piv_x + lx) * s_fac
-            local rel_y = (cy - piv_y + ly) * s_fac
-            local rel_z = (cz - piv_z + lz) * s_fac
-            if has_rot then
-                rel_x, rel_y, rel_z = quat_rot(qw, qx, qy, qz, rel_x, rel_y, rel_z)
-            end
-            local tx = piv_x + rel_x + (u_pos and ((p.x + p.ox) * mult) or 0.0)
-            local ty = piv_y + rel_y + (u_pos and ((p.y + p.oy) * mult) or 0.0)
-            local tz = piv_z + rel_z + (u_pos and ((p.z + p.oz) * mult) or 0.0)
-            local drx = u_rot and prx or 0.0
-            local dry = u_rot and pry or 0.0
-            local drz = u_rot and prz or 0.0
-            drx,dry,drz=drx+rx,dry+ry,drz+rz
-            if (c_lay==1 or scatter) and has_rot then
-                -- The child's local orientation is applied before the parent transform.
-                local rx0,ry0,rz0=obj.rx or 0,obj.ry or 0,obj.rz or 0
-                local cw,cx0,cy0,cz0=quat_from_euler_deg(rx0+rx,ry0+ry,rz0+rz)
-                local rx1,ry1,rz1=B.quat_to_euler_zyx_deg(B.quat_mul(qw,qx,qy,qz,cw,cx0,cy0,cz0))
-                drx,dry,drz=rx1-rx0,ry1-ry0,rz1-rz0
-            end
-            local dest=targets[ci]
-            if dest then
-                publish(dest,{x=tx,y=ty,z=tz,ox=0,oy=0,oz=0,
-                    rx=(obj.rx or 0)+drx,ry=(obj.ry or 0)+dry,rz=(obj.rz or 0)+drz,
-                    zoom=(obj.zoom or 1)*s_fac,alpha=(obj.alpha or 1)*base_alp,frame=frame})
-            end
-            -- Hide only the selected copy. Its downstream children read its original alpha.
-            local opacity=dest and ring.hide==1 and 0 or base_alp
-            if ring.individual==1 then
-                obj.ox,obj.oy,obj.oz=tx-(obj.x or 0),ty-(obj.y or 0),tz-(obj.z or 0)
-                obj.rx,obj.ry,obj.rz=(obj.rx or 0)+drx,(obj.ry or 0)+dry,(obj.rz or 0)+drz
-                obj.zoom,obj.alpha=(obj.zoom or 1)*s_fac,(obj.alpha or 1)*opacity
-            elseif draw_prop then
-                draw_prop(ci,tx-cx,ty-cy,tz-cz,opacity,drx,dry,drz)
-            else
-                obj.draw(tx-cx,ty-cy,tz-cz,s_fac,opacity,drx,dry,drz)
-            end
-        end
-        if flush_props then flush_props() end
-    end
-end
-
-function B.bus.layout_slot(obj, cl_mode, cl_slot, cl_inc_base, cl_append, cl_hide_src, cl_aff, cl_swap, cl_seed,
-        cl_shift, cl_mx, cl_my, cl_mz, cl_irot, cl_izm, cl_ialp, cl_w_pos, cl_w_rot,
-        cl_w_scl, cl_w_alp, cl_abs_pos)
-
-    local function h01_cl(i, sd)
-        local x = math_sin(i * 127.1 + sd * 311.7 + 19.3) * 43758.5453123
-        return x - math_floor(x)
-    end
-
-    local mode     = math_floor(safe_clamp(cl_mode, 0, 3, 0) + 0.5)
-    local slot     = math_floor(safe_clamp(cl_slot, 1, 16, 1) + 0.5)
-    local inc_base = (safe_clamp(cl_inc_base, 0, 1, 0) >= 0.5)
-    local app_on   = (safe_clamp(cl_append, 0, 1, 0) >= 0.5)
-    local hide_src = (safe_clamp(cl_hide_src, 0, 1, 0) >= 0.5)
-    local aff      = safe_clamp(cl_aff, 0.0, 100.0, 100.0) * 0.01
-    local swap_m   = math_floor(safe_clamp(cl_swap, 0, 3, 0) + 0.5)
-    local seed_v   = math_floor(safe_clamp(cl_seed, 0, 99999, 1) + 0.5)
-    local shift_v  = math_floor(safe_clamp(cl_shift, -256, 256, 0) + 0.5)
-    local mx       = safe_clamp(cl_mx, -300.0, 300.0, 100.0) * 0.01
-    local my       = safe_clamp(cl_my, -300.0, 300.0, 100.0) * 0.01
-    local mz       = safe_clamp(cl_mz, -300.0, 300.0, 100.0) * 0.01
-    local irot     = (safe_clamp(cl_irot, 0, 1, 1) >= 0.5)
-    local izm      = (safe_clamp(cl_izm, 0, 1, 1) >= 0.5)
-    local ialp     = (safe_clamp(cl_ialp, 0, 1, 1) >= 0.5)
-    local w_pos    = safe_clamp(cl_w_pos, 0.0, 100.0, 100.0) * 0.01
-    local w_rot    = safe_clamp(cl_w_rot, 0.0, 100.0, 100.0) * 0.01
-    local w_scl    = safe_clamp(cl_w_scl, 0.0, 100.0, 100.0) * 0.01
-    local w_alp    = safe_clamp(cl_w_alp, 0.0, 100.0, 100.0) * 0.01
-    local abs_pos  = (safe_clamp(cl_abs_pos, 0, 1, 0) >= 0.5)
-
-    local key = B.bus.render_key(obj, slot)
-    local idx   = math_floor(safe_clamp(obj.index, 0, 100000, 0))
-
-    _G._AUL2_BUS = _G._AUL2_BUS or {}
-    _G._AUL2_BUS.layout_slots = _G._AUL2_BUS.layout_slots or {}
-    _G._AUL2_BUS.param_slots  = _G._AUL2_BUS.param_slots  or {}
-
-    if mode == 0 then
-        local st = _G._AUL2_BUS.layout_slots[key]
-        if (idx == 0 and not app_on) or raw_type(st) ~= "table" or not st.matches or not st:matches(obj) then
-            st = B.bus.stamp_render({items={}},obj)
-            _G._AUL2_BUS.layout_slots[key] = st
-        end
-        local bx = inc_base and safe_clamp(obj.x, -1e6, 1e6, 0.0) or 0.0
-        local by = inc_base and safe_clamp(obj.y, -1e6, 1e6, 0.0) or 0.0
-        local bz = inc_base and safe_clamp(obj.z, -1e6, 1e6, 0.0) or 0.0
-        local entry = {
-            ox = safe_clamp(obj.ox, -1e6, 1e6, 0.0) + bx,
-            oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0) + by,
-            oz = safe_clamp(obj.oz, -1e6, 1e6, 0.0) + bz,
-            rx = safe_clamp(obj.rx, -1e5, 1e5, 0.0),
-            ry = safe_clamp(obj.ry, -1e5, 1e5, 0.0),
-            rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0),
-            zoom = safe_clamp(obj.zoom, 0.001, 100.0, 1.0),
-            alpha = saturate(safe_clamp(obj.alpha, 0.0, 1.0, 1.0)),
-            inc_base = inc_base
-        }
-        if app_on then
-            st.items[#st.items + 1] = entry
-        else
-            st.items[idx + 1] = entry
-        end
-        if hide_src then obj.alpha = 0.0 end
-        return
-    elseif mode == 1 then
-        local st = _G._AUL2_BUS.layout_slots[key]
-        if raw_type(st) ~= "table" or raw_type(st.items) ~= "table" or (st.matches and not st:matches(obj)) then return end
-        local n_it = #st.items
-        if n_it < 1 then return end
-        local ti = (idx % n_it) + 1
-        if swap_m == 1 then
-            ti = n_it - (idx % n_it)
-        elseif swap_m == 2 then
-            local perm = {}
-            for i = 1, n_it do perm[i] = i end
-            for i = n_it, 2, -1 do
-                local j = math_floor(h01_cl(i, seed_v) * i) + 1
-                if j > i then j = i end
-                perm[i], perm[j] = perm[j], perm[i]
-            end
-            ti = perm[(idx % n_it) + 1]
-        elseif swap_m == 3 then
-            local k = (idx + shift_v) % n_it
-            if k < 0 then k = k + n_it end
-            ti = k + 1
-        end
-        local it = st.items[ti]
-        if raw_type(it) ~= "table" then return end
-        local cur_ox = safe_clamp(obj.ox, -1e6, 1e6, 0.0)
-        local cur_oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0)
-        local cur_oz = safe_clamp(obj.oz, -1e6, 1e6, 0.0)
-        local tx = (it.inc_base and (it.ox - safe_clamp(obj.x, -1e6, 1e6, 0.0)) or it.ox) * mx
-        local ty = (it.inc_base and (it.oy - safe_clamp(obj.y, -1e6, 1e6, 0.0)) or it.oy) * my
-        local tz = (it.inc_base and (it.oz - safe_clamp(obj.z, -1e6, 1e6, 0.0)) or it.oz) * mz
-        obj.ox = cur_ox + (tx - cur_ox) * aff
-        obj.oy = cur_oy + (ty - cur_oy) * aff
-        obj.oz = cur_oz + (tz - cur_oz) * aff
-        if irot then
-            local crx = safe_clamp(obj.rx, -1e5, 1e5, 0.0)
-            local cry = safe_clamp(obj.ry, -1e5, 1e5, 0.0)
-            local crz = safe_clamp(obj.rz, -1e5, 1e5, 0.0)
-            obj.rx = crx + (it.rx - crx) * aff
-            obj.ry = cry + (it.ry - cry) * aff
-            obj.rz = crz + (it.rz - crz) * aff
-        end
-        if izm then
-            local czm = safe_clamp(obj.zoom, 0.001, 100.0, 1.0)
-            obj.zoom = math_max(0.001, czm + (it.zoom - czm) * aff)
-        end
-        if ialp then
-            local cal = saturate(safe_clamp(obj.alpha, 0.0, 1.0, 1.0))
-            obj.alpha = saturate(cal + (it.alpha - cal) * aff)
-        end
-        return
-    elseif mode == 2 then
-        _G._AUL2_BUS.param_slots[key] = B.bus.stamp_render({
-            x = safe_clamp(obj.x, -1e6, 1e6, 0.0), y = safe_clamp(obj.y, -1e6, 1e6, 0.0), z = safe_clamp(obj.z, -1e6, 1e6, 0.0),
-            ox = safe_clamp(obj.ox, -1e6, 1e6, 0.0), oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0), oz = safe_clamp(obj.oz, -1e6, 1e6, 0.0),
-            cx = safe_clamp(obj.cx, -1e6, 1e6, 0.0), cy = safe_clamp(obj.cy, -1e6, 1e6, 0.0), cz = safe_clamp(obj.cz, -1e6, 1e6, 0.0),
-            rx = safe_clamp(obj.rx, -1e5, 1e5, 0.0), ry = safe_clamp(obj.ry, -1e5, 1e5, 0.0), rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0),
-            sx = safe_clamp(obj.sx, 0.001, 100.0, 1.0), sy = safe_clamp(obj.sy, 0.001, 100.0, 1.0), sz = safe_clamp(obj.sz, 0.001, 100.0, 1.0),
-            zoom = safe_clamp(obj.zoom, 0.001, 100.0, 1.0),
-            aspect = safe_clamp(obj.aspect, -1.0, 1.0, 0.0),
-            alpha = saturate(safe_clamp(obj.alpha, 0.0, 1.0, 1.0))
-        }, obj)
-        return
-    else
-        local ps = B.bus.read_render("param_slots", obj, slot)
-        if raw_type(ps) ~= "table" then return end
-        if w_pos > 1e-4 then
-            local cox = safe_clamp(obj.ox, -1e6, 1e6, 0.0)
-            local coy = safe_clamp(obj.oy, -1e6, 1e6, 0.0)
-            local coz = safe_clamp(obj.oz, -1e6, 1e6, 0.0)
-            if abs_pos then
-                local tx = (ps.x + ps.ox) - safe_clamp(obj.x, -1e6, 1e6, 0.0)
-                local ty = (ps.y + ps.oy) - safe_clamp(obj.y, -1e6, 1e6, 0.0)
-                local tz = (ps.z + ps.oz) - safe_clamp(obj.z, -1e6, 1e6, 0.0)
-                obj.ox = cox + (tx - cox) * w_pos
-                obj.oy = coy + (ty - coy) * w_pos
-                obj.oz = coz + (tz - coz) * w_pos
-            else
-                obj.ox = cox + (ps.ox - cox) * w_pos
-                obj.oy = coy + (ps.oy - coy) * w_pos
-                obj.oz = coz + (ps.oz - coz) * w_pos
-            end
-            obj.cx = safe_clamp(obj.cx, -1e6, 1e6, 0.0) + (ps.cx - safe_clamp(obj.cx, -1e6, 1e6, 0.0)) * w_pos
-            obj.cy = safe_clamp(obj.cy, -1e6, 1e6, 0.0) + (ps.cy - safe_clamp(obj.cy, -1e6, 1e6, 0.0)) * w_pos
-            obj.cz = safe_clamp(obj.cz, -1e6, 1e6, 0.0) + (ps.cz - safe_clamp(obj.cz, -1e6, 1e6, 0.0)) * w_pos
-        end
-        if w_rot > 1e-4 then
-            local crx = safe_clamp(obj.rx, -1e5, 1e5, 0.0)
-            local cry = safe_clamp(obj.ry, -1e5, 1e5, 0.0)
-            local crz = safe_clamp(obj.rz, -1e5, 1e5, 0.0)
-            obj.rx = crx + (ps.rx - crx) * w_rot
-            obj.ry = cry + (ps.ry - cry) * w_rot
-            obj.rz = crz + (ps.rz - crz) * w_rot
-        end
-        if w_scl > 1e-4 then
-            local czm = safe_clamp(obj.zoom, 0.001, 100.0, 1.0)
-            obj.zoom = math_max(0.001, czm + (ps.zoom - czm) * w_scl)
-            if raw_type(obj.sx) == "number" then obj.sx = math_max(0.001, obj.sx + (ps.sx - obj.sx) * w_scl) end
-            if raw_type(obj.sy) == "number" then obj.sy = math_max(0.001, obj.sy + (ps.sy - obj.sy) * w_scl) end
-            if raw_type(obj.sz) == "number" then obj.sz = math_max(0.001, obj.sz + (ps.sz - obj.sz) * w_scl) end
-            if raw_type(obj.aspect) == "number" then obj.aspect = safe_clamp(obj.aspect + (ps.aspect - obj.aspect) * w_scl, -1.0, 1.0, 0.0) end
-        end
-        if w_alp > 1e-4 then
-            local cal = saturate(safe_clamp(obj.alpha, 0.0, 1.0, 1.0))
-            obj.alpha = saturate(cal + (ps.alpha - cal) * w_alp)
-        end
-    end
-end
-end
-
-
 -- ============================================================================
 -- 14. Native module calls and dispatch receipts
 
@@ -6720,291 +4400,10 @@ function admin.check(key, token, submitted)
 end
 
 -- ============================================================================
--- 15. Oklch Perceptual Color Harmony & WCAG 2.1 Contrast (B.harmony)
-
-do
-    local harmony = {}
-    local str_sub = string.sub
-
-    local function parse_hex_rgb(col)
-        if raw_type(col) == "string" then
-            local s = col
-            if str_byte(s, 1) == 35 then -- '#'
-                s = str_sub(s, 2)
-            end
-            local n = tonumber(s, 16)
-            if n ~= nil then return B.hex_to_rgb(n) end
-        end
-        return B.hex_to_rgb(col)
-    end
-
-    local function oklch_to_gamut_hex(L, C, h)
-        L = saturate(L)
-        if not (C > 1e-9) or L <= 1e-9 or L >= 1.0 - 1e-9 then
-            local sr, sg, sb = B.oklab_to_rgb(L, 0.0, 0.0)
-            return B.rgb_to_hex(sr, sg, sb)
-        end
-        local ch, sh = math_cos(h), math_sin(h)
-        local lr, lg, lb = B.oklab_to_linear_rgb(L, C * ch, C * sh)
-        if lr >= -1e-6 and lr <= 1.0 + 1e-6
-           and lg >= -1e-6 and lg <= 1.0 + 1e-6
-           and lb >= -1e-6 and lb <= 1.0 + 1e-6 then
-            local sr, sg, sb = B.linear_to_srgb(saturate(lr), saturate(lg), saturate(lb))
-            return B.rgb_to_hex(sr, sg, sb)
-        end
-        local l3 = L * L * L
-        local best_r, best_g, best_b = l3, l3, l3
-        local lo, hi = 0.0, C
-        for _ = 1, 12 do
-            local mid = 0.5 * (lo + hi)
-            local r1, g1, b1 = B.oklab_to_linear_rgb(L, mid * ch, mid * sh)
-            if r1 >= 0.0 and r1 <= 1.0 and g1 >= 0.0 and g1 <= 1.0 and b1 >= 0.0 and b1 <= 1.0 then
-                lo = mid
-                best_r, best_g, best_b = r1, g1, b1
-            else
-                hi = mid
-            end
-        end
-        local sr, sg, sb = B.linear_to_srgb(saturate(best_r), saturate(best_g), saturate(best_b))
-        return B.rgb_to_hex(sr, sg, sb)
-    end
-
-    local function shift_hue(L, C, h, deg)
-        local nh = (h + deg * DEG2RAD) % TWO_PI
-        if nh < 0.0 then nh = nh + TWO_PI end
-        return oklch_to_gamut_hex(L, C, nh)
-    end
-
-    function harmony.complement(hex)
-        local r, g, b = parse_hex_rgb(hex)
-        local L, C, h = B.rgb_to_oklch(r, g, b)
-        return shift_hue(L, C, h, 180.0)
-    end
-
-    function harmony.triad(hex)
-        local r, g, b = parse_hex_rgb(hex)
-        local L, C, h = B.rgb_to_oklch(r, g, b)
-        return B.rgb_to_hex(r, g, b), shift_hue(L, C, h, 120.0), shift_hue(L, C, h, 240.0)
-    end
-
-    function harmony.analogous(hex, deg)
-        local d = safe_num(deg, 30.0)
-        local r, g, b = parse_hex_rgb(hex)
-        local L, C, h = B.rgb_to_oklch(r, g, b)
-        return shift_hue(L, C, h, -d), B.rgb_to_hex(r, g, b), shift_hue(L, C, h, d)
-    end
-
-    function harmony.split_complement(hex, deg)
-        local d = safe_num(deg, 30.0)
-        local r, g, b = parse_hex_rgb(hex)
-        local L, C, h = B.rgb_to_oklch(r, g, b)
-        return B.rgb_to_hex(r, g, b), shift_hue(L, C, h, 180.0 - d), shift_hue(L, C, h, 180.0 + d)
-    end
-
-    function harmony.tetrad(hex)
-        local r, g, b = parse_hex_rgb(hex)
-        local L, C, h = B.rgb_to_oklch(r, g, b)
-        return B.rgb_to_hex(r, g, b), shift_hue(L, C, h, 90.0), shift_hue(L, C, h, 180.0), shift_hue(L, C, h, 270.0)
-    end
-
-    function harmony.relative_luminance(hex)
-        local r, g, b = parse_hex_rgb(hex)
-        local lr, lg, lb = B.srgb_to_linear(saturate(r), saturate(g), saturate(b))
-        return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb
-    end
-
-    function harmony.contrast_ratio(c1, c2)
-        local l1 = harmony.relative_luminance(c1)
-        local l2 = harmony.relative_luminance(c2)
-        if l1 < l2 then l1, l2 = l2, l1 end
-        return (l1 + 0.05) / (l2 + 0.05)
-    end
-
-    function harmony.best_text_color(bg_hex, light_hex, dark_hex)
-        local lt = (light_hex ~= nil) and light_hex or 0xffffff
-        local dk = (dark_hex ~= nil) and dark_hex or 0x000000
-        local cr_l = harmony.contrast_ratio(bg_hex, lt)
-        local cr_d = harmony.contrast_ratio(bg_hex, dk)
-        if cr_l >= cr_d then
-            return lt, cr_l
-        end
-        return dk, cr_d
-    end
-
-    B.harmony = harmony
-end
+-- 15. Oklch Perceptual Color Harmony & WCAG 2.1 Contrast (lazy: aul2_lib.core_ext)
 
 -- ============================================================================
--- 16. LuaJIT 2.1 UTF-8 Safe CJK String Toolkit (B.utf8)
-
-do
-    local u8 = {}
-    local str_char = string.char
-    local str_sub = string.sub
-    local _char_buf = {}
-
-    local function next_byte_pos(s, pos, n)
-        local b1 = str_byte(s, pos)
-        if not b1 then return pos + 1 end
-        if b1 < 0x80 then return pos + 1 end
-        if b1 >= 0xC2 and b1 <= 0xDF and pos + 1 <= n then
-            local b2 = str_byte(s, pos + 1)
-            if b2 >= 0x80 and b2 <= 0xBF then return pos + 2 end
-        elseif b1 >= 0xE0 and b1 <= 0xEF and pos + 2 <= n then
-            local b2, b3 = str_byte(s, pos + 1, pos + 2)
-            if b2 >= 0x80 and b2 <= 0xBF and b3 >= 0x80 and b3 <= 0xBF then
-                local cp = (b1 - 0xE0) * 4096 + (b2 - 0x80) * 64 + (b3 - 0x80)
-                if cp >= 0x800 and (cp < 0xD800 or cp > 0xDFFF) then return pos + 3 end
-            end
-        elseif b1 >= 0xF0 and b1 <= 0xF4 and pos + 3 <= n then
-            local b2, b3, b4 = str_byte(s, pos + 1, pos + 3)
-            if b2 >= 0x80 and b2 <= 0xBF and b3 >= 0x80 and b3 <= 0xBF and b4 >= 0x80 and b4 <= 0xBF then
-                local cp = (b1 - 0xF0) * 262144 + (b2 - 0x80) * 4096 + (b3 - 0x80) * 64 + (b4 - 0x80)
-                if cp >= 0x10000 and cp <= 0x10FFFF then return pos + 4 end
-            end
-        end
-        return pos + 1
-    end
-
-    function u8.codepoint(s, byte_pos)
-        if raw_type(s) ~= "string" then return nil, 1 end
-        local n = #s
-        local pos = math_floor(safe_num(byte_pos, 1))
-        if pos < 0 then pos = n + pos + 1 end
-        if pos < 1 or pos > n then return nil, pos end
-        local b1 = str_byte(s, pos)
-        if b1 < 0x80 then return b1, pos + 1 end
-        if b1 >= 0xC2 and b1 <= 0xDF and pos + 1 <= n then
-            local b2 = str_byte(s, pos + 1)
-            if b2 >= 0x80 and b2 <= 0xBF then
-                return (b1 - 0xC0) * 64 + (b2 - 0x80), pos + 2
-            end
-        elseif b1 >= 0xE0 and b1 <= 0xEF and pos + 2 <= n then
-            local b2, b3 = str_byte(s, pos + 1, pos + 2)
-            if b2 >= 0x80 and b2 <= 0xBF and b3 >= 0x80 and b3 <= 0xBF then
-                local cp = (b1 - 0xE0) * 4096 + (b2 - 0x80) * 64 + (b3 - 0x80)
-                if cp >= 0x800 and (cp < 0xD800 or cp > 0xDFFF) then
-                    return cp, pos + 3
-                end
-            end
-        elseif b1 >= 0xF0 and b1 <= 0xF4 and pos + 3 <= n then
-            local b2, b3, b4 = str_byte(s, pos + 1, pos + 3)
-            if b2 >= 0x80 and b2 <= 0xBF and b3 >= 0x80 and b3 <= 0xBF and b4 >= 0x80 and b4 <= 0xBF then
-                local cp = (b1 - 0xF0) * 262144 + (b2 - 0x80) * 4096 + (b3 - 0x80) * 64 + (b4 - 0x80)
-                if cp >= 0x10000 and cp <= 0x10FFFF then
-                    return cp, pos + 4
-                end
-            end
-        end
-        return 0xFFFD, pos + 1
-    end
-
-    function u8.len(s)
-        if raw_type(s) ~= "string" then return 0 end
-        local n, pos, count = #s, 1, 0
-        while pos <= n do
-            pos = next_byte_pos(s, pos, n)
-            count = count + 1
-        end
-        return count
-    end
-
-    local function encode_cp(cp)
-        cp = math_floor(safe_num(cp, -1))
-        if cp < 0 or cp > 0x10FFFF or (cp >= 0xD800 and cp <= 0xDFFF) then
-            return ""
-        end
-        if cp < 0x80 then
-            return str_char(cp)
-        elseif cp < 0x800 then
-            local b1 = 0xC0 + math_floor(cp / 64)
-            local b2 = 0x80 + (cp % 64)
-            return str_char(b1, b2)
-        elseif cp < 0x10000 then
-            local b1 = 0xE0 + math_floor(cp / 4096)
-            local b2 = 0x80 + (math_floor(cp / 64) % 64)
-            local b3 = 0x80 + (cp % 64)
-            return str_char(b1, b2, b3)
-        else
-            local b1 = 0xF0 + math_floor(cp / 262144)
-            local b2 = 0x80 + (math_floor(cp / 4096) % 64)
-            local b3 = 0x80 + (math_floor(cp / 64) % 64)
-            local b4 = 0x80 + (cp % 64)
-            return str_char(b1, b2, b3, b4)
-        end
-    end
-
-    function u8.char(...)
-        local n = select("#", ...)
-        if n == 0 then return "" end
-        if n == 1 then return encode_cp((...)) end
-        for i = 1, n do
-            _char_buf[i] = encode_cp(select(i, ...))
-        end
-        return tbl_concat(_char_buf, "", 1, n)
-    end
-
-    function u8.chars(s)
-        if raw_type(s) ~= "string" then return {} end
-        local n, pos, k = #s, 1, 0
-        local out = tnew and tnew(n, 0) or {}
-        while pos <= n do
-            local nxt = next_byte_pos(s, pos, n)
-            k = k + 1
-            out[k] = str_sub(s, pos, nxt - 1)
-            pos = nxt
-        end
-        return out
-    end
-
-    function u8.sub(s, i, j)
-        if raw_type(s) ~= "string" then return "" end
-        local n = #s
-        if n == 0 then return "" end
-        local si = math_floor(safe_num(i, 1))
-        local sj = (j == nil) and -1 or math_floor(safe_num(j, -1))
-        if si < 0 or sj < 0 then
-            local clen = u8.len(s)
-            if si < 0 then si = clen + si + 1 end
-            if sj < 0 then sj = clen + sj + 1 end
-        end
-        if si < 1 then si = 1 end
-        if sj < si then return "" end
-        local pos, ci = 1, 1
-        local sb, eb = nil, nil
-        while pos <= n do
-            if ci == si then sb = pos end
-            local nxt = next_byte_pos(s, pos, n)
-            if ci == sj then
-                eb = nxt - 1
-                break
-            end
-            pos = nxt
-            ci = ci + 1
-        end
-        if sb == nil then return "" end
-        return str_sub(s, sb, eb or n)
-    end
-
-    function u8.is_cjk(cp)
-        if raw_type(cp) == "string" then
-            cp = u8.codepoint(cp, 1)
-        end
-        if not is_finite(cp) then return false end
-        local c = math_floor(cp)
-        return (c >= 0x4E00 and c <= 0x9FFF)
-            or (c >= 0x3400 and c <= 0x4DBF)
-            or (c >= 0x3040 and c <= 0x309F)
-            or (c >= 0x30A0 and c <= 0x30FF)
-            or (c >= 0x31F0 and c <= 0x31FF)
-            or (c >= 0x3000 and c <= 0x303F)
-            or (c >= 0xF900 and c <= 0xFAFF)
-            or (c >= 0xFF00 and c <= 0xFFEF)
-            or (c >= 0x20000 and c <= 0x323AF)
-    end
-
-    B.utf8 = u8
-end
+-- 16. LuaJIT 2.1 UTF-8 Safe CJK String Toolkit (lazy: aul2_lib.core_ext)
 
 -- ============================================================================
 -- 17. Timeline & Stagger Helpers (B.time)
@@ -7231,6 +4630,10 @@ do
         local n = math_floor(clamp(safe_num(p.passes, 2), 1, 3))
         -- Variances add under convolution. Convert linear light only at the ends.
         local sx, sy = x / math_sqrt(n), y / math_sqrt(n)
+        if linear(p.fix_size)==0 then
+            B.render.expand_object(o,B.render.gaussian_margin(x,n),B.render.gaussian_margin(y,n))
+            w,h=o.w,o.h
+        end
         local tmp, shader = "cache:__aul2_api_gauss", "gauss_sep_1d@レンズボケ@Aul2Box_Blur"
         if not o.copybuffer(tmp, "object") then return nil, "scratch buffer unavailable" end
         local lin = linear(p.linear)
@@ -7248,6 +4651,11 @@ do
         local length = clamp(safe_num(p.length, 48), 0, 4096)
         if length == 0 then return true end
         local angle = (safe_num(p.angle, 0) % 360) * DEG2RAD
+        if linear(p.fix_size)==0 then
+            local span=length*(.5+.5*math_abs(clamp(safe_num(p.bias,0),-1,1)))
+            B.render.expand_object(o,math_abs(math_cos(angle))*span-1e-6,math_abs(math_sin(angle))*span-1e-6)
+            w,h=o.w,o.h
+        end
         return B.render.pixel(o,"motion_blur_hdr@動感ブラー@Aul2Box_Blur", "object", "object", {
             w,h,2,length,math_cos(angle),math_sin(angle),saturate(safe_num(p.protect, 0.2)),
             math_floor(clamp(safe_num(p.samples, 24), 4, 64)), linear(p.linear),
@@ -7262,10 +4670,15 @@ do
         local angle = clamp(safe_num(p.strength, 180), -1440, 1440)
         local radius = clamp(safe_num(p.radius, 55), 0, 200)
         if angle == 0 or radius == 0 then return true end
-        return B.render.pixel(o,"organic_warps_hdr@光学波紋@Aul2Box_Lens", "object", {"object","object"}, {
+        local x,y,r=math_abs(safe_num(p.x,0)),math_abs(safe_num(p.y,0)),radius*.005*h
+        local px,py=0,0
+        if linear(p.fix_size)==0 and x<w*.5+r and y<h*.5+r then
+            px,py=math_max(0,x+r-w*.5),math_max(0,y+r-h*.5)
+        end
+        return B.render.canvas_pixel(o,"organic_warps_hdr@光学波紋@Aul2Box_Lens", {"object","object"}, {
             w,h,7,0,radius*0.01,4,0,0,0.5+safe_num(p.x,0)/w,0.5+safe_num(p.y,0)/h,
             1,0,0,0,0,0,0,0,1,1,angle*DEG2RAD,clamp(safe_num(p.falloff,2),0.2,6),0,0
-        }, "copy", "clamp") ~= false
+        }, (px>0 or py>0) and "clip" or "clamp",px,py,true) ~= false
     end
 
     local function handler(provider, name)
@@ -7514,7 +4927,7 @@ do
     ]])
     group("xpbd", [[
         core create=xpbd_create cloth=xpbd_add_cloth rigid=xpbd_add_rigid soft=xpbd_add_softbody
-        core fracture=xpbd_fracture_voronoi vertices=xpbd_get_cloth_verts body=xpbd_get_rigid hash=xpbd_state_hash
+        core fracture=xpbd_fracture_voronoi vertices=xpbd_get_cloth_verts body=xpbd_get_rigid poly=xpbd_get_rigid_poly hash=xpbd_state_hash
         core step=xpbd_step_frame
     ]])
     group("gpu", [[
@@ -7614,7 +5027,7 @@ do
         arc_length_integrate = "curves3d", arc_length_table = "curves3d", arc_length_eval = "curves3d",
         one_euro_new = "curves3d", one_euro_step = "curves3d",
         spectrum_begin_frame = "curves3d", spectrum_push = "curves3d",
-        fabrik_solve = "curves3d",
+        fabrik_solve = "curves3d", build_spline_evaluator = "curves3d",
 
         -- aul2_lib.shader_pipe
         gpu_chain = "shader_pipe", gpu_pipeline = "shader_pipe", gpu_dispatch = "shader_pipe",
@@ -7637,7 +5050,7 @@ do
         page_curl = "shader_pipe", flow_advect = "shader_pipe",
         parse_cube_lut = "shader_pipe", make_procedural_lut = "shader_pipe",
         upload_lut3d_cache = "shader_pipe", apply_lut3d = "shader_pipe",
-        fluid_gpu_step = "shader_pipe", gray_scott_step = "shader_pipe",
+        fluid_gpu_prepare = "shader_pipe", fluid_gpu_step = "shader_pipe", gray_scott_step = "shader_pipe",
         raymarch_3d = "shader_pipe",
 
         -- aul2_lib.geom2d
@@ -7653,38 +5066,66 @@ do
         inpaint_2d = "geom2d", skeleton_2d = "geom2d", seam_carve_2d = "geom2d",
         ik2d_two_bone = "geom2d", ik2d_fabrik_limited = "geom2d",
         path2d_astar = "geom2d", crowd2d_orca_step = "geom2d",
-        blue_noise_2d = "geom2d", wfc_2d = "geom2d", phys2d = "geom2d",
+        blue_noise_2d = "geom2d", blue_noise_mask_2d = "geom2d", wfc_2d = "geom2d", phys2d = "geom2d",
         sdf_iq2d_prim = "geom2d", sdf_iq2d_csg = "geom2d",
         mixbox_blend_gpu = "geom2d", guided_filter_gpu = "geom2d",
         page_curl_lit = "geom2d",
 
         -- aul2_lib.particle_rt
-        particle_sources = "particle_rt", particle_effects = "particle_rt",
-        register_particle = "particle_rt", draw_split_tiles = "particle_rt",
-        ga_member = "particle_rt", ga_motion = "particle_rt",
-        legacy_rank = "particle_rt", ta_track = "particle_rt",
-        text_anim = "particle_rt", grid_entry = "particle_rt",
-        split_entry = "particle_rt", classic_entry = "particle_rt",
-        split_geometry = "particle_rt", split_objects = "particle_rt",
-        plexus_graph = "particle_rt", getcolor = "particle_rt",
-        focus_plane = "particle_rt", mesh_camera = "particle_rt",
-        mesh_template = "particle_rt", draw_mesh_pbr = "particle_rt",
-        host_mesh_view = "particle_rt", fluid_source = "particle_rt",
-        sdf_mesh = "particle_rt", media_files = "particle_rt",
-        paint_motion = "particle_rt", ring_spectrum = "particle_rt",
-        circular_layout = "particle_rt", kinetic_shapes = "particle_rt",
-        sequential_shapes = "particle_rt", split_delay_disabled = "particle_rt",
-        piece_order = "particle_rt", individual_delay = "particle_rt",
-        frame_audio_block = "particle_rt", media_tempo = "particle_rt",
-        media_audio = "particle_rt", frame_audio_level = "particle_rt",
-        text_beat = "particle_rt", text_glitch = "particle_rt",
+        particle_sources = "particle_rt", particle_effects = "particle_rt", resolve_particle_pairs = "particle_rt",
+        register_particle = "particle_rt", plexus_graph = "particle_rt", getcolor = "particle_rt",
+        particle_graph_clearance = "particle_rt", particle_integrate_pass2 = "particle_rt",
+
+        -- aul2_lib.text_anim
+        draw_split_tiles = "text_anim", ga_member = "text_anim", ga_motion = "text_anim",
+        legacy_rank = "text_anim", ta_track = "text_anim",
+        text_anim = "text_anim", grid_entry = "text_anim",
+        split_entry = "text_anim", classic_entry = "text_anim",
+        split_geometry = "text_anim", split_objects = "text_anim",
+        split_delay_disabled = "text_anim", piece_order = "text_anim",
+        individual_delay = "text_anim", text_beat = "text_anim", text_glitch = "text_anim",
+
+        -- aul2_lib.mesh_shapes
+        focus_plane = "mesh_shapes", mesh_camera = "mesh_shapes",
+        mesh_template = "mesh_shapes", draw_mesh_pbr = "mesh_shapes",
+        host_mesh_view = "mesh_shapes", fluid_source = "mesh_shapes",
+        sdf_mesh = "mesh_shapes", paint_motion = "mesh_shapes",
+        circular_layout = "mesh_shapes", kinetic_shapes = "mesh_shapes",
+        sequential_shapes = "mesh_shapes",
+
+        -- aul2_lib.audio_rt
+        media_files = "audio_rt", ring_spectrum = "audio_rt",
+        frame_audio_block = "audio_rt", media_tempo = "audio_rt",
+        media_audio = "audio_rt", frame_audio_level = "audio_rt",
+        orb_shell_spectrum = "audio_rt",
+
+        -- aul2_lib.opt
+        opt = "opt",
+        _HAS_STRING_BUFFER = "opt", _HAS_JIT_UTIL = "opt", _HAS_JIT_PROFILE = "opt",
+
+        -- aul2_lib.core_ext
+        fibonacci_sphere = "core_ext", homography_apply = "core_ext", solve_homography_dlt = "core_ext",
+        SpatialHashGrid = "core_ext", morton3d = "core_ext",
+        clip_polygon_halfplane = "core_ext", polygon_moments = "core_ext", earcut = "core_ext",
+        is_prime = "core_ext", prime_nth = "core_ext", prime_count = "core_ext", primes_upto = "core_ext",
+        mpm = "core_ext", geodesic_heat = "core_ext", helmholtz_decompose = "core_ext",
+        poisson_blend = "core_ext", winding_2d = "core_ext", orient2d = "core_ext",
+        incircle = "core_ext", persistence_filter = "core_ext",
+        harmony = "core_ext", utf8 = "core_ext",
     }
 
     local _RENDER_LAZY = {
         color_batch = "particle_rt",
         emitter_route = "particle_rt",
         flat_particles = "particle_rt",
-        spectrum = "particle_rt",
+        spectrum = "audio_rt",
+    }
+
+    local _BUS_LAZY = {
+        parallax = "bus_fx",
+        follow_layout = "bus_fx",
+        virtual_group = "bus_fx",
+        layout_slot = "bus_fx",
     }
 
     local _MOD_KEYS = {}
@@ -7697,11 +5138,12 @@ do
     local _H = {
         min_safe = min_safe, max_safe = max_safe, clamp = clamp, saturate = saturate,
         is_finite = is_finite, safe_num = safe_num, fast_div = fast_div, lerp = lerp,
+        in_bounds = in_bounds, in_bounds1 = in_bounds1, smoothstep = smoothstep,
         cbrt = cbrt, vec3_normalize = vec3_normalize, vec3_cross = vec3_cross,
-        band = band, bor = bor, bxor = bxor, lshift = lshift, rshift = rshift,
+        band = band, bor = bor, bxor = bxor, bnot = bnot, lshift = lshift, rshift = rshift, arshift = arshift,
         tobit = tobit, shift = shift, bxor32 = bxor32, rshift32 = rshift32, umul32 = umul32,
         motion_batch = motion_batch, safe_clamp = safe_clamp,
-        jit = jit, ffi = ffi, tnew = tnew,
+        jit = jit, ffi = ffi, tnew = tnew, tclear = tclear, safe_require = safe_require,
         HAS_JIT = HAS_JIT, HAS_FFI = HAS_FFI, HAS_BIT = HAS_BIT,
     }
 
@@ -7764,8 +5206,8 @@ do
         local loader = _resolve_submod(mod)
         if raw_type(loader) ~= "function" then return false end
         _loaded_mods[mod] = true
-        -- Preserve any pre-existing test/user monkey-patches on B or B.render
-        local saved_b, saved_r
+        -- Preserve any pre-existing test/user monkey-patches on B, B.render, or B.bus
+        local saved_b, saved_r, saved_bus
         local keys = _MOD_KEYS[mod]
         if keys then
             for i = 1, #keys do
@@ -7781,12 +5223,25 @@ do
                 end
             end
         end
-        if mod == "particle_rt" and raw_type(B.render) == "table" then
-            for rk in pairs(_RENDER_LAZY) do
-                local cur = rawget(B.render, rk)
-                if cur ~= nil then
-                    if not saved_r then saved_r = {} end
-                    saved_r[rk] = cur
+        if raw_type(B.render) == "table" then
+            for rk, rmod in pairs(_RENDER_LAZY) do
+                if rmod == mod then
+                    local cur = rawget(B.render, rk)
+                    if cur ~= nil then
+                        if not saved_r then saved_r = {} end
+                        saved_r[rk] = cur
+                    end
+                end
+            end
+        end
+        if raw_type(B.bus) == "table" then
+            for bk, bmod in pairs(_BUS_LAZY) do
+                if bmod == mod then
+                    local cur = rawget(B.bus, bk)
+                    if cur ~= nil then
+                        if not saved_bus then saved_bus = {} end
+                        saved_bus[bk] = cur
+                    end
                 end
             end
         end
@@ -7795,12 +5250,21 @@ do
         local ok, failure = pcall(loader, B, _H)
         if not ok then
             _loaded_mods[mod] = nil
-            for i = 1, #keys do
-                local k = keys[i]
-                rawset(B, k, _lazy_stubs[k])
+            if keys then
+                for i = 1, #keys do
+                    local k = keys[i]
+                    rawset(B, k, _lazy_stubs[k])
+                end
             end
-            if mod == "particle_rt" and raw_type(B.render) == "table" then
-                for rk in pairs(_RENDER_LAZY) do rawset(B.render, rk, nil) end
+            if raw_type(B.render) == "table" then
+                for rk, rmod in pairs(_RENDER_LAZY) do
+                    if rmod == mod then rawset(B.render, rk, nil) end
+                end
+            end
+            if raw_type(B.bus) == "table" then
+                for bk, bmod in pairs(_BUS_LAZY) do
+                    if bmod == mod then rawset(B.bus, bk, nil) end
+                end
             end
         end
         if saved_b then
@@ -7808,6 +5272,9 @@ do
         end
         if saved_r then
             for rk, v in pairs(saved_r) do rawset(B.render, rk, v) end
+        end
+        if saved_bus then
+            for bk, v in pairs(saved_bus) do rawset(B.bus, bk, v) end
         end
         if _sync_common then _sync_common() end
         if not ok then error(failure, 0) end
@@ -7852,6 +5319,69 @@ do
                 return nil
             end
         })
+    end
+
+    if raw_type(B.bus) == "table" then
+        setmt(B.bus, {
+            __index = function(t, k)
+                local mod = _BUS_LAZY[k]
+                if mod and _load_submod(mod) then
+                    return rawget(t, k)
+                end
+                return nil
+            end
+        })
+    end
+    function B.lib(name)
+        if raw_type(name) ~= "string" or name == "" then return nil end
+        local req_name = "aul2_lib." .. name
+        local pkg = _G.package
+        if raw_type(pkg) == "table" and raw_type(pkg.loaded) == "table" then
+            local cached = pkg.loaded[req_name]
+            if raw_type(cached) == "table" then return cached end
+        end
+        if has_require then
+            local ok, res = pcall(require, req_name)
+            if ok and raw_type(res) == "table" then return res end
+        end
+        local rel = "/aul2_lib/" .. name .. ".lua"
+        local function try_tbl(path)
+            if raw_type(loadfile) ~= "function" then return nil end
+            local ch = loadfile(path)
+            if raw_type(ch) == "function" then
+                local ok, res = pcall(ch)
+                if ok and raw_type(res) == "table" then return res end
+            end
+            return nil
+        end
+        local mod
+        local g_obj = _G.obj
+        if raw_type(g_obj) == "table" and raw_type(g_obj.getinfo) == "function" then
+            local ok_sp, sp = pcall(g_obj.getinfo, "script_path")
+            if ok_sp and raw_type(sp) == "string" and sp ~= "" then
+                sp = sp:gsub("[/\\]+$", "")
+                mod = try_tbl(sp .. rel)
+                if not mod then
+                    local par = sp:gsub("[/\\][^/\\]+$", "")
+                    if par ~= "" and par ~= sp then
+                        mod = try_tbl(par .. rel)
+                    end
+                end
+            end
+        end
+        if not mod then
+            mod = try_tbl("Script" .. rel)
+               or try_tbl("aul2_lib/" .. name .. ".lua")
+               or try_tbl("../Script" .. rel)
+        end
+        if mod and raw_type(pkg) == "table" and raw_type(pkg.loaded) == "table" then
+            pkg.loaded[req_name] = mod
+        end
+        return mod
+    end
+
+    function B.shared_fx()
+        return B.lib("shared_fx")
     end
 end
 

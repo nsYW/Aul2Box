@@ -104,8 +104,15 @@ assert(run(4)[1].rx==4)
 cd_file="map.png"
 local noise=run(5)
 assert(noise[1].z~=noise[2].z and run(5)[1].z==noise[1].z)
-B.frame_audio_level=function(o,band) return band*.1 end
+-- Mode 6 reads bands 2/3/4 (bass/mid/treble); mode 7 takes max(beat=5, kick=6, onset=9).
+B.frame_audio_level=function(o,band) return band==5 and .5 or (band<=4 and band*.1 or 0) end
 assert(run(6)[3].rx==40 and run(7)[1].rx==49)
+-- Verify kick (band 6) and onset (band 9) also independently drive mode 7
+B.frame_audio_level=function(o,band) return band==6 and .7 or 0 end
+assert(run(7)[1].rx > 55)
+B.frame_audio_level=function(o,band) return band==9 and .9 or 0 end
+assert(math.abs(run(7)[1].rx - 85) < 1e-4)
+B.frame_audio_level=function(o,band) return band*.1 end
 cd_delay=1
 assert(run(2)[3].rz==2)
 cd_delay=-1
@@ -422,7 +429,51 @@ pc_shape,pc_pack,pc_size=7,1,116
 draw()
 assert(#parts == #circ_overlap, "Multi-object draw must render all halftone close-packed circles")
 
-return "Card Dance passed 7 drivers, beat pulse fallback/ripple, halftone triangle/circle close-packing, 3D depth ordering, filter isolation, and bulk sampling"
+-- 8. T03: _AUL2_CD_TEMPO / _AUL2_CD_FLUX isolation across seek, forward, reverse, media swap, reference_frame
+_G._AUL2_CD_TEMPO = {}
+_G._AUL2_CD_FLUX = {}
+pc_shape,pc_pack,pc_x,pc_y,pc_dist,cd_mode,cd_delay=0,0,2,2,0,7,0
+local mock_mp_pos, mock_mp_bpm = 2.0, 120.0
+local mock_rid, mock_ref = 101, false
+B.media_tempo = function() return mock_mp_pos, mock_mp_bpm end
+B.frame_audio_level = function() return 0 end
+o.getinfo = function(k)
+    if k == "rendering_id" then return mock_rid end
+    if k == "reference_frame" then return mock_ref end
+    return orig_gi(k)
+end
+-- First seek at frame 60 (rendering_id=101, beat_pos=2.0 -> frac=0 -> peak)
+o.frame_s,o.frame,o.originframe,o.framerate,o.time=0,60,60,60,1.0
+draw()
+local rx_seek = parts[1].rx
+assert(rx_seek > 40.0, "T03 first seek at beat boundary must trigger peak: "..tostring(rx_seek))
+-- Reference frame must not mutate live cache
+mock_ref = true
+o.frame,o.originframe,o.time = 65,65,1.083333
+draw()
+local tk_key = tostring(o.scene_id or 0)..":"..tostring(o.layer or 0)..":"..tostring(o.effect_id or 0)..":101"
+assert(_G._AUL2_CD_TEMPO[tk_key] and _G._AUL2_CD_TEMPO[tk_key].ofr == 60, "T03 reference_frame must not overwrite live tempo state")
+-- Forward play with legitimately advancing beat_pos must NOT trigger frozen double-advance
+mock_ref = false
+mock_mp_pos = 2.5
+o.frame,o.originframe,o.time = 75,75,1.25
+draw()
+assert(_G._AUL2_CD_TEMPO[tk_key].frozen == false, "T03 forward play with advancing mp must not mark frozen")
+-- Reverse scrub back to frame 60 must reset frozen detector and match cold seek exactly
+mock_mp_pos = 2.0
+o.frame,o.originframe,o.time = 60,60,1.0
+draw()
+assert(math.abs(parts[1].rx - rx_seek) < 1e-4, "T03 reverse scrub must match cold seek without double-advance")
+-- Different rendering_id isolates cache cleanly
+mock_rid = 202
+o.frame,o.originframe,o.time = 61,61,1.016667
+draw()
+assert(_G._AUL2_CD_TEMPO[tk_key].ofr == 60, "T03 different rendering_id must not clobber pass 101 cache")
+o.getinfo = orig_gi
+B.media_tempo = orig_mt
+B.frame_audio_level = orig_fal
+
+return "Card Dance passed 7 drivers, beat pulse fallback/ripple, T03 tempo isolation, halftone triangle/circle close-packing, 3D depth ordering, filter isolation, and bulk sampling"
 """])
 vm = v.LuaJITVM(v.find_luajit_dll(None))
 try:

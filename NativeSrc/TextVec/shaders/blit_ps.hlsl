@@ -15,7 +15,7 @@ struct FullscreenVSOut {
 
 float sv_linear_to_srgb_ch(float c) {
     c = saturate(c);
-    return (c <= 0.0031308) ? (c * 12.92) : (1.055 * pow(c, 1.0 / 2.4) - 0.055);
+    return (c <= 0.0031308) ? (c * 12.92) : (1.055 * pow(max(c, 1e-7), 1.0 / 2.4) - 0.055);
 }
 
 float4 psmain(FullscreenVSOut pin) : SV_Target {

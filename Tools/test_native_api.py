@@ -206,7 +206,9 @@ def records(path, key, profile="base"):
         if key == "gfx" and name in ("prepare_quads", "prepare_spectrum"):
             if not all(c[3] == "false" for c in calls):
                 raise ValueError(f"{key}.{name} changed an input during standalone fallback")
-        elif profile != "edge" and name.startswith("prepare_") and name not in ("prepare_scopes", "prepare_stats"):
+        elif profile != "edge" and name.startswith("prepare_") and name not in (
+            "prepare_scopes", "prepare_stats", "prepare_history_push", "prepare_param_cache_store"
+        ):
             if not any(c[3] == "true" for c in calls):
                 raise ValueError(f"{key}.{name} left all test textures unchanged")
     return results

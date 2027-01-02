@@ -286,6 +286,7 @@ int render(L state) {
     fpv.get_image_texture2d=[](){return texture.Get();};
     if (capture) {
         fpv.get_camera_mode=[](){return CAMERA_MODE::ON;};
+        fpv.get_camera_control_object=[](){return reinterpret_cast<OBJECT_HANDLE>(1);};
         fpv.exec_effect=[](LPCWSTR name,EFFECT_ITEM_PARAM*,int,LPCWSTR){
             require(std::wcscmp(name,L"Mesh3DView@Aul2Box_Shader")==0,"camera query");
             getfield(vm,globals,"capture");

@@ -48,6 +48,10 @@ void cs_curves_wheels_grade(uint3 tid : SV_DispatchThreadID) {
 
     float4 src_px = au2_sanitize_hdr_color(g_src.Load(int3(tid.xy, 0)));
     float  alpha  = src_px.a;
+    if (alpha <= 1e-5f) {
+        g_dst[tid.xy] = float4(0.0f, 0.0f, 0.0f, 0.0f);
+        return;
+    }
     float3 orig   = au2_unpremul(src_px);
     float3 c      = max(orig, 0.0f);
 
@@ -74,7 +78,7 @@ void cs_curves_wheels_grade(uint3 tid : SV_DispatchThreadID) {
         float3 cs = saturate(c);
         float3 ch = max(c - 1.0f, 0.0f);
         cs = saturate((cs + lift_off * (1.0f - cs)) * gain_mul);
-        cs = saturate(pow(max(cs, 1e-6f), gam_pow));
+        cs = (cs > 0.0f) ? saturate(pow(max(cs, 1e-7f), gam_pow)) : float3(0.0f, 0.0f, 0.0f);
         c  = cs + ch * gain_mul;
     }
 

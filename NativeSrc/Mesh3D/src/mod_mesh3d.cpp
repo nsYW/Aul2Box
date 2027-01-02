@@ -4,6 +4,7 @@
 #include "scene_types.hpp"
 #include "gpu_renderer.hpp"
 #include "mesh_loaders.hpp"
+#include "camera_view.hpp"
 
 // Script Module Bridge ("Mesh3D")
 // STRICT SAFETY INVARIANT:
@@ -43,6 +44,10 @@ int tbl_i_any(SCRIPT_MODULE_PARAM* p, int idx, const char* key, int def) noexcep
 
 bool tbl_b_opt(SCRIPT_MODULE_PARAM* p, int idx, const char* key, bool def) noexcept {
     return aul2_params::table_bool(p, idx, key, def);
+}
+
+bool tbl_has_flag(SCRIPT_MODULE_PARAM* p, int idx, const char* key) noexcept {
+    return tbl_b_opt(p, idx, key, false) || tbl_f_any(p, idx, key, 0.0f) == 1.0f;
 }
 
 void unpack_hex_rgb(int hex, float rgb[3]) noexcept {
@@ -138,9 +143,9 @@ void prepare_request(SCRIPT_MODULE_PARAM* p, bool geometry) {
         req.shadow_catcher = tbl_b_opt(p, 0, "shadow_catcher", false);
         req.shadow_catcher_opacity = clamp_f(tbl_f_default(p, 0, "shadow_catcher_opacity", 0.78f), 0.0f, 1.0f);
         float gy = tbl_f_any(p, 0, "ground_y", -1.35f);
-        if (gy != 0.0f || tbl_f_any(p, 0, "has_ground_y", 0) == 1) req.ground_y = clamp_f(gy, -50.0f, 50.0f);
+        if (gy != 0.0f || tbl_has_flag(p, 0, "has_ground_y")) req.ground_y = clamp_f(gy, -50.0f, 50.0f);
 
-        req.shading_mode = clamp_i(tbl_i_any(p, 0, "shading_mode", 0), 0, 5);
+        req.shading_mode = clamp_i(tbl_i_any(p, 0, "shading_mode", 0), 0, 6);
 
         req.tx    = clamp_f(tbl_f_any(p, 0, "tx", 0.0f), -100.0f, 100.0f);
         req.ty    = clamp_f(tbl_f_any(p, 0, "ty", 0.0f), -100.0f, 100.0f);
@@ -178,19 +183,26 @@ void prepare_request(SCRIPT_MODULE_PARAM* p, bool geometry) {
         req.script_camera = req.use_explicit_cam && tbl_b_opt(p,0,"script_camera",false);
         if (req.script_camera) {
             req.focal_px=clamp_f(tbl_f_any(p,0,"focal_px",0),0,1e6f);
-            if (tbl_b_opt(p,0,"camera_in_pixels",false))
+            if (tbl_b_opt(p,0,"camera_in_pixels",false)) {
                 req.set_host_view(req.cam_pos[0],req.cam_pos[1],req.cam_pos[2],
                                   req.cam_target[0],req.cam_target[1],req.cam_target[2]);
+                req.cam_roll_deg=camera::host_roll(req.camera_pixels,req.cam_roll_deg,
+                    tbl_f_any(p,0,"cam_ux",0),tbl_f_any(p,0,"cam_uy",-1),tbl_f_any(p,0,"cam_uz",0));
+            }
         }
         req.override_material = (req.model_type != ProceduralMeshType::External) || tbl_b_opt(p, 0, "override_material", false);
         int ahex = tbl_i_any(p, 0, "albedo_hex", -1);
-        if (ahex > 0 || (ahex == 0 && tbl_f_any(p, 0, "has_albedo_hex", 0) == 1)) {
+        if (ahex > 0 || (ahex == 0 && tbl_has_flag(p, 0, "has_albedo_hex"))) {
             unpack_hex_rgb(ahex, req.albedo_rgb);
         } else {
             float ar = tbl_f_any(p, 0, "albedo_r", 0.0f);
             float ag = tbl_f_any(p, 0, "albedo_g", 0.0f);
             float ab = tbl_f_any(p, 0, "albedo_b", 0.0f);
-            if (ar > 0.0f || ag > 0.0f || ab > 0.0f) {
+            const bool has_rgb = tbl_has_flag(p, 0, "has_albedo") ||
+                                 tbl_has_flag(p, 0, "has_albedo_r") ||
+                                 tbl_has_flag(p, 0, "has_albedo_g") ||
+                                 tbl_has_flag(p, 0, "has_albedo_b");
+            if (ar > 0.0f || ag > 0.0f || ab > 0.0f || has_rgb) {
                 req.albedo_rgb[0] = clamp_f(ar, 0.0f, 1.0f);
                 req.albedo_rgb[1] = clamp_f(ag, 0.0f, 1.0f);
                 req.albedo_rgb[2] = clamp_f(ab, 0.0f, 1.0f);
@@ -217,17 +229,17 @@ void prepare_request(SCRIPT_MODULE_PARAM* p, bool geometry) {
             float ki = tbl_f_any(p, 0, "key_intensity", -1.0f);
             req.key_intensity = (ki > 0.0f) ? clamp_f(ki, 0.0f, 32.0f) : ((ki < 0.0f) ? 3.8f : 0.0f);
             // Preserve legacy behavior: omitted table key returns 0.0 in AviUtl2 mock/host; check if key_intensity was omitted by checking rim/ibl
-            if (ki == 0.0f && tbl_f_any(p, 0, "has_key_intensity", 0) != 1 && !tbl_b_opt(p, 0, "ibl_only", false)) {
+            if (ki == 0.0f && !tbl_has_flag(p, 0, "has_key_intensity") && !tbl_b_opt(p, 0, "ibl_only", false)) {
                 // Check if caller passed key_intensity=0 explicitly via ibl_intensity>0 & rim_intensity==0? Keep safe default if neither set
                 req.key_intensity = (tbl_f_any(p, 0, "key_elev", 0.0f) == 0.0f && tbl_f_any(p, 0, "ibl_intensity", 0.0f) > 0.0f) ? 0.0f : 3.8f;
             }
         }
         int khex = tbl_i_any(p, 0, "key_hex", 0);
-        if (khex > 0 || (khex == 0 && tbl_f_any(p, 0, "has_key_hex", 0) == 1)) unpack_hex_rgb(khex, req.key_rgb);
+        if (khex > 0 || (khex == 0 && tbl_has_flag(p, 0, "has_key_hex"))) unpack_hex_rgb(khex, req.key_rgb);
 
         req.rim_intensity  = clamp_f(tbl_f_any(p, 0, "rim_intensity", 0.0f), 0.0f, 32.0f);
         int rhex = tbl_i_any(p, 0, "rim_hex", 0);
-        if (rhex > 0 || (rhex == 0 && tbl_f_any(p, 0, "has_rim_hex", 0) == 1)) unpack_hex_rgb(rhex, req.rim_rgb);
+        if (rhex > 0 || (rhex == 0 && tbl_has_flag(p, 0, "has_rim_hex"))) unpack_hex_rgb(rhex, req.rim_rgb);
 
         req.spot_enable    = tbl_b_opt(p, 0, "spot_enable", false);
         req.spot_intensity = clamp_f(tbl_f_default(p, 0, "spot_intensity", 4.0f), 0.0f, 32.0f);
@@ -285,7 +297,8 @@ void mod_capture_view(SCRIPT_MODULE_PARAM* p) {
     if (!(distance>0 && distance<1e6f)) return;
     req->set_host_view(tbl_f_any(p,0,"x",0),tbl_f_any(p,0,"y",0),tbl_f_any(p,0,"z",0),
                        tbl_f_any(p,0,"tx",0),tbl_f_any(p,0,"ty",0),tbl_f_any(p,0,"tz",0));
-    req->cam_roll_deg=tbl_f_any(p,0,"rz",0);
+    req->cam_roll_deg=camera::host_roll(req->camera_pixels,tbl_f_any(p,0,"rz",0),
+        tbl_f_any(p,0,"ux",0),tbl_f_any(p,0,"uy",-1),tbl_f_any(p,0,"uz",0));
     req->focal_px=distance;
     req->script_camera=true;
 }
@@ -299,10 +312,11 @@ void mod_get_depth_camera(SCRIPT_MODULE_PARAM* p) {
     const double r_id = p->get_param_double(2);
     const double ref  = p->get_param_double(3);
     if (!std::isfinite(s_id) || !std::isfinite(o_fr) || !std::isfinite(r_id) || !std::isfinite(ref)) return;
+    if (std::abs(s_id) > 2147483647.0 || std::abs(o_fr) > 2147483647.0 || std::abs(r_id) > 9.0e18) return;
     Aul2RenderStamp wanted{};
-    wanted.scene_id     = static_cast<int32_t>(s_id);
-    wanted.origin_frame = static_cast<int32_t>(o_fr);
-    wanted.rendering_id = static_cast<int64_t>(r_id);
+    wanted.scene_id     = static_cast<int32_t>(std::llround(s_id));
+    wanted.origin_frame = static_cast<int32_t>(std::llround(o_fr));
+    wanted.rendering_id = static_cast<int64_t>(std::llround(r_id));
     wanted.reference    = (ref != 0.0) ? 1u : 0u;
     wanted.valid        = 1u;
     GpuRenderer::DepthCameraView view{};
@@ -342,10 +356,12 @@ void mod_get_scene_light(SCRIPT_MODULE_PARAM* p) {
     const double ref     = p->get_param_double(4);
     if (!std::isfinite(layer_d) || !std::isfinite(s_id) || !std::isfinite(o_fr) ||
         !std::isfinite(r_id) || !std::isfinite(ref)) return;
+    if (std::abs(layer_d) > 2147483647.0 || std::abs(s_id) > 2147483647.0 ||
+        std::abs(o_fr) > 2147483647.0 || std::abs(r_id) > 9.0e18) return;
     Aul2RenderStamp wanted{};
-    wanted.scene_id     = static_cast<int32_t>(s_id);
-    wanted.origin_frame = static_cast<int32_t>(o_fr);
-    wanted.rendering_id = static_cast<int64_t>(r_id);
+    wanted.scene_id     = static_cast<int32_t>(std::llround(s_id));
+    wanted.origin_frame = static_cast<int32_t>(std::llround(o_fr));
+    wanted.rendering_id = static_cast<int64_t>(std::llround(r_id));
     wanted.reference    = (ref != 0.0) ? 1u : 0u;
     wanted.valid        = 1u;
     GpuRenderer::PublishedSceneLight meta{};
@@ -400,7 +416,11 @@ void mod_publish_scene_light(SCRIPT_MODULE_PARAM* p) {
             float r             = tbl_f_any(p, 1, "r", 0.0f);
             float g             = tbl_f_any(p, 1, "g", 0.0f);
             float b             = tbl_f_any(p, 1, "b", 0.0f);
-            if (r <= 0.0f && g <= 0.0f && b <= 0.0f && !tbl_b_opt(p, 1, "has_color", false)) {
+            const bool has_col  = tbl_has_flag(p, 1, "has_color") ||
+                                  tbl_has_flag(p, 1, "has_r") ||
+                                  tbl_has_flag(p, 1, "has_g") ||
+                                  tbl_has_flag(p, 1, "has_b");
+            if (r <= 0.0f && g <= 0.0f && b <= 0.0f && !has_col) {
                 r = 1.0f; g = 0.96f; b = 0.88f;
             } else {
                 r = clamp_f(r, 0.0f, 1.0f);
@@ -414,6 +434,7 @@ void mod_publish_scene_light(SCRIPT_MODULE_PARAM* p) {
             const int32_t scene_id = static_cast<int32_t>(tbl_i_any(p, 1, "scene_id", 0));
             const int32_t timeline = static_cast<int32_t>(tbl_i_any(p, 1, "timeline", 0));
             const int32_t layer    = static_cast<int32_t>(tbl_i_any(p, 1, "layer", 0));
+            const uint32_t ref_flag = (tbl_i_any(p, 1, "reference", 0) != 0 || tbl_b_opt(p, 1, "reference", false)) ? 1u : 0u;
 
             const XMVECTOR pos = XMVectorSet(lx, -ly, -lz, 0.0f) / 256.0f;
             const XMVECTOR aim = XMVectorSet(tx, -ty, -tz, 0.0f) / 256.0f;
@@ -467,7 +488,7 @@ void mod_publish_scene_light(SCRIPT_MODULE_PARAM* p) {
             meta.feather = feather_deg;
             meta.area    = 0.0f;
 
-            g_gpu_renderer->publish_external_light(slot, scene_id, timeline, layer, light, meta);
+            g_gpu_renderer->publish_external_light(slot, scene_id, timeline, layer, light, meta, ref_flag);
             ok = true;
         }
     }
@@ -561,9 +582,22 @@ void mod_render_light_3d(SCRIPT_MODULE_PARAM* p) {
                 lp.tx              = tbl_f_any(p, 3, "tx", 0.0f);
                 lp.ty              = tbl_f_any(p, 3, "ty", 0.0f);
                 lp.tz              = tbl_f_default(p, 3, "tz", 100.0f);
-                lp.r               = tbl_f_default(p, 3, "r", 1.0f);
-                lp.g               = tbl_f_default(p, 3, "g", 0.96f);
-                lp.b               = tbl_f_default(p, 3, "b", 0.88f);
+                float lr = tbl_f_any(p, 3, "r", 0.0f);
+                float lg = tbl_f_any(p, 3, "g", 0.0f);
+                float lb = tbl_f_any(p, 3, "b", 0.0f);
+                const bool has_lcol = tbl_has_flag(p, 3, "has_color") ||
+                                      tbl_has_flag(p, 3, "has_r") ||
+                                      tbl_has_flag(p, 3, "has_g") ||
+                                      tbl_has_flag(p, 3, "has_b");
+                if (lr <= 0.0f && lg <= 0.0f && lb <= 0.0f && !has_lcol) {
+                    lp.r = 1.0f;
+                    lp.g = 0.96f;
+                    lp.b = 0.88f;
+                } else {
+                    lp.r = clamp_f(lr, 0.0f, 1.0f);
+                    lp.g = clamp_f(lg, 0.0f, 1.0f);
+                    lp.b = clamp_f(lb, 0.0f, 1.0f);
+                }
                 lp.intensity       = tbl_f_default(p, 3, "intensity", 1.4f);
                 lp.range           = tbl_f_default(p, 3, "range", 1600.0f);
                 lp.cone_deg        = tbl_f_default(p, 3, "cone_deg", 45.0f);

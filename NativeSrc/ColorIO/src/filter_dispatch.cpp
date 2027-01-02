@@ -215,10 +215,10 @@ bool proc_video_aces_grade(FILTER_PROC_VIDEO* video) {
     cmd.aces.sat_shadow    = safe_finite_f(g_aces_svl_sh.value, 0.0f);
     cmd.aces.sat_highlight = safe_finite_f(g_aces_svl_hi.value, 0.0f);
 
-    ProjectColorPrefs prefs = get_project_prefs();
-    prefs.default_idt = cmd.aces.idt_mode;
-    prefs.default_odt = cmd.aces.odt_mode;
-    set_project_prefs(prefs);
+    update_project_prefs([&](ProjectColorPrefs& prefs) {
+        prefs.default_idt = cmd.aces.idt_mode;
+        prefs.default_odt = cmd.aces.odt_mode;
+    });
 
     g_gpu_engine->execute_command(tex, video->object ? video->object->frame : 0, cmd);
     return true;
@@ -255,10 +255,10 @@ bool proc_video_gpu_scopes(FILTER_PROC_VIDEO* video) {
     cmd.scopes.stride           = clamp_i(static_cast<int>(std::llround(safe_finite(g_sc_stride.value, 1.0))), 1, 4);
     cmd.scopes.display_mode     = -1;
 
-    ProjectColorPrefs prefs = get_project_prefs();
-    prefs.scope_vector_oklab = cmd.scopes.use_oklab_vector;
-    prefs.hdr_ceiling        = cmd.scopes.hdr_ceiling;
-    set_project_prefs(prefs);
+    update_project_prefs([&](ProjectColorPrefs& prefs) {
+        prefs.scope_vector_oklab = cmd.scopes.use_oklab_vector;
+        prefs.hdr_ceiling        = cmd.scopes.hdr_ceiling;
+    });
 
     g_gpu_engine->execute_command(tex, video->object ? video->object->frame : 0, cmd);
     return true;

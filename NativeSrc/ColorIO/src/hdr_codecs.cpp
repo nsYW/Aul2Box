@@ -10,14 +10,27 @@ namespace {
 constexpr uint64_t kMaxHdrFileBytes = 512ULL * 1024ULL * 1024ULL;
 constexpr uint32_t kExrMagic        = 0x01312F76u;
 
+struct ScopedWinHandle {
+    HANDLE h = INVALID_HANDLE_VALUE;
+    explicit ScopedWinHandle(HANDLE handle) noexcept : h(handle) {}
+    ~ScopedWinHandle() {
+        if (h != INVALID_HANDLE_VALUE && h != nullptr) {
+            CloseHandle(h);
+        }
+    }
+    ScopedWinHandle(const ScopedWinHandle&) = delete;
+    ScopedWinHandle& operator=(const ScopedWinHandle&) = delete;
+    bool valid() const noexcept { return h != INVALID_HANDLE_VALUE && h != nullptr; }
+};
+
 bool read_entire_file_w(LPCWSTR path, std::vector<uint8_t>& out) {
+    out.clear();
     if (!path || path[0] == L'\0') return false;
-    HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
+    ScopedWinHandle file(CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (!file.valid()) return false;
 
     LARGE_INTEGER sz{};
-    if (!GetFileSizeEx(h, &sz) || sz.QuadPart <= 0 || static_cast<uint64_t>(sz.QuadPart) > kMaxHdrFileBytes) {
-        CloseHandle(h);
+    if (!GetFileSizeEx(file.h, &sz) || sz.QuadPart <= 0 || static_cast<uint64_t>(sz.QuadPart) > kMaxHdrFileBytes) {
         return false;
     }
 
@@ -27,33 +40,29 @@ bool read_entire_file_w(LPCWSTR path, std::vector<uint8_t>& out) {
     while (pos < total) {
         const DWORD chunk = static_cast<DWORD>((std::min)(total - pos, static_cast<size_t>(0x40000000u)));
         DWORD got = 0;
-        if (!ReadFile(h, out.data() + pos, chunk, &got, nullptr) || got == 0) {
-            CloseHandle(h);
+        if (!ReadFile(file.h, out.data() + pos, chunk, &got, nullptr) || got == 0) {
             out.clear();
             return false;
         }
         pos += got;
     }
-    CloseHandle(h);
     return true;
 }
 
 bool write_entire_file_w(LPCWSTR path, const uint8_t* data, size_t size) {
     if (!path || path[0] == L'\0' || (!data && size > 0)) return false;
-    HANDLE h = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
+    ScopedWinHandle file(CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (!file.valid()) return false;
 
     size_t pos = 0;
     while (pos < size) {
         const DWORD chunk = static_cast<DWORD>((std::min)(size - pos, static_cast<size_t>(0x40000000u)));
         DWORD written = 0;
-        if (!WriteFile(h, data + pos, chunk, &written, nullptr) || written != chunk) {
-            CloseHandle(h);
+        if (!WriteFile(file.h, data + pos, chunk, &written, nullptr) || written != chunk) {
             return false;
         }
         pos += written;
     }
-    CloseHandle(h);
     return true;
 }
 
@@ -192,13 +201,13 @@ bool exr_rle_decompress(const uint8_t* in, size_t in_len, uint8_t* out, size_t o
         int8_t hdr = static_cast<int8_t>(in[src++]);
         if (hdr < 0) {
             const size_t count = static_cast<size_t>(-static_cast<int>(hdr));
-            if (src + count > in_len || dst + count > out_len) return false;
+            if (count > in_len - src || count > out_len - dst) return false;
             std::memcpy(tmp.data() + dst, in + src, count);
             src += count;
             dst += count;
         } else {
             const size_t count = static_cast<size_t>(hdr) + 1u;
-            if (src >= in_len || dst + count > out_len) return false;
+            if (src >= in_len || count > out_len - dst) return false;
             const uint8_t v = in[src++];
             std::memset(tmp.data() + dst, v, count);
             dst += count;
@@ -292,12 +301,14 @@ bool parse_exr_header(const std::vector<uint8_t>& data, ExrHeaderParsed& hdr) {
     if ((ver_flags & 0x1800u) != 0u) return false;
     hdr.is_tiled = (ver_flags & 0x200u) != 0u;
 
-    bool has_data_win = false;
-    bool has_tiles    = false;
+    bool has_data_win      = false;
+    bool has_tiles         = false;
+    bool header_terminated = false;
 
     while (off < data.size()) {
         if (data[off] == 0) {
             ++off;
+            header_terminated = true;
             break;
         }
         std::string attr_name, attr_type;
@@ -312,9 +323,11 @@ bool parse_exr_header(const std::vector<uint8_t>& data, ExrHeaderParsed& hdr) {
         if (attr_name == "channels" && attr_type == "chlist") {
             if (!hdr.channels.empty()) return false;
             size_t c = val_start;
+            bool ch_terminated = false;
             while (c < val_end) {
                 if (data[c] == 0) {
                     ++c;
+                    ch_terminated = true;
                     break;
                 }
                 if (hdr.channels.size() >= 256u) return false;
@@ -322,11 +335,13 @@ bool parse_exr_header(const std::vector<uint8_t>& data, ExrHeaderParsed& hdr) {
                 uint8_t plinear = 0;
                 uint8_t reserved[3]{};
                 if (!read_cstr(data, c, ch.name) ||
+                    ch.name.empty() ||
                     !read_le(data, c, ch.pixel_type) ||
                     !read_le(data, c, plinear) ||
                     !read_le(data, c, reserved) ||
                     !read_le(data, c, ch.x_sampling) ||
-                    !read_le(data, c, ch.y_sampling)) {
+                    !read_le(data, c, ch.y_sampling) ||
+                    c > val_end) {
                     return false;
                 }
                 if (ch.pixel_type < 0 || ch.pixel_type > 2 || ch.x_sampling != 1 || ch.y_sampling != 1) {
@@ -334,30 +349,32 @@ bool parse_exr_header(const std::vector<uint8_t>& data, ExrHeaderParsed& hdr) {
                 }
                 hdr.channels.push_back(std::move(ch));
             }
+            if (!ch_terminated) return false;
         } else if (attr_name == "compression" && attr_sz == 1) {
             hdr.compression = data[val_start];
         } else if (attr_name == "dataWindow" && attr_sz == 16) {
             size_t b = val_start;
-            read_le(data, b, hdr.xmin);
-            read_le(data, b, hdr.ymin);
-            read_le(data, b, hdr.xmax);
-            read_le(data, b, hdr.ymax);
+            if (!read_le(data, b, hdr.xmin) || !read_le(data, b, hdr.ymin) ||
+                !read_le(data, b, hdr.xmax) || !read_le(data, b, hdr.ymax)) {
+                return false;
+            }
             has_data_win = true;
         } else if (attr_name == "tiles" && attr_type == "tiledesc" && attr_sz == 9) {
             size_t b = val_start;
             uint8_t mode = 0;
-            read_le(data, b, hdr.tile_w);
-            read_le(data, b, hdr.tile_h);
-            read_le(data, b, mode);
+            if (!read_le(data, b, hdr.tile_w) || !read_le(data, b, hdr.tile_h) || !read_le(data, b, mode)) {
+                return false;
+            }
             hdr.tile_level_mode = mode & 0x0Fu;
             has_tiles = true;
         }
         off = val_end;
     }
 
-    if (!has_data_win || hdr.channels.empty()) return false;
+    if (!header_terminated || !has_data_win || hdr.channels.empty()) return false;
     if (hdr.compression > 3u) return false; // NONE(0), RLE(1), ZIPS(2), ZIP(3)
-    if (hdr.is_tiled && (!has_tiles || hdr.tile_w == 0 || hdr.tile_h == 0 || hdr.tile_w > kMaxTextureDim || hdr.tile_h > kMaxTextureDim)) {
+    if (hdr.is_tiled && (!has_tiles || hdr.tile_level_mode > 2u ||
+        hdr.tile_w == 0 || hdr.tile_h == 0 || hdr.tile_w > kMaxTextureDim || hdr.tile_h > kMaxTextureDim)) {
         return false;
     }
 
@@ -384,44 +401,50 @@ struct ExrSelectedChannels {
     bool is_mono = false;
 };
 
-ExrSelectedChannels select_exr_aov_channels(const std::vector<ExrChannel>& channels, const char* req_layer) {
+ExrSelectedChannels select_default_rgb_channels(const std::vector<ExrChannel>& channels) {
     ExrSelectedChannels sel{};
-    std::string req = req_layer ? to_lower_ascii(req_layer) : "";
-    if (req.empty() || req == "rgb" || req == "rgba" || req == "beauty") {
-        // Primary RGB/A lookup
-        for (size_t i = 0; i < channels.size(); ++i) {
-            const std::string lo = to_lower_ascii(channels[i].name);
-            if (lo == "r") sel.r = static_cast<int>(i);
-            else if (lo == "g") sel.g = static_cast<int>(i);
-            else if (lo == "b") sel.b = static_cast<int>(i);
-            else if (lo == "a") sel.a = static_cast<int>(i);
-            else if (lo == "y") sel.mono = static_cast<int>(i);
-        }
-        if (sel.r >= 0 || sel.g >= 0 || sel.b >= 0) return sel;
-        if (sel.mono >= 0) { sel.is_mono = true; return sel; }
-        // Fallback: look for ViewLayer.Combined.* or first *.R/G/B layer
-        for (size_t i = 0; i < channels.size(); ++i) {
-            const std::string& nm = channels[i].name;
-            size_t dot = nm.rfind('.');
-            if (dot != std::string::npos) {
-                std::string suf = to_lower_ascii(nm.substr(dot + 1));
-                if (suf == "r" || suf == "g" || suf == "b") {
-                    std::string prefix = to_lower_ascii(nm.substr(0, dot + 1));
-                    for (size_t j = 0; j < channels.size(); ++j) {
-                        std::string lo = to_lower_ascii(channels[j].name);
-                        if (lo == prefix + "r") sel.r = static_cast<int>(j);
-                        else if (lo == prefix + "g") sel.g = static_cast<int>(j);
-                        else if (lo == prefix + "b") sel.b = static_cast<int>(j);
-                        else if (lo == prefix + "a") sel.a = static_cast<int>(j);
-                    }
-                    return sel;
+    if (channels.empty()) return sel;
+    for (size_t i = 0; i < channels.size(); ++i) {
+        const std::string lo = to_lower_ascii(channels[i].name);
+        if (lo == "r") sel.r = static_cast<int>(i);
+        else if (lo == "g") sel.g = static_cast<int>(i);
+        else if (lo == "b") sel.b = static_cast<int>(i);
+        else if (lo == "a") sel.a = static_cast<int>(i);
+        else if (lo == "y") sel.mono = static_cast<int>(i);
+    }
+    if (sel.r >= 0 || sel.g >= 0 || sel.b >= 0) return sel;
+    if (sel.mono >= 0) { sel.is_mono = true; return sel; }
+    // Fallback: look for ViewLayer.Combined.* or first *.R/G/B layer
+    for (size_t i = 0; i < channels.size(); ++i) {
+        const std::string& nm = channels[i].name;
+        size_t dot = nm.rfind('.');
+        if (dot != std::string::npos) {
+            std::string suf = to_lower_ascii(nm.substr(dot + 1));
+            if (suf == "r" || suf == "g" || suf == "b") {
+                std::string prefix = to_lower_ascii(nm.substr(0, dot + 1));
+                for (size_t j = 0; j < channels.size(); ++j) {
+                    std::string lo = to_lower_ascii(channels[j].name);
+                    if (lo == prefix + "r") sel.r = static_cast<int>(j);
+                    else if (lo == prefix + "g") sel.g = static_cast<int>(j);
+                    else if (lo == prefix + "b") sel.b = static_cast<int>(j);
+                    else if (lo == prefix + "a") sel.a = static_cast<int>(j);
                 }
+                return sel;
             }
         }
-        sel.mono = 0;
-        sel.is_mono = true;
-        return sel;
     }
+    sel.mono = 0;
+    sel.is_mono = true;
+    return sel;
+}
+
+ExrSelectedChannels select_exr_aov_channels(const std::vector<ExrChannel>& channels, const char* req_layer) {
+    if (channels.empty()) return ExrSelectedChannels{};
+    std::string req = req_layer ? to_lower_ascii(req_layer) : "";
+    if (req.empty() || req == "rgb" || req == "rgba" || req == "beauty") {
+        return select_default_rgb_channels(channels);
+    }
+    ExrSelectedChannels sel{};
 
     // Special semantic AOV aliases: Depth/Z, Normal/N, Emission, Cryptomatte
     if (req == "z" || req == "depth" || req == "depth (z)") {
@@ -526,7 +549,7 @@ ExrSelectedChannels select_exr_aov_channels(const std::vector<ExrChannel>& chann
     if (sel.r >= 0 || sel.g >= 0 || sel.b >= 0) return sel;
 
     // Fallback to default RGB
-    return select_exr_aov_channels(channels, "RGB");
+    return select_default_rgb_channels(channels);
 }
 
 void float_to_rgbe(float r, float g, float b, uint8_t rgbe[4]) noexcept {
@@ -594,7 +617,9 @@ void unpremul_hf64_pixel(const uint16_t* px, float& r, float& g, float& b) noexc
     const float pg = (std::max)(half_to_float_safe(px[1]), 0.0f);
     const float pb = (std::max)(half_to_float_safe(px[2]), 0.0f);
     const float a  = std::clamp(half_to_float_safe(px[3]), 0.0f, 1.0f);
-    if (a > 1e-5f && a < 0.9999f) {
+    if (a <= 1e-5f) {
+        r = g = b = 0.0f;
+    } else if (a < 0.9999f) {
         const float inv_a = 1.0f / a;
         r = pr * inv_a;
         g = pg * inv_a;
@@ -644,8 +669,8 @@ bool list_exr_layers(LPCWSTR path, std::vector<std::string>& out_layers) {
             seen.insert(ch.name.substr(0, dot));
         }
     }
-    if (has_root_rgb) out_layers.push_back("RGB");
-    if (has_root_z)   out_layers.push_back("Z");
+    if (has_root_rgb) out_layers.emplace_back("RGB");
+    if (has_root_z)   out_layers.emplace_back("Z");
     for (const auto& l : seen) {
         out_layers.push_back(l);
     }
@@ -653,6 +678,7 @@ bool list_exr_layers(LPCWSTR path, std::vector<std::string>& out_layers) {
 }
 
 bool read_exr_hf64(LPCWSTR path, HdrImageHF64& out, const char* layer_name) {
+    out = HdrImageHF64{};
     std::vector<uint8_t> data;
     if (!read_entire_file_w(path, data)) return false;
 
@@ -665,9 +691,10 @@ bool read_exr_hf64(LPCWSTR path, HdrImageHF64& out, const char* layer_name) {
 
     const ExrSelectedChannels sel = select_exr_aov_channels(hdr.channels, layer_name);
 
-    out.width  = width;
-    out.height = height;
-    out.pixels.assign(static_cast<size_t>(total_px) * 4u, 0u);
+    HdrImageHF64 decoded{};
+    decoded.width  = width;
+    decoded.height = height;
+    decoded.pixels.assign(static_cast<size_t>(total_px) * 4u, 0u);
     const uint16_t h_one = float_to_half_safe(1.0f);
 
     auto read_sample = [&](int ch_idx, const uint8_t* ch_base, int32_t x) -> uint16_t {
@@ -727,6 +754,7 @@ bool read_exr_hf64(LPCWSTR path, HdrImageHF64& out, const char* layer_name) {
         std::vector<uint8_t> tile_raw;
         std::vector<size_t>  ch_offs(hdr.channels.size(), 0);
         for (size_t i = 0; i < num_tiles_lvl0; ++i) {
+            if (tile_offsets[i] >= static_cast<uint64_t>(data.size())) return false;
             size_t pos = static_cast<size_t>(tile_offsets[i]);
             int32_t tx = 0, ty = 0, lx = 0, ly = 0, packed_sz = 0;
             if (!read_le(data, pos, tx) || !read_le(data, pos, ty) ||
@@ -749,7 +777,13 @@ bool read_exr_hf64(LPCWSTR path, HdrImageHF64& out, const char* layer_name) {
             uint64_t row_bytes64 = 0;
             for (size_t c = 0; c < hdr.channels.size(); ++c) {
                 ch_offs[c] = static_cast<size_t>(row_bytes64);
-                row_bytes64 += static_cast<uint64_t>(tw) * hdr.channels[c].bytes_per_sample();
+                uint64_t ch_b = 0;
+                if (!checked_mul_u64(static_cast<uint64_t>(tw), hdr.channels[c].bytes_per_sample(), ch_b) ||
+                    ch_b > kMaxChunkBytes ||
+                    row_bytes64 > kMaxChunkBytes - ch_b) {
+                    return false;
+                }
+                row_bytes64 += ch_b;
             }
             uint64_t tile_bytes64 = 0;
             if (!checked_mul_u64(row_bytes64, static_cast<uint64_t>(th), tile_bytes64) || tile_bytes64 > kMaxChunkBytes) {
@@ -763,10 +797,11 @@ bool read_exr_hf64(LPCWSTR path, HdrImageHF64& out, const char* layer_name) {
             }
 
             for (int32_t ry = 0; ry < th; ++ry) {
-                uint16_t* dst_row = out.pixels.data() + static_cast<size_t>(y0 + ry) * static_cast<size_t>(width) * 4u;
+                uint16_t* dst_row = decoded.pixels.data() + static_cast<size_t>(y0 + ry) * static_cast<size_t>(width) * 4u;
                 unpack_row_segment(tile_raw.data() + static_cast<size_t>(ry) * row_bytes, tw, ch_offs, dst_row, x0);
             }
         }
+        out = std::move(decoded);
         return true;
     }
 
@@ -795,7 +830,9 @@ bool read_exr_hf64(LPCWSTR path, HdrImageHF64& out, const char* layer_name) {
 
     std::vector<uint8_t> block_raw;
     for (int32_t c = 0; c < num_chunks; ++c) {
-        size_t pos = static_cast<size_t>(chunk_offsets[static_cast<size_t>(c)]);
+        const uint64_t chunk_off = chunk_offsets[static_cast<size_t>(c)];
+        if (chunk_off >= static_cast<uint64_t>(data.size())) return false;
+        size_t pos = static_cast<size_t>(chunk_off);
         int32_t y_coord = 0, packed_sz = 0;
         if (!read_le(data, pos, y_coord) || !read_le(data, pos, packed_sz)) return false;
         if (packed_sz < 0 || static_cast<size_t>(packed_sz) > data.size() - pos) return false;
@@ -816,10 +853,11 @@ bool read_exr_hf64(LPCWSTR path, HdrImageHF64& out, const char* layer_name) {
         }
 
         for (int32_t ly = 0; ly < nlines; ++ly) {
-            uint16_t* dst_row = out.pixels.data() + static_cast<size_t>(row0 + ly) * static_cast<size_t>(width) * 4u;
+            uint16_t* dst_row = decoded.pixels.data() + static_cast<size_t>(row0 + ly) * static_cast<size_t>(width) * 4u;
             unpack_row_segment(block_raw.data() + static_cast<size_t>(ly) * row_bytes, width, ch_offsets, dst_row, 0);
         }
     }
+    out = std::move(decoded);
     return true;
 }
 
@@ -933,11 +971,23 @@ bool write_exr_hf64(LPCWSTR path, int width, int height, const uint16_t* hf64_rg
 }
 
 bool write_exr_hf64_tiled(LPCWSTR path, int width, int height, const uint16_t* hf64_rgba, int compression_mode, uint32_t tile_w, uint32_t tile_h, bool half_float) {
-    if (!path || !hf64_rgba || width <= 0 || height <= 0 || tile_w == 0 || tile_h == 0) return false;
+    if (!path || !hf64_rgba || width <= 0 || height <= 0 ||
+        width > static_cast<int>(kMaxTextureDim) || height > static_cast<int>(kMaxTextureDim) ||
+        tile_w == 0 || tile_h == 0 || tile_w > kMaxTextureDim || tile_h > kMaxTextureDim) {
+        return false;
+    }
+    uint64_t total_px = 0;
+    if (!checked_mul_u64(static_cast<uint64_t>(width), static_cast<uint64_t>(height), total_px) || total_px > kMaxTexturePixels) {
+        return false;
+    }
     const int comp = clamp_i(compression_mode, 0, 3);
     const uint32_t num_tx = div_ceil_u32(static_cast<uint32_t>(width), tile_w);
     const uint32_t num_ty = div_ceil_u32(static_cast<uint32_t>(height), tile_h);
-    const size_t num_tiles = static_cast<size_t>(num_tx) * num_ty;
+    uint64_t num_tiles64 = 0;
+    if (!checked_mul_u64(num_tx, num_ty, num_tiles64) || num_tiles64 == 0 || num_tiles64 > 1048576ULL) {
+        return false;
+    }
+    const size_t num_tiles = static_cast<size_t>(num_tiles64);
 
     std::vector<uint8_t> out;
     append_le<uint32_t>(out, kExrMagic);
@@ -1038,8 +1088,16 @@ bool write_exr_hf64_tiled(LPCWSTR path, int width, int height, const uint16_t* h
 }
 
 bool write_exr_multilayer(LPCWSTR path, int width, int height, const std::vector<ExrLayerChannelWrite>& channels, int compression_mode) {
-    if (!path || width <= 0 || height <= 0 || channels.empty()) return false;
-    const size_t total_px = static_cast<size_t>(width) * static_cast<size_t>(height);
+    if (!path || width <= 0 || height <= 0 ||
+        width > static_cast<int>(kMaxTextureDim) || height > static_cast<int>(kMaxTextureDim) ||
+        channels.empty() || channels.size() > 256u) {
+        return false;
+    }
+    uint64_t total_px64 = 0;
+    if (!checked_mul_u64(static_cast<uint64_t>(width), static_cast<uint64_t>(height), total_px64) || total_px64 > kMaxTexturePixels) {
+        return false;
+    }
+    const size_t total_px = static_cast<size_t>(total_px64);
 
     // OpenEXR spec requires channels sorted lexicographically by ASCII name
     std::vector<size_t> order(channels.size());
@@ -1141,6 +1199,7 @@ bool write_exr_multilayer(LPCWSTR path, int width, int height, const std::vector
 }
 
 bool read_hdr_rgbe_hf64(LPCWSTR path, HdrImageHF64& out) {
+    out = HdrImageHF64{};
     std::vector<uint8_t> data;
     if (!read_entire_file_w(path, data) || data.size() < 20) return false;
 
@@ -1178,7 +1237,8 @@ bool read_hdr_rgbe_hf64(LPCWSTR path, HdrImageHF64& out) {
     if (sscanf_s(line.c_str(), " %c%c %d %c%c %d", &s0, 1u, &a0, 1u, &d0, &s1, 1u, &a1, 1u, &d1) != 6) {
         return false;
     }
-    if (!((a0 == 'Y' || a0 == 'y') && (a1 == 'X' || a1 == 'x'))) return false;
+    if ((s0 != '+' && s0 != '-') || (s1 != '+' && s1 != '-')) return false;
+    if ((a0 != 'Y' && a0 != 'y') || (a1 != 'X' && a1 != 'x')) return false;
     const int32_t height = d0;
     const int32_t width  = d1;
     const bool flip_y    = (s0 == '+');
@@ -1192,9 +1252,10 @@ bool read_hdr_rgbe_hf64(LPCWSTR path, HdrImageHF64& out) {
         return false;
     }
 
-    out.width  = width;
-    out.height = height;
-    out.pixels.assign(static_cast<size_t>(total_px) * 4u, 0u);
+    HdrImageHF64 decoded{};
+    decoded.width  = width;
+    decoded.height = height;
+    decoded.pixels.assign(static_cast<size_t>(total_px) * 4u, 0u);
     const uint16_t h_one = float_to_half_safe(1.0f);
     const float inv_exp  = static_cast<float>(1.0 / std::clamp(exposure, 1e-12, 1e12));
 
@@ -1219,14 +1280,14 @@ bool read_hdr_rgbe_hf64(LPCWSTR path, HdrImageHF64& out) {
                     const uint8_t code = data[pos++];
                     if (code > 128u) {
                         const int32_t cnt = static_cast<int32_t>(code) - 128;
-                        if (pos >= data.size() || x + cnt > width) return false;
+                        if (pos >= data.size() || cnt > width - x) return false;
                         const uint8_t val = data[pos++];
                         for (int32_t k = 0; k < cnt; ++k) {
                             scan[static_cast<size_t>(x++) * 4u + static_cast<size_t>(ch)] = val;
                         }
                     } else {
                         const int32_t cnt = static_cast<int32_t>(code);
-                        if (cnt == 0 || pos + static_cast<size_t>(cnt) > data.size() || x + cnt > width) return false;
+                        if (cnt == 0 || static_cast<size_t>(cnt) > data.size() - pos || cnt > width - x) return false;
                         for (int32_t k = 0; k < cnt; ++k) {
                             scan[static_cast<size_t>(x++) * 4u + static_cast<size_t>(ch)] = data[pos++];
                         }
@@ -1243,7 +1304,7 @@ bool read_hdr_rgbe_hf64(LPCWSTR path, HdrImageHF64& out) {
                 if (p[0] == 1u && p[1] == 1u && p[2] == 1u && x > 0) {
                     if (rshift >= 24) return false;
                     const int32_t cnt = static_cast<int32_t>(p[3]) << rshift;
-                    if (cnt <= 0 || x + cnt > width) return false;
+                    if (cnt <= 0 || cnt > width - x) return false;
                     const uint8_t* prev = &scan[static_cast<size_t>(x - 1) * 4u];
                     for (int32_t k = 0; k < cnt; ++k) {
                         std::memcpy(&scan[static_cast<size_t>(x++) * 4u], prev, 4u);
@@ -1257,7 +1318,7 @@ bool read_hdr_rgbe_hf64(LPCWSTR path, HdrImageHF64& out) {
         }
 
         const int32_t dst_y = flip_y ? (height - 1 - sy) : sy;
-        uint16_t* dst_row = out.pixels.data() + static_cast<size_t>(dst_y) * static_cast<size_t>(width) * 4u;
+        uint16_t* dst_row = decoded.pixels.data() + static_cast<size_t>(dst_y) * static_cast<size_t>(width) * 4u;
         for (int32_t x = 0; x < width; ++x) {
             const int32_t dst_x = flip_x ? (width - 1 - x) : x;
             float r = 0.0f, g = 0.0f, b = 0.0f;
@@ -1268,6 +1329,7 @@ bool read_hdr_rgbe_hf64(LPCWSTR path, HdrImageHF64& out) {
             dst_row[dst_x * 4 + 3] = h_one;
         }
     }
+    out = std::move(decoded);
     return true;
 }
 
@@ -1285,7 +1347,7 @@ bool write_hdr_rgbe_hf64(LPCWSTR path, int width, int height, const uint16_t* hf
         header, sizeof(header),
         "#?RADIANCE\nSOFTWARE=ColorIO\nFORMAT=32-bit_rle_rgbe\n\n-Y %d +X %d\n",
         height, width);
-    if (hlen <= 0) return false;
+    if (hlen <= 0 || static_cast<size_t>(hlen) >= sizeof(header)) return false;
 
     std::vector<uint8_t> out;
     out.reserve(static_cast<size_t>(hlen) + static_cast<size_t>(width) * static_cast<size_t>(height) * 4u);
@@ -1332,6 +1394,7 @@ bool write_hdr_rgbe_hf64(LPCWSTR path, int width, int height, const uint16_t* hf
 }
 
 bool read_pfm_hf64(LPCWSTR path, HdrImageHF64& out) {
+    out = HdrImageHF64{};
     std::vector<uint8_t> data;
     if (!read_entire_file_w(path, data) || data.size() < 12) return false;
 
@@ -1371,12 +1434,22 @@ bool read_pfm_hf64(LPCWSTR path, HdrImageHF64& out) {
     if (pos < data.size() && data[pos] == '\r') ++pos;
     if (pos < data.size() && (data[pos] == '\n' || data[pos] == ' ' || data[pos] == '\t')) ++pos;
 
-    const int32_t width  = std::atoi(tok_w.c_str());
-    const int32_t height = std::atoi(tok_h.c_str());
-    const float   scale  = std::strtof(tok_scale.c_str(), nullptr);
-    if (width <= 0 || height <= 0 || width > static_cast<int32_t>(kMaxTextureDim) || height > static_cast<int32_t>(kMaxTextureDim)) {
+    char* w_end = nullptr;
+    char* h_end = nullptr;
+    char* s_end = nullptr;
+    const long  w_long = std::strtol(tok_w.c_str(), &w_end, 10);
+    const long  h_long = std::strtol(tok_h.c_str(), &h_end, 10);
+    const float scale  = std::strtof(tok_scale.c_str(), &s_end);
+    if (w_end == tok_w.c_str() || *w_end != '\0' ||
+        h_end == tok_h.c_str() || *h_end != '\0' ||
+        s_end == tok_scale.c_str() || *s_end != '\0') {
         return false;
     }
+    if (w_long <= 0 || h_long <= 0 || w_long > static_cast<long>(kMaxTextureDim) || h_long > static_cast<long>(kMaxTextureDim)) {
+        return false;
+    }
+    const int32_t width  = static_cast<int32_t>(w_long);
+    const int32_t height = static_cast<int32_t>(h_long);
     if (!std::isfinite(scale) || std::abs(scale) < 1e-12f) return false;
 
     const bool big_endian = (scale > 0.0f);
@@ -1446,7 +1519,7 @@ bool write_pfm_hf64(LPCWSTR path, int width, int height, const uint16_t* hf64_rg
 
     char header[96];
     int hlen = std::snprintf(header, sizeof(header), "PF\n%d %d\n-1.000000\n", width, height);
-    if (hlen <= 0) return false;
+    if (hlen <= 0 || static_cast<size_t>(hlen) >= sizeof(header)) return false;
 
     const size_t data_bytes = static_cast<size_t>(total_px) * 12u;
     std::vector<uint8_t> out(static_cast<size_t>(hlen) + data_bytes);

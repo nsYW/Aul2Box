@@ -114,6 +114,7 @@ void cs_emit_layer_rgb(uint3 dtid : SV_DispatchThreadID) {
     float  chosen_a   = 1.0f;
     float  has_rgb    = 1.0f;
 
+    bool has_layer = (src_w > 0u && src_h > 0u && cam_right_grid.w > 0.5f);
     if (active_cnt > 0u) {
         uint pick = bits0.x % active_cnt;
         LayerEmitSample samp = g_emit_samples[pick];
@@ -135,6 +136,11 @@ void cs_emit_layer_rgb(uint3 dtid : SV_DispatchThreadID) {
             }
         }
         has_rgb = 2.0f;
+    } else if (has_layer) {
+        // Bound source layer is completely transparent: do not fabricate gradient particles.
+        chosen_rgb = float3(0.0f, 0.0f, 0.0f);
+        chosen_a   = 0.0f;
+        has_rgb    = 0.0f;
     }
 
     // Project screen UV directly onto the camera focal plane (z_view = cam_dist) so logo/text aligns 1:1

@@ -58,7 +58,9 @@ void cs_xegtao_main(uint3 tid : SV_DispatchThreadID) {
     float3 P_v   = reconstruct_view_pos(uv, depth);
     float3 V_v   = normalize(-P_v);
     float3 N_w   = normalize(n_packed.xyz);
-    float3 N_v   = normalize(mul((float3x3)g_view, N_w));
+    float3 nv_raw = mul((float3x3)g_view, N_w);
+    float  nv_l2  = dot(nv_raw, nv_raw);
+    float3 N_v    = (au2f_isfinite1(nv_l2) && nv_l2 > 1e-10f) ? (nv_raw * rsqrt(nv_l2)) : float3(0.0f, 0.0f, 1.0f);
     P_v += N_v * (depth * 0.003f);
 
     float world_rad = clamp(g_gtao_params.y, 0.05f, 4.0f);
@@ -178,7 +180,7 @@ float4 apply_occlusion(uint3 tid,uint w,uint h,float4 col) {
         for (int dx = -1; dx <= 1; ++dx) {
             int2 sp = clamp(int2(tid.xy) + int2(dx, dy), int2(0, 0), int2(int(w) - 1, int(h) - 1));
             float ds = g_depth_tex.Load(int3(sp, 0));
-            if (ds >= 9.0e5f) continue;
+            if (!au2f_isfinite1(ds) || ds <= 1e-3f || ds >= 9.0e5f) continue;
             float4 ns_p = g_normal_tex.Load(int3(sp, 0));
             if (ns_p.w < 0.5f || !(dot(ns_p.xyz,ns_p.xyz)>1e-10f)) continue;
             float rel_d = abs(ds - d0) / max(d0 * 0.04f, 0.02f);

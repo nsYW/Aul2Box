@@ -16,7 +16,7 @@ cbuffer CBMatting : register(b0) {
     float g_prompt_x;
     float g_prompt_y;
     float g_prompt_radius;
-    float g_pad0;
+    float g_prompt_label;
 };
 
 Texture2D<float4>   g_src      : register(t0);
@@ -135,9 +135,10 @@ void cs_guided_apply(uint3 gid : SV_DispatchThreadID) {
 
     float q_alpha = saturate(dot(ab_mean.rgb, I) + ab_mean.w);
 
-    float refine = saturate(g_edge_refine);
-    float crisp  = smoothstep(0.06, 0.94, q_alpha);
-    float alpha  = saturate(lerp(q_alpha, crisp, refine * 0.65)) * src_c.a;
+    float refine  = saturate(g_edge_refine);
+    float crisp   = smoothstep(0.06, 0.94, q_alpha);
+    float fg_prob = saturate(lerp(q_alpha, crisp, refine * 0.65));
+    float alpha   = fg_prob * src_c.a;
 
     g_out_uav1[gid.xy] = float4(alpha, alpha, alpha, 1.0);
 
@@ -147,21 +148,31 @@ void cs_guided_apply(uint3 gid : SV_DispatchThreadID) {
     }
 
     if (g_output_mode == 2u) {
-        float3 bg_blur = float3(0.0, 0.0, 0.0);
-        float  bw      = 0.0;
+        // V10: Never emit non-zero premultiplied RGB when out_a == 0; accumulate premul RGB + alpha cleanly
+        // so semi-transparent regions and HDR > 1 values stay exact without clamping RGB to A!
+        if (src_c.a <= 1e-5) {
+            g_out_uav0[gid.xy] = float4(0.0, 0.0, 0.0, 0.0);
+            return;
+        }
+        float3 bg_blur_rgb = float3(0.0, 0.0, 0.0);
+        float  bg_blur_a   = 0.0;
         [unroll]
         for (int by = -2; by <= 2; ++by) {
             int sy = clamp(cy + by * 3, 0, maxy);
             [unroll]
             for (int bx = -2; bx <= 2; ++bx) {
                 int sx = clamp(cx + bx * 3, 0, maxx);
-                float w = 1.0 / (1.0 + (float)(bx * bx + by * by) * 0.35);
-                bg_blur += au2_sanitize_hdr_color(g_src.Load(int3(sx, sy, 0))).rgb * w;
-                bw += w;
+                float4 sc = au2_sanitize_hdr_color(g_src.Load(int3(sx, sy, 0)));
+                float  w  = 1.0 / (1.0 + (float)(bx * bx + by * by) * 0.35);
+                if (sc.a > 1e-5) {
+                    bg_blur_rgb += sc.rgb * w;
+                    bg_blur_a   += sc.a * w;
+                }
             }
         }
-        bg_blur /= max(bw, 1.0);
-        float3 comp = lerp(bg_blur, src_c.rgb, alpha);
+        float3 bg_straight = (bg_blur_a > 1e-5) ? (bg_blur_rgb / bg_blur_a) : (src_c.rgb / src_c.a);
+        float3 bg_premul   = bg_straight * src_c.a;
+        float3 comp        = lerp(bg_premul, src_c.rgb, fg_prob);
         g_out_uav0[gid.xy] = au2_sanitize_hdr_color(float4(comp, src_c.a));
         return;
     }

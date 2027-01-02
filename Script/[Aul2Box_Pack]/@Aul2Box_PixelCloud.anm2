@@ -99,96 +99,16 @@
 --hide@gc_blend:gc_reflect==0
 --hide@gc_blend:gc_role==0
 
---[[pixelshader@ps_pc_recolor_bus:
-Texture2D src    : register(t0);
-SamplerState smp : register(s0);
-
-cbuffer constant0 : register(b0) {
-    float p0r, p0g, p0b, p1r;
-    float p1g, p1b, p2r, p2g;
-    float p2b, p3r, p3g, p3b;
-    float p4r, p4g, p4b, p5r;
-    float p5g, p5b, p6r, p6g;
-    float p6b, p7r, p7g, p7b;
-    float avgR, avgG, avgB, recMode;
-    float mixAmt, lumPow, palCount, pad0;
-};
-
-float san_r(float x, float lo, float hi) {
-    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
-}
-
-float3 get_pal(int idx) {
-    if (idx <= 0) return float3(p0r, p0g, p0b);
-    if (idx == 1) return float3(p1r, p1g, p1b);
-    if (idx == 2) return float3(p2r, p2g, p2b);
-    if (idx == 3) return float3(p3r, p3g, p3b);
-    if (idx == 4) return float3(p4r, p4g, p4b);
-    if (idx == 5) return float3(p5r, p5g, p5b);
-    if (idx == 6) return float3(p6r, p6g, p6b);
-    return float3(p7r, p7g, p7b);
-}
-
-float4 ps_pc_recolor_bus(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    float4 c = src.SampleLevel(smp, uv, 0.0f);
-    float a = san_r(c.a, 0.0f, 1.0f);
-    if (a <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
-    float3 rgb = max(c.rgb / a, 0.0f);
-    float lum = pow(max(saturate(dot(rgb, float3(0.2126f, 0.7152f, 0.0722f))), 1e-5f), max(lumPow, 0.1f));
-    int cnt = clamp((int)floor(palCount + 0.5f), 1, 8);
-    float3 mapped = rgb;
-
-    if (recMode < 0.5f) {
-        mapped = float3(avgR, avgG, avgB) * (0.25f + 1.15f * lum);
-    } else if (recMode < 1.5f) {
-        float bestD = 1e9f;
-        float3 bestC = get_pal(0);
-        [loop]
-        for (int i = 0; i < cnt; ++i) {
-            float3 pc = get_pal(i);
-            float3 d = rgb - pc;
-            float d2 = dot(d, d);
-            if (d2 < bestD) { bestD = d2; bestC = pc; }
-        }
-        mapped = bestC;
-    } else if (recMode < 2.5f) {
-        float t = saturate(lum) * (float)max(cnt - 1, 1);
-        int i0 = clamp((int)floor(t), 0, cnt - 1);
-        int i1 = min(i0 + 1, cnt - 1);
-        mapped = lerp(get_pal(i0), get_pal(i1), frac(t));
-    } else {
-        mapped = lerp(get_pal(cnt - 1), get_pal(0), saturate(lum));
-    }
-
-    float3 outRgb = lerp(rgb, mapped, saturate(mixAmt));
-    outRgb = float3(san_r(outRgb.x, 0.0f, 65000.0f), san_r(outRgb.y, 0.0f, 65000.0f), san_r(outRgb.z, 0.0f, 65000.0f));
-    return float4(outRgb * a, a);
-}
-]]
-
-local _sfx = package and package.loaded and package.loaded["aul2_lib.shared_fx"]
-if type(_sfx) ~= "table" then
-    local ok, mod = pcall(require, "aul2_lib.shared_fx")
-    if not ok and package and package.path then
-        local old = package.path
-        local dir = obj and type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""
-        if dir ~= "" then
-            package.path = old .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua"
-            ok, mod = pcall(require, "aul2_lib.shared_fx")
-            package.path = old
-        end
+local _B = package and package.loaded and package.loaded.aul2box
+if type(_B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and type(package.path) == "string" and obj and type(obj.getinfo) == "function" then
+        local okd, d = pcall(obj.getinfo, "script_path")
+        if okd and type(d) == "string" and d ~= "" then local o = package.path; package.path = d.."/?.lua;"..d.."/../?.lua;"..o; ok, mod = pcall(require, "aul2box"); package.path = o end
     end
-    if not (ok and type(mod) == "table") and type(loadfile) == "function" then
-        local ch = loadfile("Script/aul2_lib/shared_fx.lua") or loadfile("aul2_lib/shared_fx.lua") or loadfile("../Script/aul2_lib/shared_fx.lua")
-        if type(ch) == "function" then
-            ok, mod = pcall(ch)
-            if ok and type(mod) == "table" and package and package.loaded then
-                package.loaded["aul2_lib.shared_fx"] = mod
-            end
-        end
-    end
-    _sfx = ok and type(mod) == "table" and mod or nil
+    _B = ok and type(mod) == "table" and mod or nil
 end
+local _sfx = (_B and _B.shared_fx and _B.shared_fx()) or (package and package.loaded and package.loaded["aul2_lib.shared_fx"]) or nil
 if _sfx then
     local _p = {
         gc_role=gc_role, gc_ch=gc_ch, gc_reflect=gc_reflect, gc_pos_src=gc_pos_src, gc_bus_slot=gc_bus_slot, gc_pts_n=gc_pts_n,
@@ -198,7 +118,7 @@ if _sfx then
         gc_power=gc_power, gc_boost=gc_boost, gc_shadow=gc_shadow, gc_use_alpha=gc_use_alpha, gc_cut=gc_cut, gc_min=gc_min,
         gc_multi=gc_multi, gc_blend=gc_blend
     }
-    _sfx.run_get_color(obj, _p, "ps_pc_recolor_bus", function()
+    _sfx.run_get_color(obj, _p, "ps_pc_recolor_bus@CinematicPost@Aul2Box_Shader", function()
         _p.gc_pts = gc_pts
     end)
 end
@@ -2217,171 +2137,23 @@ return render()
 --track@ma_seed:シード,1,9999,404,1
 --hide@ma_seed:ma_tile~=7
 
---[[pixelshader@ps_pc_mosaic_art:
-Texture2D src    : register(t0);
-SamplerState smp : register(s0);
-
-cbuffer constant0 : register(b0) {
-    float width;
-    float height;
-    float tilePx;
-    float tileMode;
-    float gapRatio;
-    float bevelAmt;
-    float quantLevels;
-    float origMix;
-    float groutR;
-    float groutG;
-    float groutB;
-    float octaves;
-    float perlinAdd;
-    float seedVal;
-    float pad0;
-    float pad1;
-};
-
-float san_m(float x, float lo, float hi) {
-    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
-}
-
-float hash21_m(float2 p, float sd) {
-    float h = dot(p, float2(127.1f, 311.7f)) + sd * 0.137f;
-    return frac(sin(h) * 43758.5453123f);
-}
-
-float vnoise2_m(float2 p, float sd) {
-    float2 i = floor(p);
-    float2 f = frac(p);
-    float2 u = f * f * (3.0f - 2.0f * f);
-    float a = hash21_m(i, sd);
-    float b = hash21_m(i + float2(1.0f, 0.0f), sd);
-    float c = hash21_m(i + float2(0.0f, 1.0f), sd);
-    float d = hash21_m(i + float2(1.0f, 1.0f), sd);
-    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
-}
-
-float4 ps_pc_mosaic_art(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    float2 dims = max(float2(width, height), float2(1.0f, 1.0f));
-    float ts = clamp(tilePx, 4.0f, 256.0f);
-    float4 orig = src.SampleLevel(smp, uv, 0.0f);
-
-    if (tileMode > 6.5f) {
-        // Multi-octave Perlin noise mosaic (多重モザイク)
-        int oct = clamp((int)floor(octaves + 0.5f), 1, 5);
-        float3 accRgb = float3(0.0f, 0.0f, 0.0f);
-        float accW = 0.0f;
-        float aBase = san_m(orig.a, 0.0f, 1.0f);
-        if (aBase <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
-        float3 origRgb = max(orig.rgb / aBase, 0.0f);
-        float curTs = ts;
-        float wOct = 1.0f;
-        [loop]
-        for (int oi = 0; oi < oct; ++oi) {
-            float nVal = vnoise2_m(pos.xy / max(curTs * 2.2f, 4.0f), seedVal + (float)oi * 37.0f);
-            float effTs = max(2.0f, curTs * (0.55f + 0.9f * nVal));
-            float2 cIdx = floor(pos.xy / effTs);
-            float2 sUv = clamp(((cIdx + 0.5f) * effTs) / dims, 0.0f, 1.0f);
-            float4 sc = src.SampleLevel(smp, sUv, 0.0f);
-            float sa = san_m(sc.a, 0.0f, 1.0f);
-            float3 srgb = (sa > 1e-5f) ? max(sc.rgb / sa, 0.0f) : origRgb;
-            if (perlinAdd > 0.5f) {
-                accRgb += srgb * (wOct * 0.55f);
-            } else {
-                accRgb += srgb * wOct;
-            }
-            accW += wOct;
-            curTs = max(2.0f, curTs * 0.52f);
-            wOct *= 0.62f;
-        }
-        float3 mCol = (perlinAdd > 0.5f) ? accRgb : (accRgb / max(accW, 1e-4f));
-        if (quantLevels >= 2.0f) {
-            float q = max(floor(quantLevels + 0.5f) - 1.0f, 1.0f);
-            mCol = floor(saturate(mCol) * q + 0.5f) / q;
-        }
-        float3 outRgb = lerp(mCol, origRgb, saturate(origMix));
-        outRgb = float3(san_m(outRgb.x, 0.0f, 65000.0f), san_m(outRgb.y, 0.0f, 65000.0f), san_m(outRgb.z, 0.0f, 65000.0f));
-        return float4(outRgb * aBase, aBase);
-    }
-
-    float2 cellIdx = floor(pos.xy / ts);
-    float2 lc = frac(pos.xy / ts) - 0.5f;
-
-    float4 c = src.SampleLevel(smp, clamp(((cellIdx + 0.5f) * ts) / dims, 0.0f, 1.0f), 0.0f);
-    float a = san_m(c.a, 0.0f, 1.0f);
-    if (a <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
-
-    float3 rgb = max(c.rgb / a, 0.0f);
-    float3 origRgb = (orig.a > 1e-5f) ? max(orig.rgb / max(orig.a, 1e-5f), 0.0f) : rgb;
-    if (quantLevels >= 2.0f) {
-        float q = max(floor(quantLevels + 0.5f) - 1.0f, 1.0f);
-        rgb = floor(saturate(rgb) * q + 0.5f) / q;
-    }
-
-    float lum = saturate(dot(rgb, float3(0.2126f, 0.7152f, 0.0722f)));
-    float gap = clamp(gapRatio, 0.0f, 0.45f) * 0.5f;
-    float aa = max(1.0f / ts, 0.015f);
-    float tileMask = 1.0f - smoothstep(0.5f - gap - aa, 0.5f - gap + aa, max(abs(lc.x), abs(lc.y)));
-
-    int pat = (int)floor(tileMode + 0.5f);
-    if (pat >= 5) pat = clamp((int)floor(lum * 5.0f), 0, 4);
-
-    float motif = 1.0f;
-    if (pat == 0) {
-        float ring = abs(length(lc) - (0.18f + 0.18f * lum));
-        motif = 0.72f + 0.42f * (1.0f - smoothstep(0.06f, 0.14f, ring));
-    } else if (pat == 1) {
-        float facet = (lc.x + lc.y > 0.0f) ? 0.88f : 1.14f;
-        motif = lerp(0.8f, 1.18f, 1.0f - smoothstep(0.25f, 0.48f, abs(lc.x) + abs(lc.y))) * facet;
-    } else if (pat == 2) {
-        float barX = abs(lc.x) < (0.14f + 0.22f * lum) ? 1.0f : 0.0f;
-        float barY = abs(lc.y) < (0.14f + 0.22f * (1.0f - lum)) ? 1.0f : 0.0f;
-        motif = 0.74f + 0.38f * max(barX, barY);
-    } else if (pat == 3) {
-        float inner = max(abs(lc.x), abs(lc.y));
-        motif = (inner > 0.22f && inner < 0.36f) ? 1.18f : 0.86f;
-    } else {
-        float crossM = 1.0f - smoothstep(0.08f, 0.16f, min(abs(lc.x - lc.y), abs(lc.x + lc.y)));
-        motif = 0.76f + 0.38f * crossM;
-    }
-
-    float bev = 1.0f + bevelAmt * ((-lc.x - lc.y) * 0.85f);
-    float3 tileCol = lerp(rgb * motif * bev, origRgb, saturate(origMix));
-    float3 outRgb = lerp(float3(groutR, groutG, groutB), tileCol, tileMask);
-    outRgb = float3(san_m(outRgb.x, 0.0f, 65000.0f), san_m(outRgb.y, 0.0f, 65000.0f), san_m(outRgb.z, 0.0f, 65000.0f));
-    return float4(outRgb * a, a);
-}
-]]
-
-local _sfx = package and package.loaded and package.loaded["aul2_lib.shared_fx"]
-if type(_sfx) ~= "table" then
-    local ok, mod = pcall(require, "aul2_lib.shared_fx")
-    if not ok and package and package.path then
-        local old = package.path
-        local dir = obj and type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""
-        if dir ~= "" then
-            package.path = old .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua"
-            ok, mod = pcall(require, "aul2_lib.shared_fx")
-            package.path = old
-        end
+local _B = package and package.loaded and package.loaded.aul2box
+if type(_B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and type(package.path) == "string" and obj and type(obj.getinfo) == "function" then
+        local okd, d = pcall(obj.getinfo, "script_path")
+        if okd and type(d) == "string" and d ~= "" then local o = package.path; package.path = d.."/?.lua;"..d.."/../?.lua;"..o; ok, mod = pcall(require, "aul2box"); package.path = o end
     end
-    if not (ok and type(mod) == "table") and type(loadfile) == "function" then
-        local ch = loadfile("Script/aul2_lib/shared_fx.lua") or loadfile("aul2_lib/shared_fx.lua") or loadfile("../Script/aul2_lib/shared_fx.lua")
-        if type(ch) == "function" then
-            ok, mod = pcall(ch)
-            if ok and type(mod) == "table" and package and package.loaded then
-                package.loaded["aul2_lib.shared_fx"] = mod
-            end
-        end
-    end
-    _sfx = ok and type(mod) == "table" and mod or nil
+    _B = ok and type(mod) == "table" and mod or nil
 end
+local _sfx = (_B and _B.shared_fx and _B.shared_fx()) or (package and package.loaded and package.loaded["aul2_lib.shared_fx"]) or nil
 if _sfx then
     local _p = {
         ma_tile=ma_tile, ma_size=ma_size, ma_gap=ma_gap, ma_bevel=ma_bevel, ma_quant=ma_quant, ma_orig=ma_orig,
         ma_grout=ma_grout, ma_dir=ma_dir, ma_match=ma_match, ma_tcap=ma_tcap, ma_oklab=ma_oklab, ma_oct=ma_oct,
         ma_padd=ma_padd, ma_seed=ma_seed
     }
-    _sfx.run_mosaic_art(obj, _p, "ps_pc_mosaic_art")
+    _sfx.run_mosaic_art(obj, _p, "ps_pc_mosaic_art@CinematicPost@Aul2Box_Shader")
 end
 
 @Draw(Mein)
@@ -3124,29 +2896,16 @@ if ok and B.getcolor then B.getcolor.collect(obj,"poly",{opacity=gc_p_opacity,di
 --hide@ease_y2:p3_preset==3
 --hide@ease_y2:ease_mode~=3
 
-local _sfx = package and package.loaded and package.loaded["aul2_lib.shared_fx"]
-if type(_sfx) ~= "table" then
-    local ok, mod = pcall(require, "aul2_lib.shared_fx")
-    if not ok and package and package.path then
-        local old = package.path
-        local dir = obj and type(obj.getinfo) == "function" and obj.getinfo("script_path") or ""
-        if dir ~= "" then
-            package.path = old .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua"
-            ok, mod = pcall(require, "aul2_lib.shared_fx")
-            package.path = old
-        end
+local _B = package and package.loaded and package.loaded.aul2box
+if type(_B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and type(package.path) == "string" and obj and type(obj.getinfo) == "function" then
+        local okd, d = pcall(obj.getinfo, "script_path")
+        if okd and type(d) == "string" and d ~= "" then local o = package.path; package.path = d.."/?.lua;"..d.."/../?.lua;"..o; ok, mod = pcall(require, "aul2box"); package.path = o end
     end
-    if not (ok and type(mod) == "table") and type(loadfile) == "function" then
-        local ch = loadfile("Script/aul2_lib/shared_fx.lua") or loadfile("aul2_lib/shared_fx.lua") or loadfile("../Script/aul2_lib/shared_fx.lua")
-        if type(ch) == "function" then
-            ok, mod = pcall(ch)
-            if ok and type(mod) == "table" and package and package.loaded then
-                package.loaded["aul2_lib.shared_fx"] = mod
-            end
-        end
-    end
-    _sfx = ok and type(mod) == "table" and mod or nil
+    _B = ok and type(mod) == "table" and mod or nil
 end
+local _sfx = (_B and _B.shared_fx and _B.shared_fx()) or (package and package.loaded and package.loaded["aul2_lib.shared_fx"]) or nil
 if _sfx then
     local _p = {
         p3_preset=p3_preset, gc_source=gc_source, p3_mode=p3_mode, p3_sph=p3_sph, p3_curv=p3_curv, p3_sx=p3_sx,

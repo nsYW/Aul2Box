@@ -1,0 +1,2553 @@
+@曲面投影
+--information:Aul2Box | UV remap of the current image: planar, log-polar tunnel or lat-long sphere
+--label:Aul2Box\3D配置
+--require:2012300
+--select@mode:投影=0,平面=0,対数極座標=1,球面=2
+--track@ox:中心X,-4096,4096,0,0.1
+--track@oy:中心Y,-4096,4096,0,0.1
+--track@scale:倍率%,1,2000,100,0.1
+--track@rot:方位角,-3600,3600,0,0.1
+--track@shiftx:水平位相,-100,100,0,0.001
+--track@shifty:垂直位相,-100,100,0,0.001
+--track@u:横繰返し,0.01,32,1,0.01
+--track@v:縦繰返し,0.01,32,1,0.01
+--track@bend:湾曲,-200,200,0,0.1
+--track@wave:波の数,0,24,1,0.01
+--track@phase:波の位相,-100,100,0,0.001
+--track@twist:ねじれ,-1440,1440,0,0.1
+--select@border:端の処理=0,繰返し=0,反転=1,透明=2
+--track@hole:中心ぼかし%,0,100,8,0.1
+--hide@hole:mode~=1
+--track@shade:陰影%,0,100,65,0.1
+--hide@shade:mode~=2
+--track@sun:光の方向,-360,360,-140,0.5
+--hide@sun:mode~=2
+--track@tilt:緯度,-90,90,0,0.1
+--hide@tilt:mode~=2
+--[[pixelshader@abxUvProject:
+Texture2D src:register(t0);
+SamplerState smp:register(s0);
+cbuffer constant0:register(b0){
+ float2 size;float2 pivot;
+ float mode;float zoom;float rot;float twist;
+ float2 offset;float2 repeatCount;
+ float bend;float cycles;float phase;float border;
+ float hole;float shade;float lightAngle;float tilt;
+};
+float2 turn(float2 p,float a){return float2(cos(a)*p.x-sin(a)*p.y,sin(a)*p.x+cos(a)*p.y);}
+float4 abxUvProject(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target{
+ const float tau=6.283185307;
+ float2 q=(pos.xy-size*.5-pivot)/min(size.x,size.y)/zoom;
+ float r=length(q);
+ q=turn(q,-rot+twist*r);
+ float2 p;float mask=1,lit=1;
+ if(mode<1.5){
+   float2 w=q+bend*float2(sin(tau*(cycles*q.y+phase)),cos(tau*(cycles*q.x-phase*.83)));
+   if(mode<.5)p=w*min(size.x,size.y)/size;
+   else{
+     r=max(length(w),.00001);
+     p=float2(atan2(w.y,w.x+1e-8)/tau,-log2(r)*.5);
+     if(hole>0)mask=smoothstep(0,hole,r);
+   }
+ }else{
+   float2 xy=q*2;
+   float z=sqrt(saturate(1-dot(xy,xy)));
+   float2 yz=turn(float2(xy.y,z),tilt);
+   float3 n=float3(xy,z);
+   mask=saturate((.5-r)*zoom*min(size.x,size.y)+.5);
+   lit=lerp(1.,.2+.88*saturate(dot(n,float3(cos(lightAngle)*.82,sin(lightAngle)*.82,.572)))+.46*pow(1-z,3),shade);
+   p=float2(atan2(xy.x,yz.y+1e-8)/tau,asin(clamp(yz.x,-1.,1.))*2./tau);
+   p+=bend*sin(tau*(cycles*p.yx+phase));
+ }
+ p=p*repeatCount+.5+offset;
+ if(border<.5)p=frac(p);
+ else if(border<1.5)p=1.-abs(1.-2.*frac(.5*p));
+ else if(any(p<0.)||any(p>1.))return 0.;
+ float4 c=src.SampleLevel(smp,p,0);
+ return float4(c.rgb*lit,c.a)*mask;
+}
+]]
+local support=require("aul2_geometry_support")
+local b=support.load(obj,"aul2box")
+if obj.w<=0 or obj.h<=0 then return end
+b.render.final_pixel(obj,"abxUvProject","object","object",{obj.w,obj.h,ox,oy,mode,scale*.01,math.rad(rot),math.rad(twist),shiftx,shifty,u,v,bend*.001,wave,phase,border,hole*.01,shade*.01,math.rad(sun),math.rad(tilt)},"copy","clamp")
+
+@濃度順描画
+--information:Aul2Box | Reveal a mask in channel order, with optional two-colour gradient
+--label:Aul2Box\3D配置
+--require:2012300
+--select@chan:順序マップ=0,輝度=0,赤=1,緑=2,青=3,アルファ=4
+--track@progress:進行度%,0,100,100,0.01
+--track@soft:境界幅%,0,50,0.8,0.01
+--check@invert:明部から,0
+--check@empty:ゼロを除外,1
+--check@recolor:着色,0
+--color@fromcol:開始色,0xffffff
+--color@tocol:終了色,0xffffff
+--[[pixelshader@abxChannelReveal:
+Texture2D src:register(t0);
+cbuffer constant0:register(b0){
+ float chan;float progress;float soft;float invert;
+ float3 c0;float clearZero;
+ float3 c1;float recolor;
+};
+float4 abxChannelReveal(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target{
+ float4 p=src.Load(int3(pos.xy,0));
+ float3 rgb=p.rgb/max(.00001,p.a);
+ float x=chan<.5?dot(rgb,float3(.2126,.7152,.0722)):chan<1.5?rgb.r:chan<2.5?rgb.g:chan<3.5?rgb.b:p.a;
+ if((clearZero>.5 && x<.001)||progress<=0)return 0;
+ x=saturate(x);
+ if(invert>.5)x=1-x;
+ float t=lerp(-soft,1+soft,progress);
+ float key=soft>1e-5?smoothstep(x-soft,x+soft,t):step(x,t);
+ if(recolor>.5)p.rgb=lerp(c0,c1,uv.x)*p.a;
+ return p*key;
+}
+]]
+local support=require("aul2_geometry_support")
+local function flag(x) return (x==true or x==1) and 1 or 0 end
+local function rgb(x) return math.floor(x/65536)%256/255,math.floor(x/256)%256/255,x%256/255 end
+local a,b,c=rgb(fromcol)
+local d,e,f=rgb(tocol)
+support.load(obj,"aul2box").render.final_pixel(obj,"abxChannelReveal","object","object",{chan,progress*.01,soft*.01,flag(invert),a,b,c,flag(empty),d,e,f,flag(recolor)},"copy","clamp")
+
+@運動リンク
+--information:Aul2Box | PathBus, rigid contacts, field and camera target
+--label:Aul2Box\3D配置
+--require:2012300
+--select@src:運動ソース=0,現在の物件=0,パス上の点=1,運動スロット=2,接触点=3,衝撃応答=4,画面目標の子=5
+--track@input:運動入力槽,1,16,1,1
+--hide@input:src<2
+--hide@input:src==5
+--track@path:パス入力槽,1,32,1,1
+--hide@path:src~=1
+--track@pos:パス位置%,0,100,0,0.01
+--hide@pos:src~=1
+--track@rate:周回速度,-20,20,0,0.01
+--hide@rate:src~=1
+--track@lag:個別時間差秒,-3,3,0,0.001
+--hide@lag:src~=1
+--check@world:発行位置を加算,0
+--hide@world:src~=1
+--check@align:向きも追従,0
+--hide@align:src==0
+--hide@align:src==4
+--select@align3d:3D姿勢追従=0,2D回転のみ(既定)=0,3D接線向き(自動バンク)=1,3D接線逆向き=2
+--hide@align3d:src~=1
+--hide@align3d:align==0
+--track@bank:バンク角,-180,180,0,0.1
+--hide@bank:src~=1
+--hide@bank:align==0
+--hide@bank:align3d==0
+--track@lookahead:先読み%,0,25,0,0.1
+--hide@lookahead:src~=1
+--hide@lookahead:align==0
+--hide@lookahead:align3d==0
+--track@kick:衝撃移動px,-1000,1000,55,0.1
+--hide@kick:src~=4
+--track@freq:振動数Hz,0.1,20,3,0.1
+--hide@freq:src~=4
+--track@decay:減衰時間秒,0.01,5,0.22,0.01
+--hide@decay:src~=4
+--track@amount:追従率%,0,100,100,0.1
+--hide@amount:src==0
+--check@vis:入力なしで隠す,0
+--hide@vis:src==0
+--track@output:運動出力槽,0,16,0,1
+--track@target:追従目標槽,0,16,0,1
+--track@field:影響場出力槽,0,8,0,1
+--track@radius:影響半径,1,6000,240,1
+--check@guide:接続点表示,0
+--track@parent:親目標槽,1,16,1,1
+--hide@parent:src~=5
+--track@localx:親基準X,-8192,8192,0,0.1
+--hide@localx:src~=5
+--track@localy:親基準Y,-8192,8192,0,0.1
+--hide@localy:src~=5
+--trackgroup@localx,localy:親基準
+--check@followzoom:親倍率を継承,0
+--hide@followzoom:src<2
+--hide@followzoom:src==3
+--hide@followzoom:src==4
+local geom=require("aul2_geometry_support")
+local box=geom.load(obj,"aul2box")
+local bus=box.bus
+local function on(n) return n==true or n==1 end
+local x,y,z=(obj.x or 0)+(obj.ox or 0),(obj.y or 0)+(obj.oy or 0),(obj.z or 0)+(obj.oz or 0)
+local a,b,c,ang,rec,scale,rx3,ry3,rz3
+if src==1 then
+ local paths=geom.load(obj,"aul2_path_cloner").PathBus
+ local p=paths.current(obj,path)
+ if p and (p.total_len or 0)>.001 then
+  local t=pos*.01+rate*((obj.time or 0)-(obj.index or 0)*lag)
+  if on(align) and (align3d or 0)>0 and type(paths.sample_pose)=="function" then
+   local pose=paths.sample_pose(p,t,{reverse=(align3d==2 or rate<0),bank_deg=bank or 0,look_ahead=(lookahead or 0)*.01})
+   a,b,c=pose.x,pose.y,pose.z
+   rx3,ry3,rz3=pose.rx,pose.ry,pose.rz
+   ang=pose.rz
+  else
+   local tx,ty
+   a,b,c,tx,ty=paths.sample(p,t)
+   ang=math.deg(math.atan2(ty,tx))+(rate<0 and 180 or 0)
+  end
+  if on(world) then a,b,c=a+(p.ox or 0),b+(p.oy or 0),c+(p.oz or 0)
+  else a,b,c=a+x,b+y,c+z end
+ end
+elseif src==5 then
+ if parent~=target then
+  a,b,ang,scale=geom.load(obj,"aul2_lib.anchor_link").child(obj,global,parent,localx,localy)
+ end
+elseif src>=2 then
+ rec=bus.motion(obj,input)
+ if rec and src==2 then
+  a,b,c,ang,scale=rec.x,rec.y,rec.z,rec.angle,rec.magnification
+ elseif rec and rec.hit then
+  local h=rec.hit
+  if src==3 then
+   a,b,c,ang=h.x,h.y,rec.z,math.deg(math.atan2(h.ny,h.nx))
+  else
+   local d=kick*math.min(2,h.speed/600)*math.sin(2*math.pi*freq*rec.age)*math.exp(-rec.age/decay)
+   a,b,c=x+h.nx*d,y+h.ny*d,z
+  end
+ end
+else a,b,c=x,y,z end
+if not a then
+ if on(vis) then obj.alpha=0 end
+ if output>0 then bus.publish_motion(obj,output,nil) end
+ return
+end
+local k=amount*.01
+if on(followzoom) and type(scale)=="number" and scale>=0 and scale<1e8 then
+ obj.zoom=(obj.zoom or 1)*(1+(scale-1)*k)
+end
+if src~=0 then
+ local dx,dy,dz=(a-x)*k,(b-y)*k,((c or z)-z)*k
+ obj.ox,obj.oy,obj.oz=(obj.ox or 0)+dx,(obj.oy or 0)+dy,(obj.oz or 0)+dz
+ x,y,z=x+dx,y+dy,z+dz
+ if on(align) and rx3 then
+  obj.rx=(obj.rx or 0)+((rx3-(obj.rx or 0)+180)%360-180)*k
+  obj.ry=(obj.ry or 0)+((ry3-(obj.ry or 0)+180)%360-180)*k
+  obj.rz=(obj.rz or 0)+((rz3-(obj.rz or 0)+180)%360-180)*k
+ elseif on(align) and ang then obj.rz=(obj.rz or 0)+((ang-(obj.rz or 0)+180)%360-180)*k end
+end
+if output>0 then
+ local out={x=x,y=y,z=z,rx=obj.rx or 0,ry=obj.ry or 0,rz=obj.rz or 0,angle=obj.rz or 0,hit=rec and rec.hit,age=rec and rec.age}
+ if src==2 and rec then
+  out.camera_depth,out.view_slot,out.magnification=rec.camera_depth,rec.view_slot,rec.magnification
+ end
+ bus.publish_motion(obj,output,out)
+end
+local raw=bus.raw()
+if field>0 then
+ raw.field=raw.field or {}
+ raw.field[bus.render_key(obj,field)]=bus.stamp_render({x=x,y=y,z=z,radius=radius,falloff=radius,ease=1,pow=1},obj)
+end
+if target>0 then
+ local mark=bus.stamp_render({x=x,y=y,z=z,rz=obj.rz or 0,layer=obj.layer,src_id=obj.id,fps=obj.framerate},obj)
+ mark.frame_abs,mark.scene_id=mark.frame,mark.scene
+ local key=mark.reference and "ref_"..mark.scene or mark.scene
+ raw.cam_targets_by_scene=raw.cam_targets_by_scene or {}
+ local scenes=raw.cam_targets_by_scene
+ scenes[key]=scenes[key] or {}
+ scenes[key][target]=mark
+ if key==0 then bus.set_target(target,mark) end
+ geom.load(obj,"aul2_lib.shot_link").publish_point(obj,global,target,mark)
+end
+if on(guide) and not obj.getinfo("saving") then
+ local size=math.min(24,math.max(4,math.min(obj.w,obj.h)*.15))
+ obj.draw()
+ obj.load("figure","円",0xffc95b,size,2)
+ obj.draw(0,0,0,1,1)
+end
+
+@奥行きリンク
+--information:Aul2Box | Screen-parallel layers, depth holdout, focus and shared lighting
+--label:Aul2Box\3D配置
+--require:2012300
+--track@read:遮蔽入力槽,0,8,0,1
+--track@write:遮蔽出力槽,0,8,0,1
+--track@bias:奥行き補正,-4096,4096,0,0.1
+--track@focus:焦点運動槽,0,16,0,1
+--track@blur:焦点ぼけ上限px,0,80,0,0.1
+--track@span:焦点範囲,1,6000,400,1
+--track@lamp:照明入力槽,0,8,0,1
+--track@strength:受光量%,0,300,60,1
+--track@fall:照明半径,1,10000,800,1
+--track@depthslot:投影深度槽,0,16,0,1
+--[[pixelshader@abxDepth:
+Texture2D image0:register(t0);
+Texture2D layer:register(t1);
+SamplerState smp:register(s0);
+cbuffer C:register(b0){ float4 rowX;float4 rowY;float3 light;float power; };
+float4 abxDepth(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target {
+ float4 c=image0.SampleLevel(smp,uv,0);
+ float3 p=float3(uv,1);
+ float2 q=float2(dot(rowX.xyz,p),dot(rowY.xyz,p));
+ float occ=all(q>=0)&&all(q<=1)?layer.SampleLevel(smp,q,0).a*rowX.w:0;
+ c.rgb+=light*power*max(0,c.a-c.rgb);
+ return c*(1-saturate(occ));
+}
+]]
+local geom=require("aul2_geometry_support")
+local box=geom.load(obj,"aul2box")
+local sdk=geom.load(obj,"aul2_sdk").scene
+local bus=box.bus
+local cam=sdk.camera(obj)
+local function project(x,y,z)
+ if not cam or cam.mode==0 then return x,y,z,1 end
+ local u,v,d=sdk.project(obj,x,y,z,cam)
+ if d then return u,v,d*256,cam.d/(256*d) end
+end
+local x,y,z=(obj.x or 0)+(obj.ox or 0),(obj.y or 0)+(obj.oy or 0),(obj.z or 0)+(obj.oz or 0)
+local px,py,d,mag=project(x,y,z)
+if not d then obj.alpha=0 return end
+-- A billboard driven by an already projected point is drawn in screen
+-- space. Import only its camera depth, leaving its scale and XY untouched.
+local anchor=depthslot>0 and bus.motion(obj,depthslot)
+if anchor and anchor.camera_depth and (not cam or cam.mode==0) then d=anchor.camera_depth end
+local depth=d+bias
+if blur>0 then
+ local f=bus.motion(obj,focus)
+ local _,_,fd
+ if f and f.camera_depth and (not cam or cam.mode==0) then fd=f.camera_depth
+ elseif f then _,_,fd=project(f.x,f.y,f.z)
+ elseif focus==0 and cam and cam.mode~=0 then _,_,fd=project(cam.tx,cam.ty,cam.tz)
+ elseif focus==0 then fd=0 end
+ if fd then
+  local u=math.min(1,math.abs(depth-fd)/span)
+  local radius=blur*u*u*(3-2*u)
+  if radius>.1 then box.render.effect(obj,"ぼかし","範囲",radius) end
+ end
+end
+local view=geom.view(obj,px,py,depth,mag,cam and cam.mode~=0 and cam.rz or 0)
+if anchor and anchor.camera_depth and (not cam or cam.mode==0) then view.view_slot=anchor.view_slot end
+local mask=read>0 and bus.read_render("layer_depth",obj,read)
+if mask and mask.view_slot and view.view_slot and mask.view_slot~=view.view_slot then mask=nil end
+if mask and mask.depth>=depth then mask=nil end
+local light=lamp>0 and sdk.light(obj,lamp)
+if mask or light then
+ local a=geom.relative(view,mask)
+ local r,g,b,power=0,0,0,0
+ if light then
+  local dist=((light.x-x)^2+(light.y-y)^2+(light.z-z)^2)/fall^2
+  r,g,b=light.r,light.g,light.b
+  power=math.min(1,light.power*strength*.01/(1+dist))
+ end
+ local scratch="cache:abx_z_in"
+ obj.copybuffer(scratch,"object")
+ box.render.pixel(obj,"abxDepth","object",{scratch,mask and mask.name or scratch},
+ {a[1],a[2],a[3],mask and mask.alpha or 0,a[4],a[5],a[6],0,r,g,b,power},"copy","clamp")
+end
+if write>0 then
+ local raw=bus.raw()
+ raw.layer_depth=raw.layer_depth or {}
+ local key=bus.render_key(obj,write)
+ view.name="cache:abx_z_"..key
+ obj.copybuffer(view.name,"object")
+ raw.layer_depth[key]=bus.stamp_render(view,obj)
+end
+
+@光点分布
+--information:Aul2Box | Layered point fields in planar, radial and logarithmic coordinates
+--label:Aul2Box\3D配置
+--require:2012300
+--select@kind:種類=0,浮遊=0,放射=1,点描螺旋=2,格子=3,気泡=4
+--track@cw:描画幅,1,4096,1280,1
+--track@ch:描画高,1,4096,720,1
+--track@rate0:時間倍率,-20,20,1,0.01
+--track@offset0:時間オフセット,-3600,3600,0,0.001
+--track@p0:密度,0.1,8,1,0.01
+--track@p1:粒径,0.1,8,1,0.01
+--track@p2:出現率,0,1,0.65,0.01
+--track@p3:発光量,0,5,1,0.01
+--track@p4:中心X,-4096,4096,0,0.01
+--track@p5:中心Y,-4096,4096,0,0.01
+--track@p6:旋回,-10,10,0.86,0.01
+--track@p7:移動速度,-20,20,1,0.01
+--color@tint0:配色A,0x54eadd
+--color@tint1:配色B,0xff7baf
+--[[pixelshader@abxLightField:
+cbuffer constant0:register(b0){
+ float w,h,clock0,kind;
+ float4 prm,more;
+ float3 colorA;float padA;
+ float3 colorB;float padB;
+};
+static const float PI=3.14159265,TAU=6.2831853;
+float2 rot(float2 p,float a){float c,s;sincos(a,s,c);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float2 radial(float a){return float2(cos(a),sin(a));}
+float hash(float2 p){float3 j=frac(float3(p.xyx)*float3(.1031,.1030,.0973));j+=dot(j,j.yzx+33.33);return frac((j.x+j.y)*j.z);}
+float e(float lo,float hi,float x){ x=saturate((x-lo)/(hi-lo)); return x*x*(3.-2.*x); }
+float rnd9(float2 p){
+ float3 j=frac(p.xyx*float3(.1099,.1237,.1073));
+ j+=dot(j,j.yxz+27.713);
+ return frac((j.x+j.y)*j.z);
+}
+float3 foam9(float2 xy,float s,float zoom,float z,float x0){
+ float2 q=xy*zoom;
+ float2 a=q+float2(s*(.58+.15*z)+.31*sin(q.y*.7+.77*s),s*(.63+.53*z));
+ float2 id=floor(a)+float2(7.,23.)*z;
+ float2 p=frac(a)-.5;
+ float3 r=float3(rnd9(id),rnd9(id+2.4),rnd9(id+1.3));
+ p+=(r.xy-.5)*.60;
+ p.x+=.075*sin(1.94*s+17.*r.z);
+ float rad=(.019+.121*pow(r.z,6.))*prm.y;
+ float d=length(p);
+ float2 uv=p/rad;
+ float glint=exp(-10.*length(uv-float2(-.43,-.66)));
+ float rim=exp(-abs(d-rad)*51.)*(.27+.73*abs(uv.y-.55*uv.x));
+ float phase=.52+.48*sin(s*1.68+17.*r.y);
+ float bright=lerp(.37,1.,phase);
+ float defocus=exp(-d*d/(.013+rad*.11));
+ float w0=lerp((.35*rim+glint*1.63)*e(1.6,1.,length(uv)),defocus*.27,step(.81,r.y));
+ return lerp(colorA,colorB,r.x)*w0*bright*step(1.-prm.z,r.x);
+}
+
+float4 abxLightField(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target{
+ float2 p=(pos.xy-float2(w,h)*.5)/h;
+ float t=clock0;
+ p-=more.xy/h;
+ float3 c=0;
+ t*=more.w;
+ if(kind<.5){
+ [unroll]for(int j=1;j<=3;j++){
+   float freq=(11.*j-4.)*prm.x;
+   float2 uv=p*freq+float2(t*.14,t*.09)*j;
+   float2 cell=floor(uv);
+   float k=hash(cell+float(j));
+   float2 z=(frac(uv)-.17-.66*float2(hash(cell+.37),hash(cell-.19)))/freq;
+   float d=length(z);
+   float a=.25+.75*pow(abs(sin(k*22.+.37*t)),2.);
+   float m=.00084+pow(k,9.)*.0029;
+   c+=lerp(colorA,colorB,k)*a*prm.w*(.85*saturate(.5-(d-m*prm.y)*h)+.13*exp(-d*137.))*step(1.-prm.z,k);
+ }
+ 
+ }else if(kind<1.5){
+  float r=length(p),a=atan2(p.y,p.x+.000001)*floor(117.*prm.x)/TAU;
+  float f=floor(a);
+  float k=hash(float2(f,3.21));
+  float streak=frac(1.38*log(.01+r)-t*.81+15.*k);
+  float ray=e(.33*prm.y,.01,abs(frac(a)-.5))*e(.085,.42,r)*e(.9,.5,r)*e(.56,.18,streak);
+  c=prm.w*lerp(colorA,colorB,k)*ray*step(1.-prm.z,k);
+ }else if(kind<2.5){
+  float r=max(.0001,length(p)),a=atan2(p.y,p.x+.0000001);
+  float depth=log(r+.016)-.61*t;
+  float sweep=a+more.z*log(r+.055)+.19*t+.287*cos(a*3.-3.*r-.59*t);
+  float edge=e(.041,.182,r)*e(1.6,.679,r);
+  float3 tone=lerp(colorA,colorB,.5+.5*sin(sweep*2.+r+.68*t));
+  float k=e(-.69,1.,sin(4.*sweep+1.42*r));
+  float highlight=exp(-abs(sin(4.*sweep+.805*r))*(23.+15.*r));
+  float2 grid=float2(sweep*max(1.,round(23.*prm.x))/PI,depth*8.9*prm.x);
+  float2 f=frac(grid)-.5;
+  float gap=length(f*float2(1.,.45))/prm.y;
+  c=tone*edge*prm.w*(.145*k+.41*highlight+.82*e(.185,.039,gap)*k*prm.z+.055*e(.15,.04,abs(f.x)));
+ }else if(kind<3.5){
+   float2 grid=(p+.5)*81.*prm.x;
+   float radius=.187*prm.y*saturate((length(p)-.18)*2.1);
+   float v=saturate((radius-length(frac(grid)-.5))*h/(81.*prm.x)+.5);
+   c=lerp(colorA,colorB,uv.y)*v*prm.w*step(1.-prm.z,hash(floor(grid)));
+ }else{
+   c=prm.w*(foam9(p,t,13.*prm.x,.226,0.)+.68*foam9(p,t,5.1*prm.x,.784,0.));
+ }
+ return float4(c,saturate(max(c.r,max(c.g,c.b))));
+}
+]]
+local support=require("aul2_geometry_support")
+local box=support.load(obj,"aul2box")
+local function rgb(x) return math.floor(x/65536)%256/255,math.floor(x/256)%256/255,x%256/255 end
+local ar,ag,ab=rgb(tint0)
+local br,bg,bb=rgb(tint1)
+local width=math.max(1,math.floor(cw+.5))
+local height=math.max(1,math.floor(ch+.5))
+obj.clearbuffer("object",width,height)
+box.render.final_pixel(obj,"abxLightField","object","object",{
+ width,height,(obj.time or 0)*rate0+offset0,kind,
+ p0,p1,p2,p3,p4,p5,p6,p7,
+ ar,ag,ab,0,br,bg,bb,0
+},"copy","clamp")
+
+@波面グリッド
+--information:Aul2Box | Flowing surfaces, projected halftone grids and bundled stream lines
+--label:Aul2Box\3D配置
+--require:2012300
+--select@kind:種類=0,波面=0,網点=1,波束=2,曲線群=3,織物=4,等高線=5
+--track@cw:描画幅,1,4096,1280,1
+--track@ch:描画高,1,4096,720,1
+--track@rate0:時間倍率,-20,20,1,0.01
+--track@offset0:時間オフセット,-3600,3600,0,0.001
+--track@p0:振幅,-3,3,1,0.01
+--track@p1:周波数,0.1,8,1,0.01
+--track@p2:高さ,-2,2,0,0.01
+--track@p3:位相,-100,100,0,0.01
+--track@p4:間隔,0.1,10,1,0.01
+--track@p5:太さ,0.1,8,1,0.01
+--track@p6:奥行き,0.1,5,1,0.01
+--track@p7:反射率,0,1,0,0.01
+--color@tint0:配色A,0x54eadd
+--color@tint1:配色B,0xff7baf
+--[[pixelshader@abxWaveField:
+cbuffer constant0:register(b0){
+ float w,h,clock0,kind;
+ float4 prm,more;
+ float3 colorA;float padA;
+ float3 colorB;float padB;
+};
+static const float PI=3.14159265,TAU=6.2831853;
+float2 rot(float2 p,float a){float c,s;sincos(a,s,c);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float2 radial(float a){return float2(cos(a),sin(a));}
+float hash(float2 p){float3 j=frac(float3(p.xyx)*float3(.1031,.1030,.0973));j+=dot(j,j.yzx+33.33);return frac((j.x+j.y)*j.z);}
+float e(float lo,float hi,float x){ x=saturate((x-lo)/(hi-lo)); return x*x*(3.-2.*x); }
+
+float4 abxWaveField(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target{
+ float2 p=(pos.xy-float2(w,h)*.5)/h;
+ float t=clock0;
+ float a=prm.x,fr=prm.y;
+ t+=prm.w;p.y-=prm.z;
+ float x=p.x*fr;
+ float y0=a*(.086*sin(4.49*x+t*.88)+.053*sin(x*7.3-.56*t));
+ if(kind<.5){
+    float d=p.y+y0;
+    float m=saturate(d*h+.5);
+    float3 c=lerp(colorA,colorB,saturate(uv.y+more.w*sin(4.*x+t)));
+    c+=more.w*(.41*exp(-abs(d-.004)*136.)+.60*exp(-abs(d-.074-.027*sin(x*5.+t))*390.));
+    float gridDot=length(float2(frac((p.x+.016*t)*23.)-.5,(d+.026)*23.));
+    float bead=e(.14,.08,gridDot)*more.w;
+    return float4(c*m+colorA*bead*(1.-m),m+bead*(1.-m));
+ }
+ float3 c=0.;
+ if(kind<1.5){
+   [unroll]for(int i=0;i<2;i++){
+    float k=t+float(i)*2.8;
+    float y=(i==0?p.y:-p.y)+a*(.139*sin(4.45*x+k*.55)+.076*sin(x*7.35-k*.48))-.135-.08*sin(.56*k+x*2.);
+    float d=.23*more.z/max(.015,y);
+    float2 world=float2(p.x*d*39.+1.63*k,21.*d+5.*k)/more.x;
+    float dens=(.15+.21*(.5+.5*cos(5.*x+.46*k+d*2.)))*more.y;
+    float aa=min(.5,max(.012,39.*d/h/more.x));
+    float pts=e(dens+aa,dens-aa,length(frac(world)-.5))*e(7.,.7,d)*e(.02,.17,y);
+    float3 ink=lerp(colorA,colorB,.5+.5*cos(3.15*x+1.6*d+.32*k));
+    float lines0=0.;
+    [unroll]for(int j=0;j<5;j++){
+     float dist=y-.017*j*(1.4+sin(.53*k+x*2.68));
+     lines0+=saturate(.5-h*(abs(dist)-(.001+.00027*j)*more.y))*(.13+.101*j);
+    }
+    c+=ink*(.81*pts+lines0+.109*exp(-abs(y)*10.));
+   }
+ }else if(kind<2.5){
+   float2 q=p;
+   q.y+=a*(.055*sin(x*3.5+t*2.)-.055*sin(t*2.));
+   float bend=sin(4.9*x+t*.74)-sin(t*.74);
+   float spread=.009+abs(q.x)*.38*more.x;
+   float b=q.y/spread-.13*bend;
+   float k=b*9.;
+   float mask=e(1.22,.82,abs(b));
+   float l=abs(frac(k+.5)-.5)*spread/9.;
+   float3 tint=lerp(colorA,colorB,saturate(.5+b*.59+q.x*.32));
+   c=tint*mask*(.81*exp(-l*1240./more.y)+.22*exp(-l*188.)+.28*exp(-abs(q.x)*9.));
+   c+=lerp(colorA,colorB,.5)*exp(-length(q)*26.)*1.6;
+ }else if(kind<3.5 || kind>=4.5){
+   float j=kind<3.5?3.:9.;
+   float gap=.021*more.x;
+   float off=y0-.088*a*cos(x*4.51-t);
+   if(kind>=4.5) off+=.062*a*cos(x*11.+t*.86);
+   float b=(p.y-off)/gap;
+   float f=round(b);
+   float y=abs(b-f)*gap;
+   float3 ink=lerp(colorA,colorB,saturate(.5+f/(j*2.)));
+   c=ink*step(abs(f),j)*(e(more.y*.003+.001,.0004,y)+.22*exp(-y*149.));
+ }else{
+   [unroll]for(int i=0;i<2;i++){
+    float z=i==0?1.:-1.;
+    float v=p.y+.153*a*sin(x*5.+z*t*.81)+.07*sin(3.*x-t*.66)*z;
+    float r=.109*more.x*(1.+.42*cos(x*5.7+z*t));
+    float d=abs(v)-r;
+    float3 ink=lerp(colorA,colorB,.5-.5*z);
+    c+=ink*((.064+.18*abs(v)/max(.001,r)+.091*cos(397.*v))*e(.004,-.001,d)+.86*exp(-abs(d)*475./more.y));
+   }
+ }
+ return float4(c,saturate(max(c.r,max(c.g,c.b))));
+}
+]]
+local support=require("aul2_geometry_support")
+local box=support.load(obj,"aul2box")
+local function rgb(x) return math.floor(x/65536)%256/255,math.floor(x/256)%256/255,x%256/255 end
+local ar,ag,ab=rgb(tint0)
+local br,bg,bb=rgb(tint1)
+local width=math.max(1,math.floor(cw+.5))
+local height=math.max(1,math.floor(ch+.5))
+obj.clearbuffer("object",width,height)
+box.render.final_pixel(obj,"abxWaveField","object","object",{
+ width,height,(obj.time or 0)*rate0+offset0,kind,
+ p0,p1,p2,p3,p4,p5,p6,p7,
+ ar,ag,ab,0,br,bg,bb,0
+},"copy","clamp")
+
+@三角網面
+--information:Aul2Box | Animated triangulation with depth-based attenuation
+--label:Aul2Box\3D配置
+--require:2012300
+--track@cw:描画幅,1,4096,1280,1
+--track@ch:描画高,1,4096,720,1
+--track@rate0:時間倍率,-20,20,1,0.01
+--track@offset0:時間オフセット,-3600,3600,0,0.001
+--track@p0:密度,1,48,8,0.01
+--track@p1:移動X,-4096,4096,0,0.01
+--track@p2:移動Y,-4096,4096,0,0.01
+--track@p3:傾き,-360,360,-17,0.01
+--track@p4:面濃度,0,4,1,0.01
+--track@p5:線濃度,0,4,1,0.01
+--track@p6:点濃度,0,4,1,0.01
+--track@p7:うねり,0,3,1,0.01
+--color@tint0:配色A,0x54eadd
+--color@tint1:配色B,0xff7baf
+--[[pixelshader@abxFacetNet:
+cbuffer constant0:register(b0){
+ float w,h,clock0,padKind;
+ float4 prm,more;
+ float3 colorA;float padA;
+ float3 colorB;float padB;
+};
+static const float PI=3.14159265,TAU=6.2831853;
+float2 rot(float2 p,float a){float c,s;sincos(a,s,c);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float2 radial(float a){return float2(cos(a),sin(a));}
+float hash(float2 p){float3 j=frac(float3(p.xyx)*float3(.1031,.1030,.0973));j+=dot(j,j.yzx+33.33);return frac((j.x+j.y)*j.z);}
+float e(float lo,float hi,float x){ x=saturate((x-lo)/(hi-lo)); return x*x*(3.-2.*x); }
+float cross2(float2 a,float2 b){return a.x*b.y-a.y*b.x;}
+float filDist(float2 x,float2 v,float2 u){
+ float2 d=u-v;return length(x-v-d*saturate(dot(x-v,d)/max(.0000001,dot(d,d))));
+}
+float3 nodeAt(float2 cell,float u){
+ float n=hash(cell+.45),m=hash(cell+2.671);
+ float z=sin(.72*u+6.28*m+cell.y*.29);
+ float2 drift=.388*float2(cos(u*(.549+.22*m)+21.*n),sin(.77*u+31.*m));
+ return float3(cell+.5+drift,.39*z);
+}
+float3 weave(float2 x,float3 a,float3 b,float3 d,float px,float3 hue,float u){
+ float2 da=b.xy-a.xy,db=d.xy-a.xy,y=x-a.xy;
+ float det=cross2(da,db);
+ if(abs(det)<.00001)return 0.;
+ float3 f=float3(0.,cross2(y,db),cross2(da,y))/det;
+ f.x=1.-f.y-f.z;
+ float3 distances=f*abs(det)/max(.0001,float3(length(db-da),length(db),length(da)));
+ float cover=e(-px,px,min(distances.x,min(distances.y,distances.z)));
+ float3 key=float3(length(b-d),length(a-d),length(a-b));
+ float limit=e(1.812,1.03,max(key.x,max(key.y,key.z)));
+ float amount=e(-.77,.64,a.z+b.z+d.z+.34*sin(.75*u+a.x*2.));
+ float3 fill=hue*cover*limit*(.058+.321*amount)*more.x;
+ float r=filDist(x,b.xy,d.xy);
+ float r2=filDist(x,a.xy,d.xy);
+ float br=e(1.825,.81,key.x),br2=e(1.815,.81,key.y);
+ float mesh=(e(px+.006,.001,r)+.29*exp(-r*30.))*br;
+ mesh+=(e(px+.006,.001,r2)+.29*exp(-r2*30.))*br2;
+ return fill+hue*mesh*more.y*(.33+.52*amount);
+}
+float3 lace(float2 p,float t,float amplitude,float3 tint,float density){
+ float2 q=p*density;
+ float2 cell=floor(q);
+ float px=max(.005,density*1.36/h);
+ float3 verts[9],c=0.;
+ [unroll]for(int j=0;j<9;j++){
+  float2 id=cell+float2(float(j%3)-1.,float(j/3)-1.);
+  float3 a=nodeAt(id,t);
+  verts[j]=a;
+  float r=length(q-a.xy);
+  float d=.011+.012*(a.z+.43)+.009*hash(id+.13);
+  float3 hue=lerp(tint,float3(1.,.965,.865),.67*hash(id+.23));
+  c+=hue*more.z*(.87+.45*a.z)*(e(d+px,d-px,r)+.39*exp(-r*17.)+.15*exp(-r*5.));
+ }
+ [loop]for(int i=0;i<4;i++){
+  int j=i+(i>>1);
+  float3 a=verts[j],b=verts[j+1],d=verts[j+3],s=verts[j+4];
+  float3 hue=lerp(tint,float3(.4,.489,1.),.53+.43*sin(a.z*3.+.42*t));
+  if(hash(floor(a.xy)+3.87)<.5){float3 old=a;a=b;b=s;s=d;d=old;}
+  c+=weave(q,b,d,a,px,hue,t);
+  c+=weave(q,d,b,s,px,hue,t);
+  float r=filDist(q,b.xy,d.xy);
+  c+=hue*.67*more.y*e(1.817,.76,length(b-d))*(e(px+.006,.001,r)+.12*exp(-r*30.));
+ }
+ return c*amplitude;
+}
+
+float4 abxFacetNet(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target{
+ float2 p=(pos.xy-float2(w,h)*.5)/h;
+ float t=clock0;
+ float2 q=rot(p-prm.yz/h,radians(prm.w));
+ q.y+=more.w*(.144*sin(3.72*q.x+.51*t)+.097*sin(5.86*q.x-.63*t));
+ float3 hue=lerp(colorA,colorB,e(.32,-.47,q.y));
+ float3 c=lace(q,t,1.,hue,prm.x);
+ return float4(c,saturate(max(c.r,max(c.g,c.b))));
+}
+]]
+local support=require("aul2_geometry_support")
+local box=support.load(obj,"aul2box")
+local function rgb(x) return math.floor(x/65536)%256/255,math.floor(x/256)%256/255,x%256/255 end
+local ar,ag,ab=rgb(tint0)
+local br,bg,bb=rgb(tint1)
+local width=math.max(1,math.floor(cw+.5))
+local height=math.max(1,math.floor(ch+.5))
+obj.clearbuffer("object",width,height)
+box.render.final_pixel(obj,"abxFacetNet","object","object",{
+ width,height,(obj.time or 0)*rate0+offset0,0,
+ p0,p1,p2,p3,p4,p5,p6,p7,
+ ar,ag,ab,0,br,bg,bb,0
+},"copy","clamp")
+
+@放射図案
+--information:Aul2Box | Analytic radial graphics with nested contours, variable points, bevels and a polar field
+--label:Aul2Box\3D配置
+--require:2012300
+--select@kind:種類=0,星形=0,切子=1,輪郭=2,多重線=3,光暈=4,楕円=5,電場=6,放出=7
+--track@cw:描画幅,1,4096,512,1
+--track@ch:描画高,1,4096,512,1
+--track@rate0:時間倍率,-20,20,1,0.01
+--track@offset0:時間オフセット,-3600,3600,0,0.001
+--track@p0:半径,0.01,1.5,0.48,0.01
+--track@p1:くぼみ,0,1,0.58,0.01
+--track@p2:芒数,2,48,4,0.01
+--track@p3:内径比,0,1,0.73,0.01
+--track@p4:線幅px,0.1,80,2,0.01
+--track@p5:重なり,1,80,3,0.01
+--track@p6:回転差,-360,360,15,0.01
+--track@p7:明るさ,0,5,1,0.01
+--color@tint0:配色A,0x54eadd
+--color@tint1:配色B,0xff7baf
+--[[pixelshader@abxPolarMark:
+cbuffer constant0:register(b0){
+ float w,h,clock0,kind;
+ float4 prm,more;
+ float3 colorA;float padA;
+ float3 colorB;float padB;
+};
+static const float PI=3.14159265,TAU=6.2831853;
+float2 rot(float2 p,float a){float c,s;sincos(a,s,c);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float2 radial(float a){return float2(cos(a),sin(a));}
+float hash(float2 p){float3 j=frac(float3(p.xyx)*float3(.1031,.1030,.0973));j+=dot(j,j.yzx+33.33);return frac((j.x+j.y)*j.z);}
+float e(float lo,float hi,float x){ x=saturate((x-lo)/(hi-lo)); return x*x*(3.-2.*x); }
+float mark(float2 q,float n,float depth){
+  float a=atan2(q.y,q.x+.000001);
+  float k=abs(frac(a*n/TAU+.5)-.5)*2.;
+  float r=1.-depth*pow(saturate(k*(2.-k)),.53);
+  return length(q)/max(.001,r);
+ }
+float4 abxPolarMark(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target{
+ float2 p=(pos.xy-float2(w,h)*.5)/h;
+ float t=clock0;
+ float2 q=(uv-.5)/prm.x;
+ float r=length(q),a=atan2(q.y,q.x+.000001);
+ float n=round(prm.z);
+ float px=1./(min(w,h)*prm.x);
+ float3 c=0.;float alpha=0.;
+ if(kind<3.5){
+   [loop]for(int j=0;j<(kind>2.5?int(more.y):1);j++){
+     float k=j/max(1.,more.y-1.);
+     float2 v=rot(q,radians(more.z)*j);
+     float d=mark(v,n,prm.y);
+     float m=e(1.+px,1.-px,d);
+     float3 ink=lerp(colorA,colorB,e(prm.w+px,prm.w-px,d));
+     if(kind>.5&&kind<1.5){
+       float phi=floor(a*n/PI);
+       ink=lerp(colorA,colorB,.5+.45*sin(2.41*phi+t));
+       ink+=.24*e(.75,.0,d);
+     }
+     if(kind>1.5){
+       m=saturate(.5+.5*more.x-abs(d-1.)/px);
+       ink=lerp(colorA,colorB,k);
+     }
+     c=lerp(c,ink,m);alpha+=m*(1.-alpha);
+   }
+ }else if(kind<4.5){
+   alpha=exp(-r*r*(2.+16.*prm.y))*e(1.02,.74,r);
+   c=alpha*lerp(colorA,colorB,e(.51,0.,r));
+ }else if(kind<5.5){
+   float w0=length(q/float2(w,h))/max(.001,r)/prm.x;
+   float lineDist=abs(r-1.)/max(w0,.00001);
+   alpha=saturate(.5+.5*more.x-lineDist)+.33*exp(-lineDist*.23);
+   c=lerp(colorA,colorB,saturate(.5+.46*q.x+.25*q.y))*alpha;
+ }else if(kind<6.5){
+   float phase=(a+.41*prm.y*log(.032+r)+.15*t)*round(more.y)/TAU;
+   float d=abs(frac(phase)-.5)*TAU*r/max(1.,round(more.y));
+   alpha=(e(more.x*px,.0,d)+.2*exp(-d*133.))*e(.99,.22,r)*e(.062,.157,r);
+   c=lerp(colorA,colorB,frac(r*3.-.5*t))*alpha;
+ }else{
+   float a0=frac(a*n/TAU+.5)-.5;
+   float rad=lerp(1.,cos(PI/n)/cos(a0*TAU/n),prm.y);
+   float2 g=float2(a*round(more.y)/TAU,r*9.);
+   float2 cell=floor(g);
+   float k=hash(cell);
+   float d=length((frac(g)-.5)*float2(2.4,.76));
+   alpha=e(.22*more.x,.03,d)*e(rad,rad-.08,r)*e(rad*prm.w-.23,rad*prm.w,r)*step(.28,k);
+   c=lerp(colorA,colorB,k)*alpha;
+ }
+ return float4(c*more.w,saturate(alpha));
+}
+]]
+local support=require("aul2_geometry_support")
+local box=support.load(obj,"aul2box")
+local function rgb(x) return math.floor(x/65536)%256/255,math.floor(x/256)%256/255,x%256/255 end
+local ar,ag,ab=rgb(tint0)
+local br,bg,bb=rgb(tint1)
+local width=math.max(1,math.floor(cw+.5))
+local height=math.max(1,math.floor(ch+.5))
+obj.clearbuffer("object",width,height)
+box.render.final_pixel(obj,"abxPolarMark","object","object",{
+ width,height,(obj.time or 0)*rate0+offset0,kind,
+ p0,p1,p2,p3,p4,p5,p6,p7,
+ ar,ag,ab,0,br,bg,bb,0
+},"copy","clamp")
+
+@階調平面
+--information:Aul2Box | Procedural colour ramps and grain in object coordinates
+--label:Aul2Box\3D配置
+--require:2012300
+--select@kind:種類=0,直線=0,折返し=1,楕円=2,放射=3
+--track@cw:描画幅,1,4096,1280,1
+--track@ch:描画高,1,4096,720,1
+--track@rate0:時間倍率,-20,20,1,0.01
+--track@offset0:時間オフセット,-3600,3600,0,0.001
+--track@p0:角度,-720,720,90,0.01
+--track@p1:中心X,-4096,4096,0,0.01
+--track@p2:中心Y,-4096,4096,0,0.01
+--track@p3:勾配幅,0.01,8,1,0.01
+--track@p4:粒状%,0,30,0,0.01
+--track@p5:繰返し,1,32,1,0.01
+--track@p6:周辺減光,0,1,0,0.01
+--track@p7:ガンマ,0.1,4,1,0.01
+--color@tint0:配色A,0x54eadd
+--color@tint1:配色B,0xff7baf
+--[[pixelshader@abxTonePlane:
+cbuffer constant0:register(b0){
+ float w,h,clock0,kind;
+ float4 prm,more;
+ float3 colorA;float padA;
+ float3 colorB;float padB;
+};
+static const float PI=3.14159265,TAU=6.2831853;
+float2 rot(float2 p,float a){float c,s;sincos(a,s,c);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float2 radial(float a){return float2(cos(a),sin(a));}
+float hash(float2 p){float3 j=frac(float3(p.xyx)*float3(.1031,.1030,.0973));j+=dot(j,j.yzx+33.33);return frac((j.x+j.y)*j.z);}
+float e(float lo,float hi,float x){ x=saturate((x-lo)/(hi-lo)); return x*x*(3.-2.*x); }
+
+float4 abxTonePlane(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target{
+ float2 p=(pos.xy-float2(w,h)*.5)/h;
+ float t=clock0;
+ float2 q=rot(p-prm.yz/h,-radians(prm.x))/prm.w;
+ float u=kind<.5?q.x+.5:kind<1.5?abs(q.x)*2.:kind<2.5?length(q)*2.:atan2(q.y,q.x+.000001)/TAU+.5;
+ u=more.y>1.?frac(u*more.y):saturate(u);
+ float3 c=lerp(colorA,colorB,pow(saturate(u),more.w));
+ c+=more.x*.01*(hash(floor(pos.xy)+floor(t*24.))-.5);
+ c*=1.-more.z*saturate(dot(p,p));
+ return float4(max(c,0.),1.);
+}
+]]
+local support=require("aul2_geometry_support")
+local box=support.load(obj,"aul2box")
+local function rgb(x) return math.floor(x/65536)%256/255,math.floor(x/256)%256/255,x%256/255 end
+local ar,ag,ab=rgb(tint0)
+local br,bg,bb=rgb(tint1)
+local width=math.max(1,math.floor(cw+.5))
+local height=math.max(1,math.floor(ch+.5))
+obj.clearbuffer("object",width,height)
+box.render.final_pixel(obj,"abxTonePlane","object","object",{
+ width,height,(obj.time or 0)*rate0+offset0,kind,
+ p0,p1,p2,p3,p4,p5,p6,p7,
+ ar,ag,ab,0,br,bg,bb,0
+},"copy","clamp")
+
+@街区投影
+--information:Aul2Box | Ray traversal of a procedural block lattice with a configurable viewpoint and street
+--label:Aul2Box\3D配置
+--require:2012300
+--track@cw:描画幅,1,4096,1280,1
+--track@ch:描画高,1,4096,720,1
+--track@rate0:時間倍率,-20,20,1,0.01
+--track@offset0:時間オフセット,-3600,3600,0,0.001
+--track@p0:視点X,-200,200,0,0.01
+--track@p1:視点Y,0.01,100,2,0.01
+--track@p2:視点Z,-2000,2000,0,0.01
+--track@p3:焦点距離,0.1,4,1,0.01
+--track@p4:建物高,0.1,6,1,0.01
+--track@p5:道幅,0.1,8,1,0.01
+--track@p6:乱数種,0,9999,53,0.01
+--track@p7:霧,0,6,1,0.01
+--color@tint0:配色A,0x54eadd
+--color@tint1:配色B,0xff7baf
+--track@pitch0:俯仰角,-180,180,0,0.01
+--track@yaw0:方位角,-720,720,0,0.01
+--track@key0:光量,0,5,1,0.01
+--[[pixelshader@abxBlockGrid:
+cbuffer constant0:register(b0){
+ float w,h,clock0,padKind;
+ float4 prm,more;
+ float3 colorA;float padA;
+ float3 colorB;float padB;float4 vp;
+};
+static const float PI=3.14159265,TAU=6.2831853;
+float2 rot(float2 p,float a){float c,s;sincos(a,s,c);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float2 radial(float a){return float2(cos(a),sin(a));}
+float hash(float2 p){float3 j=frac(float3(p.xyx)*float3(.1031,.1030,.0973));j+=dot(j,j.yzx+33.33);return frac((j.x+j.y)*j.z);}
+float e(float lo,float hi,float x){ x=saturate((x-lo)/(hi-lo)); return x*x*(3.-2.*x); }
+float rnd(float2 a){float3 p=frac(a.xyx*float3(.1031,.103,.0973));p+=dot(p,p.yzx+31.32);return frac((p.x+p.y)*p.z);}
+
+float4 abxBlockGrid(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target{
+ float2 p=(pos.xy-float2(w,h)*.5)/h;
+ float t=clock0;
+ float3 eye=prm.xyz;
+ float3 ray=normalize(float3(p.x,-p.y,prm.w));
+ ray.yz=rot(ray.yz,radians(vp.x));
+ ray.xz=rot(ray.xz,radians(vp.y));
+ ray.xz+=.00001;
+ float3 mint=colorA,rose=colorB,gold=float3(1.5,.54,.095);
+ float s=t;
+ float sun=length(ray-normalize(float3(.021,.116,1.)));
+ float3 sky=lerp(.094*mint,.24*rose,.5+.5*sin(ray.y*2.))+.29*mint*exp(-abs(ray.y)*4.);
+ sky+=gold*(.58*exp(-sun*9.)+8.2*exp(-sun*118.)+.028*exp(-abs(ray.y-.117)*500.))*vp.z;
+ sky+=.25*rose*exp(-abs(ray.y-.032)*14.);
+ float2 g=floor(eye.xz),sg=sign(ray.xz);
+ float2 inv=1./max(abs(ray.xz),.000001);
+ float2 farT=(.5+sg*.5-(eye.xz-g))*sg*inv;
+ float dep=64.,start=0.;
+ float3 n=0.,coord=0.;
+ float2 grid=0.,ext=0.;
+ float ht=0.,light=0.;
+ [loop]for(int i=0;i<45;i++){
+  if(start>dep)break;
+  float seed=rnd(g+more.z);
+  float width=abs(g.x+.5);
+  float height=(.4+seed*seed*4.83)*more.x*e(.82*more.y,3.2*more.y,width);
+  height+=width<more.y?.0:.442;
+  float2 side=.266+.19*float2(rnd(g+12.15),rnd(g.yx-39.));
+  float3 center=float3(g.x+.5,.5*height,g.y+.5);
+  float3 halfSize=float3(side.x,.5*height,side.y);
+  float3 nearP=(center-eye)*sign(ray)/max(abs(ray),.000001)-halfSize/max(abs(ray),.000001);
+  float3 farP=nearP+2.*halfSize/max(abs(ray),.000001);
+  float root=max(max(nearP.x,nearP.y),nearP.z);
+  if(root>0.&&root<dep&&root<=min(farP.x,min(farP.y,farP.z))){
+    dep=root;ht=height;grid=g;ext=side;
+    n=-sign(ray)*step(root,nearP);
+    coord=eye+ray*dep-center;
+    light=seed;
+    break;
+  }
+  if(farT.x<farT.y){start=farT.x;farT.x+=inv.x;g.x+=sg.x;}
+  else{start=farT.y;farT.y+=inv.y;g.y+=sg.y;}
+ }
+ // Continuous runway at pavement height, including the crossings.
+ if(ray.y<-.0001&&dep>eye.y/(-ray.y)){
+    dep=eye.y/(-ray.y);ht=0.;grid=float2(0.,0.);
+ }
+ float3 outCol=sky;
+ float3 tint=lerp(mint,rose,e(-.32,.57,sin(grid.x*4.+grid.y*3.+light)));
+ if(dep<64.){
+  float3 pt=eye+ray*dep;
+  float3 car=float3(.006,.009,.029);
+  if(ht<.002){
+   float2 road=pt.xz;
+   float d=abs(road.x);
+   float lane=abs(d-.592);
+   float edge=abs(d-.92);
+   float duty=frac(.39*road.y-3.42*s*sign(road.x));
+   float dash=e(.28,.1,duty);
+   car+=.026*mint*exp(-6.*lane);
+   car+=.071*rose*exp(-abs(d-1.06)*9.)*(.73+.27*sin(37.*road.y));
+   car+=.38*mint*e(.011,.003,abs(d-.346))+.25*rose*e(.012,.006,abs(d-.825));
+   car+=.68*mint*exp(-abs(d-1.09)*26.)+.17*rose*exp(-abs(d-.73)*34.);
+   car+=.106*mint*exp(-abs(frac(road.y*1.5)-.5)*51.)*e(.62,1.4,d);
+   car+=.88*gold*exp(-abs(d-.195)*84.)*e(.43,.31,frac(road.y*.17-s*1.81));
+   car+=.23*rose*exp(-27.*edge)+1.87*rose*e(.018,.004,edge);
+   car+=lerp(gold,mint,step(0.,road.x))*(.44*exp(-46.*lane)+2.3*exp(-126.*lane))*dash;
+   car+=mint*.316*e(.027,.003,abs(d-.08))*e(.3,.53,frac(pt.z));
+   car+=gold*.43*exp(-abs(ray.x-.016)*8.)*exp(-abs(ray.y)*9.);
+  }else{
+   float horiz=abs(n.x)>.5?coord.z:coord.x;
+   float dist=abs(n.x)>.5?ext.y:ext.x;
+   float2 dots=float2(horiz,pt.y)*float2(16.,21.);
+   float2 cell=floor(dots);
+   float2 q=abs(frac(dots)-.5);
+   float fres=pow(1.-saturate(-dot(n,ray)),3.);
+   float border=min(dist-abs(horiz),ht-pt.y);
+   float city=rnd(cell+grid*41.);
+   float bright=saturate(.46+.62*cos(.7*cell.x+3.21*light)+.27*cos(cell.y*.41));
+   float floorMask=e(.37,.26,q.x)*e(.245,.124,q.y);
+   float lines=e(.008,.0018,border);
+   float detail=lerp(floorMask,.23,e(8.,25.,dep));
+   car+=float3(.022,.031,.069)*(.3+fres+.23*sign(n.x)+.42*light);
+   car+=lerp(tint,float3(1.18,.62,.21),step(.86,city))*detail*bright*e(.51,.88,city)*.86;
+   car+=tint*(.19*lines+.074*exp(-42.*border));
+   car+=tint*e(.014,.004,abs(pt.y-ht+.09))*(.26+2.7*light*light);
+   car+=tint*e(.015,.003,abs(horiz-dist+.063))*step(.64,light)*(.61+step(.78,light));
+   if(n.y>.5){
+    float roof=min(ext.x-abs(coord.x),ext.y-abs(coord.z));
+    car=.019+tint*(.096*e(.132,.026,roof)+e(.018,.003,abs(roof-.039))*light);
+    car+=gold*pow(saturate(1.-length(coord.xz)*4.),6.);
+   }
+  }
+  outCol=lerp(car,sky,1.-exp(-dep*.039*more.w));
+ }
+ outCol+=gold*(.26*exp(-sun*6.)+.46*exp(-sun*17.)+.19*exp(-abs(ray.y-.116)*212.-abs(ray.x-.02)*3.))*e(3.,17.,dep);
+ 
+ return float4(outCol,1.);
+ 
+}
+]]
+local support=require("aul2_geometry_support")
+local box=support.load(obj,"aul2box")
+local function rgb(x) return math.floor(x/65536)%256/255,math.floor(x/256)%256/255,x%256/255 end
+local ar,ag,ab=rgb(tint0)
+local br,bg,bb=rgb(tint1)
+local width=math.max(1,math.floor(cw+.5))
+local height=math.max(1,math.floor(ch+.5))
+obj.clearbuffer("object",width,height)
+box.render.final_pixel(obj,"abxBlockGrid","object","object",{
+ width,height,(obj.time or 0)*rate0+offset0,0,
+ p0,p1,p2,p3,p4,p5,p6,p7,
+ ar,ag,ab,0,br,bg,bb,0,pitch0,yaw0,key0,0
+},"copy","clamp")
+
+@水中散乱
+--information:Aul2Box | Refractive surface caustics and integrated directional scattering
+--label:Aul2Box\3D配置
+--require:2012300
+--track@cw:描画幅,1,4096,1280,1
+--track@ch:描画高,1,4096,720,1
+--track@rate0:時間倍率,-20,20,1,0.01
+--track@offset0:時間オフセット,-3600,3600,0,0.001
+--track@p0:光源X,-3,3,0.32,0.01
+--track@p1:光源Y,0.1,3,0.69,0.01
+--track@p2:光量,0,5,1,0.01
+--track@p3:屈折量,0,5,1,0.01
+--track@p4:波の密度,0.01,8,1,0.01
+--track@p5:傾き,-180,180,0,0.01
+--track@p6:吸収量,0,5,1,0.01
+--track@p7:海底,0,1,1,0.01
+--color@tint0:配色A,0x54eadd
+--color@tint1:配色B,0xff7baf
+--[[pixelshader@abxWaterScatter:
+cbuffer constant0:register(b0){
+ float w,h,clock0,padKind;
+ float4 prm,more;
+ float3 colorA;float padA;
+ float3 colorB;float padB;
+};
+static const float PI=3.14159265,TAU=6.2831853;
+float2 rot(float2 p,float a){float c,s;sincos(a,s,c);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float2 radial(float a){return float2(cos(a),sin(a));}
+float hash(float2 p){float3 j=frac(float3(p.xyx)*float3(.1031,.1030,.0973));j+=dot(j,j.yzx+33.33);return frac((j.x+j.y)*j.z);}
+float e(float lo,float hi,float x){ x=saturate((x-lo)/(hi-lo)); return x*x*(3.-2.*x); }
+float rnd9(float2 p){
+ float3 j=frac(p.xyx*float3(.1099,.1237,.1073));
+ j+=dot(j,j.yxz+27.713);
+ return frac((j.x+j.y)*j.z);
+}
+float seaNoise(float2 p){
+ float2 i=floor(p),a=frac(p);a=a*a*(3.-2.*a);
+ return lerp(lerp(rnd9(i),rnd9(i+float2(1.,0.)),a.x),lerp(rnd9(i+float2(0.,1.)),rnd9(i+1.),a.x),a.y);
+}
+float spray(float2 p,float t){
+ float v=0.;
+ [unroll]for(int j=0;j<4;j++){
+  v+=(seaNoise(p+float2(.12,-.18)*t)-.5)*exp2(-.89*j);
+  p=rot(p,.91)*2.13+1.3;
+ }
+ return v;
+}
+float2 refraction(float2 p,float s){
+ float2 v=p*float2(8.21,12.41)+float2(-.58,.42)*s;
+ float2 w0=sin(v.yx+float2(.83,1.34)*sin(v*.79+s*.59));
+ float2 w1=sin(v*2.31+w0*1.18+float2(.52,-.55)*s);
+ float2 w2=cos(v.yx*4.32+w1*1.13+float2(-1.17,.83)*s);
+ return w0*.0061+w1*.0029+w2*.00129;
+}
+// Long underwater sight lines. Surface projected onto an undulating ceiling.
+float surfaceWave(float2 at,float s){
+ float f=0.;float scale=.5;
+ [unroll]for(int k=0;k<5;k++){
+   at+=.41*sin(at.yx*.78+s*.66);
+   float a=sin(at.x+s*.62)*sin(at.y-.43*s);
+   f+=scale*(.88-abs(a));
+   scale*=.526;
+   at=rot(at,1.156)*2.17;
+ }
+ return f;
+}
+
+float4 abxWaterScatter(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target{
+ float2 p=(pos.xy-float2(w,h)*.5)/h;
+ float t=clock0;
+ float light=prm.z;
+ float2 warp=refraction(p,t)*prm.w;
+ p=rot(p+.63*warp,radians(more.y));
+ float3 ray=normalize(float3(p.x,-p.y+.193,.86));
+ float3 sun=normalize(float3(prm.x,prm.y,.83));
+ float mu=max(dot(sun,ray),0.);
+ float2 v=ray.xz/max(.071,ray.y);
+ float2 n0=refraction(v*.31,t)*5.;
+ v+=n0+float2(.29*t,-.164*t);
+ float altitude=e(.265,.52,ray.y);
+ float surface=surfaceWave(v*float2(6.*more.x,7.4*more.x),t);
+ float curv=surfaceWave(v*float2(4.,4.9)+surface*1.4,t*.72);
+ float flicker=pow(saturate(.55+.72*surface-.41*curv),6.);
+ float depth=saturate(.47+.87*p.y);
+ float3 deep=colorA,teal=colorB,glint=float3(.68,1.,.92);
+ float3 sea=lerp(deep,float3(.01,.181,.296),pow(saturate(1.-depth),1.8));
+ float3 absorption=exp(-float3(3.7,1.04,.58)*depth*more.z);
+ float sunHaze=pow(mu,13.);
+ sea+=light*absorption*(.48*teal*sunHaze+.073*glint*pow(mu,5.));
+ float sunPatch=pow(mu,87.)*(.4+.71*flicker);
+ sea+=light*altitude*(glint*sunPatch+.54*teal*(surface*.42+2.2*flicker)*(.27+.91*sunHaze));
+ // Integrate samples of attenuated skylight through several different depths.
+ float scatter=0.;
+ [loop]for(int i=0;i<11;i++){
+    float z=.63+float(i)*.24;
+    float3 pt=ray*z;
+    float2 sampleUV=pt.xz+(2.18-pt.y)*(sun.xz/sun.y);
+    float2 s0=sampleUV*float2(5.3,1.77)+float2(.49*t,.21*t);
+    float bank=seaNoise(s0)+.48*seaNoise(s0*2.7-.51*t)+.28*seaNoise(s0*7.+.26*t);
+    scatter+=pow(saturate((bank-.51)*1.28),3.)*exp(-.5*z);
+ }
+ float2 shaft=p-float2(prm.x,-prm.y);
+ float angle=atan2(shaft.x,shaft.y);
+ float sliver=seaNoise(float2(angle*27.+.37*t,.26*t))+.36*seaNoise(float2(angle*111.-.42*t,.28*t));
+ sea+=light*absorption*float3(.42,.97,1.)*(.099*scatter+.129*pow(saturate(sliver),4.))*pow(mu,3.);
+ // A recessed, layered reef, drifting from camera parallax.
+ [unroll]for(int shelf=0;shelf<3;shelf++){
+   float j=float(shelf);float cu=p.x+t*(.009+.014*j);
+   float side=pow(saturate(abs(cu+.14*cos(4.1*cu+j))+.01),3.);
+   float rise=.343+.105*j-.337*side;
+   float2 sampleUV=float2(4.3*cu,8.71*j);
+   float ridge=rise+.086*spray(sampleUV,0.)+.027*spray(sampleUV*5.,0.)+.012*spray(sampleUV*18.,0.);
+   float shade=e(-.065,.01,p.y-ridge);
+   float3 bed=lerp(float3(.008,.122,.163),float3(.004,.018,.046),(.27+.33*j));
+   float fleck=spray(p*19.+j,t*.19);
+   sea=lerp(sea,bed*(1.+.29*fleck),shade*(.45+.247*j)*more.w);
+ }
+ return float4(sea,1.);
+}
+]]
+local support=require("aul2_geometry_support")
+local box=support.load(obj,"aul2box")
+local function rgb(x) return math.floor(x/65536)%256/255,math.floor(x/256)%256/255,x%256/255 end
+local ar,ag,ab=rgb(tint0)
+local br,bg,bb=rgb(tint1)
+local width=math.max(1,math.floor(cw+.5))
+local height=math.max(1,math.floor(ch+.5))
+obj.clearbuffer("object",width,height)
+box.render.final_pixel(obj,"abxWaterScatter","object","object",{
+ width,height,(obj.time or 0)*rate0+offset0,0,
+ p0,p1,p2,p3,p4,p5,p6,p7,
+ ar,ag,ab,0,br,bg,bb,0
+},"copy","clamp")
+
+@球面材質
+--information:Aul2Box | Object-space 3D noise, thermal granulation, terrain, atmospheric and curl emission layers
+--label:Aul2Box\3D配置
+--require:2012300
+--select@kind:種類=0,地表=0,岩石=1,熱対流=2,火炎=3,大気=4
+--track@cw:描画幅,1,4096,1024,1
+--track@ch:描画高,1,4096,1024,1
+--track@rate0:時間倍率,-20,20,1,0.01
+--track@offset0:時間オフセット,-3600,3600,0,0.001
+--track@p0:半径,0.01,1,0.48,0.01
+--track@p1:自転角,-3600,3600,0,0.01
+--track@p2:軸傾斜,-360,360,17,0.01
+--track@p3:細かさ,1,160,36,0.01
+--track@p4:光の方向,-360,360,-123,0.01
+--track@p5:縁光,0,5,1,0.01
+--track@p6:発光量,0,5,1,0.01
+--track@p7:雲量,0,1,1,0.01
+--color@tint0:配色A,0x54eadd
+--color@tint1:配色B,0xff7baf
+--[[pixelshader@abxSphereMaterial:
+cbuffer constant0:register(b0){
+ float w,h,clock0,kind;
+ float4 prm,more;
+ float3 colorA;float padA;
+ float3 colorB;float padB;
+};
+static const float PI=3.14159265,TAU=6.2831853;
+float2 rot(float2 p,float a){float c,s;sincos(a,s,c);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float2 radial(float a){return float2(cos(a),sin(a));}
+float hash(float2 p){float3 j=frac(float3(p.xyx)*float3(.1031,.1030,.0973));j+=dot(j,j.yzx+33.33);return frac((j.x+j.y)*j.z);}
+float e(float lo,float hi,float x){ x=saturate((x-lo)/(hi-lo)); return x*x*(3.-2.*x); }
+float gnoise(float2 p) {
+ float2 i=floor(p),q=frac(p);q=q*q*(3.-2.*q);
+ return lerp(lerp(hash(i),hash(i+float2(1,0)),q.x),lerp(hash(i+float2(0,1)),hash(i+1.),q.x),q.y);
+}
+
+// Scene-space axis. Invert its angle for a fixed landmark on the moving surface.
+float3 rotateNormal(float3 n,float angle,float tilt){
+ n.xy=rot(n.xy,-tilt);
+ n.xz=rot(n.xz,angle);
+ n.xy=rot(n.xy,tilt);
+ return n;
+}
+// A hot sphere with an advected photosphere, loop prominences and thin radial corona.
+// Volumetric photosphere. The material follows the rotating surface normal.
+// No 2D chart, polar seam or line where a tangent projects to zero length.
+float3 fieldSeed(float3 p){
+  float3 h=frac(p*float3(.1031,.1030,.0973));
+  h+=dot(h,h.yxz+33.33);
+  return frac((h.xxy+h.yxx)*h.zyx);
+}
+float fieldValue(float3 p){
+ float3 id=floor(p),q=frac(p);
+ q=q*q*(3.-2.*q);
+ float4 a=float4(fieldSeed(id).x,fieldSeed(id+float3(1,0,0)).x,
+                 fieldSeed(id+float3(0,1,0)).x,fieldSeed(id+float3(1,1,0)).x);
+ id.z+=1.;
+ float4 b=float4(fieldSeed(id).x,fieldSeed(id+float3(1,0,0)).x,
+                 fieldSeed(id+float3(0,1,0)).x,fieldSeed(id+float3(1,1,0)).x);
+ float4 k=lerp(a,b,q.z);
+ return lerp(lerp(k.x,k.y,q.x),lerp(k.z,k.w,q.x),q.y);
+}
+float granules(float3 p,float t){
+ float3 id=floor(p),local=frac(p);
+ float d=2.;
+ [loop]for(int k=-1;k<=1;k++){
+  [loop]for(int j=-1;j<=1;j++){
+   [unroll]for(int i=-1;i<=1;i++){
+    float3 neighbor=float3(i,j,k);
+    float3 seed=fieldSeed(id+neighbor);
+    float3 offset=neighbor+.5-local+.376*sin(TAU*seed+.66*t);
+    d=min(d,dot(offset,offset));
+   }
+  }
+ }
+ return saturate(1.23*sqrt(d)-.188);
+}
+float3 furnace(float3 n,float t){
+ 
+ float3 drift=float3(.123,-.071,.163)*t;
+ float3 q=n*4.2+drift;
+ float3 swirl=float3(fieldValue(q),fieldValue(q.zxy+17.7),fieldValue(q.yzx-3.1))-.5;
+ // Bounded displacement, tangent to the sphere, shared by large and small cells.
+ float3 p=normalize(n+.043*(swirl-n*dot(n,swirl)));
+ float3 z=p*5.45+.48*swirl;
+ float f=0.,s=.56;
+ [loop]for(int k=0;k<5;k++){
+   f+=s*fieldValue(z+float3(.13*t,.151*k*t,-.11*t));
+   z.xy=rot(z.xy,.92);z.yz=rot(z.yz,.57);
+   z=2.17*z+float3(4.2,1.72,-3.1);s*=.51;
+ }
+ float grain=granules(prm.w*p+swirl*.51+.21*f,t);
+ float heat=.68*f+.23*grain+.13*fieldValue(87.*p+1.61*f+.71*t)+.06*sin(6.*f+14.*grain);
+ float3 c=lerp(colorA,colorB,e(.18,.48,heat));
+ return lerp(c,float3(1.23,1.1,.62),e(.41,.92,heat));
+}
+// Aul2Box_Light fire mapped to solar normals.
+float2 saberGrad(float2 cell, float phase) {
+    float a = 6.283185307*hash(cell)+phase;
+    return float2(cos(a),sin(a));
+}
+// Quintic gradient noise and its exact spatial derivatives for curl advection.
+float3 saberFlow(float2 p, float phase) {
+    float2 i=floor(p), f=frac(p);
+    float2 u=f*f*f*(f*(f*6-15)+10), du=30*f*f*(f-1)*(f-1);
+    float2 a=saberGrad(i,phase), b=saberGrad(i+float2(1,0),phase);
+    float2 c=saberGrad(i+float2(0,1),phase), d=saberGrad(i+1,phase);
+    float x=dot(a,f), y=dot(b,f-float2(1,0)), z=dot(c,f-float2(0,1)), w=dot(d,f-1);
+    float2 g=lerp(lerp(a,b,u.x),lerp(c,d,u.x),u.y);
+    g+=du*float2(lerp(y-x,w-z,u.y),lerp(z-x,w-y,u.x));
+    return float3(lerp(lerp(x,y,u.x),lerp(z,w,u.x),u.y),g);
+}
+float3 prominence(float2 dir,float r,float t,float curl){
+ float d=r-1.;
+ float3 energy=0.;
+ [loop]for(int side=0;side<2;side++){
+   float along=side==0?atan2(dir.y,dir.x+.0000001):atan2(-dir.y,-dir.x+.0000001);
+   float influence=smoothstep(-.48,.48,side==0?dir.x:-dir.x);
+   if(influence<.001)continue;
+   float2 q=float2(9.6*along+.075*t+.57*curl,1.21*d-.255*t)*float2(1.4,4.25);
+   float phase=t*1.65;
+   float2 sum=0;
+   float weight=1;
+   [loop]for(int i=0;i<4;i++){
+     float3 x=saberFlow(q,phase);
+     float3 y=saberFlow(q+float2(17.8,61.3),-phase+1.9);
+     float2 v=float2(x.x,y.x);
+     q+=float2(x.z,-x.y)*.065+v*.32;
+     v.y+=.08*x.z;
+     sum+=v*weight;
+     q=float2(1.62*q.x-1.2*q.y,1.2*q.x+1.62*q.y)+float2(4.45,2.43);
+     phase=phase*1.27+1.12;weight*=.51;
+   }
+   float heat=saturate(.48+.72*sum.x+.54*sum.y+.23*(curl-.5));
+   float lift=heat*heat*(1.9+.22*sum.y);
+   float root=abs(d-.029*lift);
+   float flame=exp2(-abs(d-.19*lift)/.034)*(1.-.31*lift);
+   float fil=flame*(.38+.82*(1.-abs(2.*heat-1.)))+.24*exp2(-root*54.)*heat;
+   energy+=influence*(float3(1.,.36,.07)*fil+.33*float3(1.,.098,.021)*exp(-d*7.1)*heat);
+ }
+ return energy*e(.42,.26,d);
+}
+float terra(float2 p){
+ float v=0.,gain=.5;
+ [loop]for(int k=0;k<6;k++){
+   v+=gain*(gnoise(p)-.49);
+   p=rot(p,.892)*2.14+6.7;gain*=.53;
+ }
+ return v;
+}
+float3 terrain(float2 v){
+ float2 port=float2(.205,-.286);
+ float z=sqrt(saturate(1.-dot(v,v)));
+ float3 n=float3(v,z);
+ float3 surfaceN=rotateNormal(n,radians(prm.y),radians(prm.z));
+ float2 uv=rot(surfaceN.xy-port,.36)+port;
+ float2 geog=uv+(.052+.099*surfaceN.z)*float2(surfaceN.z,sin(4.*surfaceN.y+surfaceN.z))+.064;
+ float tau=clock0;
+ float domain=terra(geog*5.7+3.9);
+ float land=terra(geog*prm.w*.26+float2(.79,-1.3)*domain+.21);
+ float coast=e(-.024,.017,land);
+ float2 sun=normalize(radial(radians(more.x)));
+ float dotL=dot(n,float3(sun*.97,-.19));
+ float lit=e(-.19,.64,dotL);
+ float3 sea=lerp(float3(.017,.021,.107),float3(.013,.381,.647),lit);
+ float3 dirt=lerp(float3(.105,.036,.157),float3(.105,.729,.711),lit)*(.77+.97*land);
+ float3 sphere=lerp(sea,dirt,coast);
+ float2 town=rot(uv-port,-.16);
+ float2 pattern=town*286.;
+ float2 street=abs(frac(pattern)-.5);
+ float2 ward=floor(pattern);
+ float bulbs=hash(ward+.17);
+ float pop=e(.68,.06,length(town))*.43+.81*exp(-abs(land-.022)*17.);
+ float shore=exp(-abs(land)*91.);
+ float lights=e(.896,.974,bulbs)*e(.6,.115,length(street));
+ float hub=exp(-length(town)*18.);
+ float blocks=e(.074,.0,min(street.x,street.y))*e(.42,.91,bulbs);
+ float3 rose=float3(1.,.38,.31);
+ float3 gold=float3(1.,.771,.346);
+ sphere+=more.z*lerp(rose,gold,bulbs)*(.17*shore+(lights*1.23+blocks*.74)*pop+.35*hub)*(1.-lit*.64);
+ // Storm layers rotate at different rates.
+ float3 windN=rotateNormal(n,radians(prm.y)+.091*tau,radians(prm.z));
+ float2 wp=(windN.xy+.24*windN.z)*float2(3.51,6.2)+float2(.067*tau,2.17);
+ float curl=terra(wp+float2(1.18*domain,1.3*domain+.29*windN.z));
+ float vapour=terra(wp*2.1+.4*tau+float2(curl,-curl)*3.15);
+ float plume=e(-.028,.237,curl+.64*vapour-.076);
+ sphere=lerp(sphere,lerp(float3(.21,.19,.39),float3(.82,.969,1.),lit),more.w*plume*(.66+.25*vapour));
+ float edge=pow(1.-z,2.27);
+ float3 atmosphere=lerp(colorA,colorB,e(-.58,.53,v.x));
+ sphere+=more.y*atmosphere*(.13*lit+edge*.74)+float3(1.,.965,.865)*.68*pow(1.-z,6.);
+ sphere+=float3(1.,.69,.41)*exp(-length(uv-port)*34.)*.91;
+ return sphere;
+}
+
+float4 abxSphereMaterial(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target{
+ float2 p=(pos.xy-float2(w,h)*.5)/h;
+ float t=clock0;
+ float2 q=p/prm.x;
+ float r=length(q);
+ float z=sqrt(saturate(1.-r*r));
+ float3 n=float3(q,z);
+ float3 u=rotateNormal(n,radians(prm.y),radians(prm.z));
+ float px=1./(prm.x*h);
+ float m=e(1.+px,1.-px,r);
+ float3 c=0.;
+ if(kind<2.5 && m<.0001)return 0.;
+ if(kind<.5)c=terrain(q);
+ else if(kind<1.5){
+    float a=fieldValue(u*.097*prm.w+.33);
+    float b=fieldValue(u*.31*prm.w+a*.94);
+    float d=fieldValue(u*prm.w+b*1.2);
+    float soil=.71*a+.35*b+.18*d;
+    float lit=e(-.6,.9,dot(n,float3(radial(radians(more.x)),.21)));
+    c=lerp(colorA,colorB,saturate(.17*soil+lit*.46*soil));
+    c+=colorB*more.y*(.25+.71*lit)*pow(saturate(r),32.);
+ }else if(kind<2.5){
+    c=furnace(u,t)*(.74+.31*z)*more.z;
+    c+=float3(1.,.81,.38)*(.43*pow(saturate(r),16.)+.31*pow(saturate(r),127.))*more.y;
+ }else if(kind<3.5){
+    if(r<.96 || r>1.49)return 0.;
+    float2 dir=rot(q/max(r,.00001),radians(prm.y));
+    float curl=gnoise(dir*6.+r*4.-t*.11);
+    float d=max(0.,r-1.);
+    float3 glow=prominence(dir,r,t,curl);
+    float heat=gnoise(dir*prm.w+d*4.+3.4*curl+.172*t);
+    c=more.z*(colorA*(.76*exp(-d*(4.+6.*heat))*(.35+.82*heat)+glow.x)+colorB*(.57*exp(-d*25.)+glow.y));
+    c*=e(1.46,1.26,r)*e(.96,1.,r);
+    return float4(c,saturate(max(c.r,max(c.g,c.b))));
+ }else{
+    c=lerp(colorA,colorB,e(-.68,.56,q.x))*more.y*(.54*exp(-21.*abs(r-1.))+.67*exp(-131.*abs(r-1.)));
+    return float4(c,saturate(max(c.r,max(c.g,c.b))));
+ }
+ return float4(c*m,m);
+}
+]]
+local support=require("aul2_geometry_support")
+local box=support.load(obj,"aul2box")
+local function rgb(x) return math.floor(x/65536)%256/255,math.floor(x/256)%256/255,x%256/255 end
+local ar,ag,ab=rgb(tint0)
+local br,bg,bb=rgb(tint1)
+local width=math.max(1,math.floor(cw+.5))
+local height=math.max(1,math.floor(ch+.5))
+obj.clearbuffer("object",width,height)
+box.render.final_pixel(obj,"abxSphereMaterial","object","object",{
+ width,height,(obj.time or 0)*rate0+offset0,kind,
+ p0,p1,p2,p3,p4,p5,p6,p7,
+ ar,ag,ab,0,br,bg,bb,0
+},"copy","clamp")
+
+@帯図形
+--information:Aul2Box | Rounded bars, elbow strokes and tapered light trails with a configurable extrusion
+--label:Aul2Box\3D配置
+--require:2012300
+--select@kind:種類=0,短冊=0,折れ線=1,光跡=2
+--track@cw:描画幅,1,4096,640,1
+--track@ch:描画高,1,4096,192,1
+--track@rate0:時間倍率,-20,20,1,0.01
+--track@offset0:時間オフセット,-3600,3600,0,0.001
+--track@p0:横幅,1,4096,340,0.01
+--track@p1:縦幅,1,4096,56,0.01
+--track@p2:丸み,0,512,6,0.01
+--track@p3:折り長さ,0,4096,0,0.01
+--track@p4:押出X,-1000,1000,8,0.01
+--track@p5:押出Y,-1000,1000,12,0.01
+--track@p6:先細り,0,1,0.7,0.01
+--track@p7:光粒,0,100,42,0.01
+--color@tint0:配色A,0x54eadd
+--color@tint1:配色B,0xff7baf
+--[[pixelshader@abxStripShape:
+cbuffer constant0:register(b0){
+ float w,h,clock0,kind;
+ float4 prm,more;
+ float3 colorA;float padA;
+ float3 colorB;float padB;
+};
+static const float PI=3.14159265,TAU=6.2831853;
+float2 rot(float2 p,float a){float c,s;sincos(a,s,c);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float2 radial(float a){return float2(cos(a),sin(a));}
+float hash(float2 p){float3 j=frac(float3(p.xyx)*float3(.1031,.1030,.0973));j+=dot(j,j.yzx+33.33);return frac((j.x+j.y)*j.z);}
+float e(float lo,float hi,float x){ x=saturate((x-lo)/(hi-lo)); return x*x*(3.-2.*x); }
+float capsule2(float2 p,float2 h0,float b){
+ float2 d=abs(p)-h0+b;
+ return length(max(d,0.))+min(0.,max(d.x,d.y))-b;
+}
+
+float stripDist(float2 q){
+ float r=min(prm.z,.5*min(prm.x,prm.y));
+ float d=capsule2(q,prm.xy*.5,r);
+ if(kind>.5)d=min(d,capsule2(q-float2((prm.x-prm.y)*.5,prm.w*.5),float2(prm.y,prm.w+prm.y)*.5,r));
+ return d;
+}
+float4 abxStripShape(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target{
+ float2 p=(pos.xy-float2(w,h)*.5)/h;
+ float t=clock0;
+ float2 q=p*h;
+ if(kind<1.5){
+   float d=stripDist(q);
+   float d2=d;
+   [unroll]for(int i=1;i<=6;i++)d2=min(d2,stripDist(q-more.xy*(float(i)/6.)));
+   float m=saturate(.5-d2);
+   return float4(lerp(colorB,colorA,saturate(.5-d))*m,m);
+ }
+ float k=uv.x;
+ float y=q.y+more.x*sin(k*4.+t)*(1.-k);
+ float fade=e(1.,.92,k)*e(0.,.33,k);
+ float width=prm.y*max(.002,1.-more.z*(1.-k));
+ float3 c=lerp(colorA,colorB,k)*exp(-abs(y)*2.6/width);
+ c+=colorB*.61*exp(-abs(y+.52*width)*6./width);
+ c+=colorA*.94*exp(-abs(y-.51*width)*6./width);
+ [unroll]for(int j=0;j<3;j++){
+  float i=k*max(1.,more.w)*.34+t*2.;
+  float2 cell=float2(floor(i),j);
+  float2 z=float2((frac(i)-.5)*w/(.34*max(1.,more.w)),y+(hash(cell)-.5)*h*.72);
+  float r=length(z);
+  c+=colorB*e(1.+prm.z*hash(cell+34.),0.,r)*step(.2,hash(cell+.8))*step(.5,more.w);
+ }
+ c*=fade;
+ return float4(c,saturate(max(c.r,max(c.g,c.b))));
+}
+]]
+local support=require("aul2_geometry_support")
+local box=support.load(obj,"aul2box")
+local function rgb(x) return math.floor(x/65536)%256/255,math.floor(x/256)%256/255,x%256/255 end
+local ar,ag,ab=rgb(tint0)
+local br,bg,bb=rgb(tint1)
+local width=math.max(1,math.floor(cw+.5))
+local height=math.max(1,math.floor(ch+.5))
+obj.clearbuffer("object",width,height)
+box.render.final_pixel(obj,"abxStripShape","object","object",{
+ width,height,(obj.time or 0)*rate0+offset0,kind,
+ p0,p1,p2,p3,p4,p5,p6,p7,
+ ar,ag,ab,0,br,bg,bb,0
+},"copy","clamp")
+
+@斜版印刷
+--information:Aul2Box | Skew, wedge masks and seeded two-ink print over the original alpha
+--label:Aul2Box\3D配置
+--require:2012300
+--track@rate0:時間倍率,-20,20,1,0.01
+--track@offset0:時間オフセット,-3600,3600,0,0.001
+--track@p0:傾斜,-55,55,0,0.01
+--track@p1:濃度%,0,100,100,0.01
+--track@p2:乱数種,0,65535,12,0.01
+--track@p3:点間隔,1,256,18,0.01
+--track@p4:変化回数,0,60,10,0.01
+--track@p5:無地色率%,0,100,0,0.01
+--track@p6:塗り比,0,1,0.54,0.01
+--track@p7:角度,-360,360,0,0.01
+--color@tint0:配色A,0x54eadd
+--color@tint1:配色B,0xff7baf
+--track@edgepx:内部輪郭px,0,40,0,0.1
+--track@screen:網点濃度%,0,100,0,0.1
+--[[pixelshader@abxPrintCut:
+Texture2D surface0:register(t0);
+SamplerState smp:register(s0);
+cbuffer constant0:register(b0){
+ float w,h,clock0,padKind;
+ float4 prm,more;
+ float3 colorA;float padA;
+ float3 colorB;float padB;float4 trim;
+};
+static const float PI=3.14159265,TAU=6.2831853;
+float2 rot(float2 p,float a){float c,s;sincos(a,s,c);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float2 radial(float a){return float2(cos(a),sin(a));}
+float hash(float2 p){float3 j=frac(float3(p.xyx)*float3(.1031,.1030,.0973));j+=dot(j,j.yzx+33.33);return frac((j.x+j.y)*j.z);}
+float e(float lo,float hi,float x){ x=saturate((x-lo)/(hi-lo)); return x*x*(3.-2.*x); }
+
+float4 abxPrintCut(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target{
+ float2 p=(pos.xy-float2(w,h)*.5)/h;
+ float t=clock0;
+ float2 pos0=pos.xy-float2(w,h)*.5;
+ pos0.x+=pos0.y*tan(radians(prm.x));
+ float2 at=pos0/float2(w,h)+.5;
+ float4 src=surface0.SampleLevel(smp,at,0);
+ if(any(at<0.)||any(at>1.))return 0.;
+ float2 key=float2(prm.z,floor(t*more.x));
+ float2 q=at-.5;
+ float2 metric=pos0/h;
+ float cut=hash(key+3.21);
+ float axis=PI*(hash(key+7.89)-.5)+radians(more.w);
+ float2 a0=rot(q,axis);
+  float bias=(hash(key+2.24)-.5)*.345;
+  float lean=(hash(key+2.88)-.5)*.38;
+  float side=step(.48,hash(key+51.1))*2.-1.;
+  float low=.021+.082*hash(key+23.);
+  float high=.216+.239*hash(key+18.29);
+  float w0=(.45+more.z)*lerp(low,high,saturate(.5+side*a0.y));
+  float g=a0.x+bias+lean*a0.y;
+  float sd=abs(g)-w0;
+  if(hash(key+8.13)<.38)sd=max(sd,a0.y*side-.115-.34*cut+.35*a0.x);
+  if(hash(key+16.81)>.68)sd=min(sd,max(abs(g+.35*side)-.025-.056*abs(a0.y),-.1-a0.y*side));
+  float keep=e(.004,-.004,sd);
+ float2 tile=frac(rot(metric,.41+.1*cut)*(h/prm.w))-.5;
+ float hl=e(.36,.267,length(tile)+.11*g);
+ float st=e(.238,.17,abs(frac((metric.x*.63+metric.y)*h/prm.w)-.5));
+ 
+ float pattern=hash(key+15.1)<.5?hl:st;
+ float3 ink=lerp(colorA,colorB,pattern);
+ float3 base=lerp(src.rgb,colorA*src.a,more.y*.01);
+  float3 rgb=lerp(base,ink*src.a,keep*prm.y*.01);
+ if(trim.y>0.)rgb=lerp(rgb,rgb*(.24+1.5*hl),trim.y*.01);
+ if(trim.x>0.){
+   float2 d=trim.x/float2(w,h);
+   float m=min(surface0.SampleLevel(smp,at+float2(d.x,0.),0).a,surface0.SampleLevel(smp,at-float2(d.x,0.),0).a);
+   m=min(m,min(surface0.SampleLevel(smp,at+float2(0.,d.y),0).a,surface0.SampleLevel(smp,at-float2(0.,d.y),0).a));
+   rgb=lerp(rgb,colorB*src.a,saturate(1.-m));
+ }
+ return float4(rgb,src.a);
+}
+]]
+local support=require("aul2_geometry_support")
+local box=support.load(obj,"aul2box")
+local function rgb(x) return math.floor(x/65536)%256/255,math.floor(x/256)%256/255,x%256/255 end
+local ar,ag,ab=rgb(tint0)
+local br,bg,bb=rgb(tint1)
+local pad=math.ceil(math.abs(math.tan(math.rad(p0)))*obj.h*.5)
+if pad>0 then support.expand(obj,box.render,pad,0) end
+local width,height=obj.w,obj.h
+if width<1 or height<1 then return end
+box.render.final_pixel(obj,"abxPrintCut","object","object",{
+ width,height,(obj.time or 0)*rate0+offset0,0,
+ p0,p1,p2,p3,p4,p5,p6,p7,
+ ar,ag,ab,0,br,bg,bb,0,edgepx,screen,0,0
+},"copy","clamp")
+
+@法線反射
+--information:Aul2Box | Relight RGB world normals from Mesh3D or a normal map using coloured area lights
+--label:Aul2Box\3D配置
+--require:2012300
+--track@rate0:時間倍率,-20,20,1,0.01
+--track@offset0:時間オフセット,-3600,3600,0,0.001
+--track@p0:方位角,-720,720,0,0.01
+--track@p1:俯仰角,-360,360,0,0.01
+--track@p2:視野角,1,145,45,0.01
+--track@p3:光沢,0.2,16,3.2,0.01
+--track@p4:反射率,0,6,1,0.01
+--track@p5:縁光,0,4,1,0.01
+--track@p6:色速度,-20,20,0.08,0.01
+--track@p7:露出,-5,5,0,0.01
+--color@tint0:配色A,0x54eadd
+--color@tint1:配色B,0xff7baf
+--track@envslot:環境入力槽,0,300,0,1
+--track@envamount:環境反射率%,0,100,65,0.1
+--track@envyaw:環境回転,-3600,3600,0,0.01
+--track@lamp:照明入力槽,0,8,0,1
+--track@strength:受光量%,0,300,60,1
+--select@studio:スタジオ照明=0,パール=0,棚灯=1
+--[[pixelshader@abxNormalStudioEnv:
+Texture2D surface0:register(t0);
+Texture2D panorama:register(t1);
+SamplerState smp:register(s0);
+cbuffer constant0:register(b0){
+ float w,h,clock0,studioStyle;
+ float4 prm,more;
+ float3 colorA;float padA;
+ float3 colorB;float padB;
+ float3 lampDir;float lampPower;
+ float3 lampColor;float unused;
+};
+static const float PI=3.14159265,TAU=6.2831853;
+float2 rot(float2 p,float a){float c,s;sincos(a,s,c);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float2 radial(float a){return float2(cos(a),sin(a));}
+float hash(float2 p){float3 j=frac(float3(p.xyx)*float3(.1031,.1030,.0973));j+=dot(j,j.yzx+33.33);return frac((j.x+j.y)*j.z);}
+float e(float lo,float hi,float x){ x=saturate((x-lo)/(hi-lo)); return x*x*(3.-2.*x); }
+float3 softpanel(float3 r,float3 dir,float3 tint,float power){
+ float f=max(0.,dot(r,normalize(dir)));
+ return tint*(pow(f,power)+.16*pow(f,power*.11));
+}
+float3 studioBands(float3 v,float3 tint,float3 accent){
+ float a=v.y+.19*v.x;
+ float3 col=lerp(float3(.021,.022,.05),tint*.83,saturate(.32-a*.62));
+ col+=tint*.4*pow(saturate(dot(v,normalize(float3(.5,.7,1.)))),4.);
+ col+=float3(.97,.98,1.)*smoothstep(.56,.625,a)*(1.-smoothstep(.74,.76,a));
+ col+=float3(.9,1.,.97)*smoothstep(-.64,-.61,a)*(1.-smoothstep(-.59,-.52,a));
+ col+=1.05*float3(.79,.93,1.)*smoothstep(.89,.932,abs(v.x-.33*v.z))*(.68+.25*v.y);
+ col+=accent*smoothstep(.984,.999,dot(v,normalize(float3(-.15,.27,-1.))));
+ col+=.75*pow(saturate(1.-abs(v.z+.75*v.y+.28)),23.);
+ return col;
+}
+
+float4 abxNormalStudioEnv(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target{
+ float2 p=(pos.xy-float2(w,h)*.5)/h;
+ float t=clock0;
+ float4 src=surface0.Load(int3(pos.xy,0));
+ if(src.a<.0001)return 0.;
+ float3 rawN=src.rgb/src.a*2.-1.;
+ float lenN=length(rawN);
+ float ao=saturate((lenN-.55)/.45);
+ float3 N=normalize(rawN+.000001);
+ N.xz=rot(N.xz,radians(prm.x));
+ N.yz=rot(N.yz,radians(prm.y));
+ float3 Vw=normalize(float3(p*2.*tan(radians(.5*prm.z)),1.));
+ if(dot(Vw,N)>0.)N=-N;
+ float3 r=reflect(Vw,N);
+ float k=abs(dot(N,Vw));
+ if(studioStyle>.5){
+   float3 v=normalize(float3(r.x,-r.y,-r.z));
+   float f=pow(saturate(1.-k),3.);
+   float3 metal=studioBands(v,colorA,colorB);
+   if(padA>0.){
+     float2 coord=float2(frac(.5+atan2(r.x,-r.z+1.e-7)/TAU+padB),.5+asin(clamp(r.y,-1.,1.))/PI);
+     float4 tex=panorama.SampleLevel(smp,coord,0);
+     metal=metal*(1.-padA*saturate(tex.a))+padA*tex.rgb;
+   }
+   float3 hue=.5+.5*cos(6.28*(float3(.25,.58,.87)+v.y*.5-k+t*more.z));
+   float3 c=(metal*(.69+.31*hue)*more.x+f*(.16+.4*colorA)*more.y)*(.46+.59*ao);
+   c+=1.13*pow(saturate(dot(v,normalize(float3(-.42,.53,.82)))),max(8.,prm.w*29.7));
+   if(lampPower>0.){
+     float diffuse=max(0.,dot(N,lampDir));
+     float gloss=pow(saturate(dot(r,lampDir)),4.+prm.w*8.);
+     c+=lampColor*lampPower*diffuse*(.25*colorA+more.x*gloss);
+   }
+   c=saturate((c*1.11-.025)*exp2(more.w));
+   return float4(c*src.a,src.a);
+ }
+ float f=pow(saturate(1.-k),2.3);
+ float2 a=uv;
+ float3 candy=.5+.5*cos(float3(0.,1.94,4.1)+8.*k+6.*a.x+4.*a.y+t*more.z);
+ float3 pearlColor=lerp(float3(.012,.03,.14),colorA,candy.g*candy.g);
+ pearlColor=lerp(pearlColor,colorB,pow(saturate(candy.b),3.)*.72);
+ float3 env=.012+float3(.22,.32,.68)*pow(abs(r.y),prm.w);
+ float3 n=normalize(float3(-.3,.42,-.85));
+ env+=softpanel(r,n,float3(.9,.96,1.3),8.);
+ env+=softpanel(r,float3(.35,-.65,-.5),float3(1.,.51,.24),28.);
+ env+=softpanel(r,float3(-.6,-.33,.83),float3(.2,1.,1.7),12.);
+ float strip=dot(r,normalize(float3(.69,-.23,.26)));
+ env+=float3(.79,.92,1.)*(1.-smoothstep(.035,.065,abs(strip-.21)))*1.8;
+ env+=float3(.66,.9,1.55)*(1.-smoothstep(.007,.02,abs(strip-.316)))*1.89;
+ env+=float3(1.,.62,.21)*smoothstep(.55,.62,r.y)*.71;
+ // An equirectangular layer is sampled by reflected direction. The buffer
+ // holds premultiplied colour. Transparent areas reveal the studio lights.
+ if(padA>0.){
+   float2 coord=float2(frac(.5+atan2(r.x,-r.z+1.e-7)/TAU+padB),.5+asin(clamp(r.y,-1.,1.))/PI);
+   float4 tex=panorama.SampleLevel(smp,coord,0);
+   env=env*(1.-padA*saturate(tex.a))+padA*tex.rgb;
+ }
+ float3 c=pearlColor*(.14+.22*k+.3*saturate(dot(n,N)))+env*more.x*(.083+1.08*pearlColor);
+ if(lampPower>0.){
+   float diffuse=max(0.,dot(N,lampDir));
+   float gloss=pow(saturate(dot(r,lampDir)),4.+prm.w*8.);
+   c+=lampColor*lampPower*diffuse*(.4*pearlColor+more.x*gloss);
+ }
+ 
+ c+=colorA*f*more.y;
+ return float4((1.-exp(-max(c,0.)*exp2(more.w)))*src.a,src.a);
+}
+]]
+local support=require("aul2_geometry_support")
+local box=support.load(obj,"aul2box")
+local function rgb(x) return math.floor(x/65536)%256/255,math.floor(x/256)%256/255,x%256/255 end
+local ar,ag,ab=rgb(tint0)
+local br,bg,bb=rgb(tint1)
+
+local width,height=obj.w,obj.h
+if width<1 or height<1 then return end
+local env=envslot>0 and envamount>0 and box.bus.shared_texture(obj,global,envslot)
+local reader=lamp>0 and strength>0 and box.bus.material_reader(obj,global)
+local light=reader and reader(lamp)
+local lx,ly,lz,power,cr,cg,cb=0,0,-1,0,0,0,0
+if light then
+ local dx,dy,dz=light.dx,light.dy,light.dz
+ local dn=math.max(1.e-6,math.sqrt(dx*dx+dy*dy+dz*dz))
+ lx,ly,lz=-dx/dn,-dy/dn,-dz/dn
+ power,cr,cg,cb=math.max(0,light.intensity)*strength*.01,light.r,light.g,light.b
+ if light.kind~=1 then
+  -- World normals contain no surface positions. Approximate incident rays
+  -- at the object origin, respecting the same light radius and spot cone.
+  local x,y,z=light.x-(obj.x or 0)-(obj.ox or 0),light.y-(obj.y or 0)-(obj.oy or 0),light.z-(obj.z or 0)-(obj.oz or 0)
+  local dist=math.sqrt(x*x+y*y+z*z)
+  if dist>.0001 then lx,ly,lz=x/dist,y/dist,z/dist end
+  local f=math.min(1,math.max(0,dist-light.radius)/math.max(1,light.falloff))
+  power=power*(1-f)^2/(1+4*f*f)
+  if light.kind>=2 then
+   local edge=math.cos(math.rad(light.cone_deg*.5))
+   local t=math.min(1,math.max(0,(-(dx*lx+dy*ly+dz*lz)/dn-edge)/math.max(.0001,(1-edge)*light.softness)))
+   power=power*t*t*(3-2*t)
+  end
+ end
+end
+box.render.final_pixel(obj,"abxNormalStudioEnv","object",env and {"object",env} or "object",{
+ width,height,(obj.time or 0)*rate0+offset0,studio or 0,
+ p0,p1,p2,p3,p4,p5,p6,p7,
+ ar,ag,ab,env and envamount*.01 or 0,br,bg,bb,envyaw/360,
+ lx,ly,lz,power,cr,cg,cb,0
+},"copy","clamp")
+
+@回転粒子殻
+--information:Aul2Box | Rotating point shells with analytic depth and a controllable equatorial band
+--label:Aul2Box\3D配置
+--require:2012300
+--track@cw:描画幅,1,4096,1280,1
+--track@ch:描画高,1,4096,720,1
+--track@rate0:時間倍率,-20,20,1,0.01
+--track@offset0:時間オフセット,-3600,3600,0,0.001
+--track@p0:横半径,0.01,1,0.39,0.01
+--track@p1:縦半径,0.01,1,0.34,0.01
+--track@p2:方位角,-3600,3600,0,0.01
+--track@p3:傾き,-180,180,-20,0.01
+--track@p4:密度,8,320,147,0.01
+--track@p5:点の太さ,0.1,3,1,0.01
+--track@p6:集束,0,2,1,0.01
+--track@p7:乱流,0,1,0.1,0.01
+--color@tint0:配色A,0x54eadd
+--color@tint1:配色B,0xff7baf
+--[[pixelshader@abxDustShell:
+cbuffer constant0:register(b0){
+ float w,h,clock0,padKind;
+ float4 prm,more;
+ float3 colorA;float padA;
+ float3 colorB;float padB;
+};
+static const float PI=3.14159265,TAU=6.2831853;
+float2 rot(float2 p,float a){float c,s;sincos(a,s,c);return float2(c*p.x-s*p.y,s*p.x+c*p.y);}
+float2 radial(float a){return float2(cos(a),sin(a));}
+float hash(float2 p){float3 j=frac(float3(p.xyx)*float3(.1031,.1030,.0973));j+=dot(j,j.yzx+33.33);return frac((j.x+j.y)*j.z);}
+float e(float lo,float hi,float x){ x=saturate((x-lo)/(hi-lo)); return x*x*(3.-2.*x); }
+
+float4 abxDustShell(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target{
+ float2 p=(pos.xy-float2(w,h)*.5)/h;
+ float t=clock0;
+ float2 q=rot(p,-radians(prm.w))/prm.xy;
+ float3 c=0.;
+ float edge=1.-dot(q,q);
+ if(edge<-.32)return 0.;
+ [loop]for(int j=0;j<8;j++){
+  float z0=1.-.011*j;
+  float z=sqrt(saturate(z0*z0-dot(q,q)))*((j&1)==0?1.:-1.);
+  float3 u=float3(q,z);
+  u.yz=rot(u.yz,.26*sin(t*1.25)+.18);
+  float path=abs(u.y+.17*sin(2.8*q.x+.71*t));
+  u.xz=rot(u.xz,radians(prm.z)+t*.64+.45*u.y+.02*j);
+  float2 v=float2(atan2(u.z,u.x+.000001)/TAU+.5,asin(clamp(u.y,-1.,1.))/PI);
+  v+=more.w*.071*sin(u.yx*9.+t*.41);
+  float2 grid=v*float2(2.,1.)*more.x;
+  float2 cell=floor(grid)+j*253.;
+  float2 xy=frac(grid)-.5+.58*(float2(hash(cell),hash(cell+21.4))-.5);
+  float k=hash(cell+8.);
+  float band=exp(-path*13.)*more.z;
+  float f=e(-.087,.014,z0*z0-dot(q,q))*(.52+.87*band)*(.17+.9*k);
+  float dot0=exp(-dot(xy,xy)*33./(more.y*more.y));
+  c+=lerp(colorA,colorB,k)*f*(dot0+.039)*(.74+.26*sin(t*2.+k*22.));
+ }
+ return float4(c,saturate(max(c.r,max(c.g,c.b))));
+}
+]]
+local support=require("aul2_geometry_support")
+local box=support.load(obj,"aul2box")
+local function rgb(x) return math.floor(x/65536)%256/255,math.floor(x/256)%256/255,x%256/255 end
+local ar,ag,ab=rgb(tint0)
+local br,bg,bb=rgb(tint1)
+local width=math.max(1,math.floor(cw+.5))
+local height=math.max(1,math.floor(ch+.5))
+obj.clearbuffer("object",width,height)
+box.render.final_pixel(obj,"abxDustShell","object","object",{
+ width,height,(obj.time or 0)*rate0+offset0,0,
+ p0,p1,p2,p3,p4,p5,p6,p7,
+ ar,ag,ab,0,br,bg,bb,0
+},"copy","clamp")
+
+@脈動変形
+--information:Aul2Box | Axial contraction, recoil, traveling wave and trailing drag on a shared anchor
+--label:Aul2Box\3D配置
+--require:2012300
+--track@px:支点X,-4096,4096,0,0.1
+--track@py:支点Y,-4096,4096,0,0.1
+--trackgroup@px,py:支点
+--track@heading:軸方向,-360,360,0,0.1
+--track@freq:周波数Hz,0,12,0.8,0.01
+--track@phase:周期オフセット,-50,50,0,0.001
+--track@radius:影響半径,2,4096,240,0.1
+--track@radial:収縮率%,0,65,22,0.1
+--track@throw:軸伸び%,0,60,12,0.1
+--track@delay:伝播遅延秒,0,5,0.44,0.01
+--track@sway:後流振幅px,0,512,26,0.1
+--track@kick:反動px,0,512,13,0.1
+--check@pad:余白自動拡張,1
+--[[pixelshader@abxAxialPulse:
+Texture2D src:register(t0);
+SamplerState smp:register(s0);
+cbuffer constant0:register(b0){
+ float2 size;float2 anchor;
+ float2 axis;float cycle;float radius;
+ float narrow;float stretch;float lag;float flow;
+ float kick;
+};
+float beat(float t){
+ float a=sin(t-.45*sin(t));
+ return a*(.67+.33*a)-.165;
+}
+float4 abxAxialPulse(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target{
+ float2 q=pos.xy-.5*size-anchor;
+ float2 normal=float2(-axis.y,axis.x);
+ float u=dot(q,axis),v=dot(q,normal);
+ u-=kick*(cos(cycle-1.84)+.19*sin(2.*cycle-.21));
+ float trail=max(0.,-u/radius);
+ float tail=smoothstep(0.,1.86,trail);
+ float phi=cycle-lag*trail;
+ float pulse=beat(phi-.21*saturate(abs(v)/radius));
+ float body=1.-smoothstep(0.,1.22,trail);
+ float crown=saturate(u/radius);
+ float z=body*stretch*pulse;
+ // Stretch the body along the axis. Let the skirt curl inward first.
+ u-=min(radius,max(u,0.))*z/(1.+z);
+ v/=1.-narrow*pulse*body*(1.-.58*crown);
+ float bend=sin(phi+.51*v/radius)+.30*sin(1.97*phi+2.6*v/radius);
+ v-=flow*tail*(bend+.12*sin(4.9*phi+4.*v/radius));
+ u-=tail*flow*.21*cos(phi+.8*v/radius);
+ float2 samplePos=(anchor+axis*u+normal*v)/size+.5;
+ if(any(samplePos<=0.)||any(samplePos>=1.))return 0.;
+ return src.SampleLevel(smp,samplePos,0);
+}
+]]
+local geom=require("aul2_geometry_support")
+local b=geom.load(obj,"aul2box")
+if obj.w<1 or obj.h<1 or radial+throw+sway+kick<=0 then return end
+local nx,ny=math.cos(math.rad(heading)),math.sin(math.rad(heading))
+if pad==1 or pad==true then
+ local along=kick*1.2+radius*throw*.01+sway*.21
+ local across=sway*1.42+(obj.w*math.abs(ny)+obj.h*math.abs(nx)+2*math.abs(px*ny-py*nx))*.005*radial
+ geom.expand(obj,b.render,math.ceil(along*math.abs(nx)+across*math.abs(ny))+2,
+  math.ceil(along*math.abs(ny)+across*math.abs(nx))+2)
+end
+local tau=2*math.pi
+b.render.final_pixel(obj,"abxAxialPulse","object","object",{obj.w,obj.h,px,py,nx,ny,
+ tau*(obj.time*freq+phase),radius,radial*.01,throw*.01,delay*freq*tau,sway,kick},"copy","clamp")
+
+@双極子場
+--information:Aul2Box | Dipole flux and equipotentials between two movable poles
+--label:Aul2Box\3D配置
+--require:2012300
+--track@cw:描画幅,1,4096,1280,1
+--track@ch:描画高,1,4096,720,1
+--track@rate0:時間倍率,-20,20,1,0.01
+--track@offset0:時間オフセット,-3600,3600,0,0.001
+--track@gain:発光量,0,10,1,0.01
+--track@ax:正極X,-4096,4096,-300,0.1
+--track@ay:正極Y,-4096,4096,0,0.1
+--trackgroup@ax,ay:正極
+--track@bx:負極X,-4096,4096,300,0.1
+--track@by:負極Y,-4096,4096,0,0.1
+--trackgroup@bx,by:負極
+--track@freq:場の密度,0.5,32,7.5,0.01
+--track@lw:線幅px,0.1,20,1,0.1
+--track@radius:極の半径,0,1024,42,0.1
+--track@eq:等電位線,0,3,0.14,0.01
+--color@tint0:配色A,0x54eadd
+--color@tint1:配色B,0xff7baf
+--track@a_slot:正極目標槽,0,16,0,1
+--track@b_slot:負極目標槽,0,16,0,1
+--[[pixelshader@abxDipoleFlux:
+cbuffer constant0:register(b0){
+ float w,h,t,gain;
+ float2 A,B;float freq,lw,radius,eq;
+ float3 ca;float padA;
+ float3 cb;float padB;
+};
+float ramp(float l,float r,float x){x=saturate((x-l)/(r-l));return x*x*(3.-2.*x);}
+float4 abxDipoleFlux(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target{
+ float2 p=pos.xy-.5*float2(w,h);
+ float3 col=0;
+ // Axially symmetric stream function. Convert contour separation to pixels
+ // using |grad psi| = distance to the axis times electric field strength.
+ float2 a=(p-A)/h,b=(p-B)/h;
+ float separation=length(a-b);
+ if(separation<.5/h)return 0.;
+ float2 axis=(a-b)/separation;
+ float side=dot(a,float2(-axis.y,axis.x));
+ float2 inv=rsqrt(float2(dot(a,a),dot(b,b))+1./(h*h));
+ float2 E=a*inv.x*inv.x*inv.x-b*inv.y*inv.y*inv.y;
+ float field=length(E);
+ float psi=dot(a*inv.x-b*inv.y,axis);
+ float index=psi*freq+.37;
+ float d=h*abs(frac(index)-.5)/max(.001,abs(side)*field*freq);
+ float travel=(length(a)-length(b))/separation;
+ float pulse=exp2(-12.*frac(travel*1.54-t*1.38+floor(index)*.61803+step(0.,side)*.5));
+ float safe=ramp(radius,radius+max(2.,.044*h),min(length(a),length(b))*h)*ramp(.01,.13,psi);
+ float3 hue=lerp(ca,cb,ramp(-.58,.58,travel));
+ float width=lw*(.72+.9*pulse);
+ float core=ramp(width+.65,width-.65,d);
+ col=hue*safe*((.31+.92*pulse)*(core+.29*exp(-d/(3.4*lw)))+.23*pulse*exp(-d/(9.*lw)));
+ float ep=h*abs(frac((inv.x-inv.y)*.552+.5)-.5)/max(.001,field*.552);
+ col+=safe*eq*ramp(.63*lw+.58,.63*lw-.58,ep);
+ float2 r=abs(float2(length(a),length(b))*h-radius);
+ col+=.32*(ca*exp(-r.x*25./h)+cb*exp(-r.y*25./h))*ramp(0.,6.,radius);
+ col=max(0.,gain*col);
+ return float4(col,saturate(max(col.r,max(col.g,col.b))));
+}
+]]
+local support=require("aul2_geometry_support")
+local box=support.load(obj,"aul2box")
+local function rgb(x) return math.floor(x/65536)%256/255,math.floor(x/256)%256/255,x%256/255 end
+local ar,ag,ab=rgb(tint0)
+local br,bg,bb=rgb(tint1)
+local width=math.max(1,math.floor(cw+.5))
+local height=math.max(1,math.floor(ch+.5))
+obj.clearbuffer("object",width,height)
+if obj.setanchor then
+ obj.setanchor("ax,ay",0,"small","color",tint0)
+ obj.setanchor("bx,by",0,"small","color",tint1)
+end
+local u,v,s,t=ax,ay,bx,by
+if a_slot>0 or b_slot>0 then
+ local anchors=support.load(obj,"aul2_lib.anchor_link")
+ u,v=anchors.local_point(obj,global,box.bus,a_slot,ax,ay)
+ s,t=anchors.local_point(obj,global,box.bus,b_slot,bx,by)
+end
+box.render.final_pixel(obj,"abxDipoleFlux","object","object",{
+ width,height,(obj.time or 0)*rate0+offset0,gain,
+ u,v,s,t,freq,lw,radius,eq,ar,ag,ab,0,br,bg,bb,0
+},"copy","clamp")
+
+@集光線束
+--information:Aul2Box | Converging wave packets with independent aperture, phase and focus
+--label:Aul2Box\3D配置
+--require:2012300
+--track@cw:描画幅,1,4096,1280,1
+--track@ch:描画高,1,4096,720,1
+--track@rate0:時間倍率,-20,20,1,0.01
+--track@offset0:時間オフセット,-3600,3600,0,0.001
+--track@gain:発光量,0,10,1,0.01
+--track@fx:焦点X,-4096,4096,0,0.1
+--track@fy:焦点Y,-4096,4096,0,0.1
+--trackgroup@fx,fy:焦点
+--track@angle:傾き,-3600,3600,0,0.01
+--track@count:線数,1,48,16,1
+--track@spread:広がり,0,4,0.37,0.01
+--track@amp:振幅,0,4,1,0.01
+--track@span:収束距離,0.01,4,0.63,0.01
+--track@extent:長さ,0,8,1.6,0.01
+--color@tint0:配色A,0xffc053
+--color@tint1:配色B,0x69e8ed
+--track@f_slot:焦点目標槽,0,16,0,1
+--[[pixelshader@abxFocusRibbon:
+cbuffer constant0:register(b0){
+ float w,h,t,gain;
+ float2 focus;float angle,count,spread,amp,span,extent;
+ float3 ca;float padA;
+ float3 cb;float padB;
+};
+float ramp(float l,float r,float x){x=saturate((x-l)/(r-l));return x*x*(3.-2.*x);}
+float4 abxFocusRibbon(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target{
+ float2 p=pos.xy-.5*float2(w,h);
+ float3 col=0;
+ float sn,cs;sincos(radians(angle),sn,cs);
+ float2 local=(p-focus)/h;
+ float2 q=float2(dot(local,float2(cs,sn)),dot(local,float2(-sn,cs)));
+ float x=q.x,ax=abs(x);
+ if(ax>extent+.065||extent<=0.)return 0.;
+ float gate=ramp(0.,span,ax);
+ float w0=amp*ramp(0.,span*.76,ax);
+ float fan=spread*gate*(1.+.165*cos(x*5.+t));
+ [loop]for(int j=0;j<int(count);++j){
+  float i=(j+.5)/count;
+  float wave=.227*sin(3.035*x-.97*t+1.21*i)+.16*cos(4.08*x+.63*t+1.67*i);
+  float d=abs(q.y-wave*w0-(i-.5)*fan);
+  float k=sin(4.23*i);
+  float width=.0046*k*k+.00077;
+  float power=.68+.32*sin(5.82*x+8.52*i+2.93*t);
+  float3 hue=lerp(ca,cb,ramp(.39,.61,i));
+  float tip=extent*(1.-.162*i);
+  float dashed=.34+.66*ramp(-.112,.3,sin(16.82*x+2.57*t+2.44*i));
+  col+=hue*power*ramp(tip+.053,tip,ax)*(.56*ramp(width+.6/h,width-.6/h,d)*dashed+.13*exp(-62.*d));
+ }
+ col*=ramp(0.,.11,extent)*16./count;
+ col=max(0.,gain*col);
+ return float4(col,saturate(max(col.r,max(col.g,col.b))));
+}
+]]
+local support=require("aul2_geometry_support")
+local box=support.load(obj,"aul2box")
+local function rgb(x) return math.floor(x/65536)%256/255,math.floor(x/256)%256/255,x%256/255 end
+local ar,ag,ab=rgb(tint0)
+local br,bg,bb=rgb(tint1)
+local width=math.max(1,math.floor(cw+.5))
+local height=math.max(1,math.floor(ch+.5))
+obj.clearbuffer("object",width,height)
+if obj.setanchor then obj.setanchor("fx,fy",0,"small","color",tint0) end
+local u,v=fx,fy
+if f_slot>0 then
+ u,v=support.load(obj,"aul2_lib.anchor_link").local_point(obj,global,box.bus,f_slot,fx,fy)
+end
+box.render.final_pixel(obj,"abxFocusRibbon","object","object",{
+ width,height,(obj.time or 0)*rate0+offset0,gain,
+ u,v,angle,count,spread,amp,span,extent,ar,ag,ab,0,br,bg,bb,0
+},"copy","clamp")
+
+@焦点光粒
+--information:Aul2Box | Perspective light particles with focus falloff and continuous depth travel
+--label:Aul2Box\3D配置
+--require:2012300
+--track@cw:描画幅,1,4096,1280,1
+--track@ch:描画高,1,4096,720,1
+--track@rate0:時間倍率,-20,20,1,0.01
+--track@offset0:時間オフセット,-3600,3600,0,0.001
+--track@gain:発光量,0,10,1,0.01
+--track@fx:焦点X,-4096,4096,0,0.1
+--track@fy:焦点Y,-4096,4096,0,0.1
+--trackgroup@fx,fy:焦点
+--track@freq:密度,0.1,8,1,0.01
+--track@size0:粒径,0.1,10,1,0.01
+--track@depth:焦点深度,0,1,0.5,0.01
+--track@soft:ぼけ幅,0,2,0.9,0.01
+--track@advance:前進速度,-10,10,0.42,0.01
+--track@seed:乱数種,0,32767,1,1
+--color@tint0:配色A,0x59e4fc
+--color@tint1:配色B,0xffa1d7
+--[[pixelshader@abxDefocusDots:
+cbuffer constant0:register(b0){
+ float w,h,t,gain;
+ float2 focus;float freq,size0,depth,soft,advance,seed;
+ float3 ca;float padA;
+ float3 cb;float padB;
+};
+float ramp(float l,float r,float x){x=saturate((x-l)/(r-l));return x*x*(3.-2.*x);}
+float4 abxDefocusDots(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target{
+ float2 p=pos.xy-.5*float2(w,h);
+ float3 col=0;
+ float2 q=(p-focus)/h;
+ [unroll]for(int j=0;j<6;j++){
+  float z=frac(float(j)/6.-t*advance);
+  float pitch=(1.9+5.7*z)*sqrt(freq);
+  float2 grid=q*pitch+float2(9.17*j,5.31*j);
+  float3 key=float3(floor(grid),j+seed);
+  key=frac(key*float3(.1031,.11369,.13787));
+  key+=dot(key,key.yzx+19.19);
+  float3 rnd=frac((key.xxy+key.yzz)*key.zyx);
+  float blur=soft*abs(z-depth);
+  float2 d=(frac(grid)-.5-(rnd.xy-.5)*.58)/float2(1.18,1.);
+  float r=length(d);
+  float radius=min(.122,size0*(.035+.068*rnd.z+.046*blur));
+  float feather=min(.069,.004+blur*.11);
+  float disk=ramp(radius+feather,radius-feather,r);
+  float intensity=(.24+.76*rnd.z)*ramp(.05,.32,rnd.x)*ramp(0.,.16,z)*ramp(1.,.75,z);
+  col+=intensity*lerp(ca,cb,rnd.y)*(disk+.13*exp(-r*17.))/(1.+blur*3.);
+ }
+ col=max(0.,gain*col);
+ return float4(col,saturate(max(col.r,max(col.g,col.b))));
+}
+]]
+local support=require("aul2_geometry_support")
+local box=support.load(obj,"aul2box")
+local function rgb(x) return math.floor(x/65536)%256/255,math.floor(x/256)%256/255,x%256/255 end
+local ar,ag,ab=rgb(tint0)
+local br,bg,bb=rgb(tint1)
+local width=math.max(1,math.floor(cw+.5))
+local height=math.max(1,math.floor(ch+.5))
+obj.clearbuffer("object",width,height)
+box.render.final_pixel(obj,"abxDefocusDots","object","object",{
+ width,height,(obj.time or 0)*rate0+offset0,gain,
+ fx,fy,freq,size0,depth,soft,advance,seed,ar,ag,ab,0,br,bg,bb,0
+},"copy","clamp")
+
+@楕円弧
+--information:Aul2Box | Parametric arc with screen-space stroke width and moving dashes
+--label:Aul2Box\3D配置
+--require:2012300
+--track@cw:描画幅,1,4096,1280,1
+--track@ch:描画高,1,4096,720,1
+--track@rate0:時間倍率,-20,20,1,0.01
+--track@offset0:時間オフセット,-3600,3600,0,0.001
+--track@gain:発光量,0,10,1,0.01
+--track@px:中心X,-8192,8192,0,0.1
+--track@py:中心Y,-8192,8192,0,0.1
+--trackgroup@px,py:中心
+--track@rx:半径X,0.1,8192,460,0.1
+--track@ry:半径Y,0.1,8192,180,0.1
+--track@angle:傾き,-3600,3600,0,0.01
+--track@st:開始角,-3600,3600,0,0.01
+--track@sw:描画角,0,360,360,0.01
+--track@lw:線幅px,0.1,80,3,0.1
+--track@dashes:破線数,0,500,0,1
+--track@duty:占有率,0,1,0.52,0.01
+--track@phase:位相,-3600,3600,0,0.01
+--track@glow:発光半径,0,100,4,0.1
+--color@tint0:配色A,0x54eadd
+--color@tint1:配色B,0xff7baf
+--track@arcsrc:軌道入力槽,0,16,0,1
+--track@lens:視点入力スロット,0,32,0,1
+--track@pivot:中心運動槽,0,16,0,1
+--track@pz:中心Z,-32768,32768,0,0.1
+--track@incl:軌道傾斜,-3600,3600,0,0.01
+--track@peri:面内回転,-3600,3600,0,0.01
+--track@shiftx:投影補正X,-8192,8192,0,0.1
+--track@shifty:投影補正Y,-8192,8192,0,0.1
+--trackgroup@shiftx,shifty:投影補正
+--select@halfarc:前後分割=0,全周=0,奥側=1,手前側=2
+--track@outslot:運動出力槽,0,16,0,1
+--track@orbit:公転角,-36000,36000,0,0.01
+--track@occslot:遮蔽入力槽,0,8,0,1
+--[[pixelshader@abxEllipseArcDepth:
+Texture2D holdout:register(t0);
+SamplerState smp:register(s0);
+cbuffer constant0:register(b0){
+ float w,h,t,gain;
+ float2 center,sz; float angle,st,sw,lw; float dashes,duty,phase,glow;
+ float3 ca;float samples;
+ float3 cb;float halfarc;
+ float4 maps[15];
+ float4 maskX,maskY;
+ float4 depths0,depths1;
+};
+float4 arcSample(float2 p,int idx) {
+ float2 q=0.,dqx=0.,dqy=0.,depth=0.;
+ float dt=0.,invDepth=0.;
+ if(samples<.5){
+   float sn,cs;sincos(radians(angle),sn,cs);
+   float2 delta=p-center;
+   q=float2(dot(delta,float2(cs,sn)),dot(delta,float2(-sn,cs)))/sz;
+   dqx=float2(cs,-sn)/sz;
+   dqy=float2(sn,cs)/sz;
+ }else{
+   // Intersect the view ray with the plane via its inverse homography.
+   // The last homogeneous component is centreDepth / depthAtPixel.
+   float4 a=maps[idx],b=maps[idx+1],c=maps[idx+2];
+   float3 v=float3(p,1.);
+   float z=dot(c.xyz,v);
+   if(z<=1.e-6)return 0.;
+   q=float2(dot(a.xyz,v),dot(b.xyz,v))/z;
+   // Differentiate length(XY) - Z, not length(XY/Z) - 1. The latter
+   // approaches zero pixel distance again at the projective horizon.
+   float2 normal=q/max(length(q),1.e-6);
+   dqx=(float2(a.x,b.x)-normal*c.x)/z;
+   dqy=(float2(a.y,b.y)-normal*c.y)/z;
+   depth=float2(a.w,b.w);
+   invDepth=z;
+   dt=c.w;
+ }
+ float r=length(q);
+ if(r<1e-6||sw<=0.)return 0.;
+ float2 dir=q/r;
+ float grad=length(float2(dot(dir,dqx),dot(dir,dqy)));
+ float d=abs(r-1.)/max(grad,1.e-8);
+ if(samples>0.&&d>lw*.5+max(1.,glow*12.))return 0.;
+ if(samples>0.&&halfarc>.5){
+   bool farSide=dot(dir,depth)>=0.;
+   if(farSide!=(halfarc<1.5))return 0.;
+ }
+ float a=atan2(q.y,q.x)/6.2831853;
+ float px=max(1.,6.2831853*grad/max(abs(dqx.x*dqy.y-dqx.y*dqy.x),1.e-14));
+ float k=frac(a-st/360.);
+ float u=sw/720.;
+ float cut=sw>=360.?1.:saturate(.5+(u-abs(frac(k-u+.5)-.5))*px);
+ if(invDepth>0.&&maskX.w>0.){
+   float centreDepth=idx==12?depths1.x:depths0[min(3,idx/3)];
+   if(centreDepth>maskY.w*invDepth){
+     float3 screen=float3(p/float2(w,h)+.5,1.);
+     float2 sampleUV=float2(dot(maskX.xyz,screen),dot(maskY.xyz,screen));
+     if(all(sampleUV>=0.)&&all(sampleUV<=1.))cut*=1.-saturate(holdout.SampleLevel(smp,sampleUV,0).a*maskX.w);
+   }
+ }
+ if(dashes>=1.&&duty<1.){
+   float dash=frac(a*dashes+phase+t+dt);
+   cut*=duty<=0.?0.:saturate(.5+(.5*duty-abs(dash-.5))*px/dashes);
+ }
+ float edge=max(0.,d-.5*lw);
+ float mask=saturate(.5+.5*lw-d)+.34*exp(-edge/max(.01,glow))*step(.001,glow);
+ float3 col=lerp(ca,cb,.5+.5*dir.x)*cut*mask;
+ col=max(0.,gain*col);
+ return float4(col,saturate(max(col.r,max(col.g,col.b))));
+}
+float4 abxEllipseArcDepth(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target{
+ float2 p=pos.xy-.5*float2(w,h);
+ if(samples<1.5)return arcSample(p,0);
+ float4 sum=0.;
+ [unroll]for(int i=0;i<5;i++)sum+=arcSample(p,i*3);
+ return sum*.2;
+}
+]]
+local support=require("aul2_geometry_support")
+local box=support.load(obj,"aul2box")
+local function rgb(x) return math.floor(x/65536)%256/255,math.floor(x/256)%256/255,x%256/255 end
+local ar,ag,ab=rgb(tint0)
+local br,bg,bb=rgb(tint1)
+local width=math.max(1,math.floor(cw+.5))
+local height=math.max(1,math.floor(ch+.5))
+local bus=box.bus
+local source=arcsrc>0 and bus.read_render("arc_projection",obj,arcsrc)
+local function fail()
+ if outslot>0 then
+  bus.publish_motion(obj,outslot,nil)
+  local pool=bus.raw().arc_projection
+  if pool then pool[bus.render_key(obj,outslot)]=nil end
+ end
+ obj.alpha=0
+end
+if arcsrc>0 and not source then fail() return end
+local x,y,z=px,py,pz
+local rx,ry,angle=rx,ry,angle
+if not source and pivot>0 then
+ local rec=bus.motion(obj,pivot)
+ if rec then x,y,z=x+rec.x,y+rec.y,z+(rec.z or 0) end
+end
+local function cs(a) local t=math.rad(a) return math.cos(t),math.sin(t) end
+local c,s=cs(angle)
+local poses=source and source.poses
+local cameraSlot=source and source.view_slot or lens
+if not source and lens>0 then
+ -- The canvas is screen-space. Applying the host camera a second time
+ -- would re-project it, so it belongs outside the controlled layer span.
+ local v=bus.read_view(obj,global,lens)
+ if not v then fail() return end
+ local cameras=bus.read_exposure and bus.read_exposure(obj,global,lens)
+ if not cameras then cameras={{x=v[1],y=v[2],z=v[3],tx=v[4],ty=v[5],tz=v[6],rz=v[7],d=v[8],dt=0}} end
+ local project=support.load(obj,"aul2_sdk").scene.project
+ local ci,si=cs(incl)
+ local cp,sp=cs(peri)
+ local function map(cam)
+  local u,v,dist=project(obj,x,y,z,cam)
+  if not dist then return end
+  -- A short probe along each basis vector recovers homogeneous camera
+  -- space even if an endpoint of the full axis lies behind the lens.
+  local function axis(a,b,size)
+   local dx,dy,dz=c*a-s*ci*b,s*a+c*ci*b,si*b
+   local step=math.min(1,dist*64)
+   local U,V,D=project(obj,x+step*dx,y+step*dy,z+step*dz,cam)
+   if not D then return end
+   local k=size/(dist*step)
+   return (U*D-u*dist)*k,(V*D-v*dist)*k,(D-dist)*k
+  end
+  local ax,ay,az=axis(cp,sp,rx)
+  local bx,by,bz=axis(-sp,cp,ry)
+  if not (az and bz) then return end
+  local H={ax+az*shiftx,bx+bz*shiftx,u+shiftx,ay+az*shifty,by+bz*shifty,v+shifty,az,bz,1}
+  local inv=box.mat3.invert(H)
+  if not inv then return end
+  return {h=H,inv=inv,dt=cam.dt or 0,depth=dist*256,focal=cam.d}
+ end
+ poses={}
+ for i,cam in ipairs(cameras) do poses[i]=map(cam) end
+ local mid=poses[#cameras==5 and 3 or 1]
+ if not mid then fail() return end
+ for i=1,#cameras do poses[i]=poses[i] or mid end
+end
+if source then
+ x,y,rx,ry,angle=source.x,source.y,source.rx,source.ry,source.angle
+ c,s=cs(angle)
+end
+if outslot>0 then
+ local raw=bus.raw()
+ raw.arc_projection=raw.arc_projection or {}
+ raw.arc_projection[bus.render_key(obj,outslot)]=bus.stamp_render({poses=poses,x=x,y=y,rx=rx,ry=ry,angle=angle,view_slot=cameraSlot},obj)
+ local a,b=cs(orbit)
+ local mid=poses and poses[#poses==5 and 3 or 1]
+ local h=mid and mid.h or {c*rx,-s*ry,x,s*rx,c*ry,y,0,0,1}
+ local d=h[7]*a+h[8]*b+1
+ local rec
+ if d>1.e-5 then
+  local u,v=(h[1]*a+h[2]*b+h[3])/d,(h[4]*a+h[5]*b+h[6])/d
+  local dz=h[8]*a-h[7]*b
+  local tx,ty=h[2]*a-h[1]*b-u*dz,h[5]*a-h[4]*b-v*dz
+  local ox,oy=(obj.x or 0)+(obj.ox or 0),(obj.y or 0)+(obj.oy or 0)
+  local zoom=obj.zoom or 1
+  local sx,sy=(obj.sx or 1)*zoom,(obj.sy or 1)*zoom
+  local co,si=cs(obj.rz or 0)
+  u,v=(u-(obj.cx or 0))*sx,(v-(obj.cy or 0))*sy
+  local D=mid and mid.depth*d
+  rec={x=ox+co*u-si*v,y=oy+si*u+co*v,z=0,angle=math.deg(math.atan2(ty*sy,tx*sx))+(obj.rz or 0),
+       camera_depth=D,view_slot=cameraSlot,magnification=zoom*(mid and mid.focal/D or 1)}
+ end
+ bus.publish_motion(obj,outslot,rec)
+end
+local cb={width,height,(obj.time or 0)*rate0+offset0,gain,
+ x,y,rx,ry,angle,st,sw,lw,dashes,duty,phase,glow,ar,ag,ab,poses and #poses or 0,br,bg,bb,halfarc}
+for _,p in ipairs(poses or {}) do
+ local m=p.inv
+ local n=#cb
+ for j=0,2 do
+  local i=n+4*j
+  cb[i+1],cb[i+2],cb[i+3]=m[j*3+1],m[j*3+2],m[j*3+3]
+ end
+ cb[n+4],cb[n+8],cb[n+12]=p.h[7],p.h[8],p.dt*rate0
+end
+for j=#cb+1,100 do cb[j]=0 end
+obj.clearbuffer("object",width,height)
+local mask=poses and occslot>0 and bus.read_render("layer_depth",obj,occslot)
+if mask and mask.view_slot and mask.view_slot~=cameraSlot then mask=nil end
+if mask then
+ local ox,oy=(obj.x or 0)+(obj.ox or 0),(obj.y or 0)+(obj.oy or 0)
+ local m=support.relative(support.view(obj,ox,oy,0,1,0),mask)
+ cb[85],cb[86],cb[87],cb[88]=m[1],m[2],m[3],mask.alpha
+ cb[89],cb[90],cb[91],cb[92]=m[4],m[5],m[6],mask.depth
+ for i,p in ipairs(poses) do cb[92+i]=p.depth end
+end
+box.render.final_pixel(obj,"abxEllipseArcDepth","object",mask and mask.name or "object",cb,"copy","clamp")
+
+@超楕円
+--information:Aul2Box | Lame curves with faceting, concentric fill and rim lighting
+--label:Aul2Box\3D配置
+--require:2012300
+--track@cw:描画幅,1,4096,1280,1
+--track@ch:描画高,1,4096,720,1
+--track@rate0:時間倍率,-20,20,1,0.01
+--track@offset0:時間オフセット,-3600,3600,0,0.001
+--track@gain:発光量,0,10,1,0.01
+--track@rx:半径X,0.1,4096,220,0.1
+--track@ry:半径Y,0.1,4096,220,0.1
+--track@exp0:指数,0.25,16,2,0.01
+--track@count:面分割,1,48,6,1
+--track@facet:面の強さ,0,1,0.3,0.01
+--track@split:色の境界,0,1,0,0.01
+--track@inner:内径比,0,1,0,0.01
+--track@rim:輪郭光,0,2,0,0.01
+--color@tint0:配色A,0x56bedd
+--color@tint1:配色B,0xffcd31
+--[[pixelshader@abxLameShape:
+cbuffer constant0:register(b0){
+ float w,h,t,gain;
+ float2 radii;float exponent,count,facet,split,inner,rim;
+ float3 ca;float padA;
+ float3 cb;float padB;
+};
+float ramp(float l,float r,float x){x=saturate((x-l)/(r-l));return x*x*(3.-2.*x);}
+float4 abxLameShape(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target{
+ float2 p=pos.xy-.5*float2(w,h);
+ float3 col=0;
+ float2 q=p/radii;
+ // Use the implicit gradient for a screen-space edge, including elongated axes.
+ float2 z=pow(abs(q),exponent);
+ float dist=pow(z.x+z.y,1./exponent);
+ float aa=max(.5*fwidth(dist),.00001);
+ float coverage=ramp(1.+aa,1.-aa,dist);
+ if(coverage<=0.)return 0.;
+ float phase=atan2(q.y,q.x+.0000001)*count+t;
+ float ridge=abs(sin(phase));
+ float3 surface=lerp(ca,cb,ramp(split+aa,split-aa,dist)*step(.0001,split));
+ float3 lit=lerp(surface,1.,saturate(.1+.62*ridge+.27*ramp(.88,.19,dist)))*(.82+.29*cos(phase+.27));
+ col=lerp(surface,lit,facet);
+ col=lerp(col,1.,ramp(inner+aa,inner-aa,dist)*step(.0001,inner));
+ col+=rim*exp(-abs(dist-1.)*19.);
+ col*=coverage;
+ col=max(0.,gain*col);
+ return float4(col,saturate(max(col.r,max(col.g,col.b))));
+}
+]]
+local support=require("aul2_geometry_support")
+local box=support.load(obj,"aul2box")
+local function rgb(x) return math.floor(x/65536)%256/255,math.floor(x/256)%256/255,x%256/255 end
+local ar,ag,ab=rgb(tint0)
+local br,bg,bb=rgb(tint1)
+local width=math.max(1,math.floor(cw+.5))
+local height=math.max(1,math.floor(ch+.5))
+obj.clearbuffer("object",width,height)
+box.render.final_pixel(obj,"abxLameShape","object","object",{
+ width,height,(obj.time or 0)*rate0+offset0,gain,
+ rx,ry,exp0,count,facet,split,inner,rim,ar,ag,ab,0,br,bg,bb,0
+},"copy","clamp")
+
+@陰関数曲面
+--information:Aul2Box | Editable implicit 3D surfaces with view normals (and cavity AO) for Normal Reflection
+--label:Aul2Box\3D配置
+--require:2012300
+--track@cw:描画幅,16,7680,1080,1
+--track@ch:描画高,16,4320,1080,1
+--select@family:曲面の種類=0,波形球=0,直交円環=1,組紐=2,波形円環=3,積層円環=4
+--select@outmode:出力形式=0,法線=0,拡散色=1,輪郭マスク=2
+--track@radius:主半径,0.01,1.5,0.72,0.001
+--track@tube:管半径,0.01,0.6,0.105,0.001
+--track@tubeStep:管半径差,-0.2,0.2,0,0.001
+--track@amount:変位の高さ,0,0.7,0.04,0.001
+--track@freq:変位の周波数,0,100,36,0.01
+--track@phase:変位の位相,-3600,3600,0,0.01
+--track@radiusStep:半径差,-0.5,0.5,0.11,0.001
+--track@inner:中心球半径,0,1.5,0,0.001
+--track@count:段の片側数,0,96,3,1
+--track@spacing:段間隔,0,1,0.16,0.001
+--track@rx:回転X,-3600,3600,0,0.01
+--track@ry:回転Y,-3600,3600,0,0.01
+--track@rz:回転Z,-3600,3600,0,0.01
+--track@angle:視野角,3,125,38,0.01
+--track@distance:視点距離,2,15,3.8,0.01
+--track@steps:探索回数,16,160,100,1
+--color@tint0:配色A,0x68c9f1
+--[[pixelshader@abxSurfaceNormals:
+cbuffer constant0:register(b0){
+ float w,h,family,mode;
+ float radius,tube,amplitude,rate;
+ float phase,delta,core,count;
+ float3 angles;float spacing;
+ float span,eye,steps,tubeDelta;
+ float3 albedo;float reserved;
+};
+float2 rotate2(float2 v,float a){float s,c;sincos(a,s,c);return float2(c*v.x-s*v.y,s*v.x+c*v.y);}
+float ring(float3 p,float r,float tb){return length(float2(length(p.xy)-r,p.z))-tb;}
+float field(float3 p){
+ p.xy=rotate2(p.xy,angles.z);
+ p.yz=rotate2(p.yz,angles.x);
+ p.xz=rotate2(p.xz,angles.y);
+ float a=atan2(p.y,p.x+1.e-8);
+ float r=length(p.xy),dist;
+ if(family<.5){
+   float rib=.5+.5*cos(rate*p.y+phase);
+   dist=(length(p)-radius+amplitude*rib*rib)/max(1.,1.+.46*amplitude*rate);
+ }else if(family<1.5){
+   float t0=max(.005,tube);
+   float t1=max(.005,tube+tubeDelta);
+   float t2=max(.005,tube+2.*tubeDelta);
+   dist=min(ring(p,radius,t0),min(ring(p.yzx,max(.01,radius+delta),t1),ring(p.xzy,max(.01,radius+2.*delta),t2)));
+ }else if(family<2.5){
+   float2 q=float2(r-radius,p.z);
+   float2 shift=rotate2(float2(amplitude,0.),a*.5*round(rate)+phase);
+   dist=(min(length(q-shift),length(q+shift))-tube)/max(1.,1.+amplitude*rate*.86);
+ }else if(family<3.5){
+   float2 wave=float2(r-radius,p.z-amplitude*sin(round(rate)*a+phase));
+   float flute=count>.5?spacing*cos(round(count)*a):0.;
+   dist=(length(wave)-tube-flute)/max(1.,1.+amplitude*rate/max(radius,.1)+abs(flute)*count*.15);
+ }else{
+   float sp=max(.02,spacing);
+   float cnt=min(10.,max(0.,round(count)));
+   float k=clamp(round(p.z/sp),-cnt,cnt);
+   float rad=max(.01,radius+amplitude*cos(k*rate+phase));
+   dist=length(float2(r-rad,p.z-k*sp))-tube;
+ }
+ return core>0.?min(dist,length(p)-core):dist;
+}
+float4 abxSurfaceNormals(float4 pos:SV_Position,float2 uv:TEXCOORD):SV_Target{
+ float2 q=(uv-.5)*float2(w/h,-1.);
+ float3 ray=normalize(float3(q*span,-1.));
+ float3 origin=float3(0,0,eye);
+ float bound=max(1.4,radius+tube+amplitude+abs(delta)*2.+abs(tubeDelta)*2.+spacing*min(10.,count));
+ float t=max(.001,eye-bound);
+ int maxSteps=(int)clamp(steps,16.,160.);
+ [loop]for(int i=0;i<maxSteps;i++){
+   float s=field(origin+ray*t);
+   t+=s;
+   if(s<.00045||t>eye+4.)break;
+ }
+ float3 p=origin+ray*t;
+ if(t>eye+4.||abs(field(p))>.0025)return 0.;
+ if(mode>1.5)return 1.;
+ float2 e=float2(.001,0.);
+ float3 n=normalize(float3(field(p+e.xyy)-field(p-e.xyy),field(p+e.yxy)-field(p-e.yxy),field(p+e.yyx)-field(p-e.yyx))+1.e-8);
+ if(mode>.5)return float4(albedo*(.12+.88*saturate(dot(n,normalize(float3(-.4,.6,.8))))),1.);
+ float occ=saturate(.52*field(p+n*.06)/.06+.48*field(p+n*.21)/.21);
+ float3 enc=n*float3(1.,-1.,-1.)*lerp(.55,1.,occ);
+ return float4(.5+.5*enc,1.);
+}
+]]
+local support=require("aul2_geometry_support")
+local box=support.load(obj,"aul2box")
+local function clamp(x,lo,hi,def)
+ if type(x)~="number" or x~=x or x==math.huge or x==-math.huge then return def or lo end
+ if x<lo then return lo elseif x>hi then return hi end
+ return x
+end
+local w=math.floor(clamp(cw,16,7680,1080)+.5)
+local h=math.floor(clamp(ch,16,4320,1080)+.5)
+local col=math.floor(clamp(tint0,0,0xffffff,0x68c9f1))
+obj.clearbuffer("object",w,h)
+box.render.final_pixel(obj,"abxSurfaceNormals","object","object",{
+ w,h,clamp(family,0,4,0),clamp(outmode,0,2,0),
+ clamp(radius,.01,1.5,.72),clamp(tube,.01,.6,.105),clamp(amount,0,.7,.04),clamp(freq,0,100,36),
+ math.rad(clamp(phase,-3600,3600,0)),clamp(radiusStep,-.5,.5,.11),clamp(inner,0,1.5,0),clamp(count,0,96,3),
+ math.rad(clamp(rx,-3600,3600,0)),math.rad(clamp(ry,-3600,3600,0)),math.rad(clamp(rz,-3600,3600,0)),clamp(spacing,0,1,.16),
+ 2*math.tan(math.rad(clamp(angle,3,125,38))*.5),clamp(distance,2,15,3.8),clamp(steps,16,160,100),clamp(tubeStep,-.2,.2,0),
+ math.floor(col/65536)%256/255,math.floor(col/256)%256/255,col%256/255,0
+},"copy","clamp")
+
+@二画面レンズ合成
+--information:Aul2Box | Lens Slide over two current-frame LayerBus slots. A zero slot uses the current image
+--label:Aul2Box\3D配置
+--require:2012300
+--track@slotA:画面A槽,0,300,0,1
+--track@slotB:画面B槽,0,300,0,1
+--track@progress:進行%,0,100,0,0.001
+--track@edge:境界幅%,0,50,11,0.1
+--track@dx:移送X,-5,5,1,0.0001
+--track@dy:移送Y,-5,5,0,0.0001
+--track@a0:境界角度,-360,360,0,0.01
+--track@wipe:境界の傾き,0,1,1,0.01
+--select@edgeMode:端処理=0,鏡面=0,反復=1,端延長=2
+--track@spin:回転角,-1080,1080,0,0.01
+--track@zoom:ズーム段数,-6,6,0,0.0001
+--track@swirl:渦角度,-720,720,0,0.01
+--select@lens:レンズの種類=0,なし=0,放射=1,広角=2,逆広角=3,方向伸縮=4
+--track@warp:歪曲量,0,8,0,0.0001
+--track@fov:視野角,0.01,175,90,0.01
+--select@stretchDir:伸縮方向=0,放射=0,角度指定=1
+--track@axis:伸縮軸,-360,360,0,0.01
+--track@exposure:露光幅,0,0.5,0.04,0.0001
+--track@samples:サンプル,1,32,16,1
+--track@split:色分離px,-128,128,0,0.01
+--track@pivotx:基準点X%,-50,50,0,0.01
+--track@pivoty:基準点Y%,-50,50,0,0.01
+local support=require("aul2_geometry_support")
+local box=support.load(obj,"aul2box")
+local function clamp(x,lo,hi,def)
+ if type(x)~="number" or x~=x or x==math.huge or x==-math.huge then return def or lo end
+ if x<lo then return lo elseif x>hi then return hi end
+ return x
+end
+local p=clamp(progress,0,100,0)*.01
+local a,b="object","object"
+local sa,sb=math.floor(clamp(slotA,0,300,0)+.5),math.floor(clamp(slotB,0,300,0)+.5)
+if sa>0 then a=box.bus.shared_texture(obj,global,sa) end
+if sb>0 then b=box.bus.shared_texture(obj,global,sb) end
+if not a and p>=1 and b then a=b end
+if not b and p<=0 and a then b=a end
+if not a or not b then return end
+local w,h=obj.w,obj.h
+if not w or not h or w<1 or h<1 then return end
+local ang=math.rad(clamp(a0,-360,360,0))
+local sdir=math.floor(clamp(stretchDir,0,1,0)+.5)
+local stretch=math.rad(clamp(axis,-360,360,0))
+local sx,sy=sdir==1 and math.cos(stretch) or 0,sdir==1 and math.sin(stretch) or 0
+local half=math.rad(clamp(fov,.01,175,90))*.5
+box.render.final_pixel(obj,"scn_lens_slide@レンズスライド@Aul2Box_Transition","object",{a,b},{
+ w,h,p,clamp(edge,0,50,11)*.01,
+ .5+clamp(pivotx,-50,50,0)*.01,.5+clamp(pivoty,-50,50,0)*.01,
+ clamp(dx,-5,5,1),clamp(dy,-5,5,0),
+ math.cos(ang),math.sin(ang),clamp(wipe,0,1,1),math.floor(clamp(edgeMode,0,2,0)+.5),
+ math.rad(clamp(spin,-1080,1080,0)),clamp(zoom,-6,6,0),math.rad(clamp(swirl,-720,720,0)),1,
+ math.floor(clamp(lens,0,4,0)+.5),clamp(warp,0,8,0),half,math.tan(half),
+ clamp(exposure,0,.5,.04),math.floor(clamp(samples,1,32,16)+.5),clamp(split,-128,128,0),1,
+ 0,sx,sy,1
+},"copy","clamp")

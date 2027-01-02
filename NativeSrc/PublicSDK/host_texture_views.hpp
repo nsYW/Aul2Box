@@ -15,7 +15,7 @@ struct HostTextureViews {
     HostTextureViews(ID3D11Device* device, ID3D11Texture2D* texture,
                      const D3D11_TEXTURE2D_DESC& desc, DXGI_FORMAT format,
                      TexturePass pass = TexturePass::Filter) noexcept {
-        if (desc.Usage != D3D11_USAGE_DEFAULT || desc.SampleDesc.Count != 1 ||
+        if (!device || !texture || desc.Usage != D3D11_USAGE_DEFAULT || desc.SampleDesc.Count != 1 ||
             desc.ArraySize != 1 || desc.MipLevels != 1) return;
         if (desc.Format != format) {
             switch (desc.Format) {

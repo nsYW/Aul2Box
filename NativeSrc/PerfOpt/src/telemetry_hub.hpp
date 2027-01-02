@@ -143,6 +143,8 @@ public:
 private:
     struct Consumer {
         std::string           name;
+        std::string           owner;
+        uint64_t              generation  = 0;
         uint32_t              bus_version = aul2box_bus::kBusSdkVersionV1;
         PerfOpt_EvictCallback cb          = nullptr;
         void*                 userdata    = nullptr;
@@ -175,6 +177,7 @@ private:
 
     std::unordered_map<std::string, HotspotRecord>         m_hotspots;
     std::unordered_map<std::string, PluginTelemetryRecord> m_plugins;
+    std::unordered_map<std::string, uint64_t>              m_plugin_owner_gen;
     std::vector<AlertEntry> m_alerts;
     AuditReport             m_audit;
 
@@ -185,6 +188,8 @@ private:
     mutable std::mutex           m_bus_mtx;
     std::condition_variable      m_bus_cv;
     int                          m_bus_in_flight = 0;
+    uint64_t                     m_bus_gen_seq   = 0;
+    std::unordered_map<std::string, uint64_t> m_bus_owner_gen;
     std::vector<std::thread::id> m_notify_threads;
     std::vector<Consumer>        m_consumers;
 };

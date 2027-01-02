@@ -14,6 +14,9 @@ struct ParticleSnapshot {
     uint32_t alive = 0;
     std::vector<float> px, py, pz, vx, vy, vz, age, inv_life, size, r, g, b, a;
     std::vector<uint32_t> seed;
+    std::vector<Vec3> trail_ring;
+    int trail_head = 0;
+    int trail_filled = 0;
 };
 
 struct ParticleSimResource : IManagedResource {
@@ -69,13 +72,19 @@ struct ParticleSimResource : IManagedResource {
         if (!ok) return false;
         for (uint32_t i = 0; i < capacity; ++i) sort_idx.ptr[i] = i;
         trail_ring.assign(static_cast<size_t>(MAX_TRAIL_PARTICLES) * TRAIL_LEN, Vec3{0, 0, 0});
+        trail_head = 0;
+        trail_filled = 0;
         snapshots.clear();
         return true;
     }
 
-    void save_snapshot() {
+    void save_snapshot(bool replace_same = false) {
         while (!snapshots.empty() && snapshots.back().frame >= current_frame) {
-            if (snapshots.back().frame == current_frame) return;
+            if (snapshots.back().frame == current_frame) {
+                if (!replace_same) return;
+                snapshots.pop_back();
+                break;
+            }
             snapshots.pop_back();
         }
         ParticleSnapshot s;
@@ -89,6 +98,9 @@ struct ParticleSimResource : IManagedResource {
         cp(age, s.age);  cp(inv_life, s.inv_life); cp(size, s.size);
         cp(col_r, s.r);  cp(col_g, s.g);  cp(col_b, s.b); cp(col_a, s.a);
         s.seed.assign(seed.ptr, seed.ptr + alive);
+        s.trail_ring = trail_ring;
+        s.trail_head = trail_head;
+        s.trail_filled = trail_filled;
         // Retain frame zero even on very long timelines.
         if (snapshots.size() >= MAX_SNAPSHOTS) snapshots.erase(snapshots.begin() + 1);
         snapshots.push_back(std::move(s));
@@ -110,6 +122,15 @@ struct ParticleSimResource : IManagedResource {
         cp(best->age, age);  cp(best->inv_life, inv_life); cp(best->size, size);
         cp(best->r, col_r);  cp(best->g, col_g);  cp(best->b, col_b); cp(best->a, col_a);
         if (!best->seed.empty()) std::memcpy(seed.ptr, best->seed.data(), best->seed.size() * sizeof(uint32_t));
+        if (best->trail_ring.size() == trail_ring.size()) {
+            trail_ring = best->trail_ring;
+            trail_head = best->trail_head;
+            trail_filled = best->trail_filled;
+        } else {
+            std::fill(trail_ring.begin(), trail_ring.end(), Vec3{0, 0, 0});
+            trail_head = 0;
+            trail_filled = 0;
+        }
         for (uint32_t i = 0; i < alive; ++i) sort_idx.ptr[i] = i;
         return true;
     }
@@ -135,9 +156,9 @@ struct ParticleSimResource : IManagedResource {
         return d;
     }
 
-    void step_once(float dt, int substeps) {
-        if (alive == 0) { ++current_frame; return; }
-        float h = dt / std::max(1, substeps);
+    void integrate_substep(float h, const float* ext_ax = nullptr,
+                           const float* ext_ay = nullptr, const float* ext_az = nullptr) {
+        if (alive == 0) return;
         uint32_t n = alive;
 
         float f_gx = gx, f_gy = gy, f_gz = gz;
@@ -147,84 +168,90 @@ struct ParticleSimResource : IManagedResource {
             else if (f.kind == 1) { f_cf = f.p0; f_ca += f.p1; }
         }
 
-        for (int sub = 0; sub < substeps; ++sub) {
-            // 1. Parallel 8-wide AVX2/SSE2 SoA Verlet/Symplectic Euler + Curl Noise
-            int n_int = static_cast<int>(n);
-            g_pool.parallel_for(n_int, 4096, [&](int s, int e) {
-                int count = e - s;
-                active_simd().particle_step_soa(count, h, f_gx, f_gy, f_gz, drag,
-                                                f_cf, f_ca, base_seed ^ 0x12345678u,
-                                                pos_x.ptr + s, pos_y.ptr + s, pos_z.ptr + s,
-                                                vel_x.ptr + s, vel_y.ptr + s, vel_z.ptr + s,
-                                                age.ptr + s, inv_life.ptr + s);
-
-                for (const auto& fl : fields) {
-                    if (fl.kind >= 2 && fl.kind <= 5) {
-                        float scale = std::max(fl.p0, 1e-4f);
-                        float str = fl.p1;
-                        float rk_dt = h * fl.p2;
-                        for (int i = s; i < e; ++i) {
-                            Vec3 p{pos_x.ptr[i], pos_y.ptr[i], pos_z.ptr[i]};
-                            Vec3 k1 = attractor_deriv(fl.kind, p, scale);
-                            Vec3 k2 = attractor_deriv(fl.kind, p + k1 * (0.5f * rk_dt), scale);
-                            Vec3 k3 = attractor_deriv(fl.kind, p + k2 * (0.5f * rk_dt), scale);
-                            Vec3 k4 = attractor_deriv(fl.kind, p + k3 * rk_dt, scale);
-                            Vec3 dp = (k1 + k2 * 2.0f + k3 * 2.0f + k4) * (rk_dt / 6.0f);
-                            vel_x.ptr[i] += dp.x * str;
-                            vel_y.ptr[i] += dp.y * str;
-                            vel_z.ptr[i] += dp.z * str;
-                        }
-                    } else if (fl.kind == 6) {
-                        Vec3 c{fl.p0, fl.p1, fl.p2};
-                        float gamma = fl.p3, core2 = fl.p4 * fl.p4 + 1e-3f;
-                        for (int i = s; i < e; ++i) {
-                            Vec3 r{pos_x.ptr[i] - c.x, pos_y.ptr[i] - c.y, pos_z.ptr[i] - c.z};
-                            float d2 = dot(r, r) + core2;
-                            float fac = gamma / (4.0f * PI_F * d2 * std::sqrt(d2));
-                            vel_x.ptr[i] += (-r.y) * fac * h;
-                            vel_y.ptr[i] += ( r.x) * fac * h;
-                        }
-                    } else if (fl.kind == 7) {
-                        Vec3 c{fl.p0, fl.p1, fl.p2};
-                        float str = fl.p3, soft2 = fl.p4 * fl.p4 + 1.0f;
-                        for (int i = s; i < e; ++i) {
-                            Vec3 d{c.x - pos_x.ptr[i], c.y - pos_y.ptr[i], c.z - pos_z.ptr[i]};
-                            float fac = str / (dot(d, d) + soft2);
-                            vel_x.ptr[i] += d.x * fac * h;
-                            vel_y.ptr[i] += d.y * fac * h;
-                            vel_z.ptr[i] += d.z * fac * h;
-                        }
-                    }
+        int n_int = static_cast<int>(n);
+        g_pool.parallel_for(n_int, 4096, [&](int s, int e) {
+            if (ext_ax && ext_ay && ext_az) {
+                for (int i = s; i < e; ++i) {
+                    vel_x.ptr[i] += ext_ax[i] * h;
+                    vel_y.ptr[i] += ext_ay[i] * h;
+                    vel_z.ptr[i] += ext_az[i] * h;
                 }
+            }
+            int count = e - s;
+            active_simd().particle_step_soa(count, h, f_gx, f_gy, f_gz, drag,
+                                            f_cf, f_ca, base_seed ^ 0x12345678u,
+                                            pos_x.ptr + s, pos_y.ptr + s, pos_z.ptr + s,
+                                            vel_x.ptr + s, vel_y.ptr + s, vel_z.ptr + s,
+                                            age.ptr + s, inv_life.ptr + s);
 
-                // O(1) JFA / FH-EDT SDF Collision Response
-                if (sdf_collider) {
-                    const auto& sdf = *sdf_collider;
-                    float e_rest = sdf_restitution;
-                    float mu = sdf_friction;
+            for (const auto& fl : fields) {
+                if (fl.kind >= 2 && fl.kind <= 5) {
+                    float scale = std::max(fl.p0, 1e-4f);
+                    float str = fl.p1;
+                    float rk_dt = h * fl.p2;
                     for (int i = s; i < e; ++i) {
-                        float d, nx, ny;
-                        sdf.sample(pos_x.ptr[i], pos_y.ptr[i], d, nx, ny);
-                        float rad = std::max(0.5f, size.ptr[i] * 0.5f);
-                        if (d < rad) {
-                            float pen = rad - d;
-                            pos_x.ptr[i] += nx * pen;
-                            pos_y.ptr[i] += ny * pen;
-                            float vn = vel_x.ptr[i] * nx + vel_y.ptr[i] * ny;
-                            if (vn < 0.0f) {
-                                float vtx = vel_x.ptr[i] - vn * nx;
-                                float vty = vel_y.ptr[i] - vn * ny;
-                                float vt_len = std::sqrt(vtx * vtx + vty * vty);
-                                float fric = (vt_len > 1e-6f) ? std::max(0.0f, 1.0f - mu * (1.0f + e_rest) * (-vn) / vt_len) : 0.0f;
-                                vel_x.ptr[i] = (-e_rest * vn) * nx + vtx * fric;
-                                vel_y.ptr[i] = (-e_rest * vn) * ny + vty * fric;
-                            }
+                        Vec3 p{pos_x.ptr[i], pos_y.ptr[i], pos_z.ptr[i]};
+                        Vec3 k1 = attractor_deriv(fl.kind, p, scale);
+                        Vec3 k2 = attractor_deriv(fl.kind, p + k1 * (0.5f * rk_dt), scale);
+                        Vec3 k3 = attractor_deriv(fl.kind, p + k2 * (0.5f * rk_dt), scale);
+                        Vec3 k4 = attractor_deriv(fl.kind, p + k3 * rk_dt, scale);
+                        Vec3 dp = (k1 + k2 * 2.0f + k3 * 2.0f + k4) * (rk_dt / 6.0f);
+                        vel_x.ptr[i] += dp.x * str;
+                        vel_y.ptr[i] += dp.y * str;
+                        vel_z.ptr[i] += dp.z * str;
+                    }
+                } else if (fl.kind == 6) {
+                    Vec3 c{fl.p0, fl.p1, fl.p2};
+                    float gamma = fl.p3, core2 = fl.p4 * fl.p4 + 1e-3f;
+                    for (int i = s; i < e; ++i) {
+                        Vec3 r{pos_x.ptr[i] - c.x, pos_y.ptr[i] - c.y, pos_z.ptr[i] - c.z};
+                        float d2 = dot(r, r) + core2;
+                        float fac = gamma / (4.0f * PI_F * d2 * std::sqrt(d2));
+                        vel_x.ptr[i] += (-r.y) * fac * h;
+                        vel_y.ptr[i] += ( r.x) * fac * h;
+                    }
+                } else if (fl.kind == 7) {
+                    Vec3 c{fl.p0, fl.p1, fl.p2};
+                    float str = fl.p3, soft2 = fl.p4 * fl.p4 + 1.0f;
+                    for (int i = s; i < e; ++i) {
+                        Vec3 d{c.x - pos_x.ptr[i], c.y - pos_y.ptr[i], c.z - pos_z.ptr[i]};
+                        float fac = str / (dot(d, d) + soft2);
+                        vel_x.ptr[i] += d.x * fac * h;
+                        vel_y.ptr[i] += d.y * fac * h;
+                        vel_z.ptr[i] += d.z * fac * h;
+                    }
+                }
+            }
+
+            // O(1) JFA / FH-EDT SDF Collision Response
+            if (sdf_collider) {
+                const auto& sdf = *sdf_collider;
+                float e_rest = sdf_restitution;
+                float mu = sdf_friction;
+                for (int i = s; i < e; ++i) {
+                    float d, nx, ny;
+                    sdf.sample(pos_x.ptr[i], pos_y.ptr[i], d, nx, ny);
+                    float rad = std::max(0.5f, size.ptr[i] * 0.5f);
+                    if (d < rad) {
+                        float pen = rad - d;
+                        pos_x.ptr[i] += nx * pen;
+                        pos_y.ptr[i] += ny * pen;
+                        float vn = vel_x.ptr[i] * nx + vel_y.ptr[i] * ny;
+                        if (vn < 0.0f) {
+                            float vtx = vel_x.ptr[i] - vn * nx;
+                            float vty = vel_y.ptr[i] - vn * ny;
+                            float vt_len = std::sqrt(vtx * vtx + vty * vty);
+                            float fric = (vt_len > 1e-6f) ? std::max(0.0f, 1.0f - mu * (1.0f + e_rest) * (-vn) / vt_len) : 0.0f;
+                            vel_x.ptr[i] = (-e_rest * vn) * nx + vtx * fric;
+                            vel_y.ptr[i] = (-e_rest * vn) * ny + vty * fric;
                         }
                     }
                 }
-            });
-        }
+            }
+        });
+    }
 
+    void commit_frame_tail() {
         int n_tr = std::min<int>(static_cast<int>(alive), MAX_TRAIL_PARTICLES);
         for (int i = 0; i < n_tr; ++i) {
             trail_ring[static_cast<size_t>(i) * TRAIL_LEN + trail_head] = {pos_x.ptr[i], pos_y.ptr[i], pos_z.ptr[i]};
@@ -234,6 +261,15 @@ struct ParticleSimResource : IManagedResource {
 
         ++current_frame;
         if (current_frame % snap_interval == 0) save_snapshot();
+    }
+
+    void step_once(float dt, int substeps) {
+        if (alive == 0) { ++current_frame; return; }
+        float h = dt / std::max(1, substeps);
+        for (int sub = 0; sub < substeps; ++sub) {
+            integrate_substep(h);
+        }
+        commit_frame_tail();
     }
 
     void radix_sort_depth(const Vec3& cam_pos, const Vec3& cam_fwd, bool back_to_front) {
@@ -533,8 +569,10 @@ struct FluidSimResource : IManagedResource {
             for (int x = 1; x < gw - 1; ++x) {
                 size_t id = static_cast<size_t>(y) * gw + x;
                 if (obstacle[id]) continue;
-                u[id] -= (p[id] - p[id - 1]);
-                v[id] -= (p[id] - p[id - gw]);
+                float pL = obstacle[id - 1]  ? p[id] : p[id - 1];
+                float pD = obstacle[id - gw] ? p[id] : p[id - gw];
+                u[id] -= (p[id] - pL);
+                v[id] -= (p[id] - pD);
             }
         }
         enforce_boundary();
@@ -601,6 +639,9 @@ struct XPBDSnapshot {
     int frame = 0;
     std::vector<XPBDRigid> rigids;
     std::vector<XPBDClothVert> verts;
+    std::vector<XPBDDistConstraint> dist_c;
+    std::vector<XPBDBendConstraint> bend_c;
+    std::vector<XPBDAreaConstraint> area_c;
 };
 
 struct XPBDWorldResource : IManagedResource {
@@ -634,7 +675,7 @@ struct XPBDWorldResource : IManagedResource {
             if (snapshots.back().frame == current_frame) return;
             snapshots.pop_back();
         }
-        XPBDSnapshot s{current_frame, rigids, verts};
+        XPBDSnapshot s{current_frame, rigids, verts, dist_c, bend_c, area_c};
         // Retain frame zero even on very long timelines.
         if (snapshots.size() >= MAX_SNAPSHOTS) snapshots.erase(snapshots.begin() + 1);
         snapshots.push_back(std::move(s));
@@ -649,6 +690,9 @@ struct XPBDWorldResource : IManagedResource {
         current_frame = best->frame;
         rigids = best->rigids;
         verts  = best->verts;
+        dist_c = best->dist_c;
+        bend_c = best->bend_c;
+        area_c = best->area_c;
         return true;
     }
 
@@ -732,7 +776,9 @@ struct XPBDWorldResource : IManagedResource {
             for (auto& c : area_c) c.lambda = 0.0f;
 
             // 5. Solve XPBD Distance Constraints
+            const size_t nv = verts.size();
             for (auto& c : dist_c) {
+                if (c.a < 0 || c.b < 0 || static_cast<size_t>(c.a) >= nv || static_cast<size_t>(c.b) >= nv) continue;
                 auto& va = verts[c.a]; auto& vb = verts[c.b];
                 float wsum = va.inv_mass + vb.inv_mass;
                 if (wsum <= 0.0f) continue;
@@ -750,6 +796,7 @@ struct XPBDWorldResource : IManagedResource {
 
             // 6. Solve XPBD Bending Constraints (cross-flap distance approximation for rock-solid cloth!)
             for (auto& c : bend_c) {
+                if (c.c < 0 || c.d < 0 || static_cast<size_t>(c.c) >= nv || static_cast<size_t>(c.d) >= nv) continue;
                 auto& vc = verts[c.c]; auto& vd = verts[c.d];
                 float wsum = vc.inv_mass + vd.inv_mass;
                 if (wsum <= 0.0f) continue;
@@ -767,6 +814,8 @@ struct XPBDWorldResource : IManagedResource {
 
             // 7. Solve XPBD 2D Area Preservation Constraints (Soft Body)
             for (auto& c : area_c) {
+                if (c.a < 0 || c.b < 0 || c.c < 0 ||
+                    static_cast<size_t>(c.a) >= nv || static_cast<size_t>(c.b) >= nv || static_cast<size_t>(c.c) >= nv) continue;
                 auto& v0 = verts[c.a]; auto& v1 = verts[c.b]; auto& v2 = verts[c.c];
                 Vec3 e1 = v1.pos - v0.pos, e2 = v2.pos - v0.pos;
                 float area = 0.5f * (e1.x * e2.y - e1.y * e2.x);
@@ -786,7 +835,10 @@ struct XPBDWorldResource : IManagedResource {
 
             for (auto& v : verts) {
                 if (v.inv_mass <= 0.0f) continue;
-                if (has_floor && v.pos.y > floor_y) v.pos.y = floor_y;
+                if (has_floor && v.pos.y > floor_y) {
+                    v.pos.y = floor_y;
+                    if (v.prev_pos.y > floor_y) v.prev_pos.y = floor_y;
+                }
                 v.vel = (v.pos - v.prev_pos) * (1.0f / h) * 0.999f;
             }
         }
@@ -824,10 +876,12 @@ static std::vector<Vec2> clip_poly_halfplane(const std::vector<Vec2>& poly,
         if (ina && inb) {
             out.push_back(b);
         } else if (ina && !inb) {
-            float t = da / (da - db);
+            float denom = da - db;
+            float t = (std::fabs(denom) > 1e-12f) ? std::clamp(da / denom, 0.0f, 1.0f) : 0.0f;
             out.push_back(a + (b - a) * t);
         } else if (!ina && inb) {
-            float t = da / (da - db);
+            float denom = da - db;
+            float t = (std::fabs(denom) > 1e-12f) ? std::clamp(da / denom, 0.0f, 1.0f) : 1.0f;
             out.push_back(a + (b - a) * t);
             out.push_back(b);
         }
@@ -902,7 +956,14 @@ void mod_particle_emit(SCRIPT_MODULE_PARAM* p) {
         ps->seed.ptr[i]  = r4[0];
         ++emitted;
     }
-    if (ps->current_frame == 0 && ps->snapshots.empty()) ps->save_snapshot();
+    if (emitted > 0) {
+        while (!ps->snapshots.empty() && ps->snapshots.back().frame > ps->current_frame) {
+            ps->snapshots.pop_back();
+        }
+        if (ps->current_frame == 0) ps->save_snapshot(true);
+    } else if (ps->current_frame == 0 && ps->snapshots.empty()) {
+        ps->save_snapshot(false);
+    }
     p->push_result_int(static_cast<int>(emitted));
     AU2_ABI_END(p)
 }
@@ -1078,47 +1139,55 @@ void mod_particle_boids_step(SCRIPT_MODULE_PARAM* p) {
     float r_sep = static_cast<float>(safe_clamp(param_dbl(p, 1, 15.0), 1.0, 500.0, 15.0));
     float r_nbr = static_cast<float>(safe_clamp(param_dbl(p, 2, 35.0), r_sep, 500.0, 35.0));
     float dt    = static_cast<float>(safe_clamp(param_dbl(p, 3, 1.0 / 60.0), 1e-4, 0.2, 1.0 / 60.0));
-    if (ps->alive < 2) { p->push_result_boolean(true); return; }
+    int substeps = std::clamp(param_int(p, 4, 1), 1, 8);
+    if (ps->snapshots.empty()) ps->save_snapshot();
+    if (ps->alive == 0) { ++ps->current_frame; p->push_result_boolean(true); return; }
 
     uint32_t n = ps->alive;
+    float sub_dt = dt / static_cast<float>(substeps);
     float r_sep2 = r_sep * r_sep, r_nbr2 = r_nbr * r_nbr;
-    SpatialHash3D grid;
-    grid.build(ps->pos_x.ptr, ps->pos_y.ptr, ps->pos_z.ptr, n, r_nbr);
-
     std::vector<float> ax(n, 0.0f), ay(n, 0.0f), az(n, 0.0f);
-    g_pool.parallel_for(static_cast<int>(n), 256, [&](int s, int e) {
-        for (int ii = s; ii < e; ++ii) {
-            uint32_t i = static_cast<uint32_t>(ii);
-            Vec3 pi{ps->pos_x.ptr[i], ps->pos_y.ptr[i], ps->pos_z.ptr[i]};
-            Vec3 sep{0, 0, 0}, ali{0, 0, 0}, coh{0, 0, 0};
-            int cnt = 0;
-            grid.query_27(i, [&](uint32_t j) noexcept {
-                if (j == i) return;
-                Vec3 d{pi.x - ps->pos_x.ptr[j], pi.y - ps->pos_y.ptr[j], pi.z - ps->pos_z.ptr[j]};
-                float d2 = dot(d, d);
-                if (d2 < r_nbr2 && d2 > 1e-6f) {
-                    if (d2 < r_sep2) sep += d * (1.0f / d2);
-                    ali += {ps->vel_x.ptr[j], ps->vel_y.ptr[j], ps->vel_z.ptr[j]};
-                    coh += {ps->pos_x.ptr[j], ps->pos_y.ptr[j], ps->pos_z.ptr[j]};
-                    ++cnt;
+    SpatialHash3D grid;
+
+    for (int sub = 0; sub < substeps; ++sub) {
+        if (n >= 2) {
+            std::fill(ax.begin(), ax.end(), 0.0f);
+            std::fill(ay.begin(), ay.end(), 0.0f);
+            std::fill(az.begin(), az.end(), 0.0f);
+            grid.build(ps->pos_x.ptr, ps->pos_y.ptr, ps->pos_z.ptr, n, r_nbr);
+            g_pool.parallel_for(static_cast<int>(n), 256, [&](int s, int e) {
+                for (int ii = s; ii < e; ++ii) {
+                    uint32_t i = static_cast<uint32_t>(ii);
+                    Vec3 pi{ps->pos_x.ptr[i], ps->pos_y.ptr[i], ps->pos_z.ptr[i]};
+                    Vec3 sep{0, 0, 0}, ali{0, 0, 0}, coh{0, 0, 0};
+                    int cnt = 0;
+                    grid.query_27(i, [&](uint32_t j) noexcept {
+                        if (j == i) return;
+                        Vec3 d{pi.x - ps->pos_x.ptr[j], pi.y - ps->pos_y.ptr[j], pi.z - ps->pos_z.ptr[j]};
+                        float d2 = dot(d, d);
+                        if (d2 < r_nbr2 && d2 > 1e-6f) {
+                            if (d2 < r_sep2) sep += d * (1.0f / d2);
+                            ali += {ps->vel_x.ptr[j], ps->vel_y.ptr[j], ps->vel_z.ptr[j]};
+                            coh += {ps->pos_x.ptr[j], ps->pos_y.ptr[j], ps->pos_z.ptr[j]};
+                            ++cnt;
+                        }
+                    });
+                    if (cnt > 0) {
+                        float ic = 1.0f / cnt;
+                        ali = ali * ic - Vec3{ps->vel_x.ptr[i], ps->vel_y.ptr[i], ps->vel_z.ptr[i]};
+                        coh = coh * ic - pi;
+                        ax[i] = sep.x * 120.0f + ali.x * 1.5f + coh.x * 0.8f;
+                        ay[i] = sep.y * 120.0f + ali.y * 1.5f + coh.y * 0.8f;
+                        az[i] = sep.z * 120.0f + ali.z * 1.5f + coh.z * 0.8f;
+                    }
                 }
             });
-            if (cnt > 0) {
-                float ic = 1.0f / cnt;
-                ali = ali * ic - Vec3{ps->vel_x.ptr[i], ps->vel_y.ptr[i], ps->vel_z.ptr[i]};
-                coh = coh * ic - pi;
-                ax[i] = sep.x * 120.0f + ali.x * 1.5f + coh.x * 0.8f;
-                ay[i] = sep.y * 120.0f + ali.y * 1.5f + coh.y * 0.8f;
-                az[i] = sep.z * 120.0f + ali.z * 1.5f + coh.z * 0.8f;
-            }
+            ps->integrate_substep(sub_dt, ax.data(), ay.data(), az.data());
+        } else {
+            ps->integrate_substep(sub_dt);
         }
-    });
-    for (uint32_t i = 0; i < n; ++i) {
-        ps->vel_x.ptr[i] += ax[i] * dt; ps->vel_y.ptr[i] += ay[i] * dt; ps->vel_z.ptr[i] += az[i] * dt;
-        ps->pos_x.ptr[i] += ps->vel_x.ptr[i] * dt;
-        ps->pos_y.ptr[i] += ps->vel_y.ptr[i] * dt;
-        ps->pos_z.ptr[i] += ps->vel_z.ptr[i] * dt;
     }
+    ps->commit_frame_tail();
     p->push_result_boolean(true);
     AU2_ABI_END(p)
 }
@@ -1131,63 +1200,66 @@ void mod_particle_sph_step(SCRIPT_MODULE_PARAM* p) {
     float h = static_cast<float>(safe_clamp(param_dbl(p, 1, 16.0), 1.0, 200.0, 16.0));
     float rho0 = static_cast<float>(safe_clamp(param_dbl(p, 2, 1.0), 0.01, 1e4, 1.0));
     float stiff = static_cast<float>(safe_clamp(param_dbl(p, 3, 50.0), 0.1, 1e5, 50.0));
-    float dt = static_cast<float>(safe_clamp(param_dbl(p, 4, 1.0 / 60.0), 1e-4, 0.05, 1.0 / 60.0));
-    if (ps->alive < 2) { p->push_result_boolean(true); return; }
+    float dt = static_cast<float>(safe_clamp(param_dbl(p, 4, 1.0 / 60.0), 1e-4, 0.2, 1.0 / 60.0));
+    int substeps = std::clamp(param_int(p, 5, 1), 1, 8);
+    if (ps->snapshots.empty()) ps->save_snapshot();
+    if (ps->alive == 0) { ++ps->current_frame; p->push_result_boolean(true); return; }
 
     uint32_t n = ps->alive;
+    float sub_dt = std::min(dt / static_cast<float>(substeps), 0.05f);
     float h2 = h * h;
     float poly6 = 315.0f / (64.0f * PI_F * std::pow(h, 9.0f));
     float spiky = -45.0f / (PI_F * std::pow(h, 6.0f));
     SpatialHash3D grid;
-    grid.build(ps->pos_x.ptr, ps->pos_y.ptr, ps->pos_z.ptr, n, h);
-
     std::vector<float> rho(n, rho0), pres(n, 0.0f);
     std::vector<float> fx(n, 0.0f), fy(n, 0.0f), fz(n, 0.0f);
 
-    g_pool.parallel_for(static_cast<int>(n), 256, [&](int s, int e) {
-        for (int ii = s; ii < e; ++ii) {
-            uint32_t i = static_cast<uint32_t>(ii);
-            float dsum = 0.0f;
-            const float px = ps->pos_x.ptr[i], py = ps->pos_y.ptr[i], pz = ps->pos_z.ptr[i];
-            grid.query_27(i, [&](uint32_t j) noexcept {
-                float dx = px - ps->pos_x.ptr[j];
-                float dy = py - ps->pos_y.ptr[j];
-                float dz = pz - ps->pos_z.ptr[j];
-                float r2 = dx * dx + dy * dy + dz * dz;
-                if (r2 < h2) {
-                    float q = h2 - r2;
-                    dsum += poly6 * q * q * q;
+    for (int sub = 0; sub < substeps; ++sub) {
+        if (n >= 2) {
+            grid.build(ps->pos_x.ptr, ps->pos_y.ptr, ps->pos_z.ptr, n, h);
+            g_pool.parallel_for(static_cast<int>(n), 256, [&](int s, int e) {
+                for (int ii = s; ii < e; ++ii) {
+                    uint32_t i = static_cast<uint32_t>(ii);
+                    float dsum = 0.0f;
+                    const float px = ps->pos_x.ptr[i], py = ps->pos_y.ptr[i], pz = ps->pos_z.ptr[i];
+                    grid.query_27(i, [&](uint32_t j) noexcept {
+                        float dx = px - ps->pos_x.ptr[j];
+                        float dy = py - ps->pos_y.ptr[j];
+                        float dz = pz - ps->pos_z.ptr[j];
+                        float r2 = dx * dx + dy * dy + dz * dz;
+                        if (r2 < h2) {
+                            float q = h2 - r2;
+                            dsum += poly6 * q * q * q;
+                        }
+                    });
+                    rho[i] = std::max(dsum, rho0 * 0.25f);
+                    pres[i] = stiff * std::max(0.0f, rho[i] - rho0);
                 }
             });
-            rho[i] = std::max(dsum, rho0 * 0.25f);
-            pres[i] = stiff * std::max(0.0f, rho[i] - rho0);
-        }
-    });
 
-    g_pool.parallel_for(static_cast<int>(n), 256, [&](int s, int e) {
-        for (int ii = s; ii < e; ++ii) {
-            uint32_t i = static_cast<uint32_t>(ii);
-            Vec3 f{0, 0, 0};
-            const float px = ps->pos_x.ptr[i], py = ps->pos_y.ptr[i], pz = ps->pos_z.ptr[i];
-            grid.query_27(i, [&](uint32_t j) noexcept {
-                if (j == i) return;
-                Vec3 d{px - ps->pos_x.ptr[j], py - ps->pos_y.ptr[j], pz - ps->pos_z.ptr[j]};
-                float r = length(d);
-                if (r > 1e-5f && r < h) {
-                    float pterm = -0.5f * (pres[i] + pres[j]) / std::max(rho[j], 1e-4f) * spiky * (h - r) * (h - r);
-                    f += d * (pterm / r);
+            g_pool.parallel_for(static_cast<int>(n), 256, [&](int s, int e) {
+                for (int ii = s; ii < e; ++ii) {
+                    uint32_t i = static_cast<uint32_t>(ii);
+                    Vec3 f{0, 0, 0};
+                    const float px = ps->pos_x.ptr[i], py = ps->pos_y.ptr[i], pz = ps->pos_z.ptr[i];
+                    grid.query_27(i, [&](uint32_t j) noexcept {
+                        if (j == i) return;
+                        Vec3 d{px - ps->pos_x.ptr[j], py - ps->pos_y.ptr[j], pz - ps->pos_z.ptr[j]};
+                        float r = length(d);
+                        if (r > 1e-5f && r < h) {
+                            float pterm = -0.5f * (pres[i] + pres[j]) / std::max(rho[j], 1e-4f) * spiky * (h - r) * (h - r);
+                            f += d * (pterm / r);
+                        }
+                    });
+                    fx[i] = f.x; fy[i] = f.y; fz[i] = f.z;
                 }
             });
-            fx[i] = f.x; fy[i] = f.y; fz[i] = f.z;
+            ps->integrate_substep(sub_dt, fx.data(), fy.data(), fz.data());
+        } else {
+            ps->integrate_substep(sub_dt);
         }
-    });
-
-    for (uint32_t i = 0; i < n; ++i) {
-        ps->vel_x.ptr[i] += fx[i] * dt; ps->vel_y.ptr[i] += fy[i] * dt; ps->vel_z.ptr[i] += fz[i] * dt;
-        ps->pos_x.ptr[i] += ps->vel_x.ptr[i] * dt;
-        ps->pos_y.ptr[i] += ps->vel_y.ptr[i] * dt;
-        ps->pos_z.ptr[i] += ps->vel_z.ptr[i] * dt;
     }
+    ps->commit_frame_tail();
     p->push_result_boolean(true);
     AU2_ABI_END(p)
 }
@@ -1334,14 +1406,15 @@ void mod_particle_render_rgba(SCRIPT_MODULE_PARAM* p) {
 
         Vec3 rel{ps->pos_x.ptr[i] - cam_pos.x, ps->pos_y.ptr[i] - cam_pos.y, ps->pos_z.ptr[i] - cam_pos.z};
         float vz = dot(rel, fwd);
-        if (vz <= z_near) continue;
+        if (!(vz > z_near) || !std::isfinite(vz)) continue;
         float vx = dot(rel, right);
         float vy = dot(rel, down);
 
         float persp = focal / vz;
         float sx = cx + vx * persp;
         float sy = cy + vy * persp;
-        float rad = std::clamp(std::max(0.5f, ps->size.ptr[i]) * size_scale * persp, 0.75f, 48.0f);
+        if (!std::isfinite(sx) || !std::isfinite(sy)) continue;
+        float rad = safe_clamp_f(std::max(0.5f, safe_finite_f(ps->size.ptr[i], 1.0f)) * size_scale * persp, 0.75f, 48.0f, 1.0f);
 
         int x0 = std::max(0, static_cast<int>(std::floor(sx - rad - 0.5f)));
         int x1 = std::min(w - 1, static_cast<int>(std::ceil(sx + rad + 0.5f)));
@@ -1630,8 +1703,8 @@ void mod_xpbd_add_cloth(SCRIPT_MODULE_PARAM* p) {
     std::lock_guard<std::mutex> lk(w->mtx);
     int nx = std::clamp(param_int(p, 1, 10), 2, 128);
     int ny = std::clamp(param_int(p, 2, 10), 2, 128);
-    float width  = static_cast<float>(safe_clamp(param_dbl(p, 3, 200.0), 1.0, 4096.0, 200.0));
-    float height = static_cast<float>(safe_clamp(param_dbl(p, 4, 200.0), 1.0, 4096.0, 200.0));
+    float width  = static_cast<float>(safe_clamp(param_dbl(p, 3, 200.0), 1.0, 8192.0, 200.0));
+    float height = static_cast<float>(safe_clamp(param_dbl(p, 4, 200.0), 1.0, 8192.0, 200.0));
     float comp   = static_cast<float>(safe_clamp(param_dbl(p, 5, 1e-6), 0.0, 1.0, 1e-6));
     float bend_c = static_cast<float>(safe_clamp(param_dbl(p, 6, 1e-3), 0.0, 10.0, 1e-3));
 
@@ -1686,8 +1759,10 @@ void mod_xpbd_add_softbody(SCRIPT_MODULE_PARAM* p) {
         w->verts.push_back(v);
     }
     for (size_t i = 0; i + 2 < t_arr.size(); i += 3) {
-        int a = base + t_arr[i], b = base + t_arr[i + 1], c = base + t_arr[i + 2];
-        if (a < base || b < base || c < base || a >= base + int(nv) || b >= base + int(nv) || c >= base + int(nv)) continue;
+        int ia = t_arr[i], ib = t_arr[i + 1], ic = t_arr[i + 2];
+        if (ia < 0 || ib < 0 || ic < 0 ||
+            static_cast<size_t>(ia) >= nv || static_cast<size_t>(ib) >= nv || static_cast<size_t>(ic) >= nv) continue;
+        int a = base + ia, b = base + ib, c = base + ic;
         Vec3 e1 = w->verts[b].pos - w->verts[a].pos;
         Vec3 e2 = w->verts[c].pos - w->verts[a].pos;
         float area = 0.5f * (e1.x * e2.y - e1.y * e2.x);
@@ -1810,6 +1885,23 @@ void mod_xpbd_get_rigid(SCRIPT_MODULE_PARAM* p) {
     double out[10] = {rb.pos.x, rb.pos.y, rb.pos.z, rb.vel.x, rb.vel.y, rb.vel.z,
                       rb.rot.x, rb.rot.y, rb.rot.z, rb.rot.w};
     p->push_result_array_double(out, 10);
+    AU2_ABI_END(p)
+}
+
+void mod_xpbd_get_rigid_poly(SCRIPT_MODULE_PARAM* p) {
+    AU2_ABI_BEGIN
+    auto w = g_handles.get<XPBDWorldResource>(param_dbl(p, 0, -1.0), HandleKind::XPBDWorld);
+    if (!w) { p->set_error("gfxlib: invalid XPBDWorld handle"); return; }
+    std::lock_guard<std::mutex> lk(w->mtx);
+    int id = param_int(p, 1, 0);
+    if (id < 0 || static_cast<size_t>(id) >= w->rigids.size()) { p->set_error("gfxlib: rigid index OOB"); return; }
+    const auto& rb = w->rigids[id];
+    std::vector<double> out(rb.poly_local.size() * 2);
+    for (size_t i = 0; i < rb.poly_local.size(); ++i) {
+        out[2 * i + 0] = rb.poly_local[i].x;
+        out[2 * i + 1] = rb.poly_local[i].y;
+    }
+    p->push_result_array_double(out.data(), static_cast<int>(out.size()));
     AU2_ABI_END(p)
 }
 

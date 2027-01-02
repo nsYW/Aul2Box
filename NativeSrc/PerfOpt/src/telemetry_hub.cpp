@@ -1,4 +1,5 @@
 #include "telemetry_hub.hpp"
+#include "memory_governor.hpp"
 
 namespace sopt {
 
@@ -153,107 +154,113 @@ void TelemetryHub::record_gpu_metric(const char* name, double cpu_us, double gpu
     const std::string plugin_key = canonical_plugin_name(key);
     const double cpu_ms       = clean_cpu_us * 0.001;
 
-    std::lock_guard<std::mutex> lk(m_mtx);
+    {
+        std::lock_guard<std::mutex> lk(m_mtx);
 
-    m_last_us = clean_cpu_us;
-    if (m_total_samples == 0) {
-        m_ema_us = clean_cpu_us;
-    } else {
-        m_ema_us = m_ema_us * 0.85 + clean_cpu_us * 0.15;
-    }
-    if (clean_cpu_us > m_max_us) m_max_us = clean_cpu_us;
-    ++m_total_samples;
-    m_total_draws     += static_cast<uint64_t>(clean_draw);
-    m_total_readbacks += static_cast<uint64_t>(clean_rb);
-
-    m_ring_ms[m_ring_head] = static_cast<float>(clean_cpu_us * 0.001);
-    m_gpu_ring_ms[m_ring_head] = static_cast<float>(clean_gpu_ms);
-    m_ring_head = (m_ring_head + 1u) % kSparklineCap;
-    if (m_ring_count < kSparklineCap) ++m_ring_count;
-
-    if (clean_gpu_ms > 0.0) {
-        m_last_gpu_ms = clean_gpu_ms;
-        if (m_total_gpu_samples == 0) {
-            m_ema_gpu_ms = clean_gpu_ms;
+        m_last_us = clean_cpu_us;
+        if (m_total_samples == 0) {
+            m_ema_us = clean_cpu_us;
         } else {
-            m_ema_gpu_ms = m_ema_gpu_ms * 0.85 + clean_gpu_ms * 0.15;
+            m_ema_us = m_ema_us * 0.85 + clean_cpu_us * 0.15;
         }
-        if (clean_gpu_ms > m_max_gpu_ms) m_max_gpu_ms = clean_gpu_ms;
-        ++m_total_gpu_samples;
+        if (clean_cpu_us > m_max_us) m_max_us = clean_cpu_us;
+        ++m_total_samples;
+        m_total_draws     += static_cast<uint64_t>(clean_draw);
+        m_total_readbacks += static_cast<uint64_t>(clean_rb);
 
-    }
+        m_ring_ms[m_ring_head] = static_cast<float>(clean_cpu_us * 0.001);
+        m_gpu_ring_ms[m_ring_head] = static_cast<float>(clean_gpu_ms);
+        m_ring_head = (m_ring_head + 1u) % kSparklineCap;
+        if (m_ring_count < kSparklineCap) ++m_ring_count;
 
-    auto it = m_hotspots.find(key);
-    if (it == m_hotspots.end()) {
-        if (m_hotspots.size() >= kMaxHotspots) {
-            auto victim = m_hotspots.begin();
-            for (auto vit = m_hotspots.begin(); vit != m_hotspots.end(); ++vit) {
-                if (vit->second.ema_us < victim->second.ema_us) {
-                    victim = vit;
-                }
+        if (clean_gpu_ms > 0.0) {
+            m_last_gpu_ms = clean_gpu_ms;
+            if (m_total_gpu_samples == 0) {
+                m_ema_gpu_ms = clean_gpu_ms;
+            } else {
+                m_ema_gpu_ms = m_ema_gpu_ms * 0.85 + clean_gpu_ms * 0.15;
             }
-            m_hotspots.erase(victim);
-        }
-        HotspotRecord rec{};
-        rec.name         = key;
-        rec.last_us      = clean_cpu_us;
-        rec.ema_us       = clean_cpu_us;
-        rec.max_us       = clean_cpu_us;
-        rec.last_gpu_ms  = clean_gpu_ms;
-        rec.ema_gpu_ms   = clean_gpu_ms;
-        rec.max_gpu_ms   = clean_gpu_ms;
-        rec.vram_kb      = clean_vram;
-        rec.calls        = 1;
-        rec.draws        = static_cast<uint64_t>(clean_draw);
-        rec.readbacks    = static_cast<uint64_t>(clean_rb);
-        rec.has_gpu_time = (clean_gpu_ms > 0.0);
-        m_hotspots.emplace(rec.name, std::move(rec));
-    } else {
-        HotspotRecord& rec = it->second;
-        rec.last_us = clean_cpu_us;
-        rec.ema_us  = rec.ema_us * 0.82 + clean_cpu_us * 0.18;
-        if (clean_cpu_us > rec.max_us) rec.max_us = clean_cpu_us;
-        if (clean_gpu_ms > 0.0) {
-            rec.last_gpu_ms = clean_gpu_ms;
-            rec.ema_gpu_ms  = rec.has_gpu_time ? (rec.ema_gpu_ms * 0.82 + clean_gpu_ms * 0.18) : clean_gpu_ms;
-            if (clean_gpu_ms > rec.max_gpu_ms) rec.max_gpu_ms = clean_gpu_ms;
-        }
-        rec.has_gpu_time = clean_gpu_ms > 0.0;
-        if (clean_vram > 0.0 || vram_kb == 0.0) {
-            rec.vram_kb = clean_vram;
-        }
-        ++rec.calls;
-        rec.draws     += static_cast<uint64_t>(clean_draw);
-        rec.readbacks += static_cast<uint64_t>(clean_rb);
-    }
+            if (clean_gpu_ms > m_max_gpu_ms) m_max_gpu_ms = clean_gpu_ms;
+            ++m_total_gpu_samples;
 
-    auto pit = m_plugins.find(plugin_key);
-    if (pit == m_plugins.end() && m_plugins.size() < kMaxPlugins) {
-        PluginTelemetryRecord prec{};
-        prec.name = plugin_key;
-        pit = m_plugins.emplace(plugin_key, std::move(prec)).first;
-    }
-    if (pit != m_plugins.end()) {
-        PluginTelemetryRecord& pr = pit->second;
-        pr.cpu_last_ms = cpu_ms;
-        pr.cpu_ema_ms  = (pr.calls == 0) ? cpu_ms : (pr.cpu_ema_ms * 0.82 + cpu_ms * 0.18);
-        if (clean_gpu_ms > 0.0) {
-            pr.gpu_last_ms = clean_gpu_ms;
-            pr.gpu_ema_ms  = pr.has_gpu_time ? (pr.gpu_ema_ms * 0.82 + clean_gpu_ms * 0.18) : clean_gpu_ms;
-            if (clean_gpu_ms > pr.gpu_max_ms) pr.gpu_max_ms = clean_gpu_ms;
-            ++pr.gpu_reports;
+        }
+
+        auto it = m_hotspots.find(key);
+        if (it == m_hotspots.end()) {
+            if (m_hotspots.size() >= kMaxHotspots) {
+                auto victim = m_hotspots.begin();
+                for (auto vit = m_hotspots.begin(); vit != m_hotspots.end(); ++vit) {
+                    if (vit->second.ema_us < victim->second.ema_us) {
+                        victim = vit;
+                    }
+                }
+                m_hotspots.erase(victim);
+            }
+            HotspotRecord rec{};
+            rec.name         = key;
+            rec.last_us      = clean_cpu_us;
+            rec.ema_us       = clean_cpu_us;
+            rec.max_us       = clean_cpu_us;
+            rec.last_gpu_ms  = clean_gpu_ms;
+            rec.ema_gpu_ms   = clean_gpu_ms;
+            rec.max_gpu_ms   = clean_gpu_ms;
+            rec.vram_kb      = clean_vram;
+            rec.calls        = 1;
+            rec.draws        = static_cast<uint64_t>(clean_draw);
+            rec.readbacks    = static_cast<uint64_t>(clean_rb);
+            rec.has_gpu_time = (clean_gpu_ms > 0.0);
+            m_hotspots.emplace(rec.name, std::move(rec));
         } else {
-            pr.gpu_reports = 0;
+            HotspotRecord& rec = it->second;
+            rec.last_us = clean_cpu_us;
+            rec.ema_us  = rec.ema_us * 0.82 + clean_cpu_us * 0.18;
+            if (clean_cpu_us > rec.max_us) rec.max_us = clean_cpu_us;
+            if (clean_gpu_ms > 0.0) {
+                rec.last_gpu_ms = clean_gpu_ms;
+                rec.ema_gpu_ms  = rec.has_gpu_time ? (rec.ema_gpu_ms * 0.82 + clean_gpu_ms * 0.18) : clean_gpu_ms;
+                if (clean_gpu_ms > rec.max_gpu_ms) rec.max_gpu_ms = clean_gpu_ms;
+            }
+            rec.has_gpu_time = clean_gpu_ms > 0.0;
+            if (clean_vram > 0.0 || vram_kb == 0.0) {
+                rec.vram_kb = clean_vram;
+            }
+            ++rec.calls;
+            rec.draws     += static_cast<uint64_t>(clean_draw);
+            rec.readbacks += static_cast<uint64_t>(clean_rb);
         }
-        pr.has_gpu_time = clean_gpu_ms > 0.0;
-        pr.vram_kb = clean_vram;
-        ++pr.calls;
-        pr.draws     += static_cast<uint64_t>(clean_draw);
-        pr.readbacks += static_cast<uint64_t>(clean_rb);
+
+        auto pit = m_plugins.find(plugin_key);
+        if (pit == m_plugins.end() && m_plugins.size() < kMaxPlugins) {
+            PluginTelemetryRecord prec{};
+            prec.name = plugin_key;
+            pit = m_plugins.emplace(plugin_key, std::move(prec)).first;
+        }
+        if (pit != m_plugins.end()) {
+            PluginTelemetryRecord& pr = pit->second;
+            pr.cpu_last_ms = cpu_ms;
+            pr.cpu_ema_ms  = (pr.calls == 0) ? cpu_ms : (pr.cpu_ema_ms * 0.82 + cpu_ms * 0.18);
+            if (clean_gpu_ms > 0.0) {
+                pr.gpu_last_ms = clean_gpu_ms;
+                pr.gpu_ema_ms  = pr.has_gpu_time ? (pr.gpu_ema_ms * 0.82 + clean_gpu_ms * 0.18) : clean_gpu_ms;
+                if (clean_gpu_ms > pr.gpu_max_ms) pr.gpu_max_ms = clean_gpu_ms;
+                ++pr.gpu_reports;
+            } else {
+                pr.gpu_reports = 0;
+            }
+            pr.has_gpu_time = clean_gpu_ms > 0.0;
+            pr.vram_kb = clean_vram;
+            ++pr.calls;
+            pr.draws     += static_cast<uint64_t>(clean_draw);
+            pr.readbacks += static_cast<uint64_t>(clean_rb);
+        }
+
+        if (clean_rb > 0) {
+            ++m_alert_count;
+        }
     }
 
-    if (clean_rb > 0) {
-        ++m_alert_count;
+    if (g_mem_gov) {
+        g_mem_gov->maybe_poll();
     }
 }
 
@@ -415,12 +422,16 @@ bool TelemetryHub::register_consumer_v2(const char* name, uint32_t bus_version, 
     if (!name || name[0] == '\0' || !cb) return false;
     const uint32_t ver = (bus_version > 0u) ? bus_version : aul2box_bus::kBusSdkVersionV1;
     const std::string plugin_key = canonical_plugin_name(name);
+    uint64_t owner_gen = 0;
 
     {
         std::lock_guard<std::mutex> lk(m_bus_mtx);
+        const uint64_t gen = ++m_bus_gen_seq;
         bool updated = false;
         for (auto& c : m_consumers) {
             if (c.name == name) {
+                c.owner       = plugin_key;
+                c.generation  = gen;
                 c.bus_version = ver;
                 c.cb          = cb;
                 c.userdata    = userdata;
@@ -430,8 +441,10 @@ bool TelemetryHub::register_consumer_v2(const char* name, uint32_t bus_version, 
         }
         if (!updated) {
             if (m_consumers.size() >= kMaxPlugins) return false;
-            m_consumers.push_back(Consumer{ name, ver, cb, userdata });
+            m_consumers.push_back(Consumer{ name, plugin_key, gen, ver, cb, userdata });
         }
+        m_bus_owner_gen[plugin_key] = gen;
+        owner_gen = gen;
     }
 
     {
@@ -447,6 +460,8 @@ bool TelemetryHub::register_consumer_v2(const char* name, uint32_t bus_version, 
             it->second.bus_version    = ver;
             it->second.bus_registered = true;
         }
+        auto& stored_gen = m_plugin_owner_gen[plugin_key];
+        if (owner_gen > stored_gen) stored_gen = owner_gen;
     }
     return true;
 }
@@ -454,24 +469,53 @@ bool TelemetryHub::register_consumer_v2(const char* name, uint32_t bus_version, 
 void TelemetryHub::unregister_consumer(const char* name) {
     if (!name || name[0] == '\0') return;
     const std::string plugin_key = canonical_plugin_name(name);
+    bool erased = false;
+    bool owner_still_active = false;
+    uint64_t unreg_gen = 0;
     {
         std::unique_lock<std::mutex> lk(m_bus_mtx);
+        const size_t before = m_consumers.size();
         m_consumers.erase(
             std::remove_if(m_consumers.begin(), m_consumers.end(),
                            [name](const Consumer& c) { return c.name == name; }),
             m_consumers.end());
+        erased = (m_consumers.size() != before);
+        auto oit = m_bus_owner_gen.find(plugin_key);
+        if (oit != m_bus_owner_gen.end()) {
+            unreg_gen = oit->second;
+        }
         const std::thread::id self_tid = std::this_thread::get_id();
         const bool is_reentrant =
             (std::find(m_notify_threads.begin(), m_notify_threads.end(), self_tid) != m_notify_threads.end());
         if (!is_reentrant) {
             m_bus_cv.wait(lk, [this]() { return m_bus_in_flight == 0; });
         }
+        for (const auto& c : m_consumers) {
+            if (c.owner == plugin_key) {
+                owner_still_active = true;
+                break;
+            }
+        }
+        auto oit2 = m_bus_owner_gen.find(plugin_key);
+        if (oit2 != m_bus_owner_gen.end() && oit2->second > unreg_gen) {
+            owner_still_active = true;
+        }
     }
-    {
+    if (erased && !owner_still_active) {
         std::lock_guard<std::mutex> lk(m_mtx);
-        auto it = m_plugins.find(plugin_key);
-        if (it != m_plugins.end()) {
-            it->second.bus_registered = false;
+        auto git = m_plugin_owner_gen.find(plugin_key);
+        const bool superseded = (git != m_plugin_owner_gen.end() && git->second > unreg_gen);
+        if (!superseded) {
+            auto it = m_plugins.find(plugin_key);
+            if (it != m_plugins.end()) {
+                it->second.bus_registered = false;
+                it->second.vram_kb        = 0.0;
+            }
+            for (auto& kv : m_hotspots) {
+                if (canonical_plugin_name(kv.first.c_str()) == plugin_key) {
+                    kv.second.vram_kb = 0.0;
+                }
+            }
         }
     }
 }

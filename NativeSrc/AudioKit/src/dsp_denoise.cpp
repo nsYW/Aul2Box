@@ -58,9 +58,14 @@ void SpectralDenoiseState::process_stft_frame(Channel& ch, const SpectralDenoise
             ch.noise_init = true;
             ch.min_track_frames = 0;
         } else {
-            ++ch.min_track_frames;
-            const bool reset_min = (ch.min_track_frames >= 180); // ~0.96s rolling minimum-statistics window
-            if (reset_min) ch.min_track_frames = 0;
+            bool reset_min = false;
+            if (p.learn_noise) {
+                ch.min_track_frames = 0;
+            } else {
+                ++ch.min_track_frames;
+                reset_min = (ch.min_track_frames >= 180); // ~0.96s rolling minimum-statistics window
+                if (reset_min) ch.min_track_frames = 0;
+            }
 
             for (int k = 0; k < kBins; ++k) {
                 const float pk = psd[static_cast<size_t>(k)];
@@ -81,10 +86,14 @@ void SpectralDenoiseState::process_stft_frame(Channel& ch, const SpectralDenoise
                     } else {
                         nk = 0.9995f * nk + 0.0005f * std::min(sp, nk * 4.0f);
                     }
-                    ch.min_psd[static_cast<size_t>(k)] = reset_min ? sp : std::min(ch.min_psd[static_cast<size_t>(k)], sp);
+                    // M09: Consume the completed 180-frame window minimum BEFORE resetting for the next window!
+                    const float win_min = std::min(ch.min_psd[static_cast<size_t>(k)], sp);
                     if (reset_min) {
                         // Bias factor B_min ~ 1.55 compensates minimum-of-window downward bias on stationary noise
-                        nk = std::min(nk, std::max(ch.min_psd[static_cast<size_t>(k)] * 1.55f, 1.0e-12f));
+                        nk = std::min(nk, std::max(win_min * 1.55f, 1.0e-12f));
+                        ch.min_psd[static_cast<size_t>(k)] = sp;
+                    } else {
+                        ch.min_psd[static_cast<size_t>(k)] = win_min;
                     }
                 }
                 ch.noise_psd[static_cast<size_t>(k)] = std::max(nk, 1.0e-12f);
@@ -157,7 +166,7 @@ void SpectralDenoiseState::process_block(float* l, float* r, int n, int , const 
         const float in_l = l[i];
         const float in_r = stereo ? r[i] : in_l;
 
-        // Latency-aligned dry delay line (kDryLag = 768 samples)
+        // Latency-aligned dry delay line (kDryLag = 1024 samples matching exact wet STFT/COLA latency)
         const float dl = ch_[0].dry_delay[static_cast<size_t>(ch_[0].dry_pos)];
         ch_[0].dry_delay[static_cast<size_t>(ch_[0].dry_pos)] = in_l;
         ch_[0].dry_pos = (ch_[0].dry_pos + 1) % kDryLag;

@@ -35,7 +35,7 @@ inline void append(Vertices& vertices, Vec c, Vec x, Vec y, double alpha,
 }
 
 inline double finite(double x, double lo, double hi) {
-    return std::isfinite(x) ? std::clamp(x,lo,hi) : 0;
+    return std::isfinite(x) ? std::clamp(x,lo,hi) : std::clamp(0.0,lo,hi);
 }
 
 template<class Transform>
@@ -686,7 +686,7 @@ inline bool grid_xyz(SCRIPT_MODULE_PARAM* p,Vertices& out,int nx,double offset_y
             const double x=p->get_param_array_double(1,k);
             const double y=p->get_param_array_double(1,k+1)+offset_y;
             const double z=p->get_param_array_double(1,k+2);
-            if (!(std::abs(x)<=1.e6 && std::abs(y)<=1.e6 && z>-1023. && z<=1.e6)) return false;
+            if (!(std::abs(x)<=1.e6 && std::abs(y)<=1.e6 && z>-1023. && z<=1.e6)) { out.clear(); return false; }
             row[i]={float(x),float(y),float(z),float(i)/(nx-1),float(j)/(ny-1),1.f};
             if (i && j) {
                 out.push_back(prev[i-1]); out.push_back(prev[i]); out.push_back(row[i]);

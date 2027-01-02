@@ -1274,6 +1274,7 @@ bool GpuRenderer::draw_layer(ID3D11Texture2D* src,ID3D11Texture2D* dst,
         const RenderRequest* projected) {
     std::unique_lock<std::mutex> lock(m_gpu_mtx,std::defer_lock);
     if (!camera) lock.lock(); // Camera gathers already own the renderer lock.
+    if (!src) return false;
     D3D11_TEXTURE2D_DESC input{};
     src->GetDesc(&input);
     if (!(input.BindFlags&D3D11_BIND_SHADER_RESOURCE) || input.ArraySize!=1 ||
@@ -1650,14 +1651,18 @@ bool GpuRenderer::draw_layer(ID3D11Texture2D* src,ID3D11Texture2D* dst,
     auto composite=[&]() noexcept {
         if (custom) {
             const auto b=has_custom_bounds ? custom_bounds : script_bounds(*custom,cb.view,cb.projection,out.Width,out.Height);
-            const D3D11_BOX box{UINT(b.left),UINT(b.top),0,UINT(b.right),UINT(b.bottom),1};
-            ctx->CopySubresourceRegion(scratch.Get(),0,box.left,box.top,0,dst,0,&box);
+            if (b.left<b.right && b.top<b.bottom) {
+                const D3D11_BOX box{UINT(b.left),UINT(b.top),0,UINT(b.right),UINT(b.bottom),1};
+                ctx->CopySubresourceRegion(scratch.Get(),0,box.left,box.top,0,dst,0,&box);
+            }
         } else if (needs_backdrop) {
             // host_layer_blend reads only Load(SV_Position). Leave the
             // rest of the pooled backdrop untouched on small moving sprites.
             const auto b=has_plane_bounds ? plane_bounds : projected_bounds(cb.width,cb.height,cb.view,cb.projection,out.Width,out.Height);
-            const D3D11_BOX box{UINT(b.left),UINT(b.top),0,UINT(b.right),UINT(b.bottom),1};
-            ctx->CopySubresourceRegion(scratch.Get(),0,box.left,box.top,0,dst,0,&box);
+            if (b.left<b.right && b.top<b.bottom) {
+                const D3D11_BOX box{UINT(b.left),UINT(b.top),0,UINT(b.right),UINT(b.bottom),1};
+                ctx->CopySubresourceRegion(scratch.Get(),0,box.left,box.top,0,dst,0,&box);
+            }
         }
         if (!reuse || pipe.viewport_width!=out.Width || pipe.viewport_height!=out.Height) {
             const D3D11_VIEWPORT vp{0,0,w,h,0,1};

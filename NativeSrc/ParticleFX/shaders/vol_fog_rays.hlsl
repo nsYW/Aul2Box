@@ -24,7 +24,8 @@ cbuffer CBVolFogRays : register(b0) {
 
     float4 light_color_tm;
     float4 misc_params;
-    uint4  stbn_params; // x = has_stbn, y = frame_idx
+    uint4  stbn_params; // x = has_stbn, y = frame_idx, z = source_mode
+    float4 depth_range; // x = depth_near, y = depth_far
 };
 #include "volume_input.hlsli"
 
@@ -40,22 +41,19 @@ void csmain(uint3 dtid : SV_DispatchThreadID) {
 
     float4 src = au2_sanitize_hdr_color(g_src_tex.Load(int3(dtid.xy, 0)));
 
-    float4 driver=volume_input(src,stbn_params.z);
-    float scene_depth = 8.0;
-    if (depth_source_type == 1u) {
-        // Mesh3D linear view-space depth in meters
-        float d_raw = au2_sanitize_scalar(g_depth_tex.SampleLevel(g_samp_lin, uv, 0.0));
-        scene_depth = (d_raw > 1e-4) ? clamp(d_raw, 0.5, 24.0) : 16.0;
-    } else if (depth_source_type == 2u) {
-        // SmartFX normalized inverse depth (near = 1.0 .. far = 0.0)
-        float d_raw = au2_sanitize_scalar(g_depth_tex.SampleLevel(g_samp_lin, uv, 0.0));
-        scene_depth = lerp(16.0, 0.5, saturate(d_raw));
-    } else {
-        scene_depth = lerp(12.0, 3.2, src.a);
-    }
-
+    float4 driver = volume_input(src, stbn_params.z);
     float3 ro = float3(0.0, 0.0, 0.0);
     float3 rd = normalize(float3(ndc.x * aspect * 0.55, ndc.y * 0.55, 1.0));
+
+    float scene_z = 8.0f;
+    float z_far_cap = 16.0f;
+    if (depth_source_type != 0u) {
+        float d_lin = volume_depth(g_depth_tex, depth_source_type, uv, depth_range.x, depth_range.y);
+        z_far_cap = (depth_source_type == 2u) ? max(depth_range.y, 1.0f) : 24.0f;
+        scene_z = (d_lin < 1.0e5f) ? clamp(d_lin, 0.05f, z_far_cap) : z_far_cap;
+    } else {
+        scene_z = lerp(12.0f, 3.2f, src.a);
+    }
 
     float3 light_pos = float3(light_x * aspect * 2.2, light_y * 2.2, clamp(light_z, 0.8, 14.0));
     float3 spot_aim  = normalize(float3(-light_x * 0.35, -1.0, 0.25));
@@ -63,7 +61,8 @@ void csmain(uint3 dtid : SV_DispatchThreadID) {
     float  cos_inner = cos(clamp(cone_angle * 0.55, 0.08, 1.2));
 
     uint steps = clamp(march_steps, 16u, 64u);
-    float max_dist = min(scene_depth, 16.0);
+    // Convert axial view-space Z into along-ray distance so screen corners reach the same depth plane.
+    float max_dist = scene_z / max(rd.z, 1e-4f);
     float dt = max_dist / (float)steps;
     float jitter = au2_stbn_or_ign(g_stbn_tex, stbn_params.x, dtid.xy, stbn_params.y);
     float t = dt * jitter;
@@ -125,16 +124,16 @@ void csmain(uint3 dtid : SV_DispatchThreadID) {
     }
     radial_shaft *= (max(godray_intensity, 0.0) * 0.045);
 
-    float3 total_vol = (vol_scatter + radial_shaft * (0.35 + 0.65 * transmittance))*driver.rgb*driver.a;
+    float3 total_vol = (vol_scatter + radial_shaft * (0.35 + 0.65 * transmittance)) * driver.rgb * driver.a;
+    float  fog_a = saturate(1.0f - transmittance);
     float3 out_rgb;
     float  out_a;
-    if (misc_params.w > 0.5) {
+    if (misc_params.w > 0.5f) {
         out_rgb = src.rgb * transmittance + total_vol;
-        float vol_lum = dot(total_vol, float3(0.2126, 0.7152, 0.0722));
-        out_a = saturate(max(src.a, saturate((1.0 - transmittance) + vol_lum * 0.5)));
+        out_a   = saturate(1.0f - (1.0f - src.a) * transmittance);
     } else {
         out_rgb = total_vol;
-        out_a = saturate(1.0 - transmittance + dot(total_vol, float3(0.3333, 0.3333, 0.3333)));
+        out_a   = fog_a;
     }
 
     uint tm_mode = (uint)(light_color_tm.w + 0.5);

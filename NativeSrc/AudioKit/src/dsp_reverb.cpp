@@ -322,21 +322,66 @@ std::mutex g_ir_cache_mtx;
 uint64_t   g_ir_cache_tick = 0;
 std::unordered_map<std::wstring, IrCacheEntry> g_ir_cache;
 
-std::shared_ptr<PartitionedIrAsset> get_or_build_ir_cached(
-    const std::wstring& key, int sr, const ReverbParams& p)
-{
-    {
-        std::lock_guard<std::mutex> lk(g_ir_cache_mtx);
-        auto it = g_ir_cache.find(key);
-        if (it != g_ir_cache.end() && it->second.asset) {
-            it->second.tick = ++g_ir_cache_tick;
-            return it->second.asset;
-        }
-    }
+struct QuantizedProcIrParams {
+    int    rt_q    = 200;
+    int    rm_q    = 100;
+    int    dp_q    = 70;
+    double rt_sec  = 2.0;
+    double rm_size = 1.0;
+    double hf_damp = 0.35;
+    std::wstring proc_key;
+};
 
-    std::vector<float> ir_l, ir_r;
-    bool loaded_file = false;
-    if (!p.ir_wav_path.empty()) {
+QuantizedProcIrParams quantize_proc_ir_params(int sr, const ReverbParams& p) {
+    QuantizedProcIrParams q{};
+    q.rt_q    = static_cast<int>(std::llround(clamp_d(p.rt60_sec, 0.1, 12.0) * 100.0));
+    q.rm_q    = static_cast<int>(std::llround(clamp_d(p.room_size, 0.25, 2.5) * 100.0));
+    q.dp_q    = static_cast<int>(std::llround(clamp_d(p.hf_damping, 0.0, 0.95) * 200.0));
+    q.rt_sec  = static_cast<double>(q.rt_q) * 0.01;
+    q.rm_size = static_cast<double>(q.rm_q) * 0.01;
+    q.hf_damp = static_cast<double>(q.dp_q) * 0.005;
+    wchar_t buf[128];
+    std::swprintf(buf, 128, L"proc|%d|%d|%d|%d|%d",
+                  sr, static_cast<int>(p.ir_preset), q.rt_q, q.rm_q, q.dp_q);
+    q.proc_key = buf;
+    return q;
+}
+
+std::shared_ptr<PartitionedIrAsset> lookup_ir_cache(const std::wstring& key) {
+    std::lock_guard<std::mutex> lk(g_ir_cache_mtx);
+    auto it = g_ir_cache.find(key);
+    if (it != g_ir_cache.end() && it->second.asset) {
+        it->second.tick = ++g_ir_cache_tick;
+        return it->second.asset;
+    }
+    return nullptr;
+}
+
+void store_ir_cache(const std::wstring& key, const std::shared_ptr<PartitionedIrAsset>& asset) {
+    std::lock_guard<std::mutex> lk(g_ir_cache_mtx);
+    while (g_ir_cache.size() >= 12) {
+        auto oldest = g_ir_cache.begin();
+        for (auto it = g_ir_cache.begin(); it != g_ir_cache.end(); ++it) {
+            if (it->second.tick < oldest->second.tick) oldest = it;
+        }
+        g_ir_cache.erase(oldest);
+    }
+    g_ir_cache[key] = { ++g_ir_cache_tick, asset };
+}
+
+std::pair<std::shared_ptr<PartitionedIrAsset>, std::wstring> get_or_build_ir_cached(
+    const std::wstring& file_key,
+    bool                file_exists,
+    int                 sr,
+    const ReverbParams& p,
+    const QuantizedProcIrParams& q)
+{
+    // 1. Try external WAV IR when path exists (M14: NEVER cache fallback procedural preset under file_key!)
+    if (!file_key.empty() && file_exists) {
+        if (auto hit = lookup_ir_cache(file_key)) {
+            return { std::move(hit), file_key };
+        }
+        std::vector<float> ir_l, ir_r;
         int wav_sr = 0;
         if (load_wav_stereo_ir(p.ir_wav_path, ir_l, ir_r, wav_sr) && !ir_l.empty()) {
             if (wav_sr != sr) {
@@ -346,27 +391,21 @@ std::shared_ptr<PartitionedIrAsset> get_or_build_ir_cached(
                 ir_l = std::move(rl);
                 ir_r = std::move(rr);
             }
-            loaded_file = true;
+            auto asset = build_partitioned_ir(ir_l, ir_r, sr);
+            store_ir_cache(file_key, asset);
+            return { std::move(asset), file_key };
         }
     }
-    if (!loaded_file) {
-        generate_procedural_stereo_ir(p.ir_preset, sr, p.rt60_sec, p.room_size, p.hf_damping, ir_l, ir_r);
-    }
 
+    // 2. Procedural preset IR using EXACT quantized parameters matching q.proc_key (M14)
+    if (auto hit = lookup_ir_cache(q.proc_key)) {
+        return { std::move(hit), q.proc_key };
+    }
+    std::vector<float> ir_l, ir_r;
+    generate_procedural_stereo_ir(p.ir_preset, sr, q.rt_sec, q.rm_size, q.hf_damp, ir_l, ir_r);
     auto asset = build_partitioned_ir(ir_l, ir_r, sr);
-
-    {
-        std::lock_guard<std::mutex> lk(g_ir_cache_mtx);
-        while (g_ir_cache.size() >= 12) {
-            auto oldest = g_ir_cache.begin();
-            for (auto it = g_ir_cache.begin(); it != g_ir_cache.end(); ++it) {
-                if (it->second.tick < oldest->second.tick) oldest = it;
-            }
-            g_ir_cache.erase(oldest);
-        }
-        g_ir_cache[key] = { ++g_ir_cache_tick, asset };
-    }
-    return asset;
+    store_ir_cache(q.proc_key, asset);
+    return { std::move(asset), q.proc_key };
 }
 
 } // namespace
@@ -386,12 +425,41 @@ uint64_t clear_reverb_ir_cache() noexcept {
 }
 
 HadamardReverbState::HadamardReverbState()
-    : delay_lines_(static_cast<size_t>(kNumLines * kMaxDelayLen), 0.0f),
-      pre_l_(static_cast<size_t>(kMaxPreDelay), 0.0f),
-      pre_r_(static_cast<size_t>(kMaxPreDelay), 0.0f),
-      haas_l_(static_cast<size_t>(kMaxHaasDelay), 0.0f),
-      haas_r_(static_cast<size_t>(kMaxHaasDelay), 0.0f) {
+    : delay_lines_(static_cast<size_t>(kNumLines * kMinDelayLen), 0.0f),
+      pre_l_(static_cast<size_t>(kMinPreDelay), 0.0f),
+      pre_r_(static_cast<size_t>(kMinPreDelay), 0.0f),
+      haas_l_(static_cast<size_t>(kMinHaasDelay), 0.0f),
+      haas_r_(static_cast<size_t>(kMinHaasDelay), 0.0f) {
     reset(48000);
+}
+
+void HadamardReverbState::ensure_delay_capacities(int sr) {
+    const int safe_sr = clamp_sr(sr);
+    const double fs = static_cast<double>(safe_sr);
+    const int need_pre   = next_pow2_int(std::max(kMinPreDelay,  static_cast<int>(std::ceil(0.200 * fs)) + 4));
+    const int need_haas  = next_pow2_int(std::max(kMinHaasDelay, static_cast<int>(std::ceil(0.030 * fs)) + 4));
+    const int need_delay = next_pow2_int(std::max(kMinDelayLen,  static_cast<int>(std::ceil(3413.0 * (fs / 48000.0) * 2.5)) + 8));
+
+    if (need_pre != pre_cap_) {
+        pre_l_.assign(static_cast<size_t>(need_pre), 0.0f);
+        pre_r_.assign(static_cast<size_t>(need_pre), 0.0f);
+        pre_cap_  = need_pre;
+        pre_mask_ = need_pre - 1;
+        pre_pos_  = 0;
+    }
+    if (need_haas != haas_cap_) {
+        haas_l_.assign(static_cast<size_t>(need_haas), 0.0f);
+        haas_r_.assign(static_cast<size_t>(need_haas), 0.0f);
+        haas_cap_  = need_haas;
+        haas_mask_ = need_haas - 1;
+        haas_pos_  = 0;
+    }
+    if (need_delay != delay_cap_) {
+        delay_lines_.assign(static_cast<size_t>(kNumLines) * static_cast<size_t>(need_delay), 0.0f);
+        delay_cap_  = need_delay;
+        delay_mask_ = need_delay - 1;
+        write_pos_.fill(0);
+    }
 }
 
 void HadamardReverbState::reset_convolver() noexcept {
@@ -411,7 +479,8 @@ void HadamardReverbState::reset_convolver() noexcept {
     std::fill(fdl_r_im_.begin(), fdl_r_im_.end(), 0.0f);
 }
 
-void HadamardReverbState::reset(int ) noexcept {
+void HadamardReverbState::reset(int sample_rate) {
+    ensure_delay_capacities(sample_rate);
     std::fill(delay_lines_.begin(), delay_lines_.end(), 0.0f);
     std::fill(pre_l_.begin(), pre_l_.end(), 0.0f);
     std::fill(pre_r_.begin(), pre_r_.end(), 0.0f);
@@ -427,31 +496,34 @@ void HadamardReverbState::reset(int ) noexcept {
 }
 
 void HadamardReverbState::ensure_ir_loaded(int sr, const ReverbParams& p) {
-    wchar_t key_buf[512];
-    std::wstring key;
+    const QuantizedProcIrParams q = quantize_proc_ir_params(sr, p);
+    std::wstring file_key;
+    bool file_exists = false;
+
     if (!p.ir_wav_path.empty()) {
         WIN32_FILE_ATTRIBUTE_DATA fad{};
-        uint64_t mtime = 0, sz = 0;
-        if (GetFileAttributesExW(p.ir_wav_path.c_str(), GetFileExInfoStandard, &fad)) {
-            mtime = (static_cast<uint64_t>(fad.ftLastWriteTime.dwHighDateTime) << 32u) | fad.ftLastWriteTime.dwLowDateTime;
-            sz    = (static_cast<uint64_t>(fad.nFileSizeHigh) << 32u) | fad.nFileSizeLow;
+        if (GetFileAttributesExW(p.ir_wav_path.c_str(), GetFileExInfoStandard, &fad)
+            && !(fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+            file_exists = true;
+            const uint64_t mtime = (static_cast<uint64_t>(fad.ftLastWriteTime.dwHighDateTime) << 32u) | fad.ftLastWriteTime.dwLowDateTime;
+            const uint64_t sz    = (static_cast<uint64_t>(fad.nFileSizeHigh) << 32u) | fad.nFileSizeLow;
+            wchar_t key_buf[256];
+            std::swprintf(key_buf, 256, L"wav|%d|%llu|%llu|", sr,
+                          static_cast<unsigned long long>(mtime), static_cast<unsigned long long>(sz));
+            file_key = std::wstring(key_buf) + p.ir_wav_path;
         }
-        std::swprintf(key_buf, 512, L"wav|%d|%llu|%llu|", sr, static_cast<unsigned long long>(mtime), static_cast<unsigned long long>(sz));
-        key = std::wstring(key_buf) + p.ir_wav_path;
-    } else {
-        const int rt_q = static_cast<int>(std::llround(clamp_d(p.rt60_sec, 0.1, 12.0) * 20.0));
-        const int rm_q = static_cast<int>(std::llround(clamp_d(p.room_size, 0.25, 2.5) * 20.0));
-        const int dp_q = static_cast<int>(std::llround(clamp_d(p.hf_damping, 0.0, 0.95) * 20.0));
-        std::swprintf(key_buf, 512, L"proc|%d|%d|%d|%d|%d",
-                      sr, static_cast<int>(p.ir_preset), rt_q, rm_q, dp_q);
-        key = key_buf;
     }
 
-    if (active_ir_ && active_ir_key_ == key) {
-        return;
+    // Fast path: active IR already matches requested file (or procedural preset when no file exists)
+    if (active_ir_) {
+        if (file_exists && active_ir_key_ == file_key) return;
+        if (!file_exists && active_ir_key_ == q.proc_key) return;
     }
-    active_ir_     = get_or_build_ir_cached(key, sr, p);
-    active_ir_key_ = std::move(key);
+
+    auto [new_asset, resolved_key] = get_or_build_ir_cached(file_key, file_exists, sr, p, q);
+    const bool ir_changed = (active_ir_ != nullptr) && (active_ir_ != new_asset || active_ir_key_ != resolved_key);
+    active_ir_     = std::move(new_asset);
+    active_ir_key_ = std::move(resolved_key);
 
     const size_t fdl_sz = static_cast<size_t>(kConvMaxParts) * static_cast<size_t>(kConvBins);
     if (fdl_l_re_.size() != fdl_sz) {
@@ -459,6 +531,11 @@ void HadamardReverbState::ensure_ir_loaded(int sr, const ReverbParams& p) {
         fdl_l_im_.assign(fdl_sz, 0.0f);
         fdl_r_re_.assign(fdl_sz, 0.0f);
         fdl_r_im_.assign(fdl_sz, 0.0f);
+    }
+
+    // M15: Reset partition tail_out, FDL & head history on IR switch so old tail never bleeds into new IR!
+    if (ir_changed) {
+        reset_convolver();
     }
 }
 
@@ -541,12 +618,12 @@ void HadamardReverbState::process_fft_convolution(float* l, float* r, int n, int
 
     const int pre_delay_samp = std::clamp(
         static_cast<int>(std::lround(clamp_d(p.pre_delay_ms, 0.0, 200.0) * 0.001 * fs)),
-        0, kMaxPreDelay - 2);
+        0, pre_cap_ - 2);
     const double haas_ms = clamp_d(p.haas_ms, -30.0, 30.0);
     const int haas_l_delay = (haas_ms < 0.0)
-        ? std::clamp(static_cast<int>(std::lround(-haas_ms * 0.001 * fs)), 0, kMaxHaasDelay - 2) : 0;
+        ? std::clamp(static_cast<int>(std::lround(-haas_ms * 0.001 * fs)), 0, haas_cap_ - 2) : 0;
     const int haas_r_delay = (haas_ms > 0.0)
-        ? std::clamp(static_cast<int>(std::lround(haas_ms * 0.001 * fs)), 0, kMaxHaasDelay - 2) : 0;
+        ? std::clamp(static_cast<int>(std::lround(haas_ms * 0.001 * fs)), 0, haas_cap_ - 2) : 0;
 
     if (static_cast<int>(wet_l_tmp_.size()) < n) {
         wet_l_tmp_.resize(static_cast<size_t>(n));
@@ -562,10 +639,10 @@ void HadamardReverbState::process_fft_convolution(float* l, float* r, int n, int
 
         pre_l_[static_cast<size_t>(pre_pos_)] = in_l;
         pre_r_[static_cast<size_t>(pre_pos_)] = in_r;
-        const int pre_rd = (pre_pos_ - pre_delay_samp) & kPreDelayMask;
+        const int pre_rd = (pre_pos_ - pre_delay_samp) & pre_mask_;
         const float pd_l = pre_l_[static_cast<size_t>(pre_rd)];
         const float pd_r = pre_r_[static_cast<size_t>(pre_rd)];
-        pre_pos_ = (pre_pos_ + 1) & kPreDelayMask;
+        pre_pos_ = (pre_pos_ + 1) & pre_mask_;
 
         // Write into linear 2*B history at slot [B + conv_block_pos_] for zero-latency head FIR dot product
         const int wr = kConvB + conv_block_pos_;
@@ -599,12 +676,15 @@ void HadamardReverbState::process_fft_convolution(float* l, float* r, int n, int
     for (int i = 0; i < n; ++i) {
         float wl = wet_l_tmp_[static_cast<size_t>(i)];
         float wr = wet_r_tmp_[static_cast<size_t>(i)];
-        if (stereo && (haas_l_delay > 0 || haas_r_delay > 0)) {
+        if (stereo) {
+            // M15: Always write/advance Haas delay ring even when haas_ms == 0 so stale wet audio never replays!
             haas_l_[static_cast<size_t>(haas_pos_)] = wl;
             haas_r_[static_cast<size_t>(haas_pos_)] = wr;
-            wl = haas_l_[static_cast<size_t>((haas_pos_ - haas_l_delay) & kHaasMask)];
-            wr = haas_r_[static_cast<size_t>((haas_pos_ - haas_r_delay) & kHaasMask)];
-            haas_pos_ = (haas_pos_ + 1) & kHaasMask;
+            if (haas_l_delay > 0 || haas_r_delay > 0) {
+                wl = haas_l_[static_cast<size_t>((haas_pos_ - haas_l_delay) & haas_mask_)];
+                wr = haas_r_[static_cast<size_t>((haas_pos_ - haas_r_delay) & haas_mask_)];
+            }
+            haas_pos_ = (haas_pos_ + 1) & haas_mask_;
         }
         l[i] = sanitize_output_sample(dry * l[i] + wet * wl);
         if (stereo) {
@@ -640,6 +720,8 @@ void HadamardReverbState::process_block(float* l, float* r, int n, int sample_ra
     const double fs = static_cast<double>(sr);
     const bool stereo = (r != nullptr);
 
+    ensure_delay_capacities(sr);
+
     simd_sanitize_input(l, n);
     if (stereo) simd_sanitize_input(r, n);
 
@@ -658,14 +740,14 @@ void HadamardReverbState::process_block(float* l, float* r, int n, int sample_ra
 
     const int pre_delay_samp = std::clamp(
         static_cast<int>(std::lround(clamp_d(p.pre_delay_ms, 0.0, 200.0) * 0.001 * fs)),
-        0, kMaxPreDelay - 2);
+        0, pre_cap_ - 2);
 
     const double haas_ms = clamp_d(p.haas_ms, -30.0, 30.0);
     const int haas_l_delay = (haas_ms < 0.0)
-        ? std::clamp(static_cast<int>(std::lround(-haas_ms * 0.001 * fs)), 0, kMaxHaasDelay - 2)
+        ? std::clamp(static_cast<int>(std::lround(-haas_ms * 0.001 * fs)), 0, haas_cap_ - 2)
         : 0;
     const int haas_r_delay = (haas_ms > 0.0)
-        ? std::clamp(static_cast<int>(std::lround(haas_ms * 0.001 * fs)), 0, kMaxHaasDelay - 2)
+        ? std::clamp(static_cast<int>(std::lround(haas_ms * 0.001 * fs)), 0, haas_cap_ - 2)
         : 0;
 
     static constexpr int kBasePrimes[kNumLines] = {
@@ -677,7 +759,7 @@ void HadamardReverbState::process_block(float* l, float* r, int n, int sample_ra
     for (int k = 0; k < kNumLines; ++k) {
         int m = static_cast<int>(std::lround(static_cast<double>(kBasePrimes[k]) * sr_scale));
         if ((m & 1) == 0) ++m;
-        m = std::clamp(m, 65 + k * 16, kMaxDelayLen - 4);
+        m = std::clamp(m, 65 + k * 16, delay_cap_ - 4);
         delay_len[k] = m;
         double g = std::pow(10.0, -3.0 * static_cast<double>(m) / (fs * rt60));
         fb_gain[k] = clamp_f(static_cast<float>(g), 0.0f, 0.992f);
@@ -697,15 +779,15 @@ void HadamardReverbState::process_block(float* l, float* r, int n, int sample_ra
 
         pre_l_[static_cast<size_t>(pre_pos_)] = in_l;
         pre_r_[static_cast<size_t>(pre_pos_)] = in_r;
-        const int pre_rd = (pre_pos_ - pre_delay_samp) & kPreDelayMask;
+        const int pre_rd = (pre_pos_ - pre_delay_samp) & pre_mask_;
         const float pd_l = pre_l_[static_cast<size_t>(pre_rd)];
         const float pd_r = pre_r_[static_cast<size_t>(pre_rd)];
-        pre_pos_ = (pre_pos_ + 1) & kPreDelayMask;
+        pre_pos_ = (pre_pos_ + 1) & pre_mask_;
 
         float taps[kNumLines];
         for (int k = 0; k < kNumLines; ++k) {
-            const float* line = delay_lines_.data() + static_cast<size_t>(k) * kMaxDelayLen;
-            const int rd = (write_pos_[static_cast<size_t>(k)] - delay_len[k]) & kDelayMask;
+            const float* line = delay_lines_.data() + static_cast<size_t>(k) * static_cast<size_t>(delay_cap_);
+            const int rd = (write_pos_[static_cast<size_t>(k)] - delay_len[k]) & delay_mask_;
             float s = line[rd];
             float d = one_minus_damp * s + damp * damp_state_[static_cast<size_t>(k)];
             d = sanitize_sample(d);
@@ -735,10 +817,10 @@ void HadamardReverbState::process_block(float* l, float* r, int n, int sample_ra
             -(pd_r - 0.15f * pd_l) * kInScale
         };
         for (int k = 0; k < kNumLines; ++k) {
-            float* line = delay_lines_.data() + static_cast<size_t>(k) * kMaxDelayLen;
+            float* line = delay_lines_.data() + static_cast<size_t>(k) * static_cast<size_t>(delay_cap_);
             int wp = write_pos_[static_cast<size_t>(k)];
             line[wp] = sanitize_output_sample(taps[k] + inj[k]);
-            write_pos_[static_cast<size_t>(k)] = (wp + 1) & kDelayMask;
+            write_pos_[static_cast<size_t>(k)] = (wp + 1) & delay_mask_;
         }
     }
 
@@ -750,12 +832,15 @@ void HadamardReverbState::process_block(float* l, float* r, int n, int sample_ra
         float wl = wet_l_tmp_[static_cast<size_t>(i)];
         float wr = wet_r_tmp_[static_cast<size_t>(i)];
 
-        if (stereo && (haas_l_delay > 0 || haas_r_delay > 0)) {
+        if (stereo) {
+            // M15: Always write/advance Haas delay ring even when haas_ms == 0 so stale wet audio never replays!
             haas_l_[static_cast<size_t>(haas_pos_)] = wl;
             haas_r_[static_cast<size_t>(haas_pos_)] = wr;
-            wl = haas_l_[static_cast<size_t>((haas_pos_ - haas_l_delay) & kHaasMask)];
-            wr = haas_r_[static_cast<size_t>((haas_pos_ - haas_r_delay) & kHaasMask)];
-            haas_pos_ = (haas_pos_ + 1) & kHaasMask;
+            if (haas_l_delay > 0 || haas_r_delay > 0) {
+                wl = haas_l_[static_cast<size_t>((haas_pos_ - haas_l_delay) & haas_mask_)];
+                wr = haas_r_[static_cast<size_t>((haas_pos_ - haas_r_delay) & haas_mask_)];
+            }
+            haas_pos_ = (haas_pos_ + 1) & haas_mask_;
         }
 
         l[i] = sanitize_output_sample(dry * l[i] + wet * wl);

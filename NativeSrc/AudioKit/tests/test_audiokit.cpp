@@ -174,6 +174,12 @@ LPCSTR mock_get_effect_item_value(EFFECT_HANDLE eff, LPCWSTR item) {
     }
     return nullptr;
 }
+int mock_get_grid_bpm_list(BPM_INFO* bpm_list, int bpm_num, int ) {
+    if (!bpm_list) return static_cast<int>(g_rec_bpms.size());
+    const int n = std::min(bpm_num, static_cast<int>(g_rec_bpms.size()));
+    for (int i = 0; i < n; ++i) bpm_list[i] = g_rec_bpms[static_cast<size_t>(i)];
+    return n;
+}
 void mock_set_grid_bpm_list(BPM_INFO* bpm_list, int bpm_num, int ) {
     g_rec_bpms.clear();
     for (int i = 0; i < bpm_num; ++i) g_rec_bpms.push_back(bpm_list[i]);
@@ -237,6 +243,7 @@ void init_mock_edit() {
     g_mock_edit_section.get_effect_list                = &mock_get_effect_list;
     g_mock_edit_section.get_effect_name                = &mock_get_effect_name;
     g_mock_edit_section.get_effect_item_value          = &mock_get_effect_item_value;
+    g_mock_edit_section.get_grid_bpm_list              = &mock_get_grid_bpm_list;
     g_mock_edit_section.set_grid_bpm_list              = &mock_set_grid_bpm_list;
     g_mock_edit_section.set_mark_frame                 = &mock_set_mark_frame;
     g_mock_edit_section.create_object_section          = &mock_create_object_section;
@@ -1354,6 +1361,18 @@ int wmain(int argc, wchar_t** argv) {
                        "Edit Menu #1 sets grid BPM via set_grid_bpm_list", info);
         }
 
+        // M18: Setter-only host (get_grid_bpm_list == nullptr) must preserve existing 3-segment tempo map!
+        {
+            g_rec_bpms = { { 90.0f, 3, 0.0, 0.0f }, { 128.0f, 4, 4.0, 0.0f }, { 150.0f, 4, 8.0, 0.0f } };
+            auto saved_getter = g_mock_edit_section.get_grid_bpm_list;
+            g_mock_edit_section.get_grid_bpm_list = nullptr;
+            g_reg_edit_menus[0].fn(&g_mock_edit_section);
+            g_mock_edit_section.get_grid_bpm_list = saved_getter;
+            check_cond(g_rec_bpms.size() == 3u && g_rec_bpms[0].tempo == 90.0f && g_rec_bpms[1].tempo == 128.0f
+                       && g_rec_bpms[2].tempo == 150.0f,
+                       "M18 setter-only host preserves existing 3-segment tempo map with zero overwrites");
+        }
+
         g_rec_marks.clear();
         g_reg_edit_menus[1].fn(&g_mock_edit_section);
         {
@@ -1476,6 +1495,38 @@ int wmain(int argc, wchar_t** argv) {
                        "Lua live_bus() returns all 17 real-time MIR/LUFS telemetry fields");
         }
         f_eq->func_destroy(501, ud_lb);
+    }
+
+    std::printf("\n[7.6] M05 Fallback Pool Lifetime Under Concurrent Hot-Eviction (Legacy 2005500 & Null Userdata)\n");
+    {
+        using fn_Ctrl = bool (*)(int, int, wchar_t*, int);
+        auto pCtrl = reinterpret_cast<fn_Ctrl>(GetProcAddress(hDll, "Aul2Box_PluginControl"));
+        check_cond(pCtrl != nullptr, "Aul2Box_PluginControl exported for M05 eviction stress");
+        if (f_eq && pCtrl) {
+            auto run_m05_stress = [&](DWORD ver, const char* label) {
+                // Temporarily initialize with target host version (2005500 legacy or 2012000 null-userdata)
+                pInitPlg(ver);
+                std::atomic<bool> done{ false };
+                std::atomic<bool> ok{ true };
+                std::thread evictor([&]() {
+                    wchar_t buf[128]{};
+                    while (!done.load(std::memory_order_acquire)) {
+                        pCtrl(2 /* kCtrlEvictCache */, 0, buf, 128);
+                    }
+                });
+                std::vector<float> l(512, 0.25f), r(512, 0.25f);
+                for (int iter = 0; iter < 300; ++iter) {
+                    if (!run_audio_filter_chunk(f_eq, nullptr, 901 + (iter & 3), l.data(), r.data(), 512, iter * 512, 48000)) {
+                        ok.store(false, std::memory_order_relaxed);
+                    }
+                }
+                done.store(true, std::memory_order_release);
+                evictor.join();
+                check_cond(ok.load(), label);
+            };
+            run_m05_stress(2005500u, "M05 legacy host 2005500 survives concurrent hot-clear without UAF");
+            run_m05_stress(2012000u, "M05 null-userdata fallback survives concurrent hot-clear without UAF");
+        }
     }
 
     std::printf("\n[8] Dual Lua VM Verification of aul2box.lua\n");

@@ -60,9 +60,22 @@ local function test(fn, init, option, value, old_bridge, missing)
         dispatch_status=function() return 1 end
     }
     o.module=function(name) if name=="GfxCore_GPU" then return gpu end end
-    o.effect=function(name)
+    o.effect=function(name,...)
         write("effect")
-        if pending and name=="GfxCore::Dispatch" then sent,pending=true,false end
+        if name=="領域拡張" then
+            local args={...}
+            local l,r,t,b=0,0,0,0
+            for i=1,#args-1,2 do
+                if args[i]=="左" then l=tonumber(args[i+1]) or 0
+                elseif args[i]=="右" then r=tonumber(args[i+1]) or 0
+                elseif args[i]=="上" then t=tonumber(args[i+1]) or 0
+                elseif args[i]=="下" then b=tonumber(args[i+1]) or 0 end
+            end
+            o.w=(o.w or 0)+l+r
+            o.h=(o.h or 0)+t+b
+        elseif pending and name=="GfxCore::Dispatch" then
+            sent,pending=true,false
+        end
     end
     for _,key in ipairs({"draw","drawpoly","load","clearbuffer","copybuffer",
                          "pixelshader","computeshader","putpixeldata"}) do
@@ -102,6 +115,10 @@ local function test(fn, init, option, value, old_bridge, missing)
             setfenv(fn,env)()
             assert(not sent and not pending)
             o.frame,o.time=19,19/30
+        elseif option._seed_contour_paths then
+            local vs = require("aul2_mask_vector").VectorShape
+            vs.publish_to_pathbus(o, 1, {{-40,-40},{40,-40},{40,40},{-40,40}}, true)
+            vs.publish_to_pathbus(o, 2, {{-30,0},{0,-30},{30,0},{0,30}}, true)
         end
     elseif option then env[option]=value end
     if env.ep_iters then env.ep_iters=5 end
@@ -154,6 +171,15 @@ def main():
         lib = (SCRIPT / "aul2box.lua").read_text(encoding="utf8")
         init = v._build_mock_host_lua(SCRIPT)
         init += f"\npackage.preload.aul2box=assert(loadstring([====[{lib}]====]))\n"
+        for mod_key, rel_p in (
+            ("aul2_geometry_support", "[Aul2Box_Pack]/aul2_geometry_support.lua"),
+            ("aul2_path_cloner", "aul2_path_cloner.lua"),
+            ("aul2_mask_vector", "aul2_mask_vector.lua"),
+        ):
+            mp = SCRIPT / rel_p
+            if mp.is_file():
+                msrc = mp.read_text(encoding="utf8")
+                init += f"package.preload['{mod_key}']=assert(loadstring([====[{msrc}]====]))\n"
         ok, message = vm.run(init + RUNNER, "bridge setup")
         assert ok, message
         sections = variants = final = reached = 0
@@ -163,6 +189,7 @@ def main():
             "multiband_fallback_ps": '{"laplacian_blend","multiband_fallback_ps",{mb_mode=0,mb_src=0}}',
             "ps_rc2d_fallback": '{"aul2box","ps_rc2d_fallback",{gi_kind=0}}',
         }
+        unreached = []
         for path in sorted((*SCRIPT.rglob("*.anm2"), *SCRIPT.rglob("*.obj2"))):
             for name, body in v.split_bundle(path.read_text(encoding="utf-8-sig"), path.stem):
                 if "render.final_pixel" not in body and "final_compute" not in body:
@@ -183,6 +210,10 @@ def main():
                                    'pp_src={-16,0,16,0},pp_dst={-16,0,20,8}},"mls_puppet12_hdr"}')
                 if "--track@sp_ghost:" in body:
                     options.append('{{sp_step=4,sp_sub=0,sp_ghost=40},"ps_utl_strobe"}')
+                if name == "複合輪郭" and "--track@base:" in body:
+                    options.append('{{_seed_contour_paths=1,base=1,second=2,op2=1,paint=1},"abxBool"}')
+                if name == "風揺れ布" and "--select@wc_mode:" in body:
+                    options.append('{{wc_mode=4,fw_edge=1},"ps_wind_fbm_displace"}')
                 if "--check@vm_alpha:" in body:
                     source = SCRIPT.parent / "Docs" / "assets" / "showcase_scopes_audio.png"
                     assert source.is_file()
@@ -205,9 +236,11 @@ def main():
                 compat_native += native
                 compat_host += host
                 compat_only += not normal and bool(native or host)
+                if not normal and not (native or host):
+                    unreached.append(label)
         assert reached > 0 and final >= reached
         assert (compat_native, compat_host) == (2, 1)
-        assert reached + compat_only == sections
+        assert reached + compat_only == sections, f"Unreached sections: {unreached}"
         print(f"Final shader routing: {reached}/{sections} sections exercised, {variants} variants, {final} terminal dispatches")
         print(f"Compatibility: {compat_native} native terminal, {compat_host} Script2 only, "
               f"{compat_only} extra sections covered")

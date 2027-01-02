@@ -26,7 +26,7 @@ public:
     static constexpr uint32_t kDynamicCbBytes  = 4096;
     static constexpr uint32_t kReduceBufBytes  = 64;
     static constexpr uint32_t kReduceRingSlots = 3;
-    static constexpr uint32_t kPlanarBufBytes  = 64u * 24u; // 64 samples x 6 floats = 1536 bytes
+    static constexpr uint32_t kPlanarBufBytes  = 64u * 24u + 16u; // 64 samples x 6 floats + 2 mean luma floats = 1552 bytes
     static constexpr uint32_t kPyrLevels       = 4;
     static constexpr size_t   kMaxStabCacheEntries = 256;
 
@@ -61,7 +61,10 @@ public:
     bool get_last_planar_corners(float out_corners[4][2]) const noexcept;
 
     uint64_t vram_used_bytes() const;
-    double   last_flow_ms() const noexcept { return m_last_flow_ms.load(std::memory_order_relaxed); }
+    uint64_t vram_budget_bytes() const noexcept { return flow_cache_budget_bytes(); }
+    double   last_flow_ms() const noexcept { return m_last_flow_gpu_ms.load(std::memory_order_relaxed); }
+    double   last_gpu_ms() const noexcept { return m_last_gpu_ms.load(std::memory_order_relaxed); }
+    int      last_frame_readbacks() const noexcept { return m_last_frame_readbacks.load(std::memory_order_relaxed); }
 
 private:
     struct GpuTex {
@@ -124,17 +127,45 @@ private:
     struct AsyncReduceSlot {
         Microsoft::WRL::ComPtr<ID3D11Buffer> staging;
         uint64_t owner_key = 0;
+        int      frame     = (std::numeric_limits<int>::min)();
         uint32_t width     = 0;
         uint32_t height    = 0;
         uint32_t stride    = 2;
+        float    rhs_scale = 16.0f;
         bool     pending   = false;
         void reset() noexcept {
             staging.Reset();
             owner_key = 0;
+            frame     = (std::numeric_limits<int>::min)();
             width = height = 0;
-            stride  = 2;
-            pending = false;
+            stride    = 2;
+            rhs_scale = 16.0f;
+            pending   = false;
         }
+    };
+
+    struct AsyncReduceResult {
+        int      frame     = (std::numeric_limits<int>::min)();
+        uint32_t width     = 0;
+        uint32_t height    = 0;
+        uint32_t stride    = 2;
+        float    rhs_scale = 16.0f;
+        int32_t  raw[14]{};
+        uint64_t tick      = 0;
+    };
+
+    struct PlanarMatrixRecord {
+        uint64_t owner_key = 0ULL;
+        uint64_t source_id = 0ULL;
+        int32_t  scene_id  = 0;
+        int64_t  object_id = 0;
+        uint32_t reference = 0u;
+        int      frame     = (std::numeric_limits<int>::min)();
+        uint32_t width     = 0u;
+        uint32_t height    = 0u;
+        uint64_t last_tick = 0ULL;
+        double   H[9]      = { 1,0,0, 0,1,0, 0,0,1 };
+        float    corners[4][2]{};
     };
 
     struct FrameSlot {
@@ -188,9 +219,12 @@ private:
 
         GpuTex svgf_color[2];
         GpuTex svgf_moments[2];
-        int    svgf_idx   = 0;
-        bool   svgf_valid = false;
-        double svgf_ema_luma = -1.0;
+        int    svgf_idx        = 0;
+        int    svgf_frame      = (std::numeric_limits<int>::min)();
+        bool   svgf_valid      = false;
+        bool   svgf_prev_valid = false;
+        double svgf_ema_luma   = -1.0;
+        double svgf_last_ratio = 1.0;
 
         StabilizerTrajectory stab;
         MotionGrid motion_grid;
@@ -213,8 +247,10 @@ private:
         GpuTex sv_ref_color;
         GpuTex sv_uv[2];
         GpuTex sv_conf[2];
-        int    sv_idx   = 0;
-        bool   sv_valid = false;
+        int    sv_idx        = 0;
+        int    sv_frame      = (std::numeric_limits<int>::min)();
+        bool   sv_valid      = false;
+        bool   sv_prev_valid = false;
 
         GpuTex lap_plate_b;
         bool   lap_b_valid = false;
@@ -223,9 +259,13 @@ private:
         bool   ibk_bg_valid = false;
 
         // 4-Point Perspective Planar Tracker state (pixel-space corners + cumulative 3x3 homography ref -> curr)
-        bool   planar_init = false;
-        double planar_H[9] = { 1,0,0, 0,1,0, 0,0,1 };
-        double planar_corners[4][2]{};
+        bool     planar_init            = false;
+        bool     planar_has_input_quad  = false;
+        int      planar_ref_frame       = (std::numeric_limits<int>::min)();
+        uint64_t planar_last_quad_rev   = 0ULL;
+        float    planar_last_input_corners[4][2]{};
+        double   planar_H[9] = { 1,0,0, 0,1,0, 0,0,1 };
+        double   planar_corners[4][2]{};
 
         uint64_t total_bytes() const noexcept {
             return older.total_bytes() + slots[0].total_bytes() + slots[1].total_bytes() +
@@ -252,21 +292,29 @@ private:
             svgf_color[1].reset();
             svgf_moments[0].reset();
             svgf_moments[1].reset();
-            svgf_idx = 0;
-            svgf_valid = false;
-            svgf_ema_luma = -1.0;
+            svgf_idx        = 0;
+            svgf_frame      = (std::numeric_limits<int>::min)();
+            svgf_valid      = false;
+            svgf_prev_valid = false;
+            svgf_ema_luma   = -1.0;
+            svgf_last_ratio = 1.0;
             sv_ref_color.reset();
             sv_uv[0].reset();
             sv_uv[1].reset();
             sv_conf[0].reset();
             sv_conf[1].reset();
-            sv_idx = 0;
-            sv_valid = false;
+            sv_idx        = 0;
+            sv_frame      = (std::numeric_limits<int>::min)();
+            sv_valid      = false;
+            sv_prev_valid = false;
             lap_plate_b.reset();
             lap_b_valid = false;
             ibk_bg_plate.reset();
             ibk_bg_valid = false;
-            planar_init = false;
+            planar_init           = false;
+            planar_has_input_quad = false;
+            planar_ref_frame      = (std::numeric_limits<int>::min)();
+            planar_last_quad_rev  = 0ULL;
             mat3_identity(planar_H);
             stab.reset();
             motion_grid = {};
@@ -313,16 +361,20 @@ private:
         TemporalInstance& inst, bool has_prev, uint32_t w, uint32_t h, int frame);
 
     // Zero-stall triple-buffered async flow reduction (D3D11_MAP_FLAG_DO_NOT_WAIT)
+    void drain_async_reduction_ring_locked(ID3D11DeviceContext* ctx);
+    void clear_async_reduction_owner_locked(uint64_t owner_key) noexcept;
+
     bool poll_async_reduction_locked(
         ID3D11DeviceContext* ctx, uint64_t owner_key,
-        int32_t out_raw[14], uint32_t& out_w, uint32_t& out_h, uint32_t& out_stride);
+        uint32_t expected_w, uint32_t expected_h, int cur_frame,
+        int32_t out_raw[14], uint32_t& out_w, uint32_t& out_h, uint32_t& out_stride, float& out_rhs_scale);
 
     void submit_async_reduction_locked(
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
         ID3D11ShaderResourceView* luma_srv,
         ID3D11ShaderResourceView* flow_srv,
         ID3D11ShaderResourceView* conf_srv,
-        uint64_t owner_key, uint32_t w, uint32_t h,
+        uint64_t owner_key, uint32_t w, uint32_t h, int frame,
         bool use_irls, const Affine6DofDelta& pred);
 
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> probe_external_depth_srv_locked(
@@ -361,13 +413,13 @@ private:
     bool run_bezier_roto_locked(
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
         ID3D11ShaderResourceView* src_srv, ID3D11UnorderedAccessView* dst_uav,
-        uint32_t w, uint32_t h, const BezierRotoParams& p);
+        uint32_t w, uint32_t h, int frame, uint64_t link_source_id, const BezierRotoParams& p);
 
     bool run_planar_track_locked(
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
         ID3D11Texture2D* src_tex, ID3D11ShaderResourceView* src_srv,
         ID3D11UnorderedAccessView* dst_uav,
-        uint64_t inst_key, uint32_t w, uint32_t h, int frame, const PlanarTrackParams& p);
+        uint64_t inst_key, uint64_t source_id, uint32_t w, uint32_t h, int frame, const PlanarTrackParams& p);
 
     bool run_optical_flares_locked(
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
@@ -389,7 +441,8 @@ private:
         ID3D11Device* dev, ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
         ID3D11Texture2D* src_tex, ID3D11ShaderResourceView* src_srv,
         ID3D11UnorderedAccessView* dst_uav,
-        uint64_t inst_key, uint32_t w, uint32_t h, const LaplacianBlendParams& p);
+        uint64_t inst_key, uint32_t w, uint32_t h, const LaplacianBlendParams& p,
+        bool& preserve_input);
 
     mutable std::mutex m_gpu_mtx;
 
@@ -401,6 +454,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_reduce_uav;
     AsyncReduceSlot                                   m_reduce_ring[kReduceRingSlots]{};
     uint32_t                                          m_reduce_write_idx = 0;
+    std::unordered_map<uint64_t, AsyncReduceResult>   m_reduce_mailbox;
 
     Microsoft::WRL::ComPtr<ID3D11Buffer>              m_planar_buf;
     Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_planar_uav;
@@ -452,17 +506,18 @@ private:
     Aul2AovMeta m_flow_meta{};
     bool        m_has_flow_meta = false;
 
-    // Last tracked 4-point planar homography (consumed by Bezier Roto when link_planar_track == true)
-    double   m_last_planar_H[9] = { 1,0,0, 0,1,0, 0,0,1 };
-    float    m_last_planar_corners[4][2]{};
-    uint32_t m_last_planar_w   = 0;
-    uint32_t m_last_planar_h   = 0;
-    bool     m_has_planar_H    = false;
+    // Published 4-point planar homographies keyed by PlanarTrack instance owner_key
+    // (filtered strictly by scene_id, object/source_id, reference flag, and dimensions)
+    std::unordered_map<uint64_t, PlanarMatrixRecord> m_planar_records;
 
     Aul2GpuTimerRing    m_gpu_timer;
     std::atomic<double> m_last_gpu_ms{ 0.0 };
-    std::atomic<double> m_last_flow_ms{ 0.0 };
-    int                 m_frame_draws = 0;
+    std::atomic<double> m_last_flow_gpu_ms{ 0.0 };
+    std::atomic<double> m_last_flow_cpu_ms{ 0.0 };
+    std::atomic<int>    m_last_frame_readbacks{ 0 };
+    int                 m_frame_draws     = 0;
+    int                 m_frame_readbacks = 0;
+    bool                m_flow_computed_this_frame = false;
 
     std::vector<std::unique_ptr<PoolTexture>>                       m_pool;
     std::unordered_map<uint64_t, std::unique_ptr<TemporalInstance>> m_instances;

@@ -50,6 +50,15 @@ local function snapshot(name,args,result)
     if name=="wrap_handle" then
         assert(tonumber(tostring(data):match("<0x(%x+)>"),16)==args[1])
         return pack("wrapped input handle")
+    elseif name=="split_text_strokes" then
+        local t={}
+        for _,field in ipairs({"count","w","h","min_x","min_y","max_x","max_y","flat"}) do
+            t[field]=data[field]
+        end
+        if t.count and t.count>0 then t.first=data[1] end
+        local out=pack(t)
+        for i=2,result.n do out[i]=result[i]; out.n=i end
+        return out
     elseif fields[name] then
         local t={}
         for field in fields[name]:gmatch("%S+") do t[field]=data[field] end
@@ -99,6 +108,7 @@ local function call(name,...)
         capture=invoke
         binary[1]=bytes(render(0,0))
         capture=nil
+        assert(result~=nil, name.." callback was not invoked during render(0,0)")
     else invoke() end
     verify_args=nil
     local values=expected_error and result or snapshot(name,args,result)
@@ -127,8 +137,11 @@ local function call(name,...)
         return
     end
     assert(err=="",name.." SDK error "..err)
-    if name~="capture_view" then assert(result.n>0,name.." missing result") end
-    if name~="is_valid" and name~="set_force_sse2" then
+    if name~="capture_view" and name~="get_depth_camera" and name~="get_scene_light" then
+        assert(result.n>0,name.." missing result")
+    end
+    if name~="is_valid" and name~="set_force_sse2"
+       and name~="open_grade_window" and name~="toggle_grade_window" and name~="is_grade_window_visible" then
         assert(result[1]~=false,name.." returned false")
     end
     report:write(name,"\t",bytes(err),"\t",encode(values),"\t",table.concat(binary,":"),"\t",tostring(changed),"\t",args.n,"\n")
@@ -219,6 +232,7 @@ local function plugin()
             assert(C("fluid_frame",7,edge and 1 or 48,N,true,true)==-1)
         end
         assert(C("set_lut3d",0,2,lut))
+        C("lens_preset",edge and "" or "missing_lens.json")
         C("fluid_frame",1,N,N,false,false)
     elseif key=="mesh3d" then
         if profile~="base" then
@@ -232,8 +246,26 @@ local function plugin()
         if profile~="base" then
             C("capture_view",{d=180,x=30,y=-500,z=edge and 30 or 50,tx=30,ty=0,tz=30,rz=edge and 180 or -32})
         end
+        assert(C("publish_scene_light",1,{kind=0,lx=100,ly=-80,lz=-200,tx=0,ty=0,tz=0,r=1,g=.9,b=.8,intensity=1.5,range=1000,scene_id=0,timeline=0,layer=1}))
+        C("get_scene_light",1,0,0,0,0)
+        C("get_depth_camera",0,0,0,0)
+        local lbuf=buffer(16*16*4)
+        assert(C("render_light_3d",lbuf,16,16,{kind=0,lx=0,ly=0,lz=-200,intensity=1.2}))
+        assert(C("publish_scene_light",0))
     elseif key=="colorio" then
         C("get_project_prefs")
+        assert(C("get_grade_version",edge and 16 or 1)>=0)
+        local slot=edge and 16 or 1
+        assert(type(C("get_grade_slot",slot))=="table")
+        assert(C("set_grade_wheels",slot,.05,0,0,0,0,0,.1,.1,.1,.05,.1,0,0))
+        local gbuf=buffer(256*4)
+        assert(C("get_grade_lut_rgba",slot,gbuf,256,1))
+        assert(C("export_grade_cube",slot,"grade_test.cube",edge and 2 or 9))
+        assert(C("reset_grade_slot",slot))
+        C("is_grade_window_visible")
+        C("open_grade_window",slot,false)
+        C("toggle_grade_window",slot)
+        assert(C("close_grade_window"))
         assert(C("list_exr_layers","layers.exr")=="beauty")
         if profile~="base" then
             C("list_exr_layers",variant and "other.exr" or "missing.exr")
@@ -243,6 +275,9 @@ local function plugin()
         C("get_project_prefs")
     elseif key=="textvec" then
         assert(C("get_file_info","path.svg").valid==1)
+        C("split_text_strokes",edge and "" or "A","Arial",48,400,false,0)
+        local tbuf=buffer(32*32*4)
+        assert(C("render_stroke_units",tbuf,32,32,edge and "I" or "A","Arial",24,400,false,0))
         if variant then assert(C("get_file_info","curve.svg").valid==1) end
         if edge then assert(C("get_file_info","missing.svg").valid==0) end
     elseif key=="smartfx" then
@@ -272,7 +307,11 @@ local function plugin()
         prepare_particles={{count=256,sim_id=7}},
         prepare_mpm_2d={{count=256,sim_id=8}},
         prepare_fast_blur={3}, prepare_kawase_bloom={.5,.6,2},
-        prepare_aces_grade={.5},prepare_jfa_sdf={1}
+        prepare_aces_grade={.5},prepare_jfa_sdf={1},
+        prepare_history_push={"hist_base",0,8},
+        prepare_history_fetch={"hist_base",0},
+        prepare_param_cache_store={"pc_base","pc_in",{1,2,3,4}},
+        prepare_param_cache_fetch={"pc_base","pc_in",{1,2,3,4}}
     }
     if profile~="base" then args=gpu_cases(key,edge) end
     if key=="gfx" then
@@ -286,7 +325,16 @@ local function plugin()
     for name in pairs(native) do
         if name:match("^prepare_") then methods[#methods+1]=name end
     end
-    table.sort(methods)
+    local function method_rank(n)
+        if n=="prepare_history_push" or n=="prepare_param_cache_store" then return 0 end
+        if n=="prepare_history_fetch" or n=="prepare_param_cache_fetch" then return 2 end
+        return 1
+    end
+    table.sort(methods,function(a,b)
+        local ra,rb=method_rank(a),method_rank(b)
+        if ra~=rb then return ra<rb end
+        return a<b
+    end)
     for _,name in ipairs(methods) do
         assert(profile=="base" or args[name],name.." missing extended request")
         for frame=0,(name=="prepare_stabilizer" and 5 or 1) do
@@ -315,6 +363,7 @@ local function plugin()
     end
     if key=="colorio" then assert(C("get_last_scope_stats").cie_nonzero>0)
     elseif key=="gfx" then
+        assert(C("history_has",profile=="base" and "hist_base" or (edge and "hist_edge" or "hist_fixture"),0,64,64))
         assert(C("fluid_frame",1,N,N,false,false)==1)
         C("clear_vram_cache")
     elseif key=="perfopt" then

@@ -62,7 +62,7 @@ public:
     void set_status_message(const wchar_t* msg, uint64_t duration_ms = 2500ULL);
 
     void request_repaint() noexcept;
-    HWND hwnd() const noexcept { return m_hwnd; }
+    HWND hwnd() const noexcept { return m_hwnd.load(std::memory_order_acquire); }
 
 private:
     enum class DragTarget : int {
@@ -144,6 +144,9 @@ private:
     void   do_export_cube(HWND hwnd);
     void   do_present_on_ui_thread() noexcept;
     void   do_hide_on_ui_thread() noexcept;
+    void   reset_interaction_state(HWND hwnd) noexcept;
+    bool   is_hosted_in_parent() const noexcept;
+    bool   sync_size_to_parent(HWND hwnd) noexcept;
     void   try_follow_focused_object();
     void   sync_bound_object_to_host(bool immediate);
     void   notify_grade_changed(bool commit_disk);
@@ -161,9 +164,9 @@ private:
     void   release_fonts();
     const wchar_t* tr(const wchar_t* key) const noexcept;
 
-    HINSTANCE        m_hinst      = nullptr;
-    HWND             m_hwnd       = nullptr;
-    bool             m_class_reg  = false;
+    HINSTANCE         m_hinst      = nullptr;
+    std::atomic<HWND> m_hwnd{ nullptr };
+    bool              m_class_reg  = false;
     std::atomic<int> m_view_mode{ kViewBoth };
     int              m_last_single_tab = kViewCurves;
     int              m_active_ch       = kGradeChMaster;
@@ -175,6 +178,7 @@ private:
     int              m_hover_pt_idx = -1;
     bool             m_hover_close  = false;
     bool             m_mouse_tracking = false;
+    bool             m_syncing_size = false;
     bool             m_cursor_in_curve = false;
     float            m_cursor_in_x  = 0.0f;
     float            m_cursor_in_y  = 0.0f;
@@ -184,9 +188,10 @@ private:
     int                   m_wheel_dib_size = 0;
     std::vector<uint32_t> m_wheel_dib;
 
-    uint64_t         m_last_hist_seq = 0;
-    std::wstring     m_status_msg;
-    uint64_t         m_status_expire_ms = 0;
+    uint64_t           m_last_hist_seq = 0;
+    mutable std::mutex m_status_mtx;
+    std::wstring       m_status_msg;
+    uint64_t           m_status_expire_ms = 0;
 
     HFONT            m_font_title = nullptr;
     HFONT            m_font_ui    = nullptr;

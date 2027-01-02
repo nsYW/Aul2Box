@@ -12,13 +12,27 @@ namespace sgfx {
 static inline void polar_decomp_2x2_f(float f00, float f01, float f10, float f11,
                                       float& cr, float& sr,
                                       float& s00, float& s01, float& s10, float& s11) noexcept {
+    if (!std::isfinite(f00) || !std::isfinite(f01) || !std::isfinite(f10) || !std::isfinite(f11)) {
+        cr = 1.0f; sr = 0.0f;
+        s00 = s01 = s10 = s11 = 0.0f;
+        return;
+    }
     float x = f00 + f11;
     float y = f10 - f01;
     float d2 = x * x + y * y;
-    if (d2 > 1e-20f) {
+    if (std::isfinite(d2) && d2 > 1e-20f) {
         float inv_d = 1.0f / std::sqrt(d2);
         cr = x * inv_d;
         sr = y * inv_d;
+    } else if (std::fabs(x) > 0.0f || std::fabs(y) > 0.0f) {
+        float d = std::hypot(x, y);
+        if (std::isfinite(d) && d > 1e-20f) {
+            cr = x / d;
+            sr = y / d;
+        } else {
+            cr = 1.0f;
+            sr = 0.0f;
+        }
     } else {
         cr = 1.0f;
         sr = 0.0f;
@@ -156,7 +170,8 @@ struct MpmSnapshot {
     std::vector<float> x, y, vx, vy;
     std::vector<float> F00, F01, F10, F11;
     std::vector<float> C00, C01, C10, C11;
-    std::vector<float> Jp;
+    std::vector<float> Jp, mass, vol0;
+    std::vector<uint8_t> mat, r, g, b, a;
 };
 
 struct MpmSimResource : IManagedResource {
@@ -265,7 +280,8 @@ struct MpmSimResource : IManagedResource {
         s.x = x; s.y = y; s.vx = vx; s.vy = vy;
         s.F00 = F00; s.F01 = F01; s.F10 = F10; s.F11 = F11;
         s.C00 = C00; s.C01 = C01; s.C10 = C10; s.C11 = C11;
-        s.Jp = Jp;
+        s.Jp = Jp; s.mass = mass; s.vol0 = vol0;
+        s.mat = mat; s.r = r; s.g = g; s.b = b; s.a = a;
         return s;
     }
 
@@ -275,7 +291,8 @@ struct MpmSimResource : IManagedResource {
         x = s.x; y = s.y; vx = s.vx; vy = s.vy;
         F00 = s.F00; F01 = s.F01; F10 = s.F10; F11 = s.F11;
         C00 = s.C00; C01 = s.C01; C10 = s.C10; C11 = s.C11;
-        Jp = s.Jp;
+        Jp = s.Jp; mass = s.mass; vol0 = s.vol0;
+        mat = s.mat; r = s.r; g = s.g; b = s.b; a = s.a;
     }
 
     void record_snapshot() {
@@ -530,10 +547,13 @@ struct MpmSimResource : IManagedResource {
                     }
                 }
                 c00 *= inv_D; c01 *= inv_D; c10 *= inv_D; c11 *= inv_D;
+                nvx = safe_finite_f(nvx, 0.0f);
+                nvy = safe_finite_f(nvy, 0.0f);
                 vx[i] = nvx; vy[i] = nvy;
-                C00[i] = c00; C01[i] = c01; C10[i] = c10; C11[i] = c11;
-                x[i] = std::clamp(x[i] + dt * nvx, margin, 1.0f - margin);
-                y[i] = std::clamp(y[i] + dt * nvy, margin, 1.0f - margin);
+                C00[i] = safe_finite_f(c00, 0.0f); C01[i] = safe_finite_f(c01, 0.0f);
+                C10[i] = safe_finite_f(c10, 0.0f); C11[i] = safe_finite_f(c11, 0.0f);
+                x[i] = safe_clamp_f(x[i] + dt * nvx, margin, 1.0f - margin, 0.5f);
+                y[i] = safe_clamp_f(y[i] + dt * nvy, margin, 1.0f - margin, 0.5f);
 
                 // F^{n+1} = (I + dt * C) * F^n
                 float a00 = 1.0f + dt * c00, a01 = dt * c01;
@@ -631,10 +651,10 @@ struct MpmSimResource : IManagedResource {
 
 void mod_svd2x2(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_BEGIN
-    float a = static_cast<float>(param_dbl(p, 0, 1.0));
-    float b = static_cast<float>(param_dbl(p, 1, 0.0));
-    float c = static_cast<float>(param_dbl(p, 2, 0.0));
-    float d = static_cast<float>(param_dbl(p, 3, 1.0));
+    float a = static_cast<float>(safe_clamp(param_dbl(p, 0, 1.0), -1e18, 1e18, 1.0));
+    float b = static_cast<float>(safe_clamp(param_dbl(p, 1, 0.0), -1e18, 1e18, 0.0));
+    float c = static_cast<float>(safe_clamp(param_dbl(p, 2, 0.0), -1e18, 1e18, 0.0));
+    float d = static_cast<float>(safe_clamp(param_dbl(p, 3, 1.0), -1e18, 1e18, 1.0));
     float U[4], sig[2], V[4];
     svd_2x2_signed(a, b, c, d, U, sig, V);
     double out[10] = { U[0], U[1], U[2], U[3], sig[0], sig[1], V[0], V[1], V[2], V[3] };
@@ -808,6 +828,7 @@ void mod_mpm_render(SCRIPT_MODULE_PARAM* p) {
     for (int i = 0; i < sim->count; ++i) {
         float px = sim->x[i] * static_cast<float>(w);
         float py = sim->y[i] * static_cast<float>(h);
+        if (!std::isfinite(px) || !std::isfinite(py)) continue;
         int cx = static_cast<int>(std::floor(px));
         int cy = static_cast<int>(std::floor(py));
         int x0 = std::max(0, cx - ir), x1 = std::min(w - 1, cx + ir);

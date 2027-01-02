@@ -69,6 +69,8 @@ struct Affine6DofDelta {
     double log_sy = 0.0; // decomposed log scale Y
     double shear  = 0.0; // decomposed shear/skew
     int    valid_pixels = 0;
+    double total_weight = 0.0;
+    bool   valid_motion = false;
     double mean_luma    = 0.0;
 };
 
@@ -77,10 +79,30 @@ inline uint32_t compute_flow_reduce_stride(uint32_t width, uint32_t height) noex
     while (stride < 64u) {
         const uint64_t sw = (static_cast<uint64_t>(width)  + stride - 1ULL) / stride;
         const uint64_t sh = (static_cast<uint64_t>(height) + stride - 1ULL) / stride;
-        if (sw * sh <= 524288ULL) break;
+        if (sw * sh <= 131072ULL) break;
         stride <<= 1u;
     }
     return stride;
+}
+
+inline double compute_flow_reduce_rhs_scale(uint32_t width, uint32_t height, uint32_t stride, double max_disp) noexcept {
+    const uint32_t s_eff = (stride >= 2u) ? stride : compute_flow_reduce_stride(width, height);
+    const uint64_t sw = (static_cast<uint64_t>(width)  + s_eff - 1ULL) / s_eff;
+    const uint64_t sh = (static_cast<uint64_t>(height) + s_eff - 1ULL) / s_eff;
+    const double max_sum = static_cast<double>(sw * sh) * std::clamp(max_disp, 64.0, 512.0);
+    // Keep global int32 InterlockedAdd worst-case magnitude <= 0.5 * INT32_MAX (1,073,741,824).
+    constexpr double kSafeLimit = 1073741824.0;
+    if (max_sum <= 1.0) return 256.0;
+    const double ratio = kSafeLimit / max_sum;
+    if (ratio >= 256.0) return 256.0;
+    if (ratio >= 128.0) return 128.0;
+    if (ratio >= 64.0)  return 64.0;
+    if (ratio >= 32.0)  return 32.0;
+    if (ratio >= 16.0)  return 16.0;
+    if (ratio >= 8.0)   return 8.0;
+    if (ratio >= 4.0)   return 4.0;
+    if (ratio >= 2.0)   return 2.0;
+    return 1.0;
 }
 
 inline bool solve_linear_system_3x3(double G[3][3], const double b[3], double x[3]) noexcept {
@@ -156,34 +178,42 @@ inline Affine6DofDelta decompose_affine(Affine6DofDelta out, double rad,
 inline Affine6DofDelta solve_affine_6dof_wls(
     const int32_t raw[14], uint32_t width, uint32_t height,
     bool solve_rot, bool solve_scale, bool solve_shear,
-    uint32_t reduce_stride = 0u) noexcept {
+    uint32_t reduce_stride = 0u, double rhs_scale = 16.0) noexcept {
 
     Affine6DofDelta out{};
-    constexpr double kScale    = 4.0;
-    constexpr double kLumScale = 64.0;
+    constexpr double kGramScale = 1024.0;
+    const double     kRhsScale  = std::clamp(rhs_scale, 1.0, 256.0);
+    constexpr double kLumScale  = 64.0;
 
-    const double W    = static_cast<double>(raw[0])  / kScale;
-    const double Su   = static_cast<double>(raw[1])  / kScale;
-    const double Sv   = static_cast<double>(raw[2])  / kScale;
-    const double Suu  = static_cast<double>(raw[3])  / kScale;
-    const double Suv  = static_cast<double>(raw[4])  / kScale;
-    const double Svv  = static_cast<double>(raw[5])  / kScale;
-    const double Svx  = static_cast<double>(raw[6])  / kScale;
-    const double Suvx = static_cast<double>(raw[7])  / kScale;
-    const double Svvx = static_cast<double>(raw[8])  / kScale;
-    const double Svy  = static_cast<double>(raw[9])  / kScale;
-    const double Suvy = static_cast<double>(raw[10]) / kScale;
-    const double Svvy = static_cast<double>(raw[11]) / kScale;
+    const double W    = static_cast<double>(raw[0])  / kGramScale;
+    const double Su   = static_cast<double>(raw[1])  / kGramScale;
+    const double Sv   = static_cast<double>(raw[2])  / kGramScale;
+    const double Suu  = static_cast<double>(raw[3])  / kGramScale;
+    const double Suv  = static_cast<double>(raw[4])  / kGramScale;
+    const double Svv  = static_cast<double>(raw[5])  / kGramScale;
+    const double Svx  = static_cast<double>(raw[6])  / kRhsScale;
+    const double Suvx = static_cast<double>(raw[7])  / kRhsScale;
+    const double Svvx = static_cast<double>(raw[8])  / kRhsScale;
+    const double Svy  = static_cast<double>(raw[9])  / kRhsScale;
+    const double Suvy = static_cast<double>(raw[10]) / kRhsScale;
+    const double Svvy = static_cast<double>(raw[11]) / kRhsScale;
     const int    cnt  = raw[12];
 
     const uint32_t stride = (reduce_stride >= 2u) ? reduce_stride : compute_flow_reduce_stride(width, height);
     const uint64_t sub_px =
         ((static_cast<uint64_t>(width)  + stride - 1ULL) / stride) *
         ((static_cast<uint64_t>(height) + stride - 1ULL) / stride);
-    out.valid_pixels = cnt;
+    out.total_weight = W;
     out.mean_luma    = (sub_px > 0ULL) ? (static_cast<double>(raw[13]) / (kLumScale * static_cast<double>(sub_px))) : 0.0;
 
-    if (cnt < 16 || W < 4.0) return out;
+    if (cnt < 16 || W <= 1e-4) {
+        out.valid_pixels = 0;
+        out.valid_motion = false;
+        return out;
+    }
+
+    out.valid_pixels = cnt;
+    out.valid_motion = true;
 
     const double max_tx = (std::max)(32.0, 0.35 * static_cast<double>(width));
     const double max_ty = (std::max)(32.0, 0.35 * static_cast<double>(height));
@@ -251,6 +281,17 @@ struct StabilizerTrajectory {
     OneEuroChannel euro_sy;
     OneEuroChannel euro_shear;
 
+    // Raw unscaled correction estimates (strength applied dynamically on draw/warp assembly)
+    double raw_corr_x      = 0.0;
+    double raw_corr_y      = 0.0;
+    double raw_corr_rot    = 0.0;
+    double raw_corr_log_sx = 0.0;
+    double raw_corr_log_sy = 0.0;
+    double raw_corr_shear  = 0.0;
+    double max_shift_x     = 640.0;
+    double max_shift_y     = 360.0;
+    double max_rot         = 0.25;
+
     double last_corr_x     = 0.0;
     double last_corr_y     = 0.0;
     double last_corr_rot   = 0.0;
@@ -271,6 +312,7 @@ struct StabilizerTrajectory {
         euro_sx.reset(0.0);
         euro_sy.reset(0.0);
         euro_shear.reset(0.0);
+        raw_corr_x = raw_corr_y = raw_corr_rot = raw_corr_log_sx = raw_corr_log_sy = raw_corr_shear = 0.0;
         last_corr_x = last_corr_y = last_corr_rot = last_corr_shear = 0.0;
         last_corr_sx = last_corr_sy = 1.0;
         last_delta = Affine6DofDelta{};
@@ -278,11 +320,28 @@ struct StabilizerTrajectory {
         last_mean_luma = -1.0;
     }
 
+    void apply_strength(double strength) noexcept {
+        const double s = std::clamp(strength, 0.0, 1.0);
+        last_corr_x     = std::clamp(raw_corr_x * s, -max_shift_x, max_shift_x);
+        last_corr_y     = std::clamp(raw_corr_y * s, -max_shift_y, max_shift_y);
+        last_corr_rot   = std::clamp(raw_corr_rot * s, -max_rot, max_rot);
+        last_corr_sx    = std::exp(std::clamp(raw_corr_log_sx * s, -0.25, 0.25));
+        last_corr_sy    = std::exp(std::clamp(raw_corr_log_sy * s, -0.25, 0.25));
+        last_corr_shear = std::clamp(raw_corr_shear * s, -0.18, 0.18);
+    }
+
     // Smooth exponential decay toward identity on transient whip-pan blur / occlusion
     // so corrections release cleanly without a 1-frame snap and resume glitch-free.
     void decay_toward_identity(double dt, double tau = 0.18) noexcept {
         const double safe_dt = std::clamp(dt, 1e-4, 1.0);
         const double keep    = std::exp(-safe_dt / (std::max)(tau, 1e-3));
+
+        raw_corr_x      *= keep;
+        raw_corr_y      *= keep;
+        raw_corr_rot    *= keep;
+        raw_corr_log_sx *= keep;
+        raw_corr_log_sy *= keep;
+        raw_corr_shear  *= keep;
 
         last_corr_x     *= keep;
         last_corr_y     *= keep;
@@ -339,52 +398,82 @@ struct StabilizerTrajectory {
         const double sm_sy = smooth(4,euro_sy,cum_log_sy);
         const double sm_sh = smooth(5,euro_shear,cum_shear);
 
-        const double max_sy = (max_shift_y_px > 0.0) ? max_shift_y_px : max_shift_x_px;
-        const double s = std::clamp(strength, 0.0, 1.0);
-        last_corr_x     = std::clamp((sm_x - cum_x) * s, -max_shift_x_px, max_shift_x_px);
-        last_corr_y     = std::clamp((sm_y - cum_y) * s, -max_sy, max_sy);
-        last_corr_rot   = std::clamp((sm_r - cum_rot) * s, -max_rot_rad, max_rot_rad);
-        last_corr_sx    = std::exp(std::clamp((sm_sx - cum_log_sx) * s, -0.25, 0.25));
-        last_corr_sy    = std::exp(std::clamp((sm_sy - cum_log_sy) * s, -0.25, 0.25));
-        last_corr_shear = std::clamp((sm_sh - cum_shear) * s, -0.18, 0.18);
+        max_shift_x = (std::max)(max_shift_x_px, 1.0);
+        max_shift_y = (max_shift_y_px > 0.0) ? max_shift_y_px : max_shift_x;
+        max_rot     = (std::max)(max_rot_rad, 0.01);
+
+        raw_corr_x      = std::clamp(sm_x - cum_x, -max_shift_x, max_shift_x);
+        raw_corr_y      = std::clamp(sm_y - cum_y, -max_shift_y, max_shift_y);
+        raw_corr_rot    = std::clamp(sm_r - cum_rot, -max_rot, max_rot);
+        raw_corr_log_sx = std::clamp(sm_sx - cum_log_sx, -0.25, 0.25);
+        raw_corr_log_sy = std::clamp(sm_sy - cum_log_sy, -0.25, 0.25);
+        raw_corr_shear  = std::clamp(sm_sh - cum_shear, -0.18, 0.18);
+
+        apply_strength(strength);
     }
 
-    // Builds 3x3 inverse pixel-space affine warp matrix mapping dst pixel -> src pixel
-    void build_inverse_warp_matrix(uint32_t w, uint32_t h, bool auto_zoom, double max_zoom, float out_h[9]) const noexcept {
+    // Builds 3x3 inverse pixel-space affine warp matrix mapping dst pixel -> src pixel.
+    // When strength >= 0, scales the unscaled raw correction estimate dynamically (strength == 0 -> exact identity).
+    void build_inverse_warp_matrix(uint32_t w, uint32_t h, bool auto_zoom, double max_zoom,
+                                   float out_h[9], double strength = -1.0) const noexcept {
+        double corr_x     = last_corr_x;
+        double corr_y     = last_corr_y;
+        double corr_rot   = last_corr_rot;
+        double corr_sx    = last_corr_sx;
+        double corr_sy    = last_corr_sy;
+        double corr_shear = last_corr_shear;
+        if (strength >= 0.0) {
+            const double s = std::clamp(strength, 0.0, 1.0);
+            corr_x     = std::clamp(raw_corr_x * s, -max_shift_x, max_shift_x);
+            corr_y     = std::clamp(raw_corr_y * s, -max_shift_y, max_shift_y);
+            corr_rot   = std::clamp(raw_corr_rot * s, -max_rot, max_rot);
+            corr_sx    = std::exp(std::clamp(raw_corr_log_sx * s, -0.25, 0.25));
+            corr_sy    = std::exp(std::clamp(raw_corr_log_sy * s, -0.25, 0.25));
+            corr_shear = std::clamp(raw_corr_shear * s, -0.18, 0.18);
+        }
+
         const double cx = 0.5 * static_cast<double>(w);
         const double cy = 0.5 * static_cast<double>(h);
 
+        // Base centered linear inverse before auto-zoom: L0 = R(-rot) * [[1/sx, -shear/sy], [0, 1/sy]]
+        const double inv_sx0 = 1.0 / (std::max)(corr_sx, 0.25);
+        const double inv_sy0 = 1.0 / (std::max)(corr_sy, 0.25);
+        const double sh      = -corr_shear;
+        const double cr      = std::cos(-corr_rot);
+        const double sr      = std::sin(-corr_rot);
+
+        const double b00 = cr * inv_sx0;
+        const double b01 = cr * (sh * inv_sy0) - sr * inv_sy0;
+        const double b10 = sr * inv_sx0;
+        const double b11 = sr * (sh * inv_sy0) + cr * inv_sy0;
+
         double zoom = 1.0;
         if (auto_zoom) {
-            const double abs_x   = std::abs(last_corr_x);
-            const double abs_y   = std::abs(last_corr_y);
-            const double abs_rot = std::abs(last_corr_rot);
-            const double abs_sh  = std::abs(last_corr_shear);
-            const double half_w  = (std::max)(cx, 1.0);
-            const double half_h  = (std::max)(cy, 1.0);
-            const double cr      = std::cos(abs_rot);
-            const double sr      = std::sin(abs_rot);
-            const double req_x   = (half_w * cr + half_h * (sr + abs_sh) + abs_x) / half_w;
-            const double req_y   = (half_h * cr + half_w * sr + abs_y) / half_h;
+            // Exact 4-corner enclosure in pixel-center bounds [0.5, w-0.5] x [0.5, h-0.5]:
+            //   max_{sx,sy in {-1,+1}} | (b00*sx*hw + b01*sy*hh)/zoom - corr_x | <= hw
+            //   => zoom >= (|b00|*hw + |b01|*hh) / (hw - |corr_x|), and similarly for Y.
+            const double hw      = (std::max)(cx - 0.5, 1.0);
+            const double hh      = (std::max)(cy - 0.5, 1.0);
+            const double reach_x = std::abs(b00) * hw + std::abs(b01) * hh;
+            const double reach_y = std::abs(b10) * hw + std::abs(b11) * hh;
+            const double max_z   = std::clamp(max_zoom, 1.0, 2.0);
+            const double denom_x = hw - std::abs(corr_x);
+            const double denom_y = hh - std::abs(corr_y);
+            const double req_x   = (denom_x > 1e-3) ? (reach_x / denom_x) : max_z;
+            const double req_y   = (denom_y > 1e-3) ? (reach_y / denom_y) : max_z;
             const double z_req   = (std::max)(1.0, (std::max)(req_x, req_y));
-            zoom = (std::min)(z_req, std::clamp(max_zoom, 1.0, 2.0));
+            zoom = (std::min)(z_req, max_z);
         }
 
-        const double inv_sx = 1.0 / (std::max)(last_corr_sx * zoom, 0.25);
-        const double inv_sy = 1.0 / (std::max)(last_corr_sy * zoom, 0.25);
-        const double sh     = -last_corr_shear;
-        const double cr     = std::cos(-last_corr_rot);
-        const double sr     = std::sin(-last_corr_rot);
-
-        // Centered linear inverse: L = R(-rot) * [[inv_sx, sh * inv_sy], [0, inv_sy]]
-        const double l00 = cr * inv_sx;
-        const double l01 = cr * (sh * inv_sy) - sr * inv_sy;
-        const double l10 = sr * inv_sx;
-        const double l11 = sr * (sh * inv_sy) + cr * inv_sy;
+        const double inv_z = 1.0 / zoom;
+        const double l00 = b00 * inv_z;
+        const double l01 = b01 * inv_z;
+        const double l10 = b10 * inv_z;
+        const double l11 = b11 * inv_z;
 
         // src = L * (dst - C) + C - (corr_x, corr_y)
-        const double tx = cx - last_corr_x - (l00 * cx + l01 * cy);
-        const double ty = cy - last_corr_y - (l10 * cx + l11 * cy);
+        const double tx = cx - corr_x - (l00 * cx + l01 * cy);
+        const double ty = cy - corr_y - (l10 * cx + l11 * cy);
 
         out_h[0] = static_cast<float>(l00); out_h[1] = static_cast<float>(l01); out_h[2] = static_cast<float>(tx);
         out_h[3] = static_cast<float>(l10); out_h[4] = static_cast<float>(l11); out_h[5] = static_cast<float>(ty);

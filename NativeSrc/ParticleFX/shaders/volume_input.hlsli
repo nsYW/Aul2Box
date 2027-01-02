@@ -8,12 +8,24 @@ float4 volume_input(float4 pixel, uint mode) {
     return float4(mode==3u ? rgb : float3(1,1,1),a);
 }
 
-float volume_depth(Texture2D<float> depth, uint kind, float2 uv) {
-    if (!kind) return 1e6;
-    uint w,h;
-    depth.GetDimensions(w,h);
-    uint2 xy=min(uint2(uv*float2(w,h)),uint2(w-1,h-1));
-    float d=au2_sanitize_scalar(depth.Load(int3(xy,0)));
-    if (kind==2u) return d>0 ? lerp(16.0,0.5,saturate(d)) : 1e6;
-    return d>1e-4 ? d : 1e6;
+float volume_decode_depth(float d_raw, uint kind, float z_near, float z_far) {
+    float d = au2_sanitize_scalar(d_raw);
+    if (kind == 1u) {
+        return (d > 1e-4f && d < 1000.0f) ? d : 1.0e6f;
+    }
+    if (kind == 2u) {
+        if (d <= 1e-4f) return 1.0e6f;
+        float zn = max(z_near, 1e-3f);
+        float zf = max(z_far, zn + 1e-3f);
+        return lerp(zf, zn, saturate(d));
+    }
+    return 1.0e6f;
+}
+
+float volume_depth(Texture2D<float> depth, uint kind, float2 uv, float z_near, float z_far) {
+    if (kind == 0u) return 1.0e6f;
+    uint w, h;
+    depth.GetDimensions(w, h);
+    uint2 xy = min(uint2(uv * float2(w, h)), uint2(w - 1u, h - 1u));
+    return volume_decode_depth(depth.Load(int3(xy, 0)), kind, z_near, z_far);
 }

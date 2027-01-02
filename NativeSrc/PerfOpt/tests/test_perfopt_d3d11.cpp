@@ -9,9 +9,11 @@
 #include <d3d11.h>
 #include <d3d11_3.h>
 #include <dxgi.h>
+#include <dxgi1_4.h>
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -29,6 +31,8 @@
 #include "module2.h"
 #include "filter2.h"
 #include "plugin2.h"
+#include "../../PublicSDK/aul2box_control.hpp"
+#include "../src/command_queue.hpp"
 #include "../src/prewarm_media.hpp"
 
 using Microsoft::WRL::ComPtr;
@@ -1064,6 +1068,46 @@ int wmain(int argc, wchar_t** argv) {
                     st.non_finite_count, bg_px.a, fg_px.r, fg_px.g, fg_px.b, fg_px.a);
         CHECK(st.non_finite_count == 0 && bg_px.a < 0.05f && fg_px.a > 0.95f && fg_px.r > 0.7f,
               "Oklab Chroma Key cleanly removed greenscreen and preserved foreground with 0 NaN/Inf");
+
+        // R07: Expanding matte (choke < 0) must extend foreground color (no black halo!)
+        // and positive choke must still shrink alpha even when feather >= 4.
+        std::vector<Pixel4f> edge_src(kW * kH, { 0.04f, 0.92f, 0.06f, 1.0f });
+        for (uint32_t y = 32; y < 96; ++y) {
+            for (uint32_t x = 32; x < 96; ++x) {
+                edge_src[y * kW + x] = { 0.95f, 0.12f, 0.10f, 1.0f };
+            }
+        }
+        upload_fp16(raw_ctx, hdr_tex.Get(), edge_src);
+        g_call = MockModCall{};
+        g_call.num_args = { 0.04, 0.92, 0.06, 0.18, 0.02, 0.85, 0.0, -3.0, 0.0 }; // feather=0, choke=-3 (expand)
+        fn_key(&mp);
+        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 1), "Dispatched Oklab Key expand choke=-3");
+        auto out_exp = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+        Pixel4f ext_px = out_exp[64 * kW + 31]; // 1px outside red square (was green->transparent, expanded by choke=-3)
+        float ext_straight_r = (ext_px.a > 1e-4f) ? (ext_px.r / ext_px.a) : 0.0f;
+        std::printf("  [INFO] R07 Matte Expand(choke=-3): border_px=(%.3f,%.3f,%.3f, a=%.3f), straight_r=%.3f\n",
+                    ext_px.r, ext_px.g, ext_px.b, ext_px.a, ext_straight_r);
+        CHECK(analyze_output(out_exp, edge_src).non_finite_count == 0 && ext_px.a > 0.5f && ext_straight_r > 0.55f,
+              "R07: Expanding matte extends red foreground color instead of opaque black halo");
+
+        upload_fp16(raw_ctx, hdr_tex.Get(), edge_src);
+        g_call = MockModCall{};
+        g_call.num_args = { 0.04, 0.92, 0.06, 0.18, 0.02, 0.85, 6.0, 0.0, 0.0 }; // feather=6, choke=0
+        fn_key(&mp);
+        dispatch_token(g_call.res_int, 2);
+        auto out_f0 = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+
+        upload_fp16(raw_ctx, hdr_tex.Get(), edge_src);
+        g_call = MockModCall{};
+        g_call.num_args = { 0.04, 0.92, 0.06, 0.18, 0.02, 0.85, 6.0, 4.0, 0.0 }; // feather=6, choke=+4
+        fn_key(&mp);
+        dispatch_token(g_call.res_int, 3);
+        auto out_f4 = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+        float a_f0 = out_f0[64 * kW + 32].a;
+        float a_f4 = out_f4[64 * kW + 32].a;
+        std::printf("  [INFO] R07 Choke with Feather=6: a(choke=0)=%.3f -> a(choke=+4)=%.3f\n", a_f0, a_f4);
+        CHECK(a_f4 < a_f0 - 0.15f,
+              "R07: Positive choke actively shrinks matte even when feather=6 (>=4)");
     }
 
     {
@@ -1226,6 +1270,104 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(nf_px == 2 && std::isfinite(g_call.res_table_double["mean_luma"]) &&
               std::isfinite(g_call.res_table_double["max_luma"]),
               "sopt_reduce_stats detected 2 NaN/Inf poison pixels without corrupting reduction");
+
+        // V02: Full-range HDR mean_luma (no clamping at 16!) on constant 0.5, 16, 32, 65000 & half-black/half-32
+        {
+            D3D11_TEXTURE2D_DESC td32{};
+            td32.Width            = kW;
+            td32.Height           = kH;
+            td32.MipLevels        = 1;
+            td32.ArraySize        = 1;
+            td32.Format           = DXGI_FORMAT_R32G32B32A32_FLOAT;
+            td32.SampleDesc.Count = 1;
+            td32.Usage            = D3D11_USAGE_DEFAULT;
+            td32.BindFlags        = D3D11_BIND_SHADER_RESOURCE;
+            ComPtr<ID3D11Texture2D> fp32_tex;
+            CHECK(SUCCEEDED(raw_dev->CreateTexture2D(&td32, nullptr, fp32_tex.GetAddressOf())),
+                  "V02: Created 128x128 R32G32B32A32_FLOAT texture for exact HDR stats tests");
+
+            auto run_stats_fp32 = [&](const std::vector<Pixel4f>& pixels, int frame_idx,
+                                      double& out_mean, double& out_max) -> bool {
+                raw_ctx->UpdateSubresource(fp32_tex.Get(), 0, nullptr, pixels.data(), kW * sizeof(Pixel4f), 0);
+                ID3D11Texture2D* prev_tex = g_active_obj_tex;
+                g_active_obj_tex = fp32_tex.Get();
+                g_call = MockModCall{};
+                g_call.num_args = { 0.01 };
+                fn_pstats(&mp);
+                const bool ok = g_call.res_int > 0 && dispatch_token(g_call.res_int, frame_idx);
+                g_active_obj_tex = prev_tex;
+                if (!ok) return false;
+                g_call = MockModCall{};
+                fn_gstats(&mp);
+                out_mean = g_call.res_table_double["mean_luma"];
+                out_max  = g_call.res_table_double["max_luma"];
+                return g_call.res_table_double["valid"] == 1.0;
+            };
+
+            if (fp32_tex) {
+                const double test_vals[4] = { 0.5, 16.0, 32.0, 65000.0 };
+                for (int ti = 0; ti < 4; ++ti) {
+                    const float v = static_cast<float>(test_vals[ti]);
+                    std::vector<Pixel4f> board(kW * kH, { v, v, v, 1.0f });
+                    double mean_v = 0.0, max_v = 0.0;
+                    const bool ok = run_stats_fp32(board, 10 + ti, mean_v, max_v);
+                    const double tol = (std::max)(0.005, test_vals[ti] * 1e-4);
+                    std::printf("  [INFO] V02 HDR Board %.1f: mean=%.5f, max=%.3f (tol=%.5f)\n",
+                                test_vals[ti], mean_v, max_v, tol);
+                    CHECK(ok && std::abs(mean_v - test_vals[ti]) <= tol && std::abs(max_v - test_vals[ti]) <= tol,
+                          "V02: sopt_reduce_stats preserves exact HDR mean_luma & max_luma without clamping at 16");
+                }
+
+                // Half-black (0.0) / half-32.0 board -> mean = 16.0, max = 32.0
+                std::vector<Pixel4f> half_board(kW * kH, { 0.0f, 0.0f, 0.0f, 1.0f });
+                for (uint32_t y = 0; y < kH; ++y) {
+                    for (uint32_t x = kW / 2; x < kW; ++x) {
+                        half_board[y * kW + x] = { 32.0f, 32.0f, 32.0f, 1.0f };
+                    }
+                }
+                double mean_h = 0.0, max_h = 0.0;
+                const bool ok_h = run_stats_fp32(half_board, 15, mean_h, max_h);
+                std::printf("  [INFO] V02 Half-Black/Half-32 Board: mean=%.5f (exp 16.0), max=%.3f (exp 32.0)\n",
+                            mean_h, max_h);
+                CHECK(ok_h && std::abs(mean_h - 16.0) < 0.02 && std::abs(max_h - 32.0) < 0.05,
+                      "V02: Half-black / half-32 HDR board produces mean_luma=16.0 (not 8.0)");
+            }
+        }
+
+        // V03: Oklab Chroma Key transparent pixel view_matte consistency across direct (feather=0,0.04)
+        // and refine (feather=0.06,0.10) paths, while normal compositing preserves transparency.
+        {
+            auto fn_key = find_mod_fn(L"prepare_oklab_key");
+            CHECK(fn_key != nullptr, "V03: Resolved prepare_oklab_key");
+            if (fn_key) {
+                std::vector<Pixel4f> transp_board(kW * kH, { 0.0f, 0.0f, 0.0f, 0.0f });
+                const double feathers[4] = { 0.0, 0.04, 0.06, 0.10 };
+                for (int fi = 0; fi < 4; ++fi) {
+                    upload_fp16(raw_ctx, hdr_tex.Get(), transp_board);
+                    g_call = MockModCall{};
+                    g_call.num_args = { 0.0, 1.0, 0.0, 0.22, 0.10, 0.85, feathers[fi], 0.0, 1.0 }; // view_matte=1
+                    fn_key(&mp);
+                    CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 20 + fi),
+                          "V03: Dispatched Oklab Key view_matte=1 on transparent input");
+                    auto out = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+                    const Pixel4f& p = out[64 * kW + 64];
+                    CHECK(p.r < 1e-3f && p.g < 1e-3f && p.b < 1e-3f && p.a > 0.999f,
+                          "V03: view_matte=1 outputs opaque black (0,0,0,1) for transparent pixels on both direct & refine paths");
+                }
+                for (double f : { 0.0, 0.10 }) {
+                    upload_fp16(raw_ctx, hdr_tex.Get(), transp_board);
+                    g_call = MockModCall{};
+                    g_call.num_args = { 0.0, 1.0, 0.0, 0.22, 0.10, 0.85, f, 0.0, 0.0 }; // view_matte=0
+                    fn_key(&mp);
+                    CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 25),
+                          "V03: Dispatched Oklab Key view_matte=0 on transparent input");
+                    auto out = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+                    const Pixel4f& p = out[64 * kW + 64];
+                    CHECK(p.r < 1e-3f && p.g < 1e-3f && p.b < 1e-3f && p.a < 1e-3f,
+                          "V03: Normal compositing (view_matte=0) preserves original transparency (0,0,0,0)");
+                }
+            }
+        }
     }
 
     {
@@ -1289,10 +1431,405 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(g_call.res_table_double["pool_kb"] == 0.0, "clear_cache handler emptied VRAM pool & transient ring cleanly");
     }
 
+    // X01/V01: Unified TTL queue liveness unit test (PerfOpt OptCommandQueue: 256/257/511/512/clear/double consume)
+    {
+        sopt::OptCommandQueue q;
+        sopt::OptGpuCommand cmd_a{};
+        cmd_a.op = sopt::OptOp::FastBlur;
+        cmd_a.blur.radius = 42.0f;
+        sopt::OptGpuCommand cmd_dummy{};
+        cmd_dummy.op = sopt::OptOp::FastGlow;
+
+        const int32_t tok_256 = q.enqueue(cmd_a);
+        for (uint64_t i = 0; i < sopt::OptCommandQueue::kSlotTtlEnqueues; ++i) {
+            q.enqueue(cmd_dummy);
+        }
+        CHECK(q.pending_count() == static_cast<int>(sopt::OptCommandQueue::kSlotTtlEnqueues + 1u),
+              "V01 PerfOpt: pending_count includes token at exact TTL=256");
+        sopt::OptGpuCommand out{};
+        CHECK(q.consume(tok_256, out) && out.op == sopt::OptOp::FastBlur && out.blur.radius == 42.0f,
+              "V01 PerfOpt: consume succeeds at exact TTL=256");
+        CHECK(!q.consume(tok_256, out),
+              "V01 PerfOpt: double consume is rejected");
+
+        q.clear();
+        const int32_t tok_257 = q.enqueue(cmd_a);
+        for (uint64_t i = 0; i < sopt::OptCommandQueue::kSlotTtlEnqueues + 1u; ++i) {
+            q.enqueue(cmd_dummy);
+        }
+        CHECK(q.pending_count() == static_cast<int>(sopt::OptCommandQueue::kSlotTtlEnqueues + 1u),
+              "V01 PerfOpt: pending_count excludes expired token at TTL+1=257");
+        CHECK(!q.consume(tok_257, out),
+              "V01 PerfOpt: consume rejects expired token at TTL+1=257");
+
+        q.clear();
+        const int32_t tok_511 = q.enqueue(cmd_a);
+        for (uint32_t i = 0; i < sopt::OptCommandQueue::kCapacity - 1u; ++i) {
+            q.enqueue(cmd_dummy);
+        }
+        CHECK(!q.consume(tok_511, out),
+              "V01 PerfOpt: consume rejects expired token at 511 subsequent enqueues");
+
+        q.clear();
+        const int32_t tok_512 = q.enqueue(cmd_a);
+        for (uint32_t i = 0; i < sopt::OptCommandQueue::kCapacity; ++i) {
+            q.enqueue(cmd_dummy);
+        }
+        CHECK(!q.consume(tok_512, out),
+              "V01 PerfOpt: consume rejects overwritten token at capacity=512");
+
+        q.clear();
+        CHECK(q.pending_count() == 0,
+              "V01 PerfOpt: clear resets pending_count to 0");
+    }
+
+    // V04: qpc_us(1) honors Control Center enable flag + filter-driven auto-eviction without get_metrics/dock window
+    {
+        auto ctrl = reinterpret_cast<aul2box_ctrl::PluginControlFn>(GetProcAddress(hmod, "Aul2Box_PluginControl"));
+        CHECK(ctrl != nullptr, "V04: Resolved Aul2Box_PluginControl");
+        if (ctrl) {
+            wchar_t tmp_root[MAX_PATH] = {};
+            GetTempPathW(MAX_PATH, tmp_root);
+            std::wstring cfg_dir = std::wstring(tmp_root) + L"PerfOpt_V04Test_" + std::to_wstring(GetCurrentProcessId());
+            CreateDirectoryW(cfg_dir.c_str(), nullptr);
+            CONFIG_HANDLE v04_cfg{};
+            v04_cfg.app_data_path = cfg_dir.c_str();
+            fn_cfg(&v04_cfg);
+            aul2box_ctrl::set_app_data_path(cfg_dir.c_str());
+
+            // 1. qpc_us(1) enabled vs disabled via Control Center (with NO dock window!)
+            CHECK(g_host.dock_hwnd == nullptr, "V04: Old dock panel remains removed");
+            CHECK(ctrl(aul2box_ctrl::kCtrlSetEnabled, 1, nullptr, 0), "V04: Enabled PerfOpt via Control Center");
+            g_call = MockModCall{};
+            g_call.num_args = { 1.0 };
+            fn_qpc(&mp);
+            const double sample_on_1 = g_call.res_double;
+            Sleep(2);
+            g_call = MockModCall{};
+            g_call.num_args = { 1.0 };
+            fn_qpc(&mp);
+            const double sample_on_2 = g_call.res_double;
+            CHECK(sample_on_1 > 0.0 && sample_on_2 > sample_on_1,
+                  "V04: qpc_us(1) returns monotonic timestamps when PerfOpt is enabled (without dock window)");
+
+            CHECK(ctrl(aul2box_ctrl::kCtrlSetEnabled, 0, nullptr, 0), "V04: Disabled PerfOpt via Control Center");
+            g_call = MockModCall{};
+            g_call.num_args = { 1.0 };
+            fn_qpc(&mp);
+            const double sample_off = g_call.res_double;
+            g_call = MockModCall{};
+            fn_qpc(&mp);
+            const double unguarded_qpc = g_call.res_double;
+            CHECK(sample_off == 0.0 && unguarded_qpc > 0.0,
+                  "V04: qpc_us(1) returns 0 when disabled while unguarded qpc_us() remains active");
+
+            CHECK(ctrl(aul2box_ctrl::kCtrlSetEnabled, 1, nullptr, 0), "V04: Re-enabled PerfOpt via Control Center");
+
+            // 2. Auto-eviction driven directly by filter dispatch (NO get_metrics, NO dock window) + cooldown
+            static std::atomic<int> v04_evict_calls{ 0 };
+            v04_evict_calls.store(0);
+            auto v04_cb = [](int /*pressure_level*/, void*) -> uint64_t {
+                v04_evict_calls.fetch_add(1);
+                return 16ULL * 1024ULL * 1024ULL;
+            };
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginPerfOpt, 0, 1);   // enabled
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginPerfOpt, 1, 256); // 256 MB budget
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginPerfOpt, 2, 0);   // auto_evict OFF while staging pressure
+            ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+
+            CHECK(fn_regv2("V04PressureProbe", 20000u, v04_cb, nullptr), "V04: Registered pressure probe consumer");
+            fn_repgpu("V04PressureProbe::Pass", 100.0, 0.5, 240.0 * 1024.0, 1, 0);
+            CHECK(v04_evict_calls.load() == 0, "V04: No auto-eviction while auto_evict setting is disabled");
+
+            // Enable auto_evict and reload (resets poll throttle), then run ONLY a GPU filter (NO get_metrics!)
+            aul2box_ctrl::write_setting(aul2box_ctrl::kPluginPerfOpt, 2, 1);
+            ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+            upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+            CHECK(f_blur->func_proc_video(&fpv), "V04: Executed filter dispatch without get_metrics()");
+            CHECK(v04_evict_calls.load() == 1,
+                  "V04: Filter dispatch drove automatic cooperative VRAM eviction without get_metrics() or dock window");
+
+            // Re-assert high VRAM immediately and dispatch again -> cooldown (2000ms) must prevent duplicate eviction
+            fn_repgpu("V04PressureProbe::Pass", 100.0, 0.5, 240.0 * 1024.0, 1, 0);
+            ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+            upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+            CHECK(f_blur->func_proc_video(&fpv), "V04: Second filter dispatch within cooldown");
+            CHECK(v04_evict_calls.load() == 1,
+                  "V04: Cooldown prevented duplicate immediate auto-eviction");
+
+            fn_unregc("V04PressureProbe");
+            aul2box_ctrl::reset_plugin_defaults(aul2box_ctrl::kPluginPerfOpt);
+            ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+            DeleteFileW((cfg_dir + L"\\Aul2Box\\settings.ini").c_str());
+            RemoveDirectoryW((cfg_dir + L"\\Aul2Box").c_str());
+            RemoveDirectoryW(cfg_dir.c_str());
+        }
+    }
+
     {
         HWND saved_dock = g_host.dock_hwnd;
         fn_uninit();
         CHECK(!IsWindow(saved_dock), "UninitializePlugin() cleanly destroyed dockable Win32 window");
+
+        // V05: Isolated lifecycle test with mock DXGI device/adapter for consumer unregister,
+        // same-owner multi-consumer protection, DXGI QueryVideoMemoryInfo failure, and device switch.
+        {
+            struct MockDxgiAdapter3 final : public IDXGIAdapter3 {
+                std::atomic<ULONG> ref_cnt{ 1 };
+                std::atomic<HRESULT> query_hr{ S_OK };
+                std::atomic<uint64_t> current_usage{ 10ULL * 1024ULL * 1024ULL };
+                std::atomic<uint64_t> budget{ 256ULL * 1024ULL * 1024ULL };
+
+                HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+                    if (!ppv) return E_POINTER;
+                    if (riid == __uuidof(IUnknown) || riid == __uuidof(IDXGIObject) ||
+                        riid == __uuidof(IDXGIAdapter) || riid == __uuidof(IDXGIAdapter1) ||
+                        riid == __uuidof(IDXGIAdapter2) || riid == __uuidof(IDXGIAdapter3)) {
+                        *ppv = static_cast<IDXGIAdapter3*>(this);
+                        AddRef();
+                        return S_OK;
+                    }
+                    *ppv = nullptr;
+                    return E_NOINTERFACE;
+                }
+                ULONG STDMETHODCALLTYPE AddRef() override { return ref_cnt.fetch_add(1) + 1; }
+                ULONG STDMETHODCALLTYPE Release() override {
+                    const ULONG r = ref_cnt.fetch_sub(1) - 1;
+                    if (r == 0) delete this;
+                    return r;
+                }
+                HRESULT STDMETHODCALLTYPE SetPrivateData(REFGUID, UINT, const void*) override { return E_NOTIMPL; }
+                HRESULT STDMETHODCALLTYPE SetPrivateDataInterface(REFGUID, const IUnknown*) override { return E_NOTIMPL; }
+                HRESULT STDMETHODCALLTYPE GetPrivateData(REFGUID, UINT*, void*) override { return E_NOTIMPL; }
+                HRESULT STDMETHODCALLTYPE GetParent(REFIID, void**) override { return E_NOTIMPL; }
+                HRESULT STDMETHODCALLTYPE EnumOutputs(UINT, IDXGIOutput**) override { return DXGI_ERROR_NOT_FOUND; }
+                HRESULT STDMETHODCALLTYPE GetDesc(DXGI_ADAPTER_DESC*) override { return E_NOTIMPL; }
+                HRESULT STDMETHODCALLTYPE CheckInterfaceSupport(REFGUID, LARGE_INTEGER*) override { return E_NOTIMPL; }
+                HRESULT STDMETHODCALLTYPE GetDesc1(DXGI_ADAPTER_DESC1*) override { return E_NOTIMPL; }
+                HRESULT STDMETHODCALLTYPE GetDesc2(DXGI_ADAPTER_DESC2*) override { return E_NOTIMPL; }
+                HRESULT STDMETHODCALLTYPE RegisterHardwareContentProtectionTeardownStatusEvent(HANDLE, DWORD*) override { return E_NOTIMPL; }
+                void STDMETHODCALLTYPE UnregisterHardwareContentProtectionTeardownStatus(DWORD) override {}
+                HRESULT STDMETHODCALLTYPE QueryVideoMemoryInfo(UINT, DXGI_MEMORY_SEGMENT_GROUP,
+                                                               DXGI_QUERY_VIDEO_MEMORY_INFO* info) override {
+                    const HRESULT hr = query_hr.load();
+                    if (FAILED(hr) || !info) return FAILED(hr) ? hr : E_POINTER;
+                    info->Budget                  = budget.load();
+                    info->CurrentUsage            = current_usage.load();
+                    info->AvailableForReservation = budget.load();
+                    info->CurrentReservation      = 0;
+                    return S_OK;
+                }
+                HRESULT STDMETHODCALLTYPE SetVideoMemoryReservation(UINT, DXGI_MEMORY_SEGMENT_GROUP, UINT64) override { return E_NOTIMPL; }
+                HRESULT STDMETHODCALLTYPE RegisterVideoMemoryBudgetChangeNotificationEvent(HANDLE, DWORD*) override { return E_NOTIMPL; }
+                void STDMETHODCALLTYPE UnregisterVideoMemoryBudgetChangeNotification(DWORD) override {}
+            };
+
+            struct MockDxgiDevice3 final : public IDXGIDevice3 {
+                std::atomic<ULONG> ref_cnt{ 1 };
+                ComPtr<MockDxgiAdapter3> adapter;
+                bool expose_dxgi = true;
+
+                HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+                    if (!ppv) return E_POINTER;
+                    if (riid == __uuidof(IUnknown)) {
+                        *ppv = static_cast<IDXGIDevice3*>(this);
+                        AddRef();
+                        return S_OK;
+                    }
+                    if (expose_dxgi && (riid == __uuidof(IDXGIObject) || riid == __uuidof(IDXGIDevice) ||
+                                        riid == __uuidof(IDXGIDevice1) || riid == __uuidof(IDXGIDevice2) ||
+                                        riid == __uuidof(IDXGIDevice3))) {
+                        *ppv = static_cast<IDXGIDevice3*>(this);
+                        AddRef();
+                        return S_OK;
+                    }
+                    *ppv = nullptr;
+                    return E_NOINTERFACE;
+                }
+                ULONG STDMETHODCALLTYPE AddRef() override { return ref_cnt.fetch_add(1) + 1; }
+                ULONG STDMETHODCALLTYPE Release() override {
+                    const ULONG r = ref_cnt.fetch_sub(1) - 1;
+                    if (r == 0) delete this;
+                    return r;
+                }
+                HRESULT STDMETHODCALLTYPE SetPrivateData(REFGUID, UINT, const void*) override { return E_NOTIMPL; }
+                HRESULT STDMETHODCALLTYPE SetPrivateDataInterface(REFGUID, const IUnknown*) override { return E_NOTIMPL; }
+                HRESULT STDMETHODCALLTYPE GetPrivateData(REFGUID, UINT*, void*) override { return E_NOTIMPL; }
+                HRESULT STDMETHODCALLTYPE GetParent(REFIID, void**) override { return E_NOTIMPL; }
+                HRESULT STDMETHODCALLTYPE GetAdapter(IDXGIAdapter** out) override {
+                    if (!out) return E_POINTER;
+                    if (!adapter) { *out = nullptr; return E_FAIL; }
+                    *out = adapter.Get();
+                    (*out)->AddRef();
+                    return S_OK;
+                }
+                HRESULT STDMETHODCALLTYPE CreateSurface(const DXGI_SURFACE_DESC*, UINT, DXGI_USAGE, const DXGI_SHARED_RESOURCE*, IDXGISurface**) override { return E_NOTIMPL; }
+                HRESULT STDMETHODCALLTYPE QueryResourceResidency(IUnknown* const*, DXGI_RESIDENCY*, UINT) override { return E_NOTIMPL; }
+                HRESULT STDMETHODCALLTYPE SetGPUThreadPriority(INT) override { return E_NOTIMPL; }
+                HRESULT STDMETHODCALLTYPE GetGPUThreadPriority(INT*) override { return E_NOTIMPL; }
+                HRESULT STDMETHODCALLTYPE SetMaximumFrameLatency(UINT) override { return E_NOTIMPL; }
+                HRESULT STDMETHODCALLTYPE GetMaximumFrameLatency(UINT*) override { return E_NOTIMPL; }
+                HRESULT STDMETHODCALLTYPE OfferResources(UINT, IDXGIResource* const*, DXGI_OFFER_RESOURCE_PRIORITY) override { return E_NOTIMPL; }
+                HRESULT STDMETHODCALLTYPE ReclaimResources(UINT, IDXGIResource* const*, BOOL*) override { return E_NOTIMPL; }
+                HRESULT STDMETHODCALLTYPE EnqueueSetEvent(HANDLE) override { return E_NOTIMPL; }
+                void STDMETHODCALLTYPE Trim() override {}
+            };
+
+            auto ctrl = reinterpret_cast<aul2box_ctrl::PluginControlFn>(GetProcAddress(hmod, "Aul2Box_PluginControl"));
+            wchar_t tmp_root[MAX_PATH] = {};
+            GetTempPathW(MAX_PATH, tmp_root);
+            std::wstring cfg_dir = std::wstring(tmp_root) + L"PerfOpt_V05Test_" + std::to_wstring(GetCurrentProcessId());
+            CreateDirectoryW(cfg_dir.c_str(), nullptr);
+            CONFIG_HANDLE v05_cfg{};
+            v05_cfg.app_data_path = cfg_dir.c_str();
+            fn_cfg(&v05_cfg);
+            aul2box_ctrl::set_app_data_path(cfg_dir.c_str());
+
+            ComPtr<MockDxgiAdapter3> adp1;
+            adp1.Attach(new MockDxgiAdapter3());
+            adp1->current_usage.store(10ULL * 1024ULL * 1024ULL);
+            adp1->budget.store(256ULL * 1024ULL * 1024ULL);
+
+            ComPtr<MockDxgiDevice3> mdev1;
+            mdev1.Attach(new MockDxgiDevice3());
+            mdev1->adapter = adp1;
+
+            ComPtr<MockDxgiDevice3> mdev_no_adp;
+            mdev_no_adp.Attach(new MockDxgiDevice3());
+            mdev_no_adp->expose_dxgi = false;
+
+            ComPtr<MockDxgiAdapter3> adp3;
+            adp3.Attach(new MockDxgiAdapter3());
+            adp3->current_usage.store(12ULL * 1024ULL * 1024ULL);
+            adp3->budget.store(256ULL * 1024ULL * 1024ULL);
+
+            ComPtr<MockDxgiDevice3> mdev3;
+            mdev3.Attach(new MockDxgiDevice3());
+            mdev3->adapter = adp3;
+
+            static ID3D11Device3* s_v05_dev = nullptr;
+            static EDIT_HANDLE s_v05_edit{};
+            s_v05_edit.get_direct3d_device = []() -> ID3D11Device3* { return s_v05_dev; };
+            HOST_APP_TABLE v05_host{};
+            v05_host.create_edit_handle = []() -> EDIT_HANDLE* { return &s_v05_edit; };
+            v05_host.register_script_module_name = &mock_reg_mod_name;
+
+            CHECK(fn_init(2012300), "V05: Initialized isolated PerfOpt instance");
+            s_v05_dev = reinterpret_cast<ID3D11Device3*>(static_cast<IUnknown*>(mdev1.Get()));
+            fn_reg(&v05_host);
+
+            auto fn_getm_v05 = find_mod_fn(L"get_metrics");
+            CHECK(fn_getm_v05 != nullptr && ctrl != nullptr, "V05: Resolved get_metrics & PluginControl");
+            if (fn_getm_v05 && ctrl) {
+                aul2box_ctrl::write_setting(aul2box_ctrl::kPluginPerfOpt, 0, 1);
+                aul2box_ctrl::write_setting(aul2box_ctrl::kPluginPerfOpt, 1, 256);
+                aul2box_ctrl::write_setting(aul2box_ctrl::kPluginPerfOpt, 2, 0); // inspect readings cleanly first
+                ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+
+                // 5A: Consumer unregister clears resident VRAM; sibling consumer under same owner stays intact
+                auto noop_evict = [](int, void*) -> uint64_t { return 0ULL; };
+                CHECK(fn_regv2("V05Solo", 20000u, noop_evict, nullptr), "V05: Registered V05Solo consumer");
+                fn_repgpu("V05Solo::Main", 50.0, 0.2, 240.0 * 1024.0, 1, 0);
+                ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+                g_call = MockModCall{}; fn_getm_v05(&mp);
+                CHECK(g_call.res_table_double["vram_used_mb"] >= 239.0,
+                      "V05: V05Solo reported 240 MiB reflected in vram_used_mb");
+
+                fn_unregc("V05Solo");
+                ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+                g_call = MockModCall{}; fn_getm_v05(&mp);
+                CHECK(g_call.res_table_double["vram_used_mb"] < 20.0,
+                      "V05: Unregistering V05Solo cleared its 240 MiB resident VRAM (dropped back to 10 MiB DXGI)");
+
+                CHECK(fn_regv2("V05Owner::SubA", 20000u, noop_evict, nullptr) &&
+                      fn_regv2("V05Owner::SubB", 20000u, noop_evict, nullptr),
+                      "V05: Registered two consumers under shared owner V05Owner");
+                fn_repgpu("V05Owner::SubA", 50.0, 0.2, 120.0 * 1024.0, 1, 0);
+                fn_unregc("V05Owner::SubA");
+                ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+                g_call = MockModCall{}; fn_getm_v05(&mp);
+                CHECK(g_call.res_table_double["vram_used_mb"] >= 119.0,
+                      "V05: Unregistering one consumer keeps owner resident VRAM intact while sibling remains active");
+
+                fn_unregc("V05Owner::SubB");
+                ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+                g_call = MockModCall{}; fn_getm_v05(&mp);
+                CHECK(g_call.res_table_double["vram_used_mb"] < 20.0,
+                      "V05: Unregistering final consumer of owner clears its resident VRAM");
+
+                // 5B: DXGI QueryVideoMemoryInfo failure marks DXGI stale (does NOT reuse old 240 MiB!)
+                adp1->current_usage.store(240ULL * 1024ULL * 1024ULL);
+                adp1->query_hr.store(S_OK);
+                ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+                g_call = MockModCall{}; fn_getm_v05(&mp);
+                CHECK(g_call.res_table_double["vram_used_mb"] >= 239.0,
+                      "V05: DXGI adapter reports 240 MiB prior to failure");
+
+                static std::atomic<int> v05_evicts{ 0 };
+                v05_evicts.store(0);
+                auto v05_probe_cb = [](int, void*) -> uint64_t {
+                    v05_evicts.fetch_add(1);
+                    return 0ULL;
+                };
+                CHECK(fn_regv2("V05FailProbe", 20000u, v05_probe_cb, nullptr), "V05: Registered eviction probe");
+                adp1->query_hr.store(DXGI_ERROR_DEVICE_REMOVED);
+                aul2box_ctrl::write_setting(aul2box_ctrl::kPluginPerfOpt, 2, 1); // auto_evict ON
+                ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+                g_call = MockModCall{}; fn_getm_v05(&mp);
+                CHECK(g_call.res_table_double["vram_used_mb"] < 1.0,
+                      "V05: QueryVideoMemoryInfo failure clears stale 240 MiB DXGI value");
+                MEMORYSTATUSEX msx_check{};
+                msx_check.dwLength = sizeof(msx_check);
+                const bool low_sys_ram = GlobalMemoryStatusEx(&msx_check) && msx_check.ullTotalPhys > 0 &&
+                    (1.0 - static_cast<double>(msx_check.ullAvailPhys) / static_cast<double>(msx_check.ullTotalPhys)) < 0.78;
+                if (low_sys_ram) {
+                    CHECK(v05_evicts.load() == 0,
+                          "V05: Failed DXGI query does not trigger false auto-eviction under low system RAM pressure");
+                }
+
+                // 5C: Device switch resets old IDXGIAdapter3 & stale 240 MiB
+                aul2box_ctrl::write_setting(aul2box_ctrl::kPluginPerfOpt, 2, 0);
+                adp1->query_hr.store(S_OK);
+                adp1->current_usage.store(240ULL * 1024ULL * 1024ULL);
+                ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+                g_call = MockModCall{}; fn_getm_v05(&mp);
+                CHECK(g_call.res_table_double["vram_used_mb"] >= 239.0,
+                      "V05: Restored 240 MiB on device 1 before switch");
+
+                // Switch to device without DXGI adapter -> must clear old adapter and stale 240 MiB
+                HOST_APP_TABLE v05_rebind{};
+                v05_rebind.create_edit_handle = []() -> EDIT_HANDLE* { return &s_v05_edit; };
+                s_v05_dev = reinterpret_cast<ID3D11Device3*>(static_cast<IUnknown*>(mdev_no_adp.Get()));
+                fn_reg(&v05_rebind);
+                aul2box_ctrl::write_setting(aul2box_ctrl::kPluginPerfOpt, 2, 1);
+                ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+                g_call = MockModCall{}; fn_getm_v05(&mp);
+                CHECK(g_call.res_table_double["vram_used_mb"] < 1.0,
+                      "V05: Switching to device without IDXGIAdapter3 clears old adapter & stale 240 MiB");
+                if (low_sys_ram) {
+                    CHECK(v05_evicts.load() == 0,
+                          "V05: Device switch to no-adapter device does not trigger false eviction");
+                }
+
+                // Switch to device 3 reporting 12 MiB -> picks up new adapter cleanly
+                s_v05_dev = reinterpret_cast<ID3D11Device3*>(static_cast<IUnknown*>(mdev3.Get()));
+                fn_reg(&v05_rebind);
+                ctrl(aul2box_ctrl::kCtrlReloadSettings, 0, nullptr, 0);
+                g_call = MockModCall{}; fn_getm_v05(&mp);
+                CHECK(g_call.res_table_double["vram_used_mb"] >= 11.0 &&
+                      g_call.res_table_double["vram_used_mb"] <= 13.0,
+                      "V05: Switching to device 3 reads new adapter usage (12 MiB)");
+
+                fn_unregc("V05FailProbe");
+            }
+
+            fn_uninit();
+            s_v05_dev = nullptr;
+            aul2box_ctrl::reset_plugin_defaults(aul2box_ctrl::kPluginPerfOpt);
+            DeleteFileW((cfg_dir + L"\\Aul2Box\\settings.ini").c_str());
+            RemoveDirectoryW((cfg_dir + L"\\Aul2Box").c_str());
+            RemoveDirectoryW(cfg_dir.c_str());
+        }
 
         FreeLibrary(hmod);
         hmod = nullptr;

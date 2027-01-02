@@ -190,9 +190,9 @@ local function eccentric_pose(f,t)
     return dx,dy,f[1]+f[5]+t*(f[9]+f[10])
 end
 
-local function run_lua_phys2d_fallback(cfg, ids, specs, target_frame, fps)
+local function run_lua_phys2d_fallback(cfg, ids, specs, target_frame, fps, previous)
     if _G._AUL2_BUS and raw_type(_G._AUL2_BUS.phys2d_n4_sim) == "function" then
-        return _G._AUL2_BUS.phys2d_n4_sim(cfg, ids, specs, target_frame, fps)
+        return _G._AUL2_BUS.phys2d_n4_sim(cfg, ids, specs, target_frame, fps, previous)
     end
     local bodies = {}
     local nb = #ids
@@ -395,14 +395,18 @@ local function step_world_bus(world, target_frame, fps)
         else
             n_ids = n_ids + 1; ids[n_ids] = id
             if (sp.kin_mode or 0) >= 3 then has_kin = true end
-            if sp.shape == 6 or sp.dormant or (sp.magnet or 0.0) ~= 0.0 or (sp.joint ~= nil) then has_n4 = true end
+            if sp.jet or sp.hit_slot or sp.shape == 6 or sp.dormant or (sp.magnet or 0.0) ~= 0.0
+                or (sp.charge or 0.0) ~= 0.0 or sp.joint ~= nil then has_n4 = true end
         end
     end
-    if n_ids == 0 then world.last_states = {}; return world.last_states end
+    if n_ids == 0 then
+        world.last_states, world.last_sig, world.sim_time = {}, nil, nil
+        return world.last_states
+    end
     tbl_sort(ids, sort_ids)
 
-    local sig_parts = { cfg.sig or "" }
-    for i = 1, n_ids do sig_parts[i + 1] = specs[ids[i]].sig or "" end
+    local sig_parts = { cfg.sig or "", tostring(fps), tostring(cfg.scene_id) }
+    for i = 1, n_ids do sig_parts[i + 3] = specs[ids[i]].sig or "" end
     local full_sig = tbl_concat(sig_parts, "|")
 
     if world.last_frame == target_frame and world.last_sig == full_sig and raw_type(world.last_states) == "table" then
@@ -448,9 +452,10 @@ local function step_world_bus(world, target_frame, fps)
             end
         end
 
-        if world.sim and world.sim.h then
+        if world.sim and world.sim.h and world.sim.sig == full_sig then
             local ok_s = pcall(nat.phys2d_step, world.sim.h, target_frame, fps, cfg.substeps)
-            local ok_g, arr, cnt = ok_s and pcall(nat.phys2d_get_bodies, world.sim.h) or false, nil, 0
+            local ok_g, arr, cnt
+            if ok_s then ok_g, arr, cnt = pcall(nat.phys2d_get_bodies, world.sim.h) end
             if ok_g and raw_type(arr) == "table" then
                 local n_got = math_min(tonumber(cnt) or math_floor(#arr / 7), math_floor(#arr / 7))
                 if n_got == n_ids then
@@ -461,7 +466,7 @@ local function step_world_bus(world, target_frame, fps)
                         local bid = math_floor((arr[b + 1] or 0) + 0.5)
                         local sx_p, sy_p, sa_p = arr[b + 2], arr[b + 3], arr[b + 4]
                         local svx, svy, saw = arr[b + 5], arr[b + 6], arr[b + 7]
-                        if not (is_finite(sx_p) and is_finite(sy_p) and is_finite(sa_p)
+                        if not specs[bid] or states[bid] or not (is_finite(sx_p) and is_finite(sy_p) and is_finite(sa_p)
                                 and is_finite(svx) and is_finite(svy) and is_finite(saw)) then
                             all_ok = false; break
                         end
@@ -471,6 +476,7 @@ local function step_world_bus(world, target_frame, fps)
                         }
                     end
                     if all_ok then
+                        world.sim_time = nil
                         world.last_states = states
                         world.last_frame = target_frame
                         world.last_sig = full_sig
@@ -481,7 +487,9 @@ local function step_world_bus(world, target_frame, fps)
         end
     end
 
-    local states = run_lua_phys2d_fallback(cfg, ids, specs, target_frame, fps)
+    local previous = world.last_sig == full_sig and world or nil
+    local states, sim_time = run_lua_phys2d_fallback(cfg, ids, specs, target_frame, fps, previous)
+    world.sim_time = sim_time
     world.last_states = states
     world.last_frame = target_frame
     world.last_sig = full_sig

@@ -11,6 +11,7 @@ namespace sai {
 bool cpu_supports_avx2_f16c() noexcept;
 
 void convert_fp32_to_fp16_simd(const float* src, uint16_t* dst, size_t count) noexcept;
+void convert_fp32_to_fp16_scalar(const float* src, uint16_t* dst, size_t count) noexcept;
 
 void convert_fp16_to_fp32_sanitize_simd(
     const uint16_t* src,
@@ -19,7 +20,21 @@ void convert_fp16_to_fp32_sanitize_simd(
     float& out_min,
     float& out_max) noexcept;
 
+void convert_fp16_to_fp32_sanitize_scalar(
+    const uint16_t* src,
+    float* dst,
+    size_t count,
+    float& out_min,
+    float& out_max) noexcept;
+
 void sanitize_fp32_minmax_simd(
+    const float* src,
+    float* dst,
+    size_t count,
+    float& out_min,
+    float& out_max) noexcept;
+
+void sanitize_fp32_minmax_scalar(
     const float* src,
     float* dst,
     size_t count,

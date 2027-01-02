@@ -30,6 +30,20 @@ inline XMMATRIX look_at(FXMVECTOR eye, FXMVECTOR target) noexcept {
     }
     return XMMatrixLookToRH(eye,dir,XMVectorSet(0,1,0,0));
 }
+
+// cam2 may rotate the up vector independently of the tilt track. Express
+// that basis as a roll relative to our canonical look-at, once, so that
+// GPU meshes, particle batches and texture planes keep the same axes.
+inline float host_roll(const float* pixels, float tilt, float ux, float uy, float uz) noexcept {
+    if (ux==0 && uz==0 && uy<=0) return tilt;
+    const auto eye=XMVectorSet(pixels[0],pixels[1],pixels[2],1);
+    const auto target=XMVectorSet(pixels[3],pixels[4],pixels[5],1);
+    const auto up=XMVectorSet(ux,-uy,-uz,0);
+    const auto local=XMVector3TransformNormal(up,look_at(eye,target));
+    const float x=XMVectorGetX(local),y=XMVectorGetY(local);
+    if (!std::isfinite(x) || !std::isfinite(y) || x*x+y*y<1e-12f) return tilt;
+    return tilt-XMConvertToDegrees(std::atan2(x,y));
+}
 // Use the same basis in the single-draw and sorted camera paths. Rounding
 // before the translation dot products can erase a subpixel texture offset.
 inline XMMATRIX texture_view(const float* eye,const float* aim,float tilt) noexcept {

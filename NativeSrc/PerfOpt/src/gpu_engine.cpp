@@ -1154,9 +1154,10 @@ bool OptGpuEngine::run_reduce_stats_locked(
         res.max_y = -1;
     }
 
-    const uint64_t luma_fp64 = (static_cast<uint64_t>(raw[263]) << 32) | static_cast<uint64_t>(raw[262]);
+    const double total_luma =
+        (static_cast<double>(raw[263]) * 4294967296.0 + static_cast<double>(raw[262])) / 256.0;
     res.mean_luma = (res.total_pixels > 0u)
-        ? (static_cast<double>(luma_fp64) / (256.0 * static_cast<double>(res.total_pixels)))
+        ? (total_luma / static_cast<double>(res.total_pixels))
         : 0.0;
 
     float max_l = 0.0f;
@@ -1303,6 +1304,9 @@ bool OptGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const Op
     if (g_telemetry) {
         const double dt_us = g_telemetry->qpc_us() - t0;
         g_telemetry->record_gpu_metric(op_metric_name(cmd.op), dt_us, gpu_ms, vram_kb, dispatches, readbacks);
+    }
+    if (g_mem_gov) {
+        g_mem_gov->maybe_poll();
     }
 
     return ok;

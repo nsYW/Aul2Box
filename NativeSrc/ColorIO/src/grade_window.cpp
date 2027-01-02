@@ -66,21 +66,23 @@ void fill_rect_solid(HDC dc, const RECT& rc, COLORREF col) noexcept {
 void draw_frame(HDC dc, const RECT& rc, COLORREF col) noexcept {
     if (!rect_valid(rc)) return;
     HPEN pen = CreatePen(PS_SOLID, 1, col);
+    if (!pen) return;
     HGDIOBJ op = SelectObject(dc, pen);
     HGDIOBJ ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
     Rectangle(dc, rc.left, rc.top, rc.right, rc.bottom);
     SelectObject(dc, ob);
     SelectObject(dc, op);
-    if (pen) DeleteObject(pen);
+    DeleteObject(pen);
 }
 
 void draw_line(HDC dc, int x0, int y0, int x1, int y1, COLORREF col, int style = PS_SOLID, int width = 1) noexcept {
     HPEN pen = CreatePen(style, width, col);
+    if (!pen) return;
     HGDIOBJ op = SelectObject(dc, pen);
     MoveToEx(dc, x0, y0, nullptr);
     LineTo(dc, x1, y1);
     SelectObject(dc, op);
-    if (pen) DeleteObject(pen);
+    DeleteObject(pen);
 }
 
 void draw_pill(HDC dc, const RECT& rc, const wchar_t* text, bool active, COLORREF accent, HFONT font) noexcept {
@@ -103,7 +105,7 @@ uint32_t pack_bgra(uint8_t r, uint8_t g, uint8_t b) noexcept {
 }
 
 uint8_t to_u8(float v) noexcept {
-    return static_cast<uint8_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f);
+    return static_cast<uint8_t>(std::clamp(std::lround(static_cast<double>(clamp_f(v, 0.0f, 1.0f)) * 255.0), 0L, 255L));
 }
 
 int sc_px(int px, float dpi) noexcept {
@@ -297,6 +299,18 @@ float GradeDockWindow::query_dpi_scale(HWND hwnd) const noexcept {
         float r = g_edit_handle->get_high_dpi_ratio();
         if (std::isfinite(r) && r >= 0.5f && r <= 4.0f) return r;
     }
+    if (hwnd && IsWindow(hwnd)) {
+        if (HMODULE user32 = GetModuleHandleW(L"user32.dll")) {
+            using GetDpiForWindowFn = UINT(WINAPI*)(HWND);
+            auto fn = reinterpret_cast<GetDpiForWindowFn>(GetProcAddress(user32, "GetDpiForWindow"));
+            if (fn) {
+                const UINT dpi = fn(hwnd);
+                if (dpi >= 72u && dpi <= 480u) {
+                    return std::clamp(static_cast<float>(dpi) / 96.0f, 0.75f, 3.5f);
+                }
+            }
+        }
+    }
     HDC dc = GetDC(hwnd);
     float scale = 1.0f;
     if (dc) {
@@ -337,7 +351,7 @@ void GradeDockWindow::release_fonts() {
 }
 
 bool GradeDockWindow::create_and_register(HOST_APP_TABLE* host) {
-    if (m_hwnd) return true;
+    if (m_hwnd.load(std::memory_order_acquire)) return true;
 
     m_hinst = g_dll_module ? g_dll_module : GetModuleHandleW(nullptr);
 
@@ -356,36 +370,42 @@ bool GradeDockWindow::create_and_register(HOST_APP_TABLE* host) {
         return false;
     }
 
-    m_hwnd = CreateWindowExW(
+    const float init_dpi = query_dpi_scale(nullptr);
+    const int   init_w   = sc_px(400, init_dpi);
+    const int   init_h   = sc_px(440, init_dpi);
+
+    HWND created = CreateWindowExW(
         0,
         kWindowClass,
         kWindowTitle,
         WS_POPUP | WS_CLIPCHILDREN,
-        CW_USEDEFAULT, CW_USEDEFAULT, 320, 360,
+        CW_USEDEFAULT, CW_USEDEFAULT, init_w, init_h,
         nullptr,
         nullptr,
         m_hinst,
         this);
 
-    if (!m_hwnd) {
+    if (!created) {
         if (m_class_reg) {
             UnregisterClassW(kWindowClass, m_hinst);
             m_class_reg = false;
         }
         return false;
     }
+    m_hwnd.store(created, std::memory_order_release);
 
-    ensure_fonts(query_dpi_scale(m_hwnd));
-    SetTimer(m_hwnd, kTimerId, kTimerMs, nullptr);
+    ensure_fonts(query_dpi_scale(created));
+    SetTimer(created, kTimerId, kTimerMs, nullptr);
 
     if (host && host->register_window_client) {
-        host->register_window_client(kWindowTitle, m_hwnd);
+        host->register_window_client(kWindowTitle, created);
+        sync_size_to_parent(created);
     }
     return true;
 }
 
 void GradeDockWindow::shutdown() {
-    HWND hwnd = m_hwnd;
+    HWND hwnd = m_hwnd.exchange(nullptr, std::memory_order_acq_rel);
     if (hwnd && IsWindow(hwnd)) {
         KillTimer(hwnd, kTimerId);
         if (GetWindowThreadProcessId(hwnd, nullptr) == GetCurrentThreadId()) {
@@ -394,7 +414,6 @@ void GradeDockWindow::shutdown() {
             SendMessageW(hwnd, kMsgDestroyPanel, 0, 0);
         }
     }
-    m_hwnd = nullptr;
     m_wheel_dib.clear();
     m_wheel_dib_size = 0;
     release_fonts();
@@ -426,18 +445,102 @@ int GradeDockWindow::active_slot() const noexcept {
 }
 
 void GradeDockWindow::set_status_message(const wchar_t* msg, uint64_t duration_ms) {
-    if (msg && msg[0] != L'\0') {
-        m_status_msg = msg;
-        m_status_expire_ms = GetTickCount64() + duration_ms;
-    } else {
-        m_status_msg.clear();
-        m_status_expire_ms = 0;
+    {
+        std::lock_guard<std::mutex> lk(m_status_mtx);
+        if (msg && msg[0] != L'\0') {
+            m_status_msg = msg;
+            m_status_expire_ms = GetTickCount64() + duration_ms;
+        } else {
+            m_status_msg.clear();
+            m_status_expire_ms = 0;
+        }
     }
     request_repaint();
 }
 
+bool GradeDockWindow::is_hosted_in_parent() const noexcept {
+    HWND hwnd = m_hwnd.load(std::memory_order_acquire);
+    return hwnd && IsWindow(hwnd) && (GetParent(hwnd) != nullptr);
+}
+
+bool GradeDockWindow::sync_size_to_parent(HWND hwnd) noexcept {
+    if (!hwnd || !IsWindow(hwnd) || m_syncing_size) return false;
+
+    HWND parent = GetParent(hwnd);
+    if (!parent || !IsWindow(parent) || IsIconic(parent)) return false;
+
+    HWND host_main = (g_edit_handle && g_edit_handle->get_host_app_window)
+                   ? g_edit_handle->get_host_app_window() : nullptr;
+    if (parent == host_main) return false;
+
+    RECT prc{};
+    if (!GetClientRect(parent, &prc)) return false;
+    const int pw = prc.right - prc.left;
+    const int ph = prc.bottom - prc.top;
+    if (pw <= 0 || ph <= 0) return false;
+
+    RECT wrc{};
+    if (!GetWindowRect(hwnd, &wrc)) return false;
+    MapWindowPoints(nullptr, parent, reinterpret_cast<LPPOINT>(&wrc), 2);
+
+    const int cur_x = wrc.left;
+    const int cur_y = wrc.top;
+    const int cur_w = wrc.right - wrc.left;
+    const int cur_h = wrc.bottom - wrc.top;
+
+    // Respect tiny symmetric host border inset if the host explicitly places one on all 4 sides.
+    if (cur_x > 0 && cur_x <= 8 && cur_w == pw - cur_x * 2 &&
+        cur_y > 0 && cur_y <= 8 && cur_h == ph - cur_y * 2) {
+        return false;
+    }
+
+    // Preserve any modest host-managed top/left inset (e.g. tab header drawn directly on parent),
+    // while snapping negative or bogus initial coordinates back to (0, 0).
+    const int target_x = (cur_x >= 0 && cur_x < pw / 2) ? cur_x : 0;
+    const int target_y = (cur_y >= 0 && cur_y < ph / 2) ? cur_y : 0;
+    const int target_w = pw - target_x;
+    const int target_h = ph - target_y;
+    if (target_w <= 0 || target_h <= 0) return false;
+
+    if (cur_x == target_x && cur_y == target_y && cur_w == target_w && cur_h == target_h) {
+        return false;
+    }
+
+    // Never expand over any visible sibling child window inside parent (e.g. splitters, sibling panes, toolbars).
+    const RECT target_rc{ target_x, target_y, target_x + target_w, target_y + target_h };
+    for (HWND ch = GetWindow(parent, GW_CHILD); ch != nullptr; ch = GetWindow(ch, GW_HWNDNEXT)) {
+        if (ch == hwnd || !IsWindowVisible(ch)) continue;
+        RECT crc{};
+        if (!GetWindowRect(ch, &crc)) continue;
+        MapWindowPoints(nullptr, parent, reinterpret_cast<LPPOINT>(&crc), 2);
+        if (rects_overlap(target_rc, crc)) {
+            return false;
+        }
+    }
+
+    m_syncing_size = true;
+    SetWindowPos(hwnd, nullptr, target_x, target_y, target_w, target_h,
+                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
+    m_syncing_size = false;
+    return true;
+}
+
+void GradeDockWindow::reset_interaction_state(HWND hwnd) noexcept {
+    if (m_drag_target != DragTarget::None) {
+        m_drag_target = DragTarget::None;
+        m_drag_pt_idx = -1;
+        if (hwnd && GetCapture() == hwnd) {
+            ReleaseCapture();
+        }
+    }
+    m_hover_close     = false;
+    m_mouse_tracking  = false;
+    m_cursor_in_curve = false;
+    m_hover_pt_idx    = -1;
+}
+
 void GradeDockWindow::do_present_on_ui_thread() noexcept {
-    HWND hwnd = m_hwnd;
+    HWND hwnd = m_hwnd.load(std::memory_order_acquire);
     if (!hwnd || !IsWindow(hwnd)) return;
 
     HWND host_main = (g_edit_handle && g_edit_handle->get_host_app_window)
@@ -453,23 +556,43 @@ void GradeDockWindow::do_present_on_ui_thread() noexcept {
     }
 
     HWND root = GetAncestor(hwnd, GA_ROOT);
-    if (root && root != host_main) {
+    const bool is_floating_host =
+        (root != nullptr && root != hwnd &&
+         ((host_main != nullptr && root != host_main) ||
+          (host_main == nullptr && GetWindow(root, GW_OWNER) != nullptr)));
+
+    if (is_floating_host) {
         if (IsIconic(root)) {
             ShowWindow(root, SW_RESTORE);
         } else if (!IsWindowVisible(root)) {
             ShowWindow(root, SW_SHOW);
         }
         SetWindowPos(root, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+
+        // Prompt AviUtl2's floating container to run its own child layout immediately
+        // (ShowWindow alone does not deliver WM_SIZE when the frame size did not change).
+        if (!IsIconic(root)) {
+            RECT rrc{};
+            if (GetClientRect(root, &rrc)) {
+                const int rw = rrc.right - rrc.left;
+                const int rh = rrc.bottom - rrc.top;
+                if (rw > 0 && rh > 0) {
+                    SendMessageW(root, WM_SIZE, SIZE_RESTORED, MAKELPARAM(rw, rh));
+                }
+            }
+        }
     }
 
     ShowWindow(hwnd, SW_SHOW);
+    sync_size_to_parent(hwnd);
     BringWindowToTop(hwnd);
     SetFocus(hwnd);
     InvalidateRect(hwnd, nullptr, FALSE);
+    UpdateWindow(hwnd);
 }
 
 void GradeDockWindow::present_and_focus() noexcept {
-    HWND hwnd = m_hwnd;
+    HWND hwnd = m_hwnd.load(std::memory_order_acquire);
     if (!hwnd || !IsWindow(hwnd)) return;
     if (GetWindowThreadProcessId(hwnd, nullptr) == GetCurrentThreadId()) {
         do_present_on_ui_thread();
@@ -479,46 +602,36 @@ void GradeDockWindow::present_and_focus() noexcept {
 }
 
 void GradeDockWindow::do_hide_on_ui_thread() noexcept {
-    HWND hwnd = m_hwnd;
+    HWND hwnd = m_hwnd.load(std::memory_order_acquire);
     if (!hwnd || !IsWindow(hwnd)) return;
 
-    if (m_drag_target != DragTarget::None) {
-        m_drag_target = DragTarget::None;
-        m_drag_pt_idx = -1;
-        if (GetCapture() == hwnd) {
-            ReleaseCapture();
-        }
-    }
-    m_hover_close     = false;
-    m_mouse_tracking  = false;
-    m_cursor_in_curve = false;
-    m_hover_pt_idx    = -1;
+    reset_interaction_state(hwnd);
 
     HWND host_main = (g_edit_handle && g_edit_handle->get_host_app_window)
                    ? g_edit_handle->get_host_app_window() : nullptr;
+    HWND parent = GetParent(hwnd);
+    HWND root   = GetAncestor(hwnd, GA_ROOT);
 
-    ShowWindow(hwnd, SW_HIDE);
+    const bool is_floating_host =
+        (parent != nullptr && root != nullptr && root != hwnd &&
+         ((host_main != nullptr && root != host_main) ||
+          (host_main == nullptr && GetWindow(root, GW_OWNER) != nullptr)));
 
-    // If hosted inside a dedicated single-client floating wrapper (NEVER AviUtl2's main window),
-    // hide that floating wrapper too so no empty floating frame lingers behind.
-    HWND root = GetAncestor(hwnd, GA_ROOT);
-    if (root && root != host_main && root != hwnd) {
-        HWND prev = hwnd;
-        HWND cur  = GetParent(hwnd);
-        for (int depth = 0; cur && cur != host_main && depth < 6; ++depth) {
-            bool has_other_visible_child = false;
-            for (HWND ch = GetWindow(cur, GW_CHILD); ch != nullptr; ch = GetWindow(ch, GW_HWNDNEXT)) {
-                if (ch != prev && IsWindowVisible(ch)) {
-                    has_other_visible_child = true;
-                    break;
-                }
-            }
-            if (has_other_visible_child) break;
-            ShowWindow(cur, SW_HIDE);
-            if (cur == root) break;
-            prev = cur;
-            cur  = GetParent(cur);
+    if (!parent) {
+        // Standalone window (not hosted inside AviUtl2): hide directly.
+        ShowWindow(hwnd, SW_HIDE);
+    } else if (is_floating_host) {
+        // Hosted inside an AviUtl2 floating tool window (STRICTLY NEVER host_main!).
+        // Ask the floating container to close cleanly via WM_CLOSE so the entire outer
+        // floating frame closes in ONE action without leaving an empty white shell behind
+        // and keeps hwnd's WS_VISIBLE flag intact for subsequent View-menu reopens.
+        if (IsWindowVisible(root)) {
+            PostMessageW(root, WM_CLOSE, 0, 0);
         }
+    } else {
+        // Docked inside AviUtl2's main window (root == host_main):
+        // NEVER send WM_CLOSE to host_main; only hide our child pane.
+        ShowWindow(hwnd, SW_HIDE);
     }
 
     if (host_main && IsWindow(host_main)) {
@@ -527,7 +640,7 @@ void GradeDockWindow::do_hide_on_ui_thread() noexcept {
 }
 
 void GradeDockWindow::hide_panel() noexcept {
-    HWND hwnd = m_hwnd;
+    HWND hwnd = m_hwnd.load(std::memory_order_acquire);
     if (!hwnd || !IsWindow(hwnd)) return;
     if (GetWindowThreadProcessId(hwnd, nullptr) == GetCurrentThreadId()) {
         do_hide_on_ui_thread();
@@ -537,16 +650,13 @@ void GradeDockWindow::hide_panel() noexcept {
 }
 
 bool GradeDockWindow::is_panel_visible() const noexcept {
-    HWND hwnd = m_hwnd;
+    HWND hwnd = m_hwnd.load(std::memory_order_acquire);
     if (!hwnd || !IsWindow(hwnd)) return false;
     if (!IsWindowVisible(hwnd)) return false;
     HWND host_main = (g_edit_handle && g_edit_handle->get_host_app_window)
                    ? g_edit_handle->get_host_app_window() : nullptr;
     HWND root = GetAncestor(hwnd, GA_ROOT);
-    if (root && root != host_main && (!IsWindowVisible(root) || IsIconic(root))) {
-        return false;
-    }
-    return true;
+    return !(root && root != host_main && (!IsWindowVisible(root) || IsIconic(root)));
 }
 
 bool GradeDockWindow::toggle_panel() noexcept {
@@ -559,7 +669,7 @@ bool GradeDockWindow::toggle_panel() noexcept {
 }
 
 void GradeDockWindow::notify_host_focus_changed() noexcept {
-    HWND hwnd = m_hwnd;
+    HWND hwnd = m_hwnd.load(std::memory_order_acquire);
     if (hwnd && IsWindow(hwnd) && g_grade_store && g_grade_store->is_object_bound()) {
         PostMessageW(hwnd, kMsgFocusChanged, 0, 0);
     }
@@ -580,8 +690,9 @@ void GradeDockWindow::try_follow_focused_object() {
 }
 
 void GradeDockWindow::request_repaint() noexcept {
-    if (m_hwnd && IsWindow(m_hwnd)) {
-        InvalidateRect(m_hwnd, nullptr, FALSE);
+    HWND hwnd = m_hwnd.load(std::memory_order_acquire);
+    if (hwnd && IsWindow(hwnd)) {
+        InvalidateRect(hwnd, nullptr, FALSE);
     }
 }
 
@@ -671,10 +782,14 @@ GradeDockWindow::Layout GradeDockWindow::compute_layout_for(
     l.btn_slot_next = { lx, by0, lx + arrow_w, by1 }; lx += arrow_w + sc_px(narrow_w ? 4 : 8, dpi);
 
     int rx = client_w - pad;
-    const int close_w   = sc_px(narrow_w ? 18 : 22, dpi);
-    const int close_gap = sc_px(narrow_w ? 3 : 6, dpi);
-    l.btn_close = { rx - close_w, by0, rx, by1 };
-    rx = l.btn_close.left - close_gap;
+    if (!is_hosted_in_parent()) {
+        const int close_w   = sc_px(narrow_w ? 18 : 22, dpi);
+        const int close_gap = sc_px(narrow_w ? 3 : 6, dpi);
+        l.btn_close = { rx - close_w, by0, rx, by1 };
+        rx = l.btn_close.left - close_gap;
+    } else {
+        l.btn_close = { 0, 0, 0, 0 };
+    }
 
     const bool export_in_topbar = (lw >= 420.0f);
     if (export_in_topbar) {
@@ -903,10 +1018,10 @@ GradeDockWindow::Layout GradeDockWindow::compute_layout_for(
 
             // Large Curve Plot immediately to the right of control strip
             const int px0     = sx0 + strip_w + sc_px(6, dpi);
-            const int max_pw  = (left_box.right - cp) - px0;
-            const int plot_h  = (std::max)(sc_px(56, dpi), inner_h);
+            const int max_pw  = (std::max)(1, static_cast<int>(left_box.right - cp) - px0);
+            const int plot_h  = (std::max)(1, inner_h);
             const int ideal_w = static_cast<int>(static_cast<float>(plot_h) * 1.45f);
-            const int plot_w  = (std::max)(sc_px(56, dpi), (std::min)(max_pw, ideal_w));
+            const int plot_w  = (std::max)(1, (std::min)(max_pw, ideal_w));
             l.curve_plot      = { px0, sy0, px0 + plot_w, sy0 + plot_h };
 
             // Optional readout to the right of the curve plot if generous width remains
@@ -964,8 +1079,8 @@ GradeDockWindow::Layout GradeDockWindow::compute_layout_for(
             plot_bot = sl_top - sc_px(6, dpi);
         }
 
-        const int pav_w = inner_w;
-        const int pav_h = (std::max)(sc_px(56, dpi), plot_bot - plot_top);
+        const int pav_w = (std::max)(1, inner_w);
+        const int pav_h = (std::max)(1, plot_bot - plot_top);
         const int pw = (pav_w > pav_h) ? (std::min)(pav_w, static_cast<int>(static_cast<float>(pav_h) * 1.25f)) : pav_w;
         const int ph = (pav_w < pav_h) ? (std::min)(pav_h, static_cast<int>(static_cast<float>(pav_w) * 1.15f)) : pav_h;
         const int ox = area.left + cp + (pav_w - pw) / 2;
@@ -1298,21 +1413,23 @@ void GradeDockWindow::draw_curves_panel(
             if (b > max_bin) max_bin = b;
         }
         HPEN hpen = CreatePen(PS_SOLID, 1, hcol);
-        HGDIOBJ op = SelectObject(dc, hpen);
-        const float log_den = std::log2(1.0f + static_cast<float>(max_bin));
-        for (int x = 0; x < pw; ++x) {
-            const size_t bin = (std::min)(static_cast<size_t>((x * 255) / (std::max)(pw - 1, 1)), static_cast<size_t>(255));
-            const uint32_t cnt = (*hist)[bin];
-            if (cnt == 0u) continue;
-            const float norm = (log_den > 1e-4f) ? (std::log2(1.0f + static_cast<float>(cnt)) / log_den) : 0.0f;
-            const int bar_h = static_cast<int>(norm * static_cast<float>(ph) * 0.72f);
-            if (bar_h > 0) {
-                MoveToEx(dc, plot.left + x, plot.bottom - 1, nullptr);
-                LineTo(dc, plot.left + x, plot.bottom - 1 - bar_h);
+        if (hpen) {
+            HGDIOBJ op = SelectObject(dc, hpen);
+            const float log_den = std::log2(1.0f + static_cast<float>(max_bin));
+            for (int x = 0; x < pw; ++x) {
+                const size_t bin = (std::min)(static_cast<size_t>((x * 255) / (std::max)(pw - 1, 1)), static_cast<size_t>(255));
+                const uint32_t cnt = (*hist)[bin];
+                if (cnt == 0u) continue;
+                const float norm = (log_den > 1e-4f) ? (std::log2(1.0f + static_cast<float>(cnt)) / log_den) : 0.0f;
+                const int bar_h = static_cast<int>(norm * static_cast<float>(ph) * 0.72f);
+                if (bar_h > 0) {
+                    MoveToEx(dc, plot.left + x, plot.bottom - 1, nullptr);
+                    LineTo(dc, plot.left + x, plot.bottom - 1 - bar_h);
+                }
             }
+            SelectObject(dc, op);
+            DeleteObject(hpen);
         }
-        SelectObject(dc, op);
-        if (hpen) DeleteObject(hpen);
     }
 
     for (int i = 1; i <= 3; ++i) {
@@ -1332,10 +1449,12 @@ void GradeDockWindow::draw_curves_panel(
             poly[static_cast<size_t>(i)].y = plot.bottom - 1 - static_cast<int>(std::lround(fy * static_cast<float>(ph - 1)));
         }
         HPEN pen = CreatePen(PS_SOLID, width, col);
-        HGDIOBJ op = SelectObject(dc, pen);
-        Polyline(dc, poly.data(), 256);
-        SelectObject(dc, op);
-        if (pen) DeleteObject(pen);
+        if (pen) {
+            HGDIOBJ op = SelectObject(dc, pen);
+            Polyline(dc, poly.data(), 256);
+            SelectObject(dc, op);
+            DeleteObject(pen);
+        }
     };
 
     for (int ch = 0; ch < kGradeChCount; ++ch) {
@@ -1369,11 +1488,13 @@ void GradeDockWindow::draw_curves_panel(
 
         HBRUSH br = CreateSolidBrush(is_active ? kChColors[m_active_ch] : kColPlotBg);
         HPEN   pn = CreatePen(PS_SOLID, (std::max)(2, sc_px(2, dpi)), is_active ? RGB(255, 255, 255) : kChColors[m_active_ch]);
-        HGDIOBJ ob = SelectObject(dc, br);
-        HGDIOBJ op = SelectObject(dc, pn);
-        Ellipse(dc, px - rad, py - rad, px + rad + 1, py + rad + 1);
-        SelectObject(dc, op);
-        SelectObject(dc, ob);
+        if (br && pn) {
+            HGDIOBJ ob = SelectObject(dc, br);
+            HGDIOBJ op = SelectObject(dc, pn);
+            Ellipse(dc, px - rad, py - rad, px + rad + 1, py + rad + 1);
+            SelectObject(dc, op);
+            SelectObject(dc, ob);
+        }
         if (pn) DeleteObject(pn);
         if (br) DeleteObject(br);
     }
@@ -1442,11 +1563,13 @@ void GradeDockWindow::draw_wheels_panel(HDC dc, const Layout& lay, const GradeSl
         const int pr = sc_px(dia < sc_px(56, dpi) ? 4 : 5, dpi);
         HBRUSH br = CreateSolidBrush(puck_col);
         HPEN   pn = CreatePen(PS_SOLID, (std::max)(2, sc_px(2, dpi)), RGB(255, 255, 255));
-        HGDIOBJ ob = SelectObject(dc, br);
-        HGDIOBJ op = SelectObject(dc, pn);
-        Ellipse(dc, px - pr, py - pr, px + pr + 1, py + pr + 1);
-        SelectObject(dc, op);
-        SelectObject(dc, ob);
+        if (br && pn) {
+            HGDIOBJ ob = SelectObject(dc, br);
+            HGDIOBJ op = SelectObject(dc, pn);
+            Ellipse(dc, px - pr, py - pr, px + pr + 1, py + pr + 1);
+            SelectObject(dc, op);
+            SelectObject(dc, ob);
+        }
         if (pn) DeleteObject(pn);
         if (br) DeleteObject(br);
 
@@ -1532,6 +1655,7 @@ void GradeDockWindow::on_paint(HWND hwnd) {
     if (!mem_dc || !mem_bmp) {
         if (mem_bmp) DeleteObject(mem_bmp);
         if (mem_dc)  DeleteDC(mem_dc);
+        fill_rect_solid(hdc, rc, kColBg);
         EndPaint(hwnd, &ps);
         return;
     }
@@ -1559,11 +1683,19 @@ void GradeDockWindow::on_paint(HWND hwnd) {
     if (lay.show_footer && rect_valid(lay.footer)) {
         HGDIOBJ of = SelectObject(mem_dc, m_font_mono);
         const uint64_t now_ms = GetTickCount64();
-        const bool show_msg = (!m_status_msg.empty() && now_ms < m_status_expire_ms);
+        std::wstring status_snap;
+        bool show_msg = false;
+        {
+            std::lock_guard<std::mutex> lk(m_status_mtx);
+            if (!m_status_msg.empty() && now_ms < m_status_expire_ms) {
+                status_snap = m_status_msg;
+                show_msg = true;
+            }
+        }
         SetTextColor(mem_dc, show_msg ? kColGreen : kColMuted);
         wchar_t status[180];
         if (show_msg) {
-            wcsncpy_s(status, m_status_msg.c_str(), _TRUNCATE);
+            wcsncpy_s(status, status_snap.c_str(), _TRUNCATE);
         } else if (bound.active) {
             std::swprintf(status, 180,
                           L"%ls | v%llu | %ls",
@@ -1610,14 +1742,14 @@ void GradeDockWindow::do_export_cube(HWND hwnd) {
     ofn.Flags       = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
 
     if (GetSaveFileNameW(&ofn)) {
-        if (g_grade_store->export_active_cube_lut(file_buf, get_lut_grid_size())) {
-            m_status_msg = std::wstring(L"Exported 33x33x33 .cube: ") + file_buf;
-            m_status_expire_ms = GetTickCount64() + 5000ULL;
+        const int grid_sz = get_lut_grid_size();
+        if (g_grade_store->export_active_cube_lut(file_buf, grid_sz)) {
+            wchar_t prefix[48];
+            std::swprintf(prefix, 48, L"Exported %dx%dx%d .cube: ", grid_sz, grid_sz, grid_sz);
+            set_status_message((std::wstring(prefix) + file_buf).c_str(), 5000ULL);
         } else {
-            m_status_msg = L"Failed to write .cube file";
-            m_status_expire_ms = GetTickCount64() + 4000ULL;
+            set_status_message(L"Failed to write .cube file", 4000ULL);
         }
-        request_repaint();
     }
 }
 
@@ -1801,9 +1933,11 @@ void GradeDockWindow::on_lbutton_down(HWND hwnd, int x, int y) {
                         if (std::abs(pts[i].x - nx) < 1e-4f) { inserted_idx = static_cast<int>(i); break; }
                     }
                     g_grade_store->set_active_data(data, true);
-                    m_drag_target = DragTarget::CurvePoint;
-                    m_drag_pt_idx = inserted_idx;
-                    SetCapture(hwnd);
+                    if (inserted_idx >= 0) {
+                        m_drag_target = DragTarget::CurvePoint;
+                        m_drag_pt_idx = inserted_idx;
+                        SetCapture(hwnd);
+                    }
                     notify_grade_changed(false);
                 }
             }
@@ -2055,22 +2189,57 @@ LRESULT GradeDockWindow::handle_message(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
         case WM_ERASEBKGND:
             return 1;
 
+        case WM_SHOWWINDOW:
+            if (wp != FALSE) {
+                sync_size_to_parent(hwnd);
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            break;
+
+        case WM_WINDOWPOSCHANGED:
+            if (!m_syncing_size && IsWindowVisible(hwnd)) {
+                sync_size_to_parent(hwnd);
+            }
+            break;
+
         case WM_SIZE:
+            if (!m_syncing_size && wp != SIZE_MINIMIZED && IsWindowVisible(hwnd)) {
+                sync_size_to_parent(hwnd);
+            }
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+
+        case 0x02E0: // WM_DPICHANGED
+        case 0x02E3: // WM_DPICHANGED_AFTERPARENT
+            if (msg == 0x02E0 && !GetParent(hwnd) && lp != 0) {
+                const auto* suggested = reinterpret_cast<const RECT*>(lp);
+                SetWindowPos(hwnd, nullptr,
+                             suggested->left, suggested->top,
+                             suggested->right - suggested->left,
+                             suggested->bottom - suggested->top,
+                             SWP_NOZORDER | SWP_NOACTIVATE);
+            } else {
+                sync_size_to_parent(hwnd);
+            }
+            ensure_fonts(query_dpi_scale(hwnd));
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
 
         case WM_TIMER:
             if (wp == kTimerId && IsWindowVisible(hwnd) && !IsIconic(hwnd)) {
-                bool need_repaint = false;
+                bool need_repaint = sync_size_to_parent(hwnd);
                 if (g_gpu_engine) {
                     const ScopeSnapshot snap = g_gpu_engine->latest_scopes();
                     if (snap.valid && snap.frame_seq != m_last_hist_seq) {
                         need_repaint = true;
                     }
                 }
-                if (!m_status_msg.empty() && GetTickCount64() >= m_status_expire_ms) {
-                    m_status_msg.clear();
-                    need_repaint = true;
+                {
+                    std::lock_guard<std::mutex> lk(m_status_mtx);
+                    if (!m_status_msg.empty() && GetTickCount64() >= m_status_expire_ms) {
+                        m_status_msg.clear();
+                        need_repaint = true;
+                    }
                 }
                 if (need_repaint) {
                     InvalidateRect(hwnd, nullptr, FALSE);
@@ -2117,7 +2286,22 @@ LRESULT GradeDockWindow::handle_message(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
             on_mouse_wheel(hwnd, GET_WHEEL_DELTA_WPARAM(wp), GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
             return 0;
 
+        case WM_KEYDOWN:
+            if (wp == VK_ESCAPE) {
+                HWND host_main = (g_edit_handle && g_edit_handle->get_host_app_window)
+                               ? g_edit_handle->get_host_app_window() : nullptr;
+                HWND root = GetAncestor(hwnd, GA_ROOT);
+                if (!GetParent(hwnd) || (root && root != hwnd && host_main && root != host_main)) {
+                    do_hide_on_ui_thread();
+                    return 0;
+                }
+            }
+            break;
+
         case WM_PAINT:
+            if (!m_syncing_size && IsWindowVisible(hwnd)) {
+                sync_size_to_parent(hwnd);
+            }
             on_paint(hwnd);
             return 0;
 
@@ -2130,7 +2314,12 @@ LRESULT GradeDockWindow::handle_message(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
             return 0;
 
         case WM_CLOSE:
-            do_hide_on_ui_thread();
+            // When hosted inside an AviUtl2 container, do not bounce WM_CLOSE back to root
+            // (prevents infinite recursion if the host forwards WM_CLOSE to its child).
+            reset_interaction_state(hwnd);
+            if (!GetParent(hwnd)) {
+                ShowWindow(hwnd, SW_HIDE);
+            }
             return 0;
 
         case kMsgFocusChanged:
@@ -2142,7 +2331,8 @@ LRESULT GradeDockWindow::handle_message(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
             if (!out) return 0;
             const int w = (out->width > 0) ? out->width : 320;
             const int h = (out->height > 0) ? out->height : 320;
-            const Layout lay = compute_layout_for(w, h, 1.0f, out->requested_mode);
+            const float dpi = (wp >= 50 && wp <= 400) ? (static_cast<float>(wp) / 100.0f) : 1.0f;
+            const Layout lay = compute_layout_for(w, h, dpi, out->requested_mode);
             audit_layout(lay, w, h, *out);
             return (out->overlap_count == 0 && out->out_of_bounds_count == 0) ? 1 : 0;
         }
@@ -2160,7 +2350,7 @@ LRESULT GradeDockWindow::handle_message(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
 
         case WM_NCDESTROY:
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-            m_hwnd = nullptr;
+            m_hwnd.store(nullptr, std::memory_order_release);
             return DefWindowProcW(hwnd, msg, wp, lp);
     }
     return DefWindowProcW(hwnd, msg, wp, lp);

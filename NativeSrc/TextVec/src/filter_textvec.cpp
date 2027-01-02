@@ -1,4 +1,5 @@
 #include "common_textvec.hpp"
+#include "../../PublicSDK/rgb_item.hpp"
 #include "../../PublicSDK/aul2_dispatch.hpp"
 #include "vector_types.hpp"
 #include "gpu_renderer.hpp"
@@ -173,20 +174,20 @@ FILTER_ITEM_TRACK  g_tx_an_rot    = { L"Char Rotate",        0.0,-360.0,  360.0,
 FILTER_ITEM_TRACK  g_tx_an_alp    = { L"Char Alpha",         1.0,   0.0,    1.0,  0.01 };
 
 FILTER_ITEM_GROUP  g_tx_grp_style = { L"MTSDF Fill, Dual Outline, Glow & Shadow", true };
-FILTER_ITEM_COLOR  g_tx_fill_col  = { L"Fill Color",      0xFFFFFF };
+aul2box::RgbItem  g_tx_fill_col  = { L"Fill Color",      0xFFFFFF };
 FILTER_ITEM_TRACK  g_tx_hdr       = { L"HDR Emission",       1.0,   0.1,   16.0,  0.05 };
 FILTER_ITEM_TRACK  g_tx_out_w     = { L"Outline Width",      2.0,   0.0,   32.0,  0.1 };
-FILTER_ITEM_COLOR  g_tx_out_c1    = { L"Outline Color 1", 0x182438 };
-FILTER_ITEM_COLOR  g_tx_out_c2    = { L"Outline Color 2", 0x38CCFF };
+aul2box::RgbItem  g_tx_out_c1    = { L"Outline Color 1", 0x182438 };
+aul2box::RgbItem  g_tx_out_c2    = { L"Outline Color 2", 0x38CCFF };
 FILTER_ITEM_TRACK  g_tx_bevel     = { L"Bevel Strength",     0.25,  0.0,    1.0,  0.02 };
 FILTER_ITEM_TRACK  g_tx_glow_r    = { L"Glow Radius",        4.0,   0.0,   32.0,  0.1 };
 FILTER_ITEM_TRACK  g_tx_glow_i    = { L"Glow Intensity",     0.8,   0.0,    8.0,  0.05 };
-FILTER_ITEM_COLOR  g_tx_glow_c    = { L"Glow Color",      0x44AAFF };
+aul2box::RgbItem  g_tx_glow_c    = { L"Glow Color",      0x44AAFF };
 FILTER_ITEM_TRACK  g_tx_sh_op     = { L"Shadow Opacity",     0.55,  0.0,    1.0,  0.02 };
 FILTER_ITEM_TRACK  g_tx_sh_blur   = { L"Shadow Blur",        6.0,   0.0,   32.0,  0.2 };
 FILTER_ITEM_TRACK  g_tx_sh_dx     = { L"Shadow X",           6.0,-100.0,  100.0,  0.5 };
 FILTER_ITEM_TRACK  g_tx_sh_dy     = { L"Shadow Y",           8.0,-100.0,  100.0,  0.5 };
-FILTER_ITEM_COLOR  g_tx_sh_col    = { L"Shadow Color",    0x000000 };
+aul2box::RgbItem  g_tx_sh_col    = { L"Shadow Color",    0x000000 };
 FILTER_ITEM_GROUP  g_tx_grp_end   = { L"", true };
 
 void* g_mtsdf_text_items[] = {
@@ -333,12 +334,12 @@ FILTER_ITEM_TRACK  g_sh_wspd     = { L"Wiggle Speed",     1.5,  -10.0,  10.0, 0.
 
 FILTER_ITEM_GROUP  g_sh_grp_pnt  = { L"Gradient Fill & HDR Stroke", true };
 FILTER_ITEM_SELECT g_sh_fill_m   = { L"Fill Mode",        1,    g_sh_fill_opts };
-FILTER_ITEM_COLOR  g_sh_fc1      = { L"Fill Color 1",   0x2EA6FF };
-FILTER_ITEM_COLOR  g_sh_fc2      = { L"Fill Color 2",   0xF23D9E };
+aul2box::RgbItem  g_sh_fc1      = { L"Fill Color 1",   0x2EA6FF };
+aul2box::RgbItem  g_sh_fc2      = { L"Fill Color 2",   0xF23D9E };
 FILTER_ITEM_TRACK  g_sh_gang     = { L"Gradient Angle",  45.0,-360.0,  360.0, 1.0 };
 FILTER_ITEM_TRACK  g_sh_fop      = { L"Fill Opacity",     0.85,  0.0,    1.0, 0.01 };
 FILTER_ITEM_TRACK  g_sh_str_w    = { L"Stroke Width",    12.0,   0.0,  100.0, 0.5 };
-FILTER_ITEM_COLOR  g_sh_str_c    = { L"Stroke Color",   0xFFF5D1 };
+aul2box::RgbItem  g_sh_str_c    = { L"Stroke Color",   0xFFF5D1 };
 FILTER_ITEM_TRACK  g_sh_str_hdr  = { L"Stroke HDR",       2.0,   0.1,   16.0, 0.05 };
 FILTER_ITEM_SELECT g_sh_cap      = { L"Line Cap",         1,    g_sh_cap_opts };
 FILTER_ITEM_SELECT g_sh_join     = { L"Line Join",        1,    g_sh_join_opts };
@@ -426,7 +427,7 @@ void* g_disp_items[] = { &g_disp_token, &g_disp_token_str, nullptr };
 int32_t parse_dispatch_token() noexcept {
     if (g_disp_token_str.value && g_disp_token_str.value[0] != L'\0') {
         wchar_t* endp = nullptr;
-        long long parsed = std::wcstoll(g_disp_token_str.value, &endp, 0);
+        long long parsed = std::wcstoll(g_disp_token_str.value, &endp, 10);
         if (endp != g_disp_token_str.value && !*endp && parsed > 0 && parsed <= 0x7FFFFFFFLL) {
             return static_cast<int32_t>(parsed);
         }

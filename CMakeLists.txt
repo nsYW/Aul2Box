@@ -1,5 +1,10 @@
 cmake_minimum_required(VERSION 3.22)
 cmake_policy(SET CMP0091 NEW)
+if(POLICY CMP0141)
+    cmake_policy(SET CMP0141 NEW)
+    # Embed debug info (/Z7) for Debug/RelWithDebInfo so sccache and parallel Ninja builds never contend on shared PDBs
+    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>")
+endif()
 
 project(Aul2Box
     VERSION 1.0.0
@@ -21,8 +26,8 @@ if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Build configuration (Release, RelWithDebInfo, Debug)" FORCE)
 endif()
 
-# Enforce static CRT (/MT) across all binaries for zero VC++ redistributable coupling
-set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
+# Enforce static CRT (/MT in non-Debug, /MTd in Debug) across all binaries for zero VC++ redistributable coupling
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # Strip CMake's default /W3 so MSVC never emits D9025 when targets enforce /W4 /WX
 string(REGEX REPLACE "(^|[ \t])/W[0-4]($|[ \t])" " " CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
@@ -210,14 +215,14 @@ target_compile_options(aul2box_sdk INTERFACE
 )
 
 # ---------------------------------------------------------------------------
-# Common Compiler / Linker Hardening Helpers (ALL 10 Native Binaries)
+# Common Compiler / Linker Hardening Helpers (ALL 11 Native Binaries: 1 Script2 .mod2 + 10 AviUtl2 .aux2 Plugins)
 # ---------------------------------------------------------------------------
 set(AUL2_COMMON_COMPILE_OPTIONS
     /nologo
     /std:c++20
-    /O2
-    /Oi
-    /Ot
+    $<$<NOT:$<CONFIG:Debug>>:/O2>
+    $<$<NOT:$<CONFIG:Debug>>:/Oi>
+    $<$<NOT:$<CONFIG:Debug>>:/Ot>
     /EHsc
     /utf-8
     /GS
@@ -372,7 +377,7 @@ function(aul2_add_native_test _test_name _plugin_target _src_file)
     target_compile_definitions(${_test_name} PRIVATE ${AUL2_COMMON_COMPILE_DEFS})
     # Keep assert-based regressions active even with Release binaries.
     target_compile_options(${_test_name} PRIVATE
-        /UNDEBUG /nologo /std:c++20 /O2 /EHsc /utf-8 /GS /guard:cf /W4 /WX /wd4100 /wd4828
+        /UNDEBUG /nologo /std:c++20 $<$<NOT:$<CONFIG:Debug>>:/O2> /EHsc /utf-8 /GS /guard:cf /W4 /WX /wd4100 /wd4828
     )
     target_link_options(${_test_name} PRIVATE
         /CETCOMPAT /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /GUARD:CF /OPT:REF /OPT:ICF /INCREMENTAL:NO
@@ -397,7 +402,7 @@ if(AUL2_BUILD_TESTS)
 endif()
 
 # ---------------------------------------------------------------------------
-# All 10 Native Binaries (1 Script2 .mod2 + 9 AviUtl2 .aux2 Plugins)
+# All 11 Native Binaries (1 Script2 .mod2 + 10 AviUtl2 .aux2 Plugins)
 # ---------------------------------------------------------------------------
 add_subdirectory(NativeSrc/aul2box_core)
 add_subdirectory(NativeSrc/AudioKit)

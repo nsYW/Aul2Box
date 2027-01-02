@@ -1,6 +1,8 @@
 #include "common_mesh3d.hpp"
+#include "../../PublicSDK/rgb_item.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 #include "../../PublicSDK/automatic_output.hpp"
+#include "../../PublicSDK/host_camera.hpp"
 #include "scene_types.hpp"
 #include "media_depth.hpp"
 #include "gpu_renderer.hpp"
@@ -34,8 +36,22 @@ struct GizmoAnchorData {
     int   version     = 2;
 };
 
+bool has_active_camera_effect(FILTER_PROC_VIDEO* video) noexcept;
+
+bool read_host_camera(FILTER_PROC_VIDEO* video, DWORD ver, RenderRequest& req) noexcept {
+    CAMERA_PARAM p{};
+    if (!aul2box::host_camera::read(video,ver,p)) return false;
+    req.set_host_view(p.pos.x,p.pos.y,p.pos.z,p.target.x,p.target.y,p.target.z);
+    req.cam_roll_deg=camera::host_roll(req.camera_pixels,p.angle,p.up.x,p.up.y,p.up.z);
+    req.focal_px=p.distance;
+    if (video->scene && video->scene->height>0)
+        req.cam_fov_deg=2.f*std::atan(.5f*video->scene->height/p.distance)*kRadToDeg;
+    return true;
+}
+
 void apply_aviutl2_camera_and_group_sync(FILTER_PROC_VIDEO* video, RenderRequest& req,
-        OBJECT_HANDLE control=nullptr,CAMERA_MODE verified_mode=CAMERA_MODE::OFF) noexcept {
+        OBJECT_HANDLE control=nullptr,CAMERA_MODE verified_mode=CAMERA_MODE::OFF,
+        bool allow_script_fallback=false) noexcept {
     if (!video) return;
     const DWORD ver = g_host_version.load(std::memory_order_relaxed);
     const float inv_scale = 1.0f / clamp_f(req.au2_cam_scale, 16.0f, 4096.0f);
@@ -56,10 +72,23 @@ void apply_aviutl2_camera_and_group_sync(FILTER_PROC_VIDEO* video, RenderRequest
     }
 
     if (!req.sync_au2_camera || req.script_camera) return;
-    if (ver < kVerCameraSync || !video->get_camera_mode || !video->get_camera_control_object || !video->edit) return;
+    if (ver < kVerCameraSync || !video->get_camera_mode) return;
 
     CAMERA_MODE cm = control ? verified_mode : video->get_camera_mode();
     if (cm == CAMERA_MODE::OFF) return;
+    // The free editor viewport has a separate projection and picking path.
+    if (cm == CAMERA_MODE::ON && read_host_camera(video,ver,req)) return;
+    if (cm == CAMERA_MODE::ON && allow_script_fallback && video->exec_effect &&
+        has_active_camera_effect(video)) {
+        struct ViewScope {
+            RenderRequest* saved=camera_query;
+            ~ViewScope() { camera_query=saved; }
+        } scope;
+        camera_query=&req;
+        video->exec_effect(L"Mesh3DView@Aul2Box_Shader",nullptr,0,nullptr);
+        if (req.script_camera) return;
+    }
+    if (!video->get_camera_control_object || !video->edit) return;
 
     OBJECT_HANDLE cam_obj = control ? control : video->get_camera_control_object();
     if (!cam_obj || !video->edit->get_object_track_value) return;
@@ -164,6 +193,7 @@ FILTER_ITEM_SELECT::ITEM g_shading_opts[] = {
     { L"Linear Depth Debug",   3 },
     { L"UV Checker Debug",     4 },
     { L"Shadow Map Mask",      5 },
+    { L"Iridescent Studio",    6 },
     { nullptr,                 0 }
 };
 
@@ -211,7 +241,7 @@ FILTER_ITEM_TRACK  g_m3d_dist     = { L"Camera Dist",     4.2,    0.5,   50.0,  
 FILTER_ITEM_TRACK  g_m3d_fov      = { L"FOV (deg)",       45.0,   10.0,  120.0,  0.5  };
 
 FILTER_ITEM_GROUP  g_grp_mat      = { L"PBR Material", true };
-FILTER_ITEM_COLOR  g_m3d_albedo   = { L"Base Albedo",     0xD8E0F0 };
+aul2box::RgbItem  g_m3d_albedo   = { L"Base Albedo",     0xD8E0F0 };
 FILTER_ITEM_CHECK  g_m3d_ovr_mat  = { L"Override Material", false };
 FILTER_ITEM_TRACK  g_m3d_metal    = { L"Metallic",        0.85,   0.0,   1.0,    0.01 };
 FILTER_ITEM_TRACK  g_m3d_rough    = { L"Roughness",       0.22,   0.045, 1.0,    0.005 };
@@ -227,9 +257,9 @@ FILTER_ITEM_GROUP  g_grp_light    = { L"Lighting, IBL, PCSS & XeGTAO", true };
 FILTER_ITEM_TRACK  g_m3d_k_azim   = { L"Key Azimuth",     42.0,  -180.0, 180.0,  0.5  };
 FILTER_ITEM_TRACK  g_m3d_k_elev   = { L"Key Elevation",   42.0,  -45.0,  89.0,   0.5  };
 FILTER_ITEM_TRACK  g_m3d_k_int    = { L"Key Intensity",   3.8,    0.0,   20.0,   0.05 };
-FILTER_ITEM_COLOR  g_m3d_k_col    = { L"Key Color",       0xFFF4E4 };
+aul2box::RgbItem  g_m3d_k_col    = { L"Key Color",       0xFFF4E4 };
 FILTER_ITEM_TRACK  g_m3d_r_int    = { L"Rim Intensity",   1.6,    0.0,   20.0,   0.05 };
-FILTER_ITEM_COLOR  g_m3d_r_col    = { L"Rim Color",       0x44AAFF };
+aul2box::RgbItem  g_m3d_r_col    = { L"Rim Color",       0x44AAFF };
 FILTER_ITEM_TRACK  g_m3d_ibl_int  = { L"IBL Intensity",   0.85,   0.0,   8.0,    0.02 };
 FILTER_ITEM_TRACK  g_m3d_ibl_rot  = { L"IBL Rotation",    0.0,   -180.0, 180.0,  1.0  };
 FILTER_ITEM_CHECK  g_m3d_shadow   = { L"PCSS Soft Shadows",true };
@@ -537,7 +567,7 @@ bool proc_video_pbr_model(FILTER_PROC_VIDEO* video) {
     const int gmode    = clamp_i(g_m3d_ground.value, 0, 2);
     req.ground_plane   = (gmode == 1);
     req.shadow_catcher = (gmode == 2);
-    req.shading_mode   = clamp_i(g_m3d_shading.value, 0, 5);
+    req.shading_mode   = clamp_i(g_m3d_shading.value, 0, 6);
 
     req.tx    = safe_finite_f(g_m3d_tx.value, 0.0f);
     req.ty    = safe_finite_f(g_m3d_ty.value, 0.0f);
@@ -604,18 +634,7 @@ bool proc_video_pbr_model(FILTER_PROC_VIDEO* video) {
     // exec_effect would crash the host with 0xC0000409 (FAST_FAIL_INVALID_ARG).
     // Also skip exec_effect completely when the Camera Control has no extra camera effects.
     const bool can_direct = can_submit_geometry(video, 0);
-    if (can_direct && req.host_mesh && req.sync_au2_camera &&
-        g_host_version.load(std::memory_order_relaxed)>=kVerCameraSync &&
-        video->get_camera_mode && video->get_camera_mode()==CAMERA_MODE::ON &&
-        video->exec_effect && has_active_camera_effect(video)) {
-        struct ViewScope {
-            RenderRequest* saved=camera_query;
-            ~ViewScope() { camera_query=saved; }
-        } scope;
-        camera_query=&req;
-        video->exec_effect(L"Mesh3DView@Aul2Box_Shader",nullptr,0,nullptr);
-    }
-    apply_aviutl2_camera_and_group_sync(video, req);
+    apply_aviutl2_camera_and_group_sync(video, req, nullptr, CAMERA_MODE::OFF, can_direct && req.host_mesh);
 
     aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
     bool drawn = false;

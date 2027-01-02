@@ -241,7 +241,7 @@ inline HMODULE live_provider(const wchar_t* name) noexcept {
         const auto n=::GetModuleFileNameW(current,path,MAX_PATH);
         if (n && n<MAX_PATH) {
             const auto leaf=std::wcsrchr(path,L'\\');
-            if (leaf && !std::wcscmp(leaf+1,name)) return current;
+            if (leaf && !::_wcsicmp(leaf+1,name)) return current;
         }
     }
     hint=::GetModuleHandleW(name);

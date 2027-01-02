@@ -1,8 +1,38 @@
 # Aul2Box API 레퍼런스 (LuaJIT / C++20 / HLSL 5.0 / C++ Bus SDK)
 
-## 통합 API 빠른 시작
+## Tier 1: 권장 기본 진입점 (`aul2.wrap(obj)` 비침습적 확장 · 제로 락인)
 
-`B.common`에서 자주 쓰는 함수 24개를, `B.api`에서 48개 그룹의 작업을 선택할 수 있습니다. 12개 그룹은 `B`에서 바로 호출할 수 있습니다. 기존 Lua 함수와 네이티브 등록 항목 318개도 그대로 사용할 수 있습니다.
+서드파티 스크립트는 `Script/aul2_sdk.lua`를 우선 권장합니다. 단 두 줄로 Aul2Box 기능을 AviUtl2 기본 `obj.*`에 자연스럽게 통합하며, Aul2Box가 없는 환경에서도 기본 `obj`와 결정론적 Lua 연산으로 자동 폴백합니다(**Zero Lock-In**):
+
+```lua
+local ok, aul2 = pcall(require, "aul2_sdk")
+local obj = ok and aul2.wrap(obj) or obj
+-- 선택적 투명 가속: local obj = ok and aul2.wrap(obj, { accelerate = true }) or obj
+
+if obj.blur then
+    obj:blur(24)
+    obj:glow({ intensity = 1.2, radius = 20 })
+else
+    obj.effect("ぼかし", "範囲", 24)
+end
+```
+
+- **`obj:`에 바인딩되는 메서드**(기존 `obj.draw` / `obj.effect` / `obj.ox` 읽기·쓰기는 그대로 유지되며 `aul2.unwrap(obj)`로 원본 호스트 객체를 되찾을 수 있습니다):
+  - **고속 GPU 필터·통계**: `obj:blur(radius[, opts])` · `obj:glow([opts])` · `obj:outline([opts])` · `obj:chromakey([opts])` · `obj:noise([opts])` · `obj:resize([opts])` · `obj:stats([alpha_threshold])`
+  - **제로 GC 쿼드 일괄 그리기**: `obj:quads([capacity])` (`:add` / `:add_rect` / `:flush`)
+  - **통합 3D 씬(편집 시점 동기화 포함)·조명·투영**: `obj:camera()` · `obj:light([slot])` · `obj:project(wx, wy, wz[, cam])`
+  - **공유 오디오 레벨·BPM**: `obj:audio_level([band, source, layer])` · `obj:bpm([source, layer])`
+  - **동일 프레임 제로 카피 공유·핑퐁 버퍼**: `obj:publish(slot[, src])` · `obj:read(slot[, dst])` · `obj:pingpong([buf_a, buf_b])`
+- **선택적 `{ accelerate = true }`**: 표준 `obj.effect("ぼかし" / "発光" / "縁取り" / "クロマキー" / "ノイズ", ...)` 호출을 조건 일치 시 네이티브 고속 GPU 경로로 투명 전환하고(미지원 옵션은 호스트로 안전 폴백), 편집 카메라 모드의 `obj.getoption("camera_param")`도 동기화합니다.
+- **결정론적 수학 및 공유 엔진 퍼사드**:
+  - `aul2.math`: `clamp` · `lerp` · `smoothstep` · `rand01` · `ease` · `bezier_lut` · `fbm3` · `quat`
+  - `aul2.engine`: `path` · `field93` · `cloner` · `mask` · `vector` · `warp_core` · `fluid_field` · `track` · `time_delay` · `mod` · `scene3d`
+
+---
+
+## Tier 2: 공용 유틸리티 (`B.common` 24개 함수 + 단축 12개 그룹)
+
+세밀한 알고리즘·셰이더 제어가 필요할 때는 `local B = require("aul2box")`를 사용합니다. `B.common`에서 자주 쓰는 함수 24개를, `B.api`에서 48개 그룹의 작업을 선택할 수 있습니다. 12개 그룹은 `B`에서 바로 호출할 수 있습니다. 기존 Lua 함수와 네이티브 등록 항목 **340**개도 그대로 사용할 수 있습니다.
 
 한 번 그릴 때는 `obj.draw(...)`, 가벼운 효과에는 `obj.effect(...)`를 사용합니다. 일괄 처리에는 `local B = require("aul2box")` 다음에 `local obj = B.bind(obj)`를 씁니다. 두 호스트 함수는 그대로 유지되며 여러 면의 `drawpoly`와 샘플링 설정을 처리합니다. `B.unbind(obj)`로 원래 개체를 가져옵니다. 일부만 기록된 경우 중복 그리기를 막기 위해 오류가 발생합니다.
 
@@ -43,7 +73,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 ```
 
 <details>
-<summary>자주 쓰는 함수와 그룹별 작업</summary>
+<summary>Tier 3: 고급 전체 카탈로그 (<code>B.common</code> 24 + <code>B.api</code> 48개 그룹 / 네이티브 340개 익스포트)</summary>
 
 <!-- lua-api -->
 
@@ -97,7 +127,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.math` | `dual`, `eigen`, `svd2`, `svd3`, `primes`, `clamp`, `saturate`, `lerp` |
 | `B.api.fluid` | `create`, `inject`, `obstacle`, `step`, `export`, `stats`, `helmholtz`, `vortex`, `frame`, `prepare`, `gpu`, `reaction` |
 | `B.api.mpm` | `create`, `image`, `rect`, `clear`, `info`, `render`, `step`, `prepare` |
-| `B.api.xpbd` | `create`, `cloth`, `rigid`, `soft`, `fracture`, `vertices`, `body`, `hash`, `step` |
+| `B.api.xpbd` | `create`, `cloth`, `rigid`, `soft`, `fracture`, `vertices`, `body`, `poly`, `hash`, `step` |
 | `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `prepare_spectrum`, `prepare_chain`, `prepare_quads`, `prepare_shader`, `prepare_builtin`, `history_has`, `prepare_history_fetch`, `prepare_history_push`, `prepare_param_cache_fetch`, `prepare_param_cache_store`, `lens_preset`, `clear_vram` |
 | `B.api.smart` | `inspect`, `prepare_anime4k`, `prepare_denoise`, `prepare_depth_relight`, `prepare_frame_interp`, `prepare_inpaint`, `prepare_matting` |
 | `B.api.fast` | `prepare_anime4k`, `prepare_cas`, `prepare_glow`, `prepare_outline`, `prepare_noise_grain`, `prepare_oklab_key` |
@@ -117,7 +147,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 >
 > **Aul2Box(`_Aul2Box_AviUtl2`)**가 제공하는 4대 개발자 인터페이스의 완전 레퍼런스입니다. 모든 함수명 · 인자 · 반환값 · 셰이더 레이아웃 · C ABI 심볼은 실제 소스 코드와 라이브 바이너리에서 직접 검증되었습니다.
 > 1. **`Script/aul2box.lua`**(`local B = require("aul2box")`): **25개 섹션 · 271개 최상위 심볼**(`B.opt` / `B.pga` / `B.mpm` / `B.bus` / `B.caps` / `B.harmony` / `B.utf8` / `B.time` / `B.poly` 및 신규 2D 수학 · 베지에 · SDF · 분광 혼색 · 레이아웃 · 네이티브 연동 `B.vec2` / `B.mat2d` / `B.mat3` / `B.aabb2`·`B.obb2`·`B.rect` / `B.bezier2` / `B.hobby_curve` / `B.sdf` / `B.mixbox` / `B.oklch_gamut_clip` / `B.blend2d` / `B.layout2d` / `B.geom2d_extra` / `B.phys2d`)
-> 2. **`Script/aul2box_core.mod2`**(`obj.module("aul2box_core")`): C++20 / AVX2 네이티브 익스포트 전체 **220**개 함수
+> 2. **`Script/aul2box_core.mod2`**(`obj.module("aul2box_core")`): C++20 / AVX2 네이티브 익스포트 전체 **221**개 함수
 > 3. **`Script/@Aul2Box_Shader.anm2`**: `--hidemenu` 전체 **12섹션 / 73개 HLSL 5.0 셰이더**(신규 `@SDF_IQ2D` 6개 포함) 및 `cbuffer constant0` float별 레이아웃
 > 4. **9종 네이티브 `.aux2` 플러그인**: `obj.module(...)` 전체 **97**개 Lua 브리지 · `::Dispatch` 제로 카피 호출 · **`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0** 및 **`d3d11_state_guard.hpp`**
 
@@ -138,7 +168,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
   - [1.10 레이어 간 통신 버스(`B.bus`) 및 네이티브 기능 탐지(`B.caps` / `B.has_plugin`)](#110-레이어-간-통신-버스bbus-및-네이티브-기능-탐지bcaps--bhas_plugin)
   - [1.11 배색 조화(`B.harmony`) · UTF-8 CJK(`B.utf8`) · 시간 제어(`B.time`) · 강건 2D 다각형(`B.poly`)](#111-배색-조화bharmony--utf-8-cjkbutf8--시간-제어btime--강건-2d-다각형bpoly)
   - [1.12 2D 수학 · 베지에 · IQ SDF · 분광 혼색 · 자동 레이아웃 · 확장 2D 기하 및 네이티브 연동](#112-2d-수학--베지에--iq-sdf--분광-혼색--자동-레이아웃--확장-2d-기하-및-네이티브-연동)
-- [Section 2 — `obj.module("aul2box_core")` 전체 220개 C++20/AVX2 네이티브 함수](#section-2--objmoduleaul2box_core-전체-220개-c20avx2-네이티브-함수)
+- [Section 2 — `obj.module("aul2box_core")` 전체 221개 C++20/AVX2 네이티브 함수](#section-2--objmoduleaul2box_core-전체-221개-c20avx2-네이티브-함수)
 - [Section 3 — `@Aul2Box_Shader.anm2` 전체 73개 HLSL 5.0 셰이더 명세](#section-3--aul2box_shaderanm2-전체-73개-hlsl-50-셰이더-명세)
 - [Section 4 — 9종 `.aux2` Lua 브리지(97개 익스포트), `aul2box_bus.hpp` v2.0 및 `D3D11StateGuard`](#section-4--9종-aux2-lua-브리지97개-익스포트-aul2box_bushpp-v20-및-d3d11stateguard)
 
@@ -486,7 +516,7 @@ local B = load_aul2box()
 
 ---
 
-## Section 2 — `obj.module("aul2box_core")` 전체 220개 C++20/AVX2 네이티브 함수
+## Section 2 — `obj.module("aul2box_core")` 전체 221개 C++20/AVX2 네이티브 함수
 
 `Script\aul2box_core.mod2`는 Lua DLL 심볼 링크가 전혀 없는 공식 `module2.h` x64 모듈(`RequiredVersion() == 2003500`, LuaJIT 2.1 / Lua 5.1 양쪽 지원)입니다. `local core = obj.module("aul2box_core")` 또는 `B.core()`로 접근합니다.
 

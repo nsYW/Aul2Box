@@ -1,6 +1,7 @@
 #include "indexer.hpp"
 #include "pinyin_fuzzy.hpp"
 #include "popup_ui.hpp"
+#include "host_actions.hpp"
 #include "../../PublicSDK/aul2box_control.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -48,6 +49,118 @@ void mock_reg_window_client(LPCWSTR name, HWND hwnd) {
     g_dock_hwnd = hwnd;
 }
 HWND mock_get_host_hwnd() { return nullptr; }
+
+void test_host_actions() {
+    using namespace qfx;
+    static EDIT_SECTION section{};
+    static int current_id=21;
+    static bool locked=false;
+    static std::string value="12.0,25.0,直線移動,0", initial="8.0", scratch;
+    static int shortcuts=0, writes=0, depth=0;
+    static scio::PackedObjectGrade grade{}, defaults{};
+    grade.instance_uid=42;
+    grade.revision=7;
+    defaults.instance_uid=3;
+    defaults.revision=16;
+    defaults.tint=.3f;
+    EDIT_HANDLE api{};
+    api.execute_shortcut=[](LPCWSTR name) {
+        assert(!depth);
+        ++shortcuts;
+        return !std::wcscmp(name,L"編集:次のフレームに移動");
+    };
+    api.call_read_section_param=api.call_edit_section_param=[](void* data,void(*cb)(void*,EDIT_SECTION*)) {
+        ++depth;
+        cb(data,&section);
+        --depth;
+        return true;
+    };
+    api.enum_effect_item=[](LPCWSTR,void* param,void(*key)(void*,LPCWSTR,int)) {
+        key(param,L"Amount",EDIT_HANDLE::EFFECT_ITEM_TYPE_NUMBER);
+        key(param,L"Unchanged",EDIT_HANDLE::EFFECT_ITEM_TYPE_CHECK);
+        key(param,L"ColorIOGradeData",EDIT_HANDLE::EFFECT_ITEM_TYPE_DATA);
+        key(param,L"Foreign",EDIT_HANDLE::EFFECT_ITEM_TYPE_DATA);
+        return true;
+    };
+    section.get_focus_object=[]()->OBJECT_HANDLE {return &section;};
+    section.get_object_layer_frame=[](OBJECT_HANDLE){return OBJECT_LAYER_FRAME{1,0,12};};
+    section.get_layer_lock=[](int){return false;};
+    section.get_object_id=[](OBJECT_HANDLE)->int64_t{return current_id;};
+    section.get_effect_id=[](EFFECT_HANDLE)->int64_t{return 71;};
+    section.get_effect_list=[](OBJECT_HANDLE,EFFECT_HANDLE* items,int n) {
+        if (items && n) items[0]=&section;
+        return 1;
+    };
+    section.get_effect_lock=[](EFFECT_HANDLE){return locked;};
+    section.get_effect_name=[](EFFECT_HANDLE)->LPCWSTR {return L"ColorIO Curves & Wheels";};
+    section.get_effect_item_value=[](EFFECT_HANDLE,LPCWSTR k) {
+        scratch=!std::wcscmp(k,L"Amount") ? value : "1";
+        return scratch.c_str();
+    };
+    section.get_effect_item_default=[](EFFECT_HANDLE,LPCWSTR k) {
+        scratch=!std::wcscmp(k,L"Amount") ? initial : "1";
+        return scratch.c_str();
+    };
+    section.set_effect_item_value=[](EFFECT_HANDLE,LPCWSTR k,LPCSTR data) {
+        assert(depth==1 && !std::wcscmp(k,L"Amount"));
+        value=data;
+        ++writes;
+        return true;
+    };
+    section.get_effect_data_value=[](EFFECT_HANDLE,LPCWSTR k,void* dst,int n) {
+        assert(!std::wcscmp(k,L"ColorIOGradeData"));
+        if (dst && n==sizeof(grade)) std::memcpy(dst,&grade,sizeof(grade));
+        return int(sizeof(grade));
+    };
+    section.get_effect_data_default=[](EFFECT_HANDLE,LPCWSTR,void* dst,int n) {
+        if (dst && n==sizeof(defaults)) std::memcpy(dst,&defaults,sizeof(defaults));
+        return int(sizeof(defaults));
+    };
+    section.set_effect_data_value=[](EFFECT_HANDLE,LPCWSTR,void* src,int n){
+        assert(n==sizeof(grade));
+        std::memcpy(&grade,src,sizeof(grade));
+        return true;
+    };
+    std::vector<CatalogItem> rows;
+    CONFIG_HANDLE cfg{};
+    cfg.get_language_text=[](CONFIG_HANDLE*,LPCWSTR section,LPCWSTR name)->LPCWSTR {
+        assert(!std::wcscmp(section,L"Menu"));
+        if (!std::wcscmp(name,L"編集")) return L"编辑";
+        if (!std::wcscmp(name,L"次のフレームに移動")) return L"移动到下一帧";
+        return nullptr;
+    };
+    actions::append_commands(rows,&cfg,"[shortcut.0]\r\nname=編集:次のフレームに移動\r\ncode=119\r\n[shortcut.1]\r\nname=Custom action\r\n");
+    assert(rows.front().display_zh==L"编辑:移动到下一帧");
+    assert(rank_catalog(rows,L"下一帧",FilterMode::All,{}).size()==1);
+    assert(rank_catalog(rows,L"次のフレームに移動",FilterMode::All,{}).size()==1);
+    assert(rank_catalog(rows,L"Custom action",FilterMode::All,{}).size()==1);
+    assert(!actions::execute(&api,2012400,rows.front().effect_name) && !shortcuts);
+    assert(actions::execute(&api,2012500,rows.front().effect_name) && shortcuts==1);
+    rows.clear();
+    assert(!actions::list_changes(&api,2012400,rows) && rows.empty());
+    assert(actions::list_changes(&api,2012500,rows) && rows.size()==2);
+    auto item=rows[0].change;
+    assert(item && item->before==value && item->initial==initial);
+    ++current_id;
+    assert(!actions::reset(&api,2012500,*item));
+    --current_id;
+    locked=true;
+    assert(!actions::reset(&api,2012500,*item));
+    locked=false;
+    initial="5.0";
+    assert(!actions::reset(&api,2012500,*item));
+    initial=item->initial;
+    value="42";
+    assert(!actions::reset(&api,2012500,*item));
+    value=item->before;
+    assert(!actions::reset(&api,2012400,*item) && !writes);
+    assert(actions::reset(&api,2012500,*item) && writes==1 && value==initial);
+    assert(actions::reset(&api,2012500,*rows[1].change));
+    assert(grade.instance_uid==42 && grade.revision==8 && grade.tint==defaults.tint);
+    rows.clear();
+    assert(actions::list_changes(&api,2012500,rows) && rows.empty());
+    std::printf("[PASS] Shortcut lookup, current defaults, stale selection, data identity and old host guards\n");
+}
 
 void test_pinyin_initials() {
     using namespace qfx;
@@ -180,6 +293,14 @@ void test_aul2_script_preset_and_ranking(const fs::path& repo_root) {
         auto r_plg = rank_catalog(index.items(), L"!aces", FilterMode::All, {});
         assert(!r_plg.empty());
         assert(index.items()[r_plg[0].item_index].kind == ItemKind::NativePlugin);
+
+        // Edge cases: max_results == 0, SIZE_MAX overflow safety, full-width space / tab multi-token query
+        assert(rank_catalog(index.items(), L"mh", FilterMode::All, {}, 0).empty());
+        auto r_huge_cap = rank_catalog(index.items(), L"dgmh", FilterMode::All, {}, SIZE_MAX);
+        assert(!r_huge_cap.empty());
+        auto r_fw_space = rank_catalog(index.items(), L"\u52A8\u611F\u3000\u6A21\u7CCA", FilterMode::All, {});
+        assert(!r_fw_space.empty());
+        assert(index.items()[r_fw_space[0].item_index].effect_name == L"\u52D5\u611F\u30D6\u30E9\u30FC@Aul2Box_Blur");
     }
 
     // Verify default sort order (empty query, no MRU): FilterEffect FIRST, NativePlugin LAST!
@@ -279,6 +400,47 @@ void test_aul2_script_preset_and_ranking(const fs::path& repo_root) {
         assert(fs::create_directory(tmp_root, ec));
 
         assert(CatalogIndex::sanitize_preset_filename(L"  My:Bad/Name*?.object ") == L"My_Bad_Name__");
+        assert(CatalogIndex::sanitize_preset_filename(L".object") == L"QuickFX_Preset");
+        assert(CatalogIndex::sanitize_preset_filename(L"CON") == L"_CON");
+        assert(CatalogIndex::sanitize_preset_filename(L"nul.txt") == L"_nul.txt");
+        assert(CatalogIndex::sanitize_preset_filename(L"COM1") == L"_COM1");
+        assert(CatalogIndex::sanitize_preset_filename(L"lpt9") == L"_lpt9");
+        {
+            const std::wstring long_dot = std::wstring(95, L'a') + L".extra";
+            const std::wstring san = CatalogIndex::sanitize_preset_filename(long_dot);
+            assert(san.size() <= 96 && !san.empty() && san.back() != L'.' && san.back() != L' ');
+        }
+
+        // Verify Lua long-bracket comments (--[=[ ... ]=]) and indented --[[ ... ]] do not emit fake sections
+        {
+            const fs::path script_dir = tmp_root / L"Script";
+            fs::create_directories(script_dir, ec);
+            const std::string lua_pack =
+                "@RealEffect\r\n"
+                "--label:Aul2Box\\Test\r\n"
+                "--[=[\r\n"
+                "@FakeInLongBracket\r\n"
+                "]=]\r\n"
+                "  --[[\r\n"
+                "@FakeInIndentedBlock\r\n"
+                "  ]]\r\n"
+                "local x = 1\r\n";
+            HANDLE hs = CreateFileW((script_dir / L"@CommentTest.anm2").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            assert(hs != INVALID_HANDLE_VALUE);
+            DWORD wr = 0;
+            WriteFile(hs, lua_pack.data(), static_cast<DWORD>(lua_pack.size()), &wr, nullptr);
+            CloseHandle(hs);
+
+            CatalogIndex comment_idx;
+            comment_idx.rebuild({ tmp_root });
+            bool saw_real = false;
+            for (const auto& it : comment_idx.items()) {
+                if (it.effect_name == L"RealEffect@CommentTest") saw_real = true;
+                assert(it.effect_name != L"FakeInLongBracket@CommentTest");
+                assert(it.effect_name != L"FakeInIndentedBlock@CommentTest");
+            }
+            assert(saw_real);
+        }
 
         const std::string alias_body =
             "[Object]\r\nframe=0,119\r\n[Object.0]\r\neffect.name=\xE5\x9B\xB3\xE5\xBD\xA2\r\n";
@@ -338,7 +500,10 @@ void test_aul2_script_preset_and_ranking(const fs::path& repo_root) {
     std::printf("[PASS] .aul2 localization, Script2 --hidemenu filtering, .object presets, and fuzzy/MRU ranking\n");
 }
 
-void test_dll_exports_and_lifecycle(const std::wstring& dll_path) {
+void test_dll_exports_and_lifecycle(const std::wstring& dll_path, DWORD version) {
+    g_menu_edit_count=g_menu_object_count=g_menu_layer_count=g_event_count=g_window_client_count=0;
+    static int commands=0;
+    commands=0;
     HMODULE mod = LoadLibraryW(dll_path.c_str());
     assert(mod != nullptr);
 
@@ -375,6 +540,11 @@ void test_dll_exports_and_lifecycle(const std::wstring& dll_path) {
     // Run full plugin lifecycle against a mock HOST_APP_TABLE
     g_mock_edit = EDIT_HANDLE{};
     g_mock_edit.get_host_app_window = &mock_get_host_hwnd;
+    g_mock_edit.execute_shortcut = [](LPCWSTR name) {
+        assert(!std::wcscmp(name,L"編集:次のフレームに移動"));
+        ++commands;
+        return true;
+    };
 
     HOST_APP_TABLE host{};
     host.set_plugin_information  = &mock_set_info;
@@ -396,7 +566,7 @@ void test_dll_exports_and_lifecycle(const std::wstring& dll_path) {
     CONFIG_HANDLE cfg{};
     cfg.app_data_path = test_root.c_str();
     fn_cfg(&cfg);
-    assert(fn_init(2012300) == true);
+    assert(fn_init(version) == true);
     fn_reg(&host);
     assert(g_menu_edit_count == 3);
     assert(g_menu_object_count == 2);
@@ -453,6 +623,14 @@ void test_dll_exports_and_lifecycle(const std::wstring& dll_path) {
         DispatchMessageW(&msg);
     }
     assert(got_options && dirty);
+    // Exercise the compiled dock (including a non-All default tab).
+    HWND search=FindWindowExW(g_dock_hwnd,nullptr,L"Edit",nullptr);
+    assert(search);
+    SetWindowTextW(search,L">Next frame");
+    SendMessageW(search,WM_KEYDOWN,VK_RETURN,0);
+    assert(commands==(version>=2012500 ? 1 : 0));
+    SetWindowTextW(search,L"?");
+    SetWindowTextW(search,L"");
     assert(fn_ctrl(4, 0, nullptr, 0) && !fn_ctrl(3, 0, nullptr, 0));
 
     fn_uninit();
@@ -480,6 +658,7 @@ void test_control_metadata_and_reset_failure() {
 
     assert(aul2box_ctrl::write_setting(aul2box_ctrl::kPluginQuickFX, 4, 42));
     assert(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginQuickFX, 4) == 42);
+    assert(aul2box_ctrl::read_int(L"QuickFX", L"max_results", 77, 100, 10) == 77); // inverted bounds guard
     assert(aul2box_ctrl::reset_plugin_defaults(aul2box_ctrl::kPluginQuickFX) == true);
     assert(aul2box_ctrl::read_setting(aul2box_ctrl::kPluginQuickFX, 4) == 80);
 
@@ -505,9 +684,11 @@ int wmain(int argc, wchar_t** argv) {
     const fs::path     repo_root = argv[2];
 
     test_pinyin_initials();
+    test_host_actions();
     test_aul2_script_preset_and_ranking(repo_root);
     test_control_metadata_and_reset_failure();
-    test_dll_exports_and_lifecycle(dll_path);
+    test_dll_exports_and_lifecycle(dll_path,2012400);
+    test_dll_exports_and_lifecycle(dll_path,2012500);
 
     std::printf("=== ALL QUICKFX VERIFICATION TESTS PASSED ===\n");
     return 0;

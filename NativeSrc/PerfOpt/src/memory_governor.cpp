@@ -14,36 +14,37 @@ MemoryGovernor::MemoryGovernor() {
 }
 
 void MemoryGovernor::bind_d3d_device(ID3D11Device* dev) {
-    if (!dev) return;
-
-    ComPtr<IDXGIDevice3> dxgi_dev3;
-    dev->QueryInterface(IID_PPV_ARGS(dxgi_dev3.GetAddressOf()));
-
-    ComPtr<IDXGIDevice> dxgi_dev;
-    if (FAILED(dev->QueryInterface(IID_PPV_ARGS(dxgi_dev.GetAddressOf()))) || !dxgi_dev) {
-        if (dxgi_dev3) {
-            std::lock_guard<std::mutex> lk(m_mtx);
-            m_dxgi_dev3            = std::move(dxgi_dev3);
-            m_snap.dxgi_trim_ready = true;
-        }
-        return;
-    }
-
-    ComPtr<IDXGIAdapter> adapter;
+    ComPtr<IDXGIDevice3>  dxgi_dev3;
     ComPtr<IDXGIAdapter3> adapter3;
-    if (SUCCEEDED(dxgi_dev->GetAdapter(adapter.GetAddressOf())) && adapter) {
-        adapter->QueryInterface(IID_PPV_ARGS(adapter3.GetAddressOf()));
+
+    if (dev) {
+        dev->QueryInterface(IID_PPV_ARGS(dxgi_dev3.GetAddressOf()));
+
+        ComPtr<IDXGIDevice> dxgi_dev;
+        if (SUCCEEDED(dev->QueryInterface(IID_PPV_ARGS(dxgi_dev.GetAddressOf()))) && dxgi_dev) {
+            ComPtr<IDXGIAdapter> adapter;
+            if (SUCCEEDED(dxgi_dev->GetAdapter(adapter.GetAddressOf())) && adapter) {
+                adapter->QueryInterface(IID_PPV_ARGS(adapter3.GetAddressOf()));
+            }
+        }
     }
 
-    std::lock_guard<std::mutex> lk(m_mtx);
-    if (adapter3) {
-        m_adapter3    = std::move(adapter3);
-        m_dxgi_probed = true;
-    }
-    if (dxgi_dev3) {
+    ComPtr<IDXGIAdapter3> old_adapter3;
+    ComPtr<IDXGIDevice3>  old_dxgi_dev3;
+    {
+        std::lock_guard<std::mutex> lk(m_mtx);
+        old_adapter3           = std::move(m_adapter3);
+        old_dxgi_dev3          = std::move(m_dxgi_dev3);
+        m_adapter3             = std::move(adapter3);
         m_dxgi_dev3            = std::move(dxgi_dev3);
-        m_snap.dxgi_trim_ready = true;
+        m_dxgi_probed          = (dev != nullptr);
+        m_snap.dxgi_trim_ready = (m_dxgi_dev3 != nullptr);
+        m_snap.dxgi_available  = false;
+        m_snap.vram_used_mb    = 0.0;
+        m_snap.vram_ratio      = 0.0;
+        m_last_poll_ms         = 0;
     }
+    m_next_auto_poll_ms.store(0, std::memory_order_release);
 }
 
 void MemoryGovernor::ensure_dxgi_adapter_locked() {
@@ -117,22 +118,26 @@ MemorySnapshot MemoryGovernor::poll(bool force) {
         ensure_dxgi_adapter_locked();
 
         double eff_budget_mb = configured_budget_mb;
+        double dxgi_used_mb  = 0.0;
+        bool   dxgi_ok       = false;
         if (m_adapter3) {
             DXGI_QUERY_VIDEO_MEMORY_INFO vmi{};
             if (SUCCEEDED(m_adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &vmi))) {
-                m_snap.dxgi_available = true;
-                m_snap.vram_used_mb   = static_cast<double>(vmi.CurrentUsage) / (1024.0 * 1024.0);
+                dxgi_ok      = true;
+                dxgi_used_mb = static_cast<double>(vmi.CurrentUsage) / (1024.0 * 1024.0);
                 const double dxgi_budget_mb = static_cast<double>(vmi.Budget) / (1024.0 * 1024.0);
                 eff_budget_mb = (dxgi_budget_mb > 1.0)
                     ? (std::min)(dxgi_budget_mb, configured_budget_mb)
                     : configured_budget_mb;
             }
         }
-        m_snap.vram_budget_mb = eff_budget_mb;
-        const double eff_used_mb = m_snap.dxgi_available
-            ? (std::max)(m_snap.vram_used_mb, plugin_vram_mb)
+        m_snap.dxgi_available = dxgi_ok;
+        const double eff_used_mb = dxgi_ok
+            ? (std::max)(dxgi_used_mb, plugin_vram_mb)
             : plugin_vram_mb;
-        m_snap.vram_ratio = (eff_budget_mb > 1.0) ? (eff_used_mb / eff_budget_mb) : 0.0;
+        m_snap.vram_used_mb   = eff_used_mb;
+        m_snap.vram_budget_mb = eff_budget_mb;
+        m_snap.vram_ratio     = (eff_budget_mb > 1.0) ? (eff_used_mb / eff_budget_mb) : 0.0;
 
         if (m_fn_get_proc_mem) {
             ProcMemCounters pmc{};
@@ -187,6 +192,39 @@ MemorySnapshot MemoryGovernor::poll(bool force) {
     return snap_copy;
 }
 
+void MemoryGovernor::maybe_poll() noexcept {
+    if (!is_perfopt_enabled()) return;
+
+    const uint64_t now_ms  = GetTickCount64();
+    const uint64_t next_ms = m_next_auto_poll_ms.load(std::memory_order_relaxed);
+    if (next_ms != 0 && now_ms < next_ms) return;
+
+    bool expected = false;
+    if (!m_in_auto_poll.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+        return;
+    }
+    struct AutoPollGuard {
+        std::atomic<bool>& flag;
+        ~AutoPollGuard() noexcept { flag.store(false, std::memory_order_release); }
+    } guard{ m_in_auto_poll };
+
+    const uint64_t interval_ms = (std::max)(kAutoPollIntervalMs, static_cast<uint64_t>(get_perfopt_timer_ms()));
+    m_next_auto_poll_ms.store(now_ms + interval_ms, std::memory_order_release);
+    try {
+        poll(false);
+    } catch (...) {
+    }
+}
+
+void MemoryGovernor::reset_poll_throttle() noexcept {
+    m_next_auto_poll_ms.store(0, std::memory_order_release);
+    try {
+        std::lock_guard<std::mutex> lk(m_mtx);
+        m_last_poll_ms = 0;
+    } catch (...) {
+    }
+}
+
 MemorySnapshot MemoryGovernor::latest() const {
     std::lock_guard<std::mutex> lk(m_mtx);
     return m_snap;
@@ -203,15 +241,24 @@ void MemoryGovernor::record_manual_eviction(uint64_t freed_bytes) noexcept {
 
 void MemoryGovernor::shutdown() {
     HMODULE mod_to_free = nullptr;
+    ComPtr<IDXGIDevice3>  old_dxgi_dev3;
+    ComPtr<IDXGIAdapter3> old_adapter3;
     {
         std::lock_guard<std::mutex> lk(m_mtx);
-        m_dxgi_dev3.Reset();
-        m_adapter3.Reset();
+        old_dxgi_dev3          = std::move(m_dxgi_dev3);
+        old_adapter3           = std::move(m_adapter3);
         m_snap.dxgi_trim_ready = false;
+        m_snap.dxgi_available  = false;
+        m_snap.vram_used_mb    = 0.0;
+        m_snap.vram_ratio      = 0.0;
+        m_last_poll_ms         = 0;
         mod_to_free            = m_dxgi_mod;
         m_dxgi_mod             = nullptr;
         m_dxgi_probed          = false;
     }
+    m_next_auto_poll_ms.store(0, std::memory_order_release);
+    old_dxgi_dev3.Reset();
+    old_adapter3.Reset();
     if (mod_to_free) {
         FreeLibrary(mod_to_free);
     }

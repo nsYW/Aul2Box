@@ -535,7 +535,7 @@ std::vector<ShaderCase> build_flagship_cases() {
     cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Blur.anm2", "motion_blur_hdr", false, true, true, 0, 0, 0, 0, 0,
         { W, H, 2.f, 50.f, .70710678f, .70710678f, .2f, 24.f, 0.f, 8.f, 0.f, 0.f }, "api_motion" });
     cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Lens.anm2", "organic_warps_hdr", false, true, true, 0, 0, 0, 0, 0,
-        { W,H,7,0,.55f,4,0,0,.5f,.5f,1,0,0,0,0,0,0,0,1,1,1.3962634f,2,0,0 }, "api_vortex" });
+        { W,H,7,0,.55f,4,0,0,.5f,.5f,1,0,0,0,0,0,0,0,1,1,1.3962634f,2,0,0, 0,0,0,0 }, "api_vortex" });
     cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Blur.anm2", "motion_blur_hdr", false, true, true, 0, 0, 0, 0, 0,
         { W, H, 0.0f, 8.0f, 0.5f, 0.5f, 0.0f, 12.0f, 1.0f, 1.0f, 0.0f, 0.0f } });
 

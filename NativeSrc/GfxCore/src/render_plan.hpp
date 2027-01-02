@@ -98,7 +98,7 @@ struct Plan {
 };
 
 inline bool execute(FILTER_PROC_VIDEO* v,const wchar_t* code) {
-    if (!v || !v->object || !v->edit || !v->object->effect_handle || !v->edit->get_effect_name ||
+    if (!v || !code || !*code || !v->object || !v->edit || !v->object->effect_handle || !v->edit->get_effect_name ||
         v->object->is_filter_object() || v->object->effect_layer!=v->object->layer) return true;
     const auto name=v->edit->get_effect_name(v->object->effect_handle);
     if (!name || std::wcscmp(name,L"GfxCore::Dispatch")) return true;
@@ -118,6 +118,9 @@ inline bool execute(FILTER_PROC_VIDEO* v,const wchar_t* code) {
         cached.source.assign(code,length);
     }
     const auto* filter=cached.plan.filter;
+    // Empty targets crash named exec_effect on pre-2.1.25 hosts. Pose-only
+    // programs still work without pixels and must not be suppressed.
+    if (filter && (v->object->width<=0 || v->object->height<=0)) return true;
     const int amount=cached.plan.amount;
     const int angle=cached.plan.angle;
     if (!cached.plan.process(*v)) {

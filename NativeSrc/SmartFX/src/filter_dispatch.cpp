@@ -1,4 +1,5 @@
 #include "common_smartfx.hpp"
+#include "../../PublicSDK/rgb_item.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 #include "../../PublicSDK/aul2_dispatch.hpp"
 #include "command_queue.hpp"
@@ -144,12 +145,12 @@ FILTER_ITEM_TRACK  g_dep_norm_str  = { L"Normal Strength", 3.00,  0.0, 12.0,  0.
 FILTER_ITEM_TRACK  g_dep_lx        = { L"Light X",         0.40, -2.5,  2.5,  0.02 };
 FILTER_ITEM_TRACK  g_dep_ly        = { L"Light Y",        -0.35, -2.5,  2.5,  0.02 };
 FILTER_ITEM_TRACK  g_dep_lz        = { L"Light Z",         1.10,  0.1,  4.0,  0.02 };
-FILTER_ITEM_COLOR  g_dep_lcol      = { L"Light Color",     0xFFF2DC };
+aul2box::RgbItem  g_dep_lcol      = { L"Light Color",     0xFFF2DC };
 FILTER_ITEM_TRACK  g_dep_lint      = { L"Light Intensity", 1.60,  0.0,  6.0,  0.05 };
 FILTER_ITEM_TRACK  g_dep_rim       = { L"Rim Light",       0.45,  0.0,  3.0,  0.02 };
 FILTER_ITEM_TRACK  g_dep_ambient   = { L"Ambient Floor",   0.35,  0.0,  1.5,  0.02 };
 FILTER_ITEM_TRACK  g_dep_fog_dens  = { L"Fog Density",     0.25,  0.0,  2.0,  0.02 };
-FILTER_ITEM_COLOR  g_dep_fog_col   = { L"Fog Color",       0x6E8EB8 };
+aul2box::RgbItem  g_dep_fog_col   = { L"Fog Color",       0x6E8EB8 };
 FILTER_ITEM_TRACK  g_dep_tstab     = { L"Temporal Stab",   0.65,  0.0,  0.9,  0.02 };
 FILTER_ITEM_FILE   g_dep_onnx      = { L"ONNX Model",      L"",   kOnnxFileFilter };
 

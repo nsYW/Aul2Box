@@ -77,7 +77,8 @@ public:
     void add_material(ID3D11Texture2D*,uintptr_t,int,std::shared_ptr<SceneMaterial>);
     void add_lights(ID3D11Texture2D*,uintptr_t,int,const SceneLight*,unsigned,const PublishedSceneLight* meta=nullptr);
     void publish_external_light(int slot_1based, int32_t scene_id, int32_t timeline_frame,
-                                int32_t layer, const SceneLight& light, const PublishedSceneLight& meta) noexcept;
+                                int32_t layer, const SceneLight& light, const PublishedSceneLight& meta,
+                                uint32_t reference = 0u) noexcept;
     void clear_external_light(int slot_1based) noexcept;
     void clear_all_external_lights() noexcept;
     bool apply_scene_node(ID3D11Texture2D*,uintptr_t,int,const SceneLight*,unsigned,const PublishedSceneLight*,
@@ -167,12 +168,13 @@ private:
         int32_t             scene_id       = 0;
         int32_t             timeline_frame = 0;
         int32_t             layer          = -1;
+        uint32_t            reference      = 0u;
         SceneLight          light{};
         PublishedSceneLight meta{};
     };
     mutable std::mutex m_script_lights_mtx;
     std::array<ScriptLightSlot, kMaxScriptLightSlots> m_script_lights{};
-    void collect_active_script_lights_locked(int32_t scene_id, int32_t timeline_frame,
+    void collect_active_script_lights_locked(int32_t scene_id, int32_t timeline_frame, uint32_t reference,
                                              std::vector<SceneLight>& out_lights,
                                              std::vector<PublishedSceneLight>* out_meta) const;
     SceneBatch m_pending;
@@ -436,6 +438,7 @@ private:
         Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> uav[2];
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv[2];
         uint32_t capacity=0, pixels=0;
+        uint64_t bytes=0;
         Microsoft::WRL::ComPtr<ID3D11Texture2D> opaque;
     } m_lists;
     bool sync_plane_count_locked(ID3D11DeviceContext* ctx);

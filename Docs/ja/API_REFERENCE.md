@@ -1,8 +1,38 @@
 # Aul2Box API リファレンス（LuaJIT / C++20 / HLSL 5.0 / C++ Bus SDK）
 
-## 統合 API の使い方
+## Tier 1：推奨クイックスタート（`aul2.wrap(obj)` 非侵襲エンパワーメント・ゼロロックイン）
 
-`B.common` からよく使う 24 個の関数を、`B.api` から 48 グループの操作を選べます。12 グループには `B` 直下の短縮名もあります。従来の Lua 関数とネイティブの登録項目 318 件も利用できます。
+サードパーティ製スクリプトでは `Script/aul2_sdk.lua` を第一の入口として推奨します。わずか 2 行で AviUtl2 標準の `obj.*` に Aul2Box 機能を融合でき、Aul2Box 未導入環境でも標準 `obj` と決定論的 Lua 演算へ自動フォールバックします（**ゼロロックイン**）：
+
+```lua
+local ok, aul2 = pcall(require, "aul2_sdk")
+local obj = ok and aul2.wrap(obj) or obj
+-- 任意で透過高速化を有効化：local obj = ok and aul2.wrap(obj, { accelerate = true }) or obj
+
+if obj.blur then
+    obj:blur(24)
+    obj:glow({ intensity = 1.2, radius = 20 })
+else
+    obj.effect("ぼかし", "範囲", 24)
+end
+```
+
+- **`obj:` に追加されるメソッド一覧**（従来の `obj.draw` / `obj.effect` / `obj.ox` などの読み書きはそのまま維持され、`aul2.unwrap(obj)` で元のホスト `obj` を取得できます）：
+  - **高速 GPU フィルタ・統計**：`obj:blur(radius[, opts])` · `obj:glow([opts])` · `obj:outline([opts])` · `obj:chromakey([opts])` · `obj:noise([opts])` · `obj:resize([opts])` · `obj:stats([alpha_threshold])`
+  - **ゼロ GC クワッド一括描画**：`obj:quads([capacity])`（`:add` / `:add_rect` / `:flush`）
+  - **統合 3D カメラ（編集視点同期含む）・光源・投影**：`obj:camera()` · `obj:light([slot])` · `obj:project(wx, wy, wz[, cam])`
+  - **共有音声レベル・BPM**：`obj:audio_level([band, source, layer])` · `obj:bpm([source, layer])`
+  - **同一フレーム零コピー共有・ピンポン描画**：`obj:publish(slot[, src])` · `obj:read(slot[, dst])` · `obj:pingpong([buf_a, buf_b])`
+- **任意の `{ accelerate = true }`**：標準の `obj.effect("ぼかし" / "発光" / "縁取り" / "クロマキー" / "ノイズ", ...)` を条件一致時にネイティブ高速パスへ透過切替し（非対応時はホストへ安全フォールバック）、編集カメラ時の `obj.getoption("camera_param")` も同期します。
+- **決定論的数学・共有エンジンファサード**：
+  - `aul2.math`：`clamp` · `lerp` · `smoothstep` · `rand01` · `ease` · `bezier_lut` · `fbm3` · `quat`
+  - `aul2.engine`：`path` · `field93` · `cloner` · `mask` · `vector` · `warp_core` · `fluid_field` · `track` · `time_delay` · `mod` · `scene3d`
+
+---
+
+## Tier 2：汎用ユーティリティ（`B.common` 24 関数＋短縮名 12 グループ）
+
+より詳細な演算・シェーダー制御には `local B = require("aul2box")` を使用します。`B.common` からよく使う 24 個の関数を、`B.api` から 48 グループの操作を選べます。12 グループには `B` 直下の短縮名もあります。従来の Lua 関数とネイティブの登録項目 **340** 件も利用できます。
 
 単発の描画には `obj.draw(...)`、軽い効果には `obj.effect(...)` を使います。一括描画には `local B = require("aul2box")` の後に `local obj = B.bind(obj)` を指定します。この二つのホスト関数はそのままで、複数面の `drawpoly` とサンプリング設定を処理します。`B.unbind(obj)` で元のオブジェクトに戻ります。部分書き込み時は二重描画を防ぐためエラーになります。
 
@@ -43,7 +73,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 ```
 
 <details>
-<summary>よく使う関数とグループ別の操作</summary>
+<summary>Tier 3：上級向け全量カタログ（<code>B.common</code> 24 ＋ <code>B.api</code> 48 グループ / ネイティブ 340 関数）</summary>
 
 <!-- lua-api -->
 
@@ -97,7 +127,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.math` | `dual`, `eigen`, `svd2`, `svd3`, `primes`, `clamp`, `saturate`, `lerp` |
 | `B.api.fluid` | `create`, `inject`, `obstacle`, `step`, `export`, `stats`, `helmholtz`, `vortex`, `frame`, `prepare`, `gpu`, `reaction` |
 | `B.api.mpm` | `create`, `image`, `rect`, `clear`, `info`, `render`, `step`, `prepare` |
-| `B.api.xpbd` | `create`, `cloth`, `rigid`, `soft`, `fracture`, `vertices`, `body`, `hash`, `step` |
+| `B.api.xpbd` | `create`, `cloth`, `rigid`, `soft`, `fracture`, `vertices`, `body`, `poly`, `hash`, `step` |
 | `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `prepare_spectrum`, `prepare_chain`, `prepare_quads`, `prepare_shader`, `prepare_builtin`, `history_has`, `prepare_history_fetch`, `prepare_history_push`, `prepare_param_cache_fetch`, `prepare_param_cache_store`, `lens_preset`, `clear_vram` |
 | `B.api.smart` | `inspect`, `prepare_anime4k`, `prepare_denoise`, `prepare_depth_relight`, `prepare_frame_interp`, `prepare_inpaint`, `prepare_matting` |
 | `B.api.fast` | `prepare_anime4k`, `prepare_cas`, `prepare_glow`, `prepare_outline`, `prepare_noise_grain`, `prepare_oklab_key` |
@@ -117,7 +147,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 >
 > **Aul2Box（`_Aul2Box_AviUtl2`）** が提供する 4 大開発者インターフェースの完全リファレンスです。すべての関数名・引数・戻り値・シェーダーレイアウト・C ABI シンボルは実ソースおよびバイナリから直接検証済みです。
 > 1. **`Script/aul2box.lua`**（`local B = require("aul2box")`）：**25 セクション・271 トップレベルシンボル**（`B.opt` / `B.pga` / `B.mpm` / `B.bus` / `B.caps` / `B.harmony` / `B.utf8` / `B.time` / `B.poly` に加え、新搭載の 2D 数学・ベジェ・SDF・分光混色・レイアウト・ネイティブ群 `B.vec2` / `B.mat2d` / `B.mat3` / `B.aabb2`・`B.obb2`・`B.rect` / `B.bezier2` / `B.hobby_curve` / `B.sdf` / `B.mixbox` / `B.oklch_gamut_clip` / `B.blend2d` / `B.layout2d` / `B.geom2d_extra` / `B.phys2d`）
-> 2. **`Script/aul2box_core.mod2`**（`obj.module("aul2box_core")`）：C++20 / AVX2 ネイティブエクスポート全 **220** 関数
+> 2. **`Script/aul2box_core.mod2`**（`obj.module("aul2box_core")`）：C++20 / AVX2 ネイティブエクスポート全 **221** 関数
 > 3. **`Script/@Aul2Box_Shader.anm2`**：`--hidemenu` 全 **12 節 / 73 本の HLSL 5.0 シェーダー**（新規 `@SDF_IQ2D` 6 本含む）および `cbuffer constant0` 逐 float レイアウト
 > 4. **9 ネイティブ `.aux2` プラグイン**：`obj.module(...)` 全 **97** Lua ブリッジ・`::Dispatch` ゼロコピー起動・**`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0**＆**`d3d11_state_guard.hpp`**
 
@@ -138,7 +168,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
   - [1.10 クロスレイヤー通信バス（`B.bus`）とネイティブ能力検出（`B.caps` / `B.has_plugin`）](#110-クロスレイヤー通信バスbbusとネイティブ能力検出bcaps--bhas_plugin)
   - [1.11 配色調和（`B.harmony`）・UTF-8 CJK（`B.utf8`）・時間制御（`B.time`）・厳密 2D 多角形（`B.poly`）](#111-配色調和bharmonyutf-8-cjkbutf8時間制御btime厳密-2d-多角形bpoly)
   - [1.12 2D 数学・ベジェ・IQ SDF・分光混色・自動レイアウト・拡張 2D 幾何＆ネイティブ連携](#112-2d-数学ベジェiq-sdf分光混色自動レイアウト拡張-2d-幾何ネイティブ連携)
-- [Section 2 — `obj.module("aul2box_core")` 全 220 C++20/AVX2 ネイティブ関数](#section-2--objmoduleaul2box_core-全-220-c20avx2-ネイティブ関数)
+- [Section 2 — `obj.module("aul2box_core")` 全 221 C++20/AVX2 ネイティブ関数](#section-2--objmoduleaul2box_core-全-221-c20avx2-ネイティブ関数)
 - [Section 3 — `@Aul2Box_Shader.anm2` 全 73 HLSL 5.0 シェーダー仕様](#section-3--aul2box_shaderanm2-全-73-hlsl-50-シェーダー仕様)
 - [Section 4 — 9 `.aux2` Lua ブリッジ（全 97 関数）、`aul2box_bus.hpp` v2.0 ＆ `D3D11StateGuard`](#section-4--9-aux2-lua-ブリッジ全-97-関数aul2box_bushpp-v20--d3d11stateguard)
 
@@ -486,7 +516,7 @@ local B = load_aul2box()
 
 ---
 
-## Section 2 — `obj.module("aul2box_core")` 全 220 C++20/AVX2 ネイティブ関数
+## Section 2 — `obj.module("aul2box_core")` 全 221 C++20/AVX2 ネイティブ関数
 
 `Script\aul2box_core.mod2` は Lua DLL シンボルへのリンクが一切ない公式 `module2.h` x64 モジュール（`RequiredVersion() == 2003500`、LuaJIT 2.1 / Lua 5.1 両対応）です。`local core = obj.module("aul2box_core")` または `B.core()` で取得します。
 

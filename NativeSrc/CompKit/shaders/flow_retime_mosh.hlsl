@@ -348,25 +348,34 @@ float2 scatter_block(float2 p, float2 inv_dim, out uint2 active_tile, out uint a
             }
         } else if (g_profile == 78) {
             // Deterministic pairwise block shuffle / spatial swap
-            uint span = max(1u, uint(round(clamp(abs(g_amplitude) / float(active_sz), 1.0, 12.0))));
-            uint axis_h = (hash_block(uint2(epoch & 255u, active_sz), epoch + 7u) > 0.5) ? 1u : 0u;
-            uint2 pair_id = active_tile;
-            int sign_dir = 1;
-            if (axis_h == 0u) {
-                uint block_pair = active_tile.x / (2u * span);
-                uint local_x = active_tile.x % (2u * span);
-                pair_id = uint2(block_pair, active_tile.y);
-                sign_dir = (local_x < span) ? 1 : -1;
-            } else {
-                uint block_pair = active_tile.y / (2u * span);
-                uint local_y = active_tile.y % (2u * span);
-                pair_id = uint2(active_tile.x, block_pair);
-                sign_dir = (local_y < span) ? 1 : -1;
-            }
-            if (hash_block(pair_id + uint2(173u, 89u), epoch) <= density) {
-                is_active = 1.0;
-                float shift = float(sign_dir) * float(span * active_sz);
-                out_v = (axis_h == 0u) ? float2(shift, 0.0) : float2(0.0, shift);
+            if (g_amplitude > 1e-4) {
+                uint span = max(1u, uint(round(clamp(g_amplitude / float(active_sz), 1.0, 12.0))));
+                uint axis_h = (hash_block(uint2(epoch & 255u, active_sz), epoch + 7u) > 0.5) ? 1u : 0u;
+                uint2 pair_id = active_tile;
+                int sign_dir = -1;
+                bool pair_complete = false;
+                uint pair_px = 2u * span * active_sz;
+                if (axis_h == 0u) {
+                    uint block_pair = active_tile.x / (2u * span);
+                    uint local_x = active_tile.x % (2u * span);
+                    pair_id = uint2(block_pair, active_tile.y);
+                    // history_position samples q = p - g_advect_scale * out_v:
+                    // first half (local_x < span) samples partner at +span (negative out_v),
+                    // second half (local_x >= span) samples partner at -span (positive out_v).
+                    sign_dir = (local_x < span) ? -1 : 1;
+                    pair_complete = ((block_pair + 1u) * pair_px <= g_width);
+                } else {
+                    uint block_pair = active_tile.y / (2u * span);
+                    uint local_y = active_tile.y % (2u * span);
+                    pair_id = uint2(active_tile.x, block_pair);
+                    sign_dir = (local_y < span) ? -1 : 1;
+                    pair_complete = ((block_pair + 1u) * pair_px <= g_height);
+                }
+                if (pair_complete && hash_block(pair_id + uint2(173u, 89u), epoch) <= density) {
+                    is_active = 1.0;
+                    float shift = float(sign_dir) * float(span * active_sz);
+                    out_v = (axis_h == 0u) ? float2(shift, 0.0) : float2(0.0, shift);
+                }
             }
         } else if (g_profile == 79) {
             // Wavefront cascade tear along dir_vec

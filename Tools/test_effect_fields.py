@@ -309,17 +309,33 @@ def main():
         parser.error("Supply --luajit-dll or LUAJIT_DLL")
     tests = TESTS.copy()
     particle = SCRIPT / "[Aul2Box_Pack]" / "@Aul2Box_Particle.anm2"
+    engine_src = (SCRIPT / "aul2_lib" / "particle_engine.lua").read_text("utf-8-sig")
     for title, body in split_bundle(particle.read_text("utf-8-sig"), particle.stem):
         if title in {"粒子本体", "粒子出力"}:
-            start = body.index("local function maskbus_record")
-            end = body.index("\nend\n", body.index("local function sample_fluid_field", start)) + 5
-            tests[title] = PARTICLE % body[start:end]
+            if "local function maskbus_record" in body:
+                src = body
+            else:
+                assert 'B.lib("particle_engine")' in body, title
+                src = engine_src
+            start = src.index("local function maskbus_record")
+            end = src.index("\nend\n", src.index("local function sample_fluid_field", start)) + 5
+            tests[title] = PARTICLE % src[start:end]
     assert len(tests) == len(TESTS) + 2
     vm = LuaJITVM(dll)
     try:
-        for name in ("aul2box", "aul2_path_cloner", "aul2_mask_vector", "aul2_warp_field"):
-            src = (SCRIPT / f"{name}.lua").read_text("utf-8-sig")
-            ok, err = vm.run(f'package.preload["{name}"]=function(...)\n{src}\nend', name)
+        preload_entries = [(name, SCRIPT / f"{name}.lua") for name in ("aul2box", "aul2_path_cloner", "aul2_mask_vector", "aul2_warp_field")]
+        for mod_path in sorted((SCRIPT / "aul2_lib").glob("*.lua")):
+            preload_entries.append((f"aul2_lib.{mod_path.stem}", mod_path))
+        pack_dir = SCRIPT / "[Aul2Box_Pack]"
+        if pack_dir.is_dir():
+            for mod_path in sorted(pack_dir.glob("*.lua")):
+                preload_entries.append((mod_path.stem, mod_path))
+        for mod_key, mod_path in preload_entries:
+            src = mod_path.read_text("utf-8-sig")
+            eq = "===="
+            while "]" + eq + "]" in src:
+                eq += "="
+            ok, err = vm.run(f'package.preload["{mod_key}"]=function(...) return assert(loadstring([{eq}[\n{src}\n]{eq}], "@{mod_path.name}"))(...) end', mod_key)
             if not ok:
                 raise RuntimeError(err)
         for name, test in tests.items():

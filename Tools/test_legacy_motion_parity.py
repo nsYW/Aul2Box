@@ -1122,7 +1122,8 @@ for _,kind in ipairs({0,1,2,3,4,-1,-2}) do
         local a=apply(old,82,5,{track0=radius,track1=66,track2=15,track3=23,check0=false,pos=pos,
             seed=9,md=1,offset=7,col=0xff0000,col_am=0,fld=kind,fd=1,view=1,fixture=guide})
         local b=apply(new,82,5,{tf_line=kind<0 and 5-kind or kind+1,tf_pts=pos,tf_dy=0,tf_cstr=0,tf_rad=radius,
-            tf_str=66,tf_rand=15,tf_seed=9,tf_zm=23,tf_off=7,tf_al=-100,tf_view=1,fixture=guide})
+            tf_str=66,tf_rand=15,tf_seed=9,tf_zm=23,tf_off=7,tf_al=-100,tf_view=1,ef_preview=0,fixture=guide})
+        -- Isolate the V1 line guide. The independent field overlay adds a third sprite.
         check(a.legacy.Line,_G.EffectorValue.Line,"#82 line weight")
         assert(#a.calls==16 and #b.calls==16 and b.bill==0 and b.alpha==0)
         for k,v in ipairs(a.calls) do check(v,b.calls[k],"#82 endpoint") end

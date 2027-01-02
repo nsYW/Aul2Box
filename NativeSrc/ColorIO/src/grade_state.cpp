@@ -8,6 +8,21 @@ namespace {
 
 constexpr float kPi = 3.14159265358979323846f;
 
+struct ScopedFile {
+    FILE* fp = nullptr;
+    ScopedFile() = default;
+    explicit ScopedFile(FILE* f) noexcept : fp(f) {}
+    ~ScopedFile() { close(); }
+    ScopedFile(const ScopedFile&) = delete;
+    ScopedFile& operator=(const ScopedFile&) = delete;
+    void close() noexcept {
+        if (fp) {
+            std::fclose(fp);
+            fp = nullptr;
+        }
+    }
+};
+
 void clamp_disk(float& dx, float& dy) noexcept {
     if (!std::isfinite(dx)) dx = 0.0f;
     if (!std::isfinite(dy)) dy = 0.0f;
@@ -58,9 +73,13 @@ bool parse_curve_str(const std::string& val, std::vector<CurvePoint>& out) {
         std::string tok = (comma == std::string::npos) ? val.substr(pos) : val.substr(pos, comma - pos);
         size_t colon = tok.find(':');
         if (colon != std::string::npos) {
-            float x = std::strtof(tok.substr(0, colon).c_str(), nullptr);
-            float y = std::strtof(tok.substr(colon + 1).c_str(), nullptr);
-            if (std::isfinite(x) && std::isfinite(y)) {
+            const std::string sx = tok.substr(0, colon);
+            const std::string sy = tok.substr(colon + 1);
+            char* ex = nullptr;
+            char* ey = nullptr;
+            float x = std::strtof(sx.c_str(), &ex);
+            float y = std::strtof(sy.c_str(), &ey);
+            if (ex != sx.c_str() && ey != sy.c_str() && std::isfinite(x) && std::isfinite(y)) {
                 parsed.push_back({ std::clamp(x, 0.0f, 1.0f), std::clamp(y, 0.0f, 1.0f) });
             }
         }
@@ -81,8 +100,9 @@ bool parse_floats_csv(const std::string& val, float* dst, int expected) {
     while (pos < val.size() && count < expected) {
         size_t comma = val.find(',', pos);
         std::string tok = (comma == std::string::npos) ? val.substr(pos) : val.substr(pos, comma - pos);
-        float v = std::strtof(tok.c_str(), nullptr);
-        if (!std::isfinite(v)) return false;
+        char* endp = nullptr;
+        float v = std::strtof(tok.c_str(), &endp);
+        if (endp == tok.c_str() || !std::isfinite(v)) return false;
         dst[count++] = v;
         if (comma == std::string::npos) break;
         pos = comma + 1;
@@ -127,11 +147,12 @@ void GradeSlotData::reset_channel(int ch) {
 }
 
 void hsv_to_rgb_f(float h, float s, float v, float& r, float& g, float& b) noexcept {
+    if (!std::isfinite(h)) h = 0.0f;
     h = h - std::floor(h);
-    s = std::clamp(s, 0.0f, 1.0f);
-    v = std::clamp(v, 0.0f, 1.0f);
+    s = clamp_f(s, 0.0f, 1.0f);
+    v = clamp_f(v, 0.0f, 1.0f);
     const float h6 = h * 6.0f;
-    const int   sector = static_cast<int>(std::floor(h6)) % 6;
+    const int   sector = ((static_cast<int>(std::floor(h6)) % 6) + 6) % 6;
     const float f = h6 - std::floor(h6);
     const float p = v * (1.0f - s);
     const float q = v * (1.0f - s * f);
@@ -244,18 +265,18 @@ void bake_monotone_curve_256(const std::vector<CurvePoint>& pts, std::array<floa
 }
 
 float eval_lut256_linear(const std::array<float, 256>& lut, float x) noexcept {
-    const float fx = std::clamp(x, 0.0f, 1.0f) * 255.0f;
+    const float fx = clamp_f(x, 0.0f, 1.0f) * 255.0f;
     const size_t i0 = (std::min)(static_cast<size_t>(fx), static_cast<size_t>(254));
     const float frac = fx - static_cast<float>(i0);
-    return std::clamp(lut[i0] + (lut[i0 + 1] - lut[i0]) * frac, 0.0f, 1.0f);
+    return clamp_f(lut[i0] + (lut[i0 + 1] - lut[i0]) * frac, 0.0f, 1.0f);
 }
 
 void evaluate_grade_rgb(const BakedGradeSlot& baked, float r, float g, float b,
                         float& out_r, float& out_g, float& out_b) noexcept {
     float c[3] = {
-        std::clamp(r, 0.0f, 1.0f),
-        std::clamp(g, 0.0f, 1.0f),
-        std::clamp(b, 0.0f, 1.0f)
+        clamp_f(r, 0.0f, 1.0f),
+        clamp_f(g, 0.0f, 1.0f),
+        clamp_f(b, 0.0f, 1.0f)
     };
 
     // 1. White balance (Temp / Tint) with luma preservation
@@ -278,9 +299,9 @@ void evaluate_grade_rgb(const BakedGradeSlot& baked, float r, float g, float b,
         const float gam_pow  = std::clamp(std::exp2(-(baked.gamma_rgb[i] * 0.75f + baked.gamma_y * 0.65f)), 0.25f, 4.0f);
 
         float v = c[i] + lift_off * (1.0f - c[i]);
-        v = std::clamp(v * gain_mul, 0.0f, 1.0f);
-        v = std::pow((std::max)(v, 1e-6f), gam_pow);
-        c[i] = std::clamp(v, 0.0f, 1.0f);
+        v = clamp_f(v * gain_mul, 0.0f, 1.0f);
+        v = (v > 0.0f) ? std::pow((std::max)(v, 1e-7f), gam_pow) : 0.0f;
+        c[i] = clamp_f(v, 0.0f, 1.0f);
     }
 
     // 3. Contrast (pivot 0.5)
@@ -456,7 +477,7 @@ bool GradeStateStore::fill_lut_rgba8(int slot_idx, uint8_t* dst, int width, int 
     if (!dst || width < 256 || height < 1) return false;
     const BakedGradeSlot b = get_baked(slot_idx);
     auto to_u8 = [](float v) -> uint8_t {
-        return static_cast<uint8_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f);
+        return static_cast<uint8_t>(std::clamp(std::lround(static_cast<double>(clamp_f(v, 0.0f, 1.0f)) * 255.0), 0L, 255L));
     };
     for (int i = 0; i < 256; ++i) {
         const size_t idx = static_cast<size_t>(i);
@@ -472,17 +493,22 @@ bool GradeStateStore::export_baked_cube_lut(const BakedGradeSlot& baked, LPCWSTR
     if (!path || path[0] == L'\0') return false;
     const int n = clamp_i(size_3d, 2, 65);
 
-    FILE* fp = nullptr;
-    if (_wfopen_s(&fp, path, L"wb") != 0 || !fp) {
-        return false;
+    std::string tag_u8 = (title_tag && title_tag[0] != L'\0') ? wide_to_utf8(title_tag) : std::string("Grade");
+    for (char& ch : tag_u8) {
+        if (ch == '"' || ch == '\r' || ch == '\n') ch = ' ';
     }
 
-    const std::string tag_u8 = (title_tag && title_tag[0] != L'\0') ? wide_to_utf8(title_tag) : std::string("Grade");
-    std::fprintf(fp, "# Exported by Aul2Box ColorIO Grading Panel\n");
-    std::fprintf(fp, "TITLE \"Aul2Box %s\"\n", tag_u8.c_str());
-    std::fprintf(fp, "DOMAIN_MIN 0.0 0.0 0.0\n");
-    std::fprintf(fp, "DOMAIN_MAX 1.0 1.0 1.0\n");
-    std::fprintf(fp, "LUT_3D_SIZE %d\n", n);
+    FILE* raw_fp = nullptr;
+    if (_wfopen_s(&raw_fp, path, L"wb") != 0 || !raw_fp) {
+        return false;
+    }
+    ScopedFile file(raw_fp);
+
+    std::fprintf(file.fp, "# Exported by Aul2Box ColorIO Grading Panel\n");
+    std::fprintf(file.fp, "TITLE \"Aul2Box %s\"\n", tag_u8.c_str());
+    std::fprintf(file.fp, "DOMAIN_MIN 0.0 0.0 0.0\n");
+    std::fprintf(file.fp, "DOMAIN_MAX 1.0 1.0 1.0\n");
+    std::fprintf(file.fp, "LUT_3D_SIZE %d\n", n);
 
     const float inv = 1.0f / static_cast<float>(n - 1);
     for (int bi = 0; bi < n; ++bi) {
@@ -493,7 +519,7 @@ bool GradeStateStore::export_baked_cube_lut(const BakedGradeSlot& baked, LPCWSTR
                 const float rf = static_cast<float>(ri) * inv;
                 float or_f = 0.0f, og_f = 0.0f, ob_f = 0.0f;
                 evaluate_grade_rgb(baked, rf, gf, bf, or_f, og_f, ob_f);
-                std::fprintf(fp, "%.6f %.6f %.6f\n",
+                std::fprintf(file.fp, "%.6f %.6f %.6f\n",
                              static_cast<double>(or_f),
                              static_cast<double>(og_f),
                              static_cast<double>(ob_f));
@@ -501,8 +527,8 @@ bool GradeStateStore::export_baked_cube_lut(const BakedGradeSlot& baked, LPCWSTR
         }
     }
 
-    const bool ok = (std::ferror(fp) == 0);
-    std::fclose(fp);
+    const bool ok = (std::ferror(file.fp) == 0);
+    file.close();
     return ok;
 }
 
@@ -737,6 +763,9 @@ void GradeStateStore::reset_active_channel(int ch) {
     std::lock_guard<std::mutex> lk(m_mtx);
     if (m_bound_target.active) {
         ObjectGradeEntry& e = m_objects[m_bound_target.runtime_key];
+        if (e.instance_uid == 0ULL) {
+            e.instance_uid = (m_bound_target.instance_uid != 0ULL) ? m_bound_target.instance_uid : generate_grade_instance_uid();
+        }
         e.data.reset_channel(ch);
         e.revision += 1ULL;
         pack_grade_data(e.data, e.instance_uid, e.revision, e.packed);
@@ -902,19 +931,20 @@ bool GradeStateStore::load_from_disk(LPCWSTR custom_path) {
     const std::wstring path = (custom_path && custom_path[0] != L'\0') ? std::wstring(custom_path) : default_ini_path();
     if (path.empty()) return false;
 
-    FILE* fp = nullptr;
-    if (_wfopen_s(&fp, path.c_str(), L"rb") != 0 || !fp) {
+    FILE* raw_fp = nullptr;
+    if (_wfopen_s(&raw_fp, path.c_str(), L"rb") != 0 || !raw_fp) {
         return false;
     }
+    ScopedFile file(raw_fp);
 
     std::string content;
     char chunk[4096];
     size_t rd = 0;
-    while ((rd = std::fread(chunk, 1, sizeof(chunk), fp)) > 0) {
+    while ((rd = std::fread(chunk, 1, sizeof(chunk), file.fp)) > 0) {
         content.append(chunk, rd);
         if (content.size() > 1024u * 1024u) break; // safety cap 1MB
     }
-    std::fclose(fp);
+    file.close();
 
     std::array<GradeSlotData, kGradeSlotCount> loaded;
     int cur_slot = -1;
@@ -1011,32 +1041,33 @@ bool GradeStateStore::save_to_disk(LPCWSTR custom_path) {
     const int active_s = m_active_ui_slot.load(std::memory_order_relaxed);
 
     const std::wstring tmp_path = path + L".tmp";
-    FILE* fp = nullptr;
-    if (_wfopen_s(&fp, tmp_path.c_str(), L"wb") != 0 || !fp) {
+    FILE* raw_fp = nullptr;
+    if (_wfopen_s(&raw_fp, tmp_path.c_str(), L"wb") != 0 || !raw_fp) {
         return false;
     }
+    ScopedFile file(raw_fp);
 
-    std::fprintf(fp, "[Aul2BoxColorIOGrade]\nversion=1\nactive_slot=%d\n\n", active_s + 1);
+    std::fprintf(file.fp, "[Aul2BoxColorIOGrade]\nversion=1\nactive_slot=%d\n\n", active_s + 1);
     for (int i = 0; i < kGradeSlotCount; ++i) {
         const GradeSlotData& d = snap[static_cast<size_t>(i)];
-        std::fprintf(fp, "[Slot%d]\n", i + 1);
-        std::fprintf(fp, "curve_m=%s\n", format_curve_str(d.curves[kGradeChMaster]).c_str());
-        std::fprintf(fp, "curve_r=%s\n", format_curve_str(d.curves[kGradeChR]).c_str());
-        std::fprintf(fp, "curve_g=%s\n", format_curve_str(d.curves[kGradeChG]).c_str());
-        std::fprintf(fp, "curve_b=%s\n", format_curve_str(d.curves[kGradeChB]).c_str());
-        std::fprintf(fp, "lift=%.4f,%.4f,%.4f\n",
+        std::fprintf(file.fp, "[Slot%d]\n", i + 1);
+        std::fprintf(file.fp, "curve_m=%s\n", format_curve_str(d.curves[kGradeChMaster]).c_str());
+        std::fprintf(file.fp, "curve_r=%s\n", format_curve_str(d.curves[kGradeChR]).c_str());
+        std::fprintf(file.fp, "curve_g=%s\n", format_curve_str(d.curves[kGradeChG]).c_str());
+        std::fprintf(file.fp, "curve_b=%s\n", format_curve_str(d.curves[kGradeChB]).c_str());
+        std::fprintf(file.fp, "lift=%.4f,%.4f,%.4f\n",
                      static_cast<double>(d.lift.dx), static_cast<double>(d.lift.dy), static_cast<double>(d.lift.luma));
-        std::fprintf(fp, "gamma=%.4f,%.4f,%.4f\n",
+        std::fprintf(file.fp, "gamma=%.4f,%.4f,%.4f\n",
                      static_cast<double>(d.gamma.dx), static_cast<double>(d.gamma.dy), static_cast<double>(d.gamma.luma));
-        std::fprintf(fp, "gain=%.4f,%.4f,%.4f\n",
+        std::fprintf(file.fp, "gain=%.4f,%.4f,%.4f\n",
                      static_cast<double>(d.gain.dx), static_cast<double>(d.gain.dy), static_cast<double>(d.gain.luma));
-        std::fprintf(fp, "sliders=%.4f,%.4f,%.4f,%.4f\n\n",
+        std::fprintf(file.fp, "sliders=%.4f,%.4f,%.4f,%.4f\n\n",
                      static_cast<double>(d.contrast), static_cast<double>(d.saturation),
                      static_cast<double>(d.temp), static_cast<double>(d.tint));
     }
 
-    const bool write_ok = (std::ferror(fp) == 0);
-    std::fclose(fp);
+    const bool write_ok = (std::ferror(file.fp) == 0);
+    file.close();
     if (!write_ok) {
         DeleteFileW(tmp_path.c_str());
         return false;

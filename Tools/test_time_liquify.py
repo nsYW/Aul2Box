@@ -101,14 +101,19 @@ local function time(opts,t,fail)
         if p[4]==1 then b[dst]="preview"; return end
         calls=calls+1
         if fail=="shader" then return false end
-        assert(dst==src[2])
+        assert(dst~=src[2],"ping-pong accumulator must not read-write hazard same texture")
+        local out={}
+        if type(b[src[2]])=="table" then
+            for k,v in pairs(b[src[2]]) do out[k]=v end
+        end
         for j=0,1 do
             local index=p[7]+j
             if index<=p[6] then
-                assert(b[dst][index]==nil)
-                b[dst][index]=assert(b[src[3+j]])
+                assert(out[index]==nil)
+                out[index]=assert(b[src[3+j]])
             end
         end
+        b[dst]=out
     end
     setfenv(td,e)()
     return b.object,loads,calls
@@ -152,8 +157,9 @@ local function brush(opts,drag)
     o.pixelshader=function(name,dst,src,params,blend,edge)
         assert(name=="aul2_liquify_brush" and dst=="object" and src[1]=="object" and blend=="copy")
         assert(edge==({"clamp","mirror","clip"})[e.lq_edge+1])
-        assert(params[4]<=96 and #params==400)
+        assert(params[4]<=96 and #params==404)
         for i=17+params[4]*4,400 do assert(params[i]==0) end
+        for i=401,404 do assert(type(params[i])=="number" and params[i]==params[i] and params[i]>=0) end
         p=params
     end
     setfenv(lq,e)()

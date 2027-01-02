@@ -65,24 +65,29 @@ void GpuRenderer::HostMesh::append(const CpuModelData& model, const std::vector<
     const CpuMaterialData fallback{};
     for (const auto& part : model.submeshes) {
         const size_t end = size_t(part.index_offset)+part.index_count;
-        if (end>model.indices.size() || part.index_count%3) { vertices.clear(); return; }
+        if (end>model.indices.size() || part.index_count%3 ||
+            size_t(part.index_count) > max_indices - vertices.size()) { vertices.clear(); return; }
         const auto& mat = size_t(part.material_index)<model.materials.size()?model.materials[part.material_index]:fallback;
         const bool custom = !ground && req.override_material;
         const float rough = clamp_f(custom?req.roughness:mat.roughness,0.05f,1.f);
         const float metal = clamp_f(custom?req.metallic:mat.metallic,0.f,1.f);
         const auto tint = channel(custom?req.albedo_rgb:mat.base_color);
         const float opacity = custom?req.opacity:mat.base_color[3];
+        auto safe_norm = [](XMVECTOR v, XMVECTOR fallback_v) {
+            const float l2 = XMVectorGetX(XMVector3LengthSq(v));
+            return (l2 > 1e-12f && std::isfinite(l2)) ? XMVector3Normalize(v) : fallback_v;
+        };
         for (size_t i=part.index_offset; i<end; ++i) {
             const auto index = model.indices[i];
             if (index>=points.size()) { vertices.clear(); return; }
             const auto& v=points[index];
             auto pos=channel(v.pos), normal=channel(v.normal);
             skin_vertex(v,palette,pos,normal);
-            const auto n=XMVector3Normalize(XMVector3TransformNormal(normal,world));
-            const auto view=XMVector3Normalize(eye-XMVector3TransformCoord(pos,world));
+            const auto n=safe_norm(XMVector3TransformNormal(normal,world), XMVectorSet(0,1,0,0));
+            const auto view=safe_norm(eye-XMVector3TransformCoord(pos,world), XMVectorSet(0,0,1,0));
             auto ndot=[&](XMVECTOR b) { return clamp_f(XMVectorGetX(XMVector3Dot(n,b)),0,1); };
             const float lambert=ndot(light);
-            const float spec=powf(ndot(XMVector3Normalize(light+view)),std::min(128.f,2.f/(rough*rough)));
+            const float spec=powf(ndot(safe_norm(light+view, n)),std::min(128.f,2.f/(rough*rough)));
             const float rim=powf(1.f-ndot(view),3.f)*req.rim_intensity;
             const auto c=v.color_rgba8;
             const auto albedo=tint*texel(model,mat,v)*XMVectorSet(float(c&255),float((c>>8)&255),float((c>>16)&255),float(c>>24))/255.f;

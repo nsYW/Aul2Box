@@ -73,6 +73,10 @@ static constexpr float SG3_Z[16] = {
 }
 
 void simplex2s_2d_eval(float x, float y, uint32_t seed, float& out_v, float& out_dx, float& out_dy) noexcept {
+    if (!std::isfinite(x) || !std::isfinite(y) || std::fabs(x) > 1e7f || std::fabs(y) > 1e7f) {
+        out_v = 0.0f; out_dx = 0.0f; out_dy = 0.0f;
+        return;
+    }
     constexpr float SKEW   = 0.366025403784439f;
     constexpr float UNSKEW = 0.211324865405187f;
     constexpr float R2     = 0.666666666666667f;
@@ -89,7 +93,7 @@ void simplex2s_2d_eval(float x, float y, uint32_t seed, float& out_v, float& out
     float val = 0.0f, gdx = 0.0f, gdy = 0.0f;
     auto contrib = [&](int ix, int iy, float dx, float dy) noexcept {
         float a = R2 - (dx * dx + dy * dy);
-        if (a <= 0.0f) return;
+        if (!(a > 0.0f)) return;
         float a2 = a * a, a3 = a2 * a, a4 = a2 * a2;
         uint32_t h = hash2_u32(ix, iy, seed) & 15u;
         float gx = SG2_X[h], gy = SG2_Y[h];
@@ -107,9 +111,9 @@ void simplex2s_2d_eval(float x, float y, uint32_t seed, float& out_v, float& out
 
     int ox, oy;
     if (xi + yi > 1.0f) {
-        if (xi > yi) { ox = 2; oy = 0; } else { ox = 0; oy = 2; }
+        if (xi > yi) { ox = 2; oy = 1; } else { ox = 1; oy = 2; }
     } else {
-        if (xi > yi) { ox = 1; oy = -1; } else { ox = -1; oy = 1; }
+        if (xi > yi) { ox = 0; oy = -1; } else { ox = -1; oy = 0; }
     }
     float ou = (ox + oy) * UNSKEW;
     contrib(xsb + ox, ysb + oy, dx0 - ox + ou, dy0 - oy + ou);
@@ -121,6 +125,11 @@ void simplex2s_2d_eval(float x, float y, uint32_t seed, float& out_v, float& out
 
 void simplex2s_3d_eval(float x, float y, float z, uint32_t seed,
                        float& out_v, float& out_dx, float& out_dy, float& out_dz) noexcept {
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
+        std::fabs(x) > 1e7f || std::fabs(y) > 1e7f || std::fabs(z) > 1e7f) {
+        out_v = 0.0f; out_dx = 0.0f; out_dy = 0.0f; out_dz = 0.0f;
+        return;
+    }
     constexpr float TWO_THIRDS = 0.6666666666666667f;
     constexpr float R2 = 0.75f;
     constexpr float NORM = 8.0f;
@@ -138,7 +147,7 @@ void simplex2s_3d_eval(float x, float y, float z, uint32_t seed,
             int ix = bx + (c & 1), iy = by + ((c >> 1) & 1), iz = bz + ((c >> 2) & 1);
             float dx = fx0 - (c & 1), dy = fy0 - ((c >> 1) & 1), dz = fz0 - ((c >> 2) & 1);
             float a = R2 - (dx * dx + dy * dy + dz * dz);
-            if (a <= 0.0f) continue;
+            if (!(a > 0.0f)) continue;
             float a2 = a * a, a3 = a2 * a, a4 = a2 * a2;
             uint32_t h = hash3_u32(ix, iy, iz, sub_seed) & 15u;
             float gx = SG3_X[h], gy = SG3_Y[h], gz = SG3_Z[h];
@@ -162,6 +171,11 @@ void simplex2s_3d_eval(float x, float y, float z, uint32_t seed,
 
 void simplex2s_4d_eval(float x, float y, float z, float w, uint32_t seed,
                        float& out_v, float& out_dx, float& out_dy, float& out_dz, float& out_dw) noexcept {
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(w) ||
+        std::fabs(x) > 1e7f || std::fabs(y) > 1e7f || std::fabs(z) > 1e7f || std::fabs(w) > 1e7f) {
+        out_v = 0.0f; out_dx = 0.0f; out_dy = 0.0f; out_dz = 0.0f; out_dw = 0.0f;
+        return;
+    }
     constexpr float R2 = 0.85f;
     constexpr float NORM = 5.5f;
     // Orthogonal 4x4 Hadamard involution H = 0.5 * [[1,1,1,1],[1,-1,1,-1],[1,1,-1,-1],[1,-1,-1,1]] (H^T = H, H^2 = I)
@@ -179,7 +193,7 @@ void simplex2s_4d_eval(float x, float y, float z, float w, uint32_t seed,
             int ix = bx + (c & 1), iy = by + ((c >> 1) & 1), iz = bz + ((c >> 2) & 1), iw = bw + ((c >> 3) & 1);
             float dx = fx - (c & 1), dy = fy - ((c >> 1) & 1), dz = fz - ((c >> 2) & 1), dw = fw - ((c >> 3) & 1);
             float a = R2 - (dx * dx + dy * dy + dz * dz + dw * dw);
-            if (a <= 0.0f) continue;
+            if (!(a > 0.0f)) continue;
             float a2 = a * a, a3 = a2 * a, a4 = a2 * a2;
             uint32_t h = hash4_u32(ix, iy, iz, iw, sd);
             float gx = (h & 1u) ? 0.5f : -0.5f;
@@ -539,19 +553,21 @@ struct OneEuroResource : IManagedResource {
     size_t approx_bytes() const noexcept override { return sizeof(*this); }
 
     static inline double alpha(double fc, double dt) noexcept {
+        fc = safe_finite(fc, 1.0);
         double tau = 1.0 / (TAU_D * std::max(fc, 1e-6));
         return 1.0 / (1.0 + tau / std::max(dt, 1e-6));
     }
 
     double step(double x, double dt) noexcept {
+        x = safe_finite(x, x_hat);
         if (!initialized) { x_hat = x; dx_hat = 0.0; initialized = true; return x_hat; }
-        dt = std::max(dt, 1e-6);
-        double dx = (x - x_hat) / dt;
+        dt = std::max(safe_finite(dt, 1.0 / 60.0), 1e-6);
+        double dx = safe_finite((x - x_hat) / dt, 0.0);
         double ad = alpha(d_cut, dt);
-        dx_hat = ad * dx + (1.0 - ad) * dx_hat;
-        double fc = f_min + beta * std::fabs(dx_hat);
+        dx_hat = safe_finite(ad * dx + (1.0 - ad) * dx_hat, 0.0);
+        double fc = safe_finite(f_min + beta * std::fabs(dx_hat), f_min);
         double ax = alpha(fc, dt);
-        x_hat = ax * x + (1.0 - ax) * x_hat;
+        x_hat = safe_finite(ax * x + (1.0 - ax) * x_hat, x);
         return x_hat;
     }
 };
@@ -564,18 +580,19 @@ struct KalmanResource : IManagedResource {
     size_t approx_bytes() const noexcept override { return sizeof(*this); }
 
     void update(double z, double dt) noexcept {
+        z = safe_finite(z, x);
         if (!initialized) { x = z; v = 0.0; initialized = true; return; }
-        dt = std::max(dt, 1e-5);
-        x += v * dt;
+        dt = std::max(safe_finite(dt, 1.0 / 60.0), 1e-5);
+        x = safe_finite(x + v * dt, z);
         double p00 = P[0] + dt * (P[1] + P[2]) + dt * dt * P[3] + q * dt * dt * dt / 3.0;
         double p01 = P[1] + dt * P[3] + q * dt * dt / 2.0;
         double p10 = P[2] + dt * P[3] + q * dt * dt / 2.0;
         double p11 = P[3] + q * dt;
         double S = p00 + r;
         double k0 = p00 / S, k1 = p10 / S;
-        double innov = z - x;
-        x += k0 * innov;
-        v += k1 * innov;
+        double innov = safe_finite(z - x, 0.0);
+        x = safe_finite(x + k0 * innov, z);
+        v = safe_finite(v + k1 * innov, 0.0);
         double a = 1.0 - k0;
         double b = -k1;
         double np00 = a * a * p00 + k0 * k0 * r;
@@ -606,7 +623,7 @@ struct AudioMIRResource : IManagedResource {
 
         std::vector<std::vector<float>> oct_sig(7);
         oct_sig[6].resize(N);
-        for (int i = 0; i < N; ++i) oct_sig[6][i] = static_cast<float>(pcm[i]);
+        for (int i = 0; i < N; ++i) oct_sig[6][i] = static_cast<float>(safe_clamp(pcm[i], -1e18, 1e18, 0.0));
         double oct_sr[7];
         oct_sr[6] = sample_rate;
 
@@ -678,6 +695,7 @@ static std::mutex g_dwrite_mtx;
 class WangGeometrySink final : public IDWriteGeometrySink {
 public:
     double tol = 0.35;
+    bool oom = false;
     std::vector<PolyContour> contours;
     PolyContour cur;
     Vec2 last_pt{0, 0};
@@ -695,49 +713,69 @@ public:
     void STDMETHODCALLTYPE SetSegmentFlags(D2D1_PATH_SEGMENT) override {}
 
     void STDMETHODCALLTYPE BeginFigure(D2D1_POINT_2F start, D2D1_FIGURE_BEGIN) override {
-        cur.pts.clear();
-        last_pt = {start.x, start.y};
-        cur.pts.push_back(last_pt);
+        if (oom) return;
+        try {
+            cur.pts.clear();
+            last_pt = {start.x, start.y};
+            cur.pts.push_back(last_pt);
+        } catch (...) {
+            oom = true;
+        }
     }
     void STDMETHODCALLTYPE AddLines(const D2D1_POINT_2F* points, UINT32 count) override {
-        for (UINT32 i = 0; i < count; ++i) {
-            Vec2 p{points[i].x, points[i].y};
-            if (dot(p - last_pt, p - last_pt) > 1e-6f) {
-                cur.pts.push_back(p);
-                last_pt = p;
+        if (oom) return;
+        try {
+            for (UINT32 i = 0; i < count; ++i) {
+                Vec2 p{points[i].x, points[i].y};
+                if (dot(p - last_pt, p - last_pt) > 1e-6f) {
+                    cur.pts.push_back(p);
+                    last_pt = p;
+                }
             }
+        } catch (...) {
+            oom = true;
         }
     }
     void STDMETHODCALLTYPE AddBeziers(const D2D1_BEZIER_SEGMENT* beziers, UINT32 count) override {
-        for (UINT32 i = 0; i < count; ++i) {
-            Vec2 p0 = last_pt;
-            Vec2 p1{beziers[i].point1.x, beziers[i].point1.y};
-            Vec2 p2{beziers[i].point2.x, beziers[i].point2.y};
-            Vec2 p3{beziers[i].point3.x, beziers[i].point3.y};
-            // Wang's Formula Exact Closed-Form Adaptive Subdivision Count
-            Vec2 d1 = p0 - p1 * 2.0f + p2;
-            Vec2 d2 = p1 - p2 * 2.0f + p3;
-            double m = std::max(std::hypot(d1.x, d1.y), std::hypot(d2.x, d2.y));
-            int steps = std::clamp(static_cast<int>(std::ceil(std::sqrt(0.75 * m / std::max(tol, 0.05)))), 1, 32);
-            for (int s = 1; s <= steps; ++s) {
-                float t = static_cast<float>(s) / steps;
-                float u = 1.0f - t;
-                Vec2 pt = p0 * (u * u * u) + p1 * (3.0f * u * u * t) + p2 * (3.0f * u * t * t) + p3 * (t * t * t);
-                cur.pts.push_back(pt);
+        if (oom) return;
+        try {
+            for (UINT32 i = 0; i < count; ++i) {
+                Vec2 p0 = last_pt;
+                Vec2 p1{beziers[i].point1.x, beziers[i].point1.y};
+                Vec2 p2{beziers[i].point2.x, beziers[i].point2.y};
+                Vec2 p3{beziers[i].point3.x, beziers[i].point3.y};
+                // Wang's Formula Exact Closed-Form Adaptive Subdivision Count
+                Vec2 d1 = p0 - p1 * 2.0f + p2;
+                Vec2 d2 = p1 - p2 * 2.0f + p3;
+                double m = std::max(std::hypot(d1.x, d1.y), std::hypot(d2.x, d2.y));
+                int steps = std::clamp(static_cast<int>(std::ceil(std::sqrt(0.75 * m / std::max(tol, 0.05)))), 1, 32);
+                for (int s = 1; s <= steps; ++s) {
+                    float t = static_cast<float>(s) / steps;
+                    float u = 1.0f - t;
+                    Vec2 pt = p0 * (u * u * u) + p1 * (3.0f * u * u * t) + p2 * (3.0f * u * t * t) + p3 * (t * t * t);
+                    cur.pts.push_back(pt);
+                }
+                last_pt = p3;
             }
-            last_pt = p3;
+        } catch (...) {
+            oom = true;
         }
     }
     void STDMETHODCALLTYPE EndFigure(D2D1_FIGURE_END) override {
-        if (cur.pts.size() >= 3) {
-            if (dot(cur.pts.front() - cur.pts.back(), cur.pts.front() - cur.pts.back()) < 1e-5f) {
-                cur.pts.pop_back();
+        if (oom) return;
+        try {
+            if (cur.pts.size() >= 3) {
+                if (dot(cur.pts.front() - cur.pts.back(), cur.pts.front() - cur.pts.back()) < 1e-5f) {
+                    cur.pts.pop_back();
+                }
+                if (cur.pts.size() >= 3) contours.push_back(cur);
             }
-            if (cur.pts.size() >= 3) contours.push_back(cur);
+            cur.pts.clear();
+        } catch (...) {
+            oom = true;
         }
-        cur.pts.clear();
     }
-    HRESULT STDMETHODCALLTYPE Close() override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE Close() override { return oom ? E_OUTOFMEMORY : S_OK; }
 };
 
 static bool extract_glyph_contours_dwrite(const std::wstring& font_name, uint32_t codepoint,
@@ -781,7 +819,7 @@ static bool extract_glyph_contours_dwrite(const std::wstring& font_name, uint32_
                         } else {
                             WangGeometrySink sink;
                             sink.tol = tol;
-                            if (SUCCEEDED(face->GetGlyphRunOutline(em_size, &glyph, nullptr, nullptr, 1, FALSE, FALSE, &sink))) {
+                            if (SUCCEEDED(face->GetGlyphRunOutline(em_size, &glyph, nullptr, nullptr, 1, FALSE, FALSE, &sink)) && !sink.oom) {
                                 out = std::move(sink.contours);
                                 ok = !out.empty();
                             }
@@ -801,13 +839,14 @@ static bool extract_glyph_contours_dwrite(const std::wstring& font_name, uint32_
 
 static bool extract_glyph_contours_gdi(const std::wstring& font_name, uint32_t codepoint,
                                        float em_size, std::vector<PolyContour>& out) {
+    if (codepoint > 0xFFFFu || (codepoint >= 0xD800u && codepoint <= 0xDFFFu)) return false;
     em_size = safe_clamp_f(em_size, 1.0f, 4096.0f, 64.0f);
     struct GdiDcGuard {
         HDC dc = nullptr;
         HFONT font = nullptr;
         HGDIOBJ old = nullptr;
         ~GdiDcGuard() noexcept {
-            if (dc && old) SelectObject(dc, old);
+            if (dc && old && old != HGDI_ERROR) SelectObject(dc, old);
             if (font) DeleteObject(font);
             if (dc) DeleteDC(dc);
         }
@@ -857,8 +896,23 @@ static bool extract_glyph_contours_gdi(const std::wstring& font_name, uint32_t c
                             }
                             cur = p2;
                         }
+                    } else if (cv->wType == TT_PRIM_CSPLINE) {
+                        for (WORD i = 0; i + 2 < cv->cpfx; i += 3) {
+                            Vec2 p1{fx2f(cv->apfx[i].x), -fx2f(cv->apfx[i].y)};
+                            Vec2 p2{fx2f(cv->apfx[i + 1].x), -fx2f(cv->apfx[i + 1].y)};
+                            Vec2 p3{fx2f(cv->apfx[i + 2].x), -fx2f(cv->apfx[i + 2].y)};
+                            for (int s = 1; s <= 6; ++s) {
+                                float t = static_cast<float>(s) / 6.0f, u = 1.0f - t;
+                                pc.pts.push_back(cur * (u * u * u) + p1 * (3.0f * u * u * t) +
+                                                 p2 * (3.0f * u * t * t) + p3 * (t * t * t));
+                            }
+                            cur = p3;
+                        }
                     }
                     cpos += step;
+                }
+                while (pc.pts.size() > 1 && dot(pc.pts.front() - pc.pts.back(), pc.pts.front() - pc.pts.back()) < 1e-5f) {
+                    pc.pts.pop_back();
                 }
                 if (pc.pts.size() >= 3) out.push_back(std::move(pc));
                 pos = end;
@@ -882,7 +936,7 @@ static void generate_msdf_from_contours(const std::vector<PolyContour>& contours
     float pad = std::max(bw, bh) * 0.15f;
     x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
     bw = x1 - x0; bh = y1 - y0;
-    float scale = std::min((w - 2.0f) / bw, (h - 2.0f) / bh);
+    float scale = std::min(std::max(1.0f, w - 2.0f) / bw, std::max(1.0f, h - 2.0f) / bh);
     float ox = (w - bw * scale) * 0.5f - x0 * scale;
     float oy = (h - bh * scale) * 0.5f - y0 * scale;
 
@@ -891,7 +945,9 @@ static void generate_msdf_from_contours(const std::vector<PolyContour>& contours
     for (const auto& c : contours) {
         size_t n = c.pts.size();
         if (n < 3) continue;
+        size_t seg_start = segs.size();
         int col_idx = 0;
+        int corner_count = 0;
         for (size_t i = 0; i < n; ++i) {
             Vec2 a = {c.pts[i].x * scale + ox, c.pts[i].y * scale + oy};
             Vec2 b = {c.pts[(i + 1) % n].x * scale + ox, c.pts[(i + 1) % n].y * scale + oy};
@@ -902,9 +958,16 @@ static void generate_msdf_from_contours(const std::vector<PolyContour>& contours
             if (lp > 1e-4f) {
                 float cross_sin = std::fabs((d_prev.x * d_cur.y - d_prev.y * d_cur.x) / (lp * lc));
                 float dp = (d_prev.x * d_cur.x + d_prev.y * d_cur.y) / (lp * lc);
-                if (cross_sin > 0.35f || dp < 0.0f) col_idx = (col_idx + 1) % 3;
+                if (cross_sin > 0.35f || dp < 0.0f) {
+                    col_idx = (col_idx + 1) % 3;
+                    ++corner_count;
+                }
             }
             segs.push_back({a, b, palette[col_idx]});
+        }
+        // Smooth contours with no detected sharp corners must populate all 3 channels (RGB=7)
+        if (corner_count == 0) {
+            for (size_t s = seg_start; s < segs.size(); ++s) segs[s].color = 7;
         }
     }
 
@@ -1236,8 +1299,8 @@ void mod_curl_noise_3d_batch(SCRIPT_MODULE_PARAM* p) {
 
 void mod_worley_smin(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_BEGIN
-    float x = static_cast<float>(param_dbl(p, 0));
-    float y = static_cast<float>(param_dbl(p, 1));
+    float x = static_cast<float>(safe_clamp(param_dbl(p, 0), -1e7, 1e7, 0.0));
+    float y = static_cast<float>(safe_clamp(param_dbl(p, 1), -1e7, 1e7, 0.0));
     float k = static_cast<float>(safe_clamp(param_dbl(p, 2, 0.1), 0.0, 2.0, 0.1));
     uint32_t seed = static_cast<uint32_t>(param_int(p, 3, 0));
 
@@ -1265,8 +1328,8 @@ void mod_worley_smin(SCRIPT_MODULE_PARAM* p) {
         }
     }
     float edge_d = 1e9f;
-    for (int dy = -1; dy <= 1; ++dy) {
-        for (int dx = -1; dx <= 1; ++dx) {
+    for (int dy = mgy - 1; dy <= mgy + 1; ++dy) {
+        for (int dx = mgx - 1; dx <= mgx + 1; ++dx) {
             if (dx == mgx && dy == mgy) continue;
             uint32_t h = hash2_u32(ix + dx, iy + dy, seed);
             float ox = (h & 0xFFFFu) * (1.0f / 65535.0f);
@@ -1288,8 +1351,8 @@ void mod_worley_smin(SCRIPT_MODULE_PARAM* p) {
 
 void mod_perlin_worley(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_BEGIN
-    float x = static_cast<float>(param_dbl(p, 0));
-    float y = static_cast<float>(param_dbl(p, 1));
+    float x = static_cast<float>(safe_clamp(param_dbl(p, 0), -1e7, 1e7, 0.0));
+    float y = static_cast<float>(safe_clamp(param_dbl(p, 1), -1e7, 1e7, 0.0));
     uint32_t seed = static_cast<uint32_t>(param_int(p, 2, 0));
     float fbm = 0.0f, amp = 0.5f, freq = 1.0f;
     for (int o = 0; o < 4; ++o) {
@@ -1314,10 +1377,10 @@ void mod_perlin_worley(SCRIPT_MODULE_PARAM* p) {
 
 void mod_gabor_noise(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_BEGIN
-    float x = static_cast<float>(param_dbl(p, 0));
-    float y = static_cast<float>(param_dbl(p, 1));
+    float x = static_cast<float>(safe_clamp(param_dbl(p, 0), -1e7, 1e7, 0.0));
+    float y = static_cast<float>(safe_clamp(param_dbl(p, 1), -1e7, 1e7, 0.0));
     float freq = static_cast<float>(safe_clamp(param_dbl(p, 2, 2.0), 0.05, 64.0, 2.0));
-    float ang  = static_cast<float>(param_dbl(p, 3, 0.0));
+    float ang  = static_cast<float>(safe_clamp(param_dbl(p, 3, 0.0), -1e6, 1e6, 0.0));
     float bw   = static_cast<float>(safe_clamp(param_dbl(p, 4, 1.0), 0.1, 16.0, 1.0));
     uint32_t seed = static_cast<uint32_t>(param_int(p, 5, 0));
 
@@ -1344,10 +1407,10 @@ void mod_gabor_noise(SCRIPT_MODULE_PARAM* p) {
 
 void mod_phasor_noise(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_BEGIN
-    float x = static_cast<float>(param_dbl(p, 0));
-    float y = static_cast<float>(param_dbl(p, 1));
+    float x = static_cast<float>(safe_clamp(param_dbl(p, 0), -1e7, 1e7, 0.0));
+    float y = static_cast<float>(safe_clamp(param_dbl(p, 1), -1e7, 1e7, 0.0));
     float freq = static_cast<float>(safe_clamp(param_dbl(p, 2, 2.0), 0.05, 64.0, 2.0));
-    float ang  = static_cast<float>(param_dbl(p, 3, 0.0));
+    float ang  = static_cast<float>(safe_clamp(param_dbl(p, 3, 0.0), -1e6, 1e6, 0.0));
     float bw   = static_cast<float>(safe_clamp(param_dbl(p, 4, 1.0), 0.1, 16.0, 1.0));
     uint32_t seed = static_cast<uint32_t>(param_int(p, 5, 0));
 
@@ -1784,8 +1847,8 @@ void mod_morph_hilbert_match(SCRIPT_MODULE_PARAM* p) {
     }
     int n = static_cast<int>(pa.size() / 3);
     auto sort_cloud = [&](const std::vector<double>& pts) {
-        double mn[3] = {1e30, 1e30, 1e30}, mx[3] = {-1e30, -1e30, -1e30};
-        for (int i = 0; i < n; ++i)
+        double mn[3] = {pts[0], pts[1], pts[2]}, mx[3] = {pts[0], pts[1], pts[2]};
+        for (int i = 1; i < n; ++i)
             for (int c = 0; c < 3; ++c) {
                 mn[c] = std::min(mn[c], pts[3 * i + c]);
                 mx[c] = std::max(mx[c], pts[3 * i + c]);
@@ -1794,8 +1857,9 @@ void mod_morph_hilbert_match(SCRIPT_MODULE_PARAM* p) {
         for (int i = 0; i < n; ++i) {
             uint32_t q[3];
             for (int c = 0; c < 3; ++c) {
-                double span = std::max(mx[c] - mn[c], 1e-9);
-                q[c] = static_cast<uint32_t>(std::clamp((pts[3 * i + c] - mn[c]) / span * 1023.0, 0.0, 1023.0));
+                double half_span = std::max(mx[c] * 0.5 - mn[c] * 0.5, 1e-9);
+                double u = (pts[3 * i + c] * 0.5 - mn[c] * 0.5) / half_span;
+                q[c] = static_cast<uint32_t>(safe_clamp(u * 1023.0, 0.0, 1023.0, 0.0));
             }
             keyed[i] = {hilbert3d_encode(q[0], q[1], q[2]), i};
         }
@@ -2155,7 +2219,7 @@ void mod_audio_fft(SCRIPT_MODULE_PARAM* p) {
         else if (win_kind == 1) w = 0.35875 - 0.48829 * std::cos(th) + 0.14128 * std::cos(2 * th) - 0.01168 * std::cos(3 * th);
         if (amplitude && copy_n < 3) w = 1;
         window_sum += w;
-        re[i] = static_cast<float>(pcm[i] * w);
+        re[i] = static_cast<float>(safe_clamp(pcm[i] * w, -1e18, 1e18, 0.0));
     }
     fft_radix2_inplace(re.data(), im.data(), n, false);
     int half = n / 2 + 1;
@@ -2251,12 +2315,21 @@ void mod_audio_analyze(SCRIPT_MODULE_PARAM* p) {
     for (int k = 12; k < 32; ++k) kick += bins[k];
     for (int k = 32; k < 66; ++k) mid += bins[k];
     for (int k = 66; k < 84; ++k) air += bins[k];
+    double peak_pcm = 0.0;
+    for (double s : pcm) peak_pcm = std::max(peak_pcm, std::fabs(s));
     double rms = 0.0;
-    for (double s : pcm) rms += s * s;
-    rms = pcm.empty() ? 0.0 : std::sqrt(rms / pcm.size());
+    if (!pcm.empty() && peak_pcm > 0.0 && std::isfinite(peak_pcm)) {
+        double inv_pk = 1.0 / peak_pcm;
+        double sum_sq = 0.0;
+        for (double s : pcm) {
+            double ns = s * inv_pk;
+            sum_sq += ns * ns;
+        }
+        rms = safe_finite(peak_pcm * std::sqrt(sum_sq / static_cast<double>(pcm.size())), 0.0);
+    }
     double a_att = std::exp(-dt / 0.008), a_rel = std::exp(-dt / 0.15);
     double a = (rms > mir->env_fast) ? a_att : a_rel;
-    mir->env_fast = a * mir->env_fast + (1.0 - a) * rms;
+    mir->env_fast = safe_finite(a * mir->env_fast + (1.0 - a) * rms, 0.0);
 
     LPCSTR keys[9] = {"flux", "onset", "bpm", "beat_phase", "rms", "env", "sub", "kick", "mid"};
     double vals[9] = {flux, onset ? 1.0 : 0.0, mir->est_bpm, mir->beat_phase, rms, mir->env_fast, sub / 12.0, kick / 20.0, (mid + air) / 52.0};
@@ -2296,35 +2369,93 @@ void mod_font_outline(SCRIPT_MODULE_PARAM* p) {
     }
     if (contours.empty()) { p->set_error("gfxlib: failed to extract glyph outline"); return; }
 
-    std::vector<std::pair<double, size_t>> ranked;
-    for (size_t i = 0; i < contours.size(); ++i) {
+    const size_t nc = contours.size();
+    std::vector<double> abs_area(nc, 0.0);
+    for (size_t i = 0; i < nc; ++i) {
         double area = 0.0;
         const auto& pts = contours[i].pts;
         for (size_t k = 0; k < pts.size(); ++k) {
             const Vec2& a = pts[k], &b = pts[(k + 1) % pts.size()];
             area += double(a.x) * b.y - double(b.x) * a.y;
         }
-        ranked.push_back({std::fabs(area), i});
+        abs_area[i] = std::fabs(area);
     }
-    std::sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+
+    auto pip = [](const std::vector<Vec2>& ring, Vec2 q) noexcept -> bool {
+        bool inside = false;
+        size_t rn = ring.size();
+        for (size_t i = 0, j = rn - 1; i < rn; j = i++) {
+            double yi = ring[i].y, yj = ring[j].y;
+            if ((yi > q.y) != (yj > q.y)) {
+                double xi = ring[i].x, xj = ring[j].x;
+                double xint = xi + (q.y - yi) * (xj - xi) / (yj - yi);
+                if (q.x < xint) inside = !inside;
+            }
+        }
+        return inside;
+    };
+
+    std::vector<int> depth(nc, 0);
+    std::vector<int> parent(nc, -1);
+    for (size_t i = 0; i < nc; ++i) {
+        if (contours[i].pts.empty()) continue;
+        Vec2 probe = contours[i].pts[0];
+        double best_parent_area = std::numeric_limits<double>::infinity();
+        for (size_t j = 0; j < nc; ++j) {
+            if (i == j || abs_area[j] <= abs_area[i]) continue;
+            if (pip(contours[j].pts, probe)) {
+                ++depth[i];
+                if (abs_area[j] < best_parent_area) {
+                    best_parent_area = abs_area[j];
+                    parent[i] = static_cast<int>(j);
+                }
+            }
+        }
+    }
 
     std::vector<double> all_pts;
-    std::vector<double> outer_xy;
-    std::vector<std::vector<double>> holes_xy;
-    for (size_t r = 0; r < ranked.size(); ++r) {
-        const auto& pts = contours[ranked[r].second].pts;
-        std::vector<double> ring;
-        ring.reserve(pts.size() * 2);
-        for (const auto& pt : pts) {
-            ring.push_back(pt.x); ring.push_back(pt.y);
-            all_pts.push_back(pt.x); all_pts.push_back(pt.y);
+    std::vector<int> contour_base(nc, 0);
+    for (size_t i = 0; i < nc; ++i) {
+        contour_base[i] = static_cast<int>(all_pts.size() / 2);
+        for (const auto& pt : contours[i].pts) {
+            all_pts.push_back(pt.x);
+            all_pts.push_back(pt.y);
         }
-        if (r == 0) outer_xy = std::move(ring);
-        else holes_xy.push_back(std::move(ring));
     }
-    auto tris = earcut_triangulate_2d(outer_xy, holes_xy);
+
+    std::vector<int> tris;
+    for (size_t i = 0; i < nc; ++i) {
+        if ((depth[i] & 1) != 0) continue; // holes are triangulated with their enclosing outer ring
+        std::vector<double> outer_xy;
+        std::vector<std::vector<double>> holes_xy;
+        std::vector<int> local_to_global;
+        outer_xy.reserve(contours[i].pts.size() * 2);
+        for (size_t k = 0; k < contours[i].pts.size(); ++k) {
+            outer_xy.push_back(contours[i].pts[k].x);
+            outer_xy.push_back(contours[i].pts[k].y);
+            local_to_global.push_back(contour_base[i] + static_cast<int>(k));
+        }
+        for (size_t j = 0; j < nc; ++j) {
+            if (parent[j] == static_cast<int>(i) && (depth[j] & 1) != 0) {
+                std::vector<double> hring;
+                hring.reserve(contours[j].pts.size() * 2);
+                for (size_t k = 0; k < contours[j].pts.size(); ++k) {
+                    hring.push_back(contours[j].pts[k].x);
+                    hring.push_back(contours[j].pts[k].y);
+                    local_to_global.push_back(contour_base[j] + static_cast<int>(k));
+                }
+                holes_xy.push_back(std::move(hring));
+            }
+        }
+        auto sub_tris = earcut_triangulate_2d(outer_xy, holes_xy);
+        for (int lid : sub_tris) {
+            if (lid >= 0 && static_cast<size_t>(lid) < local_to_global.size()) {
+                tris.push_back(local_to_global[static_cast<size_t>(lid)]);
+            }
+        }
+    }
     p->push_result_array_double(all_pts.data(), static_cast<int>(all_pts.size()));
-    p->push_result_array_int(tris.data(), static_cast<int>(tris.size()));
+    p->push_result_array_int(tris.empty() ? nullptr : tris.data(), static_cast<int>(tris.size()));
     p->push_result_int(static_cast<int>(contours.size()));
     AU2_ABI_END(p)
 }
@@ -2590,15 +2721,17 @@ void mod_layout_graph_fr(SCRIPT_MODULE_PARAM* p) {
             if (u < 0 || v < 0 || u >= n || v >= n || u == v) continue;
             double rx = pos[2 * u] - pos[2 * v], ry = pos[2 * u + 1] - pos[2 * v + 1];
             double d = std::max(std::hypot(rx, ry), 1e-4);
-            double f = (d * d) / k;
-            double fx = (rx / d) * f, fy = (ry / d) * f;
+            double scale = d / k;
+            double fx = rx * scale, fy = ry * scale;
             dx[u] -= fx; dy[u] -= fy; dx[v] += fx; dy[v] += fy;
         }
         for (int i = 0; i < n; ++i) {
             double d = std::max(std::hypot(dx[i], dy[i]), 1e-6);
             double step = std::min(d, temp);
-            pos[2 * i]     = std::clamp(pos[2 * i]     + (dx[i] / d) * step, 0.0, w);
-            pos[2 * i + 1] = std::clamp(pos[2 * i + 1] + (dy[i] / d) * step, 0.0, h);
+            double ux = std::isfinite(dx[i] / d) ? (dx[i] / d) : 0.0;
+            double uy = std::isfinite(dy[i] / d) ? (dy[i] / d) : 0.0;
+            pos[2 * i]     = safe_clamp(pos[2 * i]     + ux * step, 0.0, w, w * 0.5);
+            pos[2 * i + 1] = safe_clamp(pos[2 * i + 1] + uy * step, 0.0, h, h * 0.5);
         }
         temp *= 0.94;
     }

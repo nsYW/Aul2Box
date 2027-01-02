@@ -162,7 +162,7 @@ private:
     ScopedTex acquire_tex_locked(uint32_t w, uint32_t h, DXGI_FORMAT fmt);
     bool upload_cb_locked(ID3D11DeviceContext* ctx, const void* data, size_t size_bytes);
 
-    void dispatch_cs_groups_locked(
+    bool dispatch_cs_groups_locked(
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
         ID3D11ComputeShader* cs,
         const void* cb_data, size_t cb_size,
@@ -171,7 +171,7 @@ private:
         uint32_t gx, uint32_t gy, uint32_t gz,
         bool bind_sampler);
 
-    void dispatch_cs_2d_locked(
+    bool dispatch_cs_2d_locked(
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
         ID3D11ComputeShader* cs,
         const void* cb_data, size_t cb_size,
@@ -248,11 +248,11 @@ private:
     Microsoft::WRL::ComPtr<ID3D11Buffer>       m_cb_dynamic;
     Microsoft::WRL::ComPtr<ID3D11SamplerState> m_samp_linear_clamp;
 
-    // 16-byte GPU-resident EMA percentile depth range buffer (zero CPU readbacks!)
+    // Multi-slot GPU-resident EMA percentile depth range buffer (8 slots * {curr, prev} + 1 matte slot = 17 float4)
+    static constexpr uint32_t kDepthEmaSlots = 8u;
     Microsoft::WRL::ComPtr<ID3D11Buffer>              m_depth_ema_buf;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_depth_ema_srv;
     Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_depth_ema_uav;
-    int m_depth_ema_last_frame = -1000000;
 
     // 21 Precompiled DXBC cs_5_0 compute shaders
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_anime4k_feat;
@@ -298,12 +298,23 @@ private:
         DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
         SharedSurface prev, next, prev_guide, next_guide;
     };
-    History m_history[8];
-    HistoryOwner m_owner{}, m_depth_owner{}, m_matte_owner{};
-    DXGI_FORMAT m_input_format = DXGI_FORMAT_UNKNOWN;
-    void drop_history_locked(History& h);
-    History& history_locked(AiOp op, int frame, uint32_t w, uint32_t h,
-                            const std::wstring& model, bool reset);
+    struct DepthEmaSlot {
+        HistoryOwner owner{};
+        int          last_frame = -1000000;
+        uint32_t     width      = 0;
+        uint32_t     height     = 0;
+        std::wstring model;
+        uint64_t     tick       = 0;
+        bool         valid      = false;
+    };
+    History      m_history[8];
+    DepthEmaSlot m_depth_ema_slots[kDepthEmaSlots];
+    HistoryOwner m_owner{};
+    DXGI_FORMAT  m_input_format = DXGI_FORMAT_UNKNOWN;
+    uint32_t     find_depth_ema_slot_locked(const std::wstring& model, uint32_t w, uint32_t h, int frame, bool force_reset, uint32_t& out_reset_mode);
+    void         drop_history_locked(History& h);
+    History&     history_locked(AiOp op, int frame, uint32_t w, uint32_t h,
+                                const std::wstring& model, bool reset);
 
     // Fallback 3-slot async staging rings (used only when D3D12/DML zero-copy interop isn't available)
     PackedStagingRing m_staging_in[2];

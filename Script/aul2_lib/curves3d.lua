@@ -367,17 +367,34 @@ do
         local n = #(pts or {})
         if n < 2 then return {} end
         local is_closed = (closed == true)
+        -- Automatically strip duplicate closing vertex when closed so tangents & holonomy
+        -- are computed over the unique ring with zero seam kink, then append frame[1].
+        local dup_close = false
+        local work = pts
+        if is_closed and n >= 3 then
+            local p1, pn = pts[1], pts[n]
+            local cdx = (pn[1] or 0.0) - (p1[1] or 0.0)
+            local cdy = (pn[2] or 0.0) - (p1[2] or 0.0)
+            local cdz = (pn[3] or 0.0) - (p1[3] or 0.0)
+            if cdx * cdx + cdy * cdy + cdz * cdz < 1e-12 then
+                dup_close = true
+                work = {}
+                for i = 1, n - 1 do work[i] = pts[i] end
+            end
+        end
+        local wn = #work
+        if wn < 2 then return {} end
         local T = {}
         local cum_s = {}
         cum_s[1] = 0.0
-        for i = 1, n do
+        for i = 1, wn do
             local p0, p1
             if is_closed then
-                p0 = pts[(i == 1) and n or (i - 1)]
-                p1 = pts[(i == n) and 1 or (i + 1)]
+                p0 = work[(i == 1) and wn or (i - 1)]
+                p1 = work[(i == wn) and 1 or (i + 1)]
             else
-                p0 = pts[(i == 1) and 1 or (i - 1)]
-                p1 = pts[(i == n) and n or (i + 1)]
+                p0 = work[(i == 1) and 1 or (i - 1)]
+                p1 = work[(i == wn) and wn or (i + 1)]
             end
             local tx, ty, tz = vec3_normalize(
                 (p1[1] or 0.0) - (p0[1] or 0.0),
@@ -389,7 +406,7 @@ do
             end
             T[i] = { tx, ty, tz }
             if i > 1 then
-                local a, b = pts[i - 1], pts[i]
+                local a, b = work[i - 1], work[i]
                 local dx = (b[1] or 0.0) - (a[1] or 0.0)
                 local dy = (b[2] or 0.0) - (a[2] or 0.0)
                 local dz = (b[3] or 0.0) - (a[3] or 0.0)
@@ -414,8 +431,8 @@ do
         local frames = {}
         frames[1] = { t = t0, r = { r0x, r0y, r0z }, s = { s0x, s0y, s0z } }
 
-        for i = 1, n - 1 do
-            local xi, xj = pts[i], pts[i + 1]
+        for i = 1, wn - 1 do
+            local xi, xj = work[i], work[i + 1]
             local ti, tj = T[i], T[i + 1]
             local ri = frames[i].r
             local rx, ry, rz, sx, sy, sz = rmf_double_reflection(
@@ -429,9 +446,9 @@ do
         end
 
         if is_closed then
-            local xn, x1 = pts[n], pts[1]
-            local tn, t1 = T[n], T[1]
-            local rn = frames[n].r
+            local xn, x1 = work[wn], work[1]
+            local tn, t1 = T[wn], T[1]
+            local rn = frames[wn].r
             local r_end_x, r_end_y, r_end_z = rmf_double_reflection(
                 xn[1] or 0.0, xn[2] or 0.0, xn[3] or 0.0,
                 tn[1], tn[2], tn[3],
@@ -445,10 +462,10 @@ do
             local dx = (x1[1] or 0.0) - (xn[1] or 0.0)
             local dy = (x1[2] or 0.0) - (xn[2] or 0.0)
             local dz = (x1[3] or 0.0) - (xn[3] or 0.0)
-            local total_len = cum_s[n] + math_sqrt(dx * dx + dy * dy + dz * dz)
+            local total_len = cum_s[wn] + math_sqrt(dx * dx + dy * dy + dz * dz)
             if total_len > 1e-12 and math_abs(th_err) > 1e-12 then
                 local inv_L = 1.0 / total_len
-                for i = 2, n do
+                for i = 2, wn do
                     local ang = -(cum_s[i] * inv_L) * th_err
                     local ca, sa = math_cos(ang), math_sin(ang)
                     local f = frames[i]
@@ -463,6 +480,14 @@ do
                     f.s = { nsx, nsy, nsz }
                 end
             end
+        end
+        if dup_close then
+            local f1 = frames[1]
+            frames[n] = {
+                t = { f1.t[1], f1.t[2], f1.t[3] },
+                r = { f1.r[1], f1.r[2], f1.r[3] },
+                s = { f1.s[1], f1.s[2], f1.s[3] },
+            }
         end
         return frames
     end
@@ -1078,11 +1103,56 @@ do
             GL5_W5 * bezier3_speed(mid + h * GL5_X5, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3)
         )
     end
+    local function bezier3_add_quad_roots(cuts, a, b, c)
+        if math_abs(a) <= 1e-12 then
+            if math_abs(b) > 1e-12 then
+                local r = -c / b
+                if r > 1e-9 and r < 1.0 - 1e-9 then cuts[#cuts + 1] = r end
+            end
+            return
+        end
+        local disc = b * b - 4.0 * a * c
+        if disc >= 0.0 then
+            local sd = math_sqrt(disc)
+            local inv2a = 0.5 / a
+            local r1 = (-b - sd) * inv2a
+            local r2 = (-b + sd) * inv2a
+            if r1 > 1e-9 and r1 < 1.0 - 1e-9 then cuts[#cuts + 1] = r1 end
+            if r2 > 1e-9 and r2 < 1.0 - 1e-9 then cuts[#cuts + 1] = r2 end
+        end
+    end
     local function bezier3_arc_length(u, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3)
         if not (u > 0.0) then return 0.0 end
-        local half = 0.5 * u
-        return bezier3_gl5_panel(0.0, half, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3)
-             + bezier3_gl5_panel(half, u,   x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3)
+        if u > 1.0 then u = 1.0 end
+        -- Fixed breakpoints (uniform 1/8 grid + real roots of component derivatives dx,dy,dz = 0)
+        -- guarantee exact cusp splitting and strict monotonicity s(u2) >= s(u1) for u2 > u1.
+        local cuts = { 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875 }
+        local ax = 3.0 * (x3 - 3.0 * x2 + 3.0 * x1 - x0)
+        local bx = 6.0 * (x2 - 2.0 * x1 + x0)
+        local cx = 3.0 * (x1 - x0)
+        local ay = 3.0 * (y3 - 3.0 * y2 + 3.0 * y1 - y0)
+        local by = 6.0 * (y2 - 2.0 * y1 + y0)
+        local cy = 3.0 * (y1 - y0)
+        local az = 3.0 * (z3 - 3.0 * z2 + 3.0 * z1 - z0)
+        local bz = 6.0 * (z2 - 2.0 * z1 + z0)
+        local cz = 3.0 * (z1 - z0)
+        bezier3_add_quad_roots(cuts, ax, bx, cx)
+        bezier3_add_quad_roots(cuts, ay, by, cy)
+        bezier3_add_quad_roots(cuts, az, bz, cz)
+        table.sort(cuts)
+        local total, prev = 0.0, 0.0
+        for i = 1, #cuts do
+            local t = cuts[i]
+            if t >= u then break end
+            if t - prev > 1e-12 then
+                total = total + bezier3_gl5_panel(prev, t, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3)
+                prev = t
+            end
+        end
+        if u - prev > 1e-12 then
+            total = total + bezier3_gl5_panel(prev, u, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3)
+        end
+        return total
     end
     B.bezier3_arc_length = bezier3_arc_length
 
@@ -1300,6 +1370,223 @@ do
             end
         end
         return pts
+    end
+
+    local function eval_ccr_seg(u, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3)
+        if raw_type(B.centripetal_catmull_rom) == "function" then
+            return B.centripetal_catmull_rom(u, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, 0.5)
+        end
+        local dx12, dy12, dz12 = x2 - x1, y2 - y1, z2 - z1
+        local m1x, m1y, m1z = (x2 - x0) * 0.5, (y2 - y0) * 0.5, (z2 - z0) * 0.5
+        local m2x, m2y, m2z = (x3 - x1) * 0.5, (y3 - y1) * 0.5, (z3 - z1) * 0.5
+        return (((m1x + m2x - 2 * dx12) * u + (3 * dx12 - 2 * m1x - m2x)) * u + m1x) * u + x1,
+               (((m1y + m2y - 2 * dy12) * u + (3 * dy12 - 2 * m1y - m2y)) * u + m1y) * u + y1,
+               (((m1z + m2z - 2 * dz12) * u + (3 * dz12 - 2 * m1z - m2z)) * u + m1z) * u + z1
+    end
+
+    local function eval_tcb_seg(u, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, T, C, Bs)
+        local a1 = 0.5 * (1 - T) * (1 + Bs) * (1 + C); local b1 = 0.5 * (1 - T) * (1 - Bs) * (1 - C)
+        local a2 = 0.5 * (1 - T) * (1 + Bs) * (1 - C); local b2 = 0.5 * (1 - T) * (1 - Bs) * (1 + C)
+        local dx01, dy01, dz01 = x1 - x0, y1 - y0, z1 - z0
+        local dx12, dy12, dz12 = x2 - x1, y2 - y1, z2 - z1
+        local dx23, dy23, dz23 = x3 - x2, y3 - y2, z3 - z2
+        local m1x, m1y, m1z = a1 * dx01 + b1 * dx12, a1 * dy01 + b1 * dy12, a1 * dz01 + b1 * dz12
+        local m2x, m2y, m2z = a2 * dx12 + b2 * dx23, a2 * dy12 + b2 * dy23, a2 * dz12 + b2 * dz23
+        return (((m1x + m2x - 2 * dx12) * u + (3 * dx12 - 2 * m1x - m2x)) * u + m1x) * u + x1,
+               (((m1y + m2y - 2 * dy12) * u + (3 * dy12 - 2 * m1y - m2y)) * u + m1y) * u + y1,
+               (((m1z + m2z - 2 * dz12) * u + (3 * dz12 - 2 * m1z - m2z)) * u + m1z) * u + z1
+    end
+
+    function B.build_spline_evaluator(cfg)
+        local ctype = cfg.ctype
+        local n_ctrl = cfg.n_ctrl
+        local cx, cy, cz = cfg.cx, cfg.cy, cfg.cz
+        local is_loop = cfg.is_loop
+        local function safe_clamp(v, lo, hi, def)
+            return clamp(safe_num(v, def), lo, hi)
+        end
+        local eval_curve, nurbs_arclut
+        local has_handles = (raw_type(cfg.handles_in) == "table" or raw_type(cfg.handles_out) == "table")
+        if ctype == "bezier_handles" or ctype == 5 or ((ctype == 1 or ctype == "bezier") and has_handles) then
+            local h_in = (raw_type(cfg.handles_in) == "table") and cfg.handles_in or nil
+            local h_out = (raw_type(cfg.handles_out) == "table") and cfg.handles_out or nil
+            local h_abs = (cfg.handles_absolute == true)
+            local segs = is_loop and n_ctrl or math_max(1, n_ctrl - 1)
+            local function getp(k)
+                if is_loop then local ii = ((k - 1) % n_ctrl) + 1; return cx[ii], cy[ii], cz[ii] end
+                if k < 1 then k = 1 elseif k > n_ctrl then k = n_ctrl end
+                return cx[k], cy[k], cz[k]
+            end
+            local function read_h(tbl, idx)
+                if not tbl then return nil end
+                local h = tbl[idx]
+                if raw_type(h) ~= "table" then return nil end
+                return safe_num(h.x ~= nil and h.x or h[1], 0.0),
+                       safe_num(h.y ~= nil and h.y or h[2], 0.0),
+                       safe_num(h.z ~= nil and h.z or h[3], 0.0)
+            end
+            eval_curve = function(u)
+                if n_ctrl <= 1 then return cx[1] or 0.0, cy[1] or 0.0, cz[1] or 0.0 end
+                local uu = math_max(0.0, math_min(1.0, safe_num(u, 0.0)))
+                local s = uu * segs
+                local i = math_max(0, math_min(segs - 1, math_floor(s)))
+                local f = math_max(0.0, math_min(1.0, s - i))
+                local k1 = i + 1
+                local k2 = is_loop and ((i + 1) % n_ctrl + 1) or math_min(n_ctrl, k1 + 1)
+                local p1x, p1y, p1z = cx[k1], cy[k1], cz[k1]
+                local p2x, p2y, p2z = cx[k2], cy[k2], cz[k2]
+                local h1x, h1y, h1z
+                local ox, oy, oz = read_h(h_out, k1)
+                if ox ~= nil then
+                    if h_abs then h1x, h1y, h1z = ox, oy, oz
+                    else h1x, h1y, h1z = p1x + ox, p1y + oy, p1z + oz end
+                else
+                    local p0x, p0y, p0z = getp(k1 - 1)
+                    h1x, h1y, h1z = p1x + (p2x - p0x) / 6.0, p1y + (p2y - p0y) / 6.0, p1z + (p2z - p0z) / 6.0
+                end
+                local h2x, h2y, h2z
+                local ix, iy, iz = read_h(h_in, k2)
+                if ix ~= nil then
+                    if h_abs then h2x, h2y, h2z = ix, iy, iz
+                    else h2x, h2y, h2z = p2x + ix, p2y + iy, p2z + iz end
+                else
+                    local p3x, p3y, p3z = getp(k2 + 1)
+                    h2x, h2y, h2z = p2x - (p3x - p1x) / 6.0, p2y - (p3y - p1y) / 6.0, p2z - (p3z - p1z) / 6.0
+                end
+                local om = 1.0 - f
+                local om2, f2 = om * om, f * f
+                local b0, b1, b2, b3 = om2 * om, 3.0 * om2 * f, 3.0 * om * f2, f2 * f
+                return b0 * p1x + b1 * h1x + b2 * h2x + b3 * p2x,
+                       b0 * p1y + b1 * h1y + b2 * h2y + b3 * p2y,
+                       b0 * p1z + b1 * h1z + b2 * h2z + b3 * p2z
+            end
+        elseif ctype == 3 and B.nurbs then
+            local n_pts, weights = {}, {}
+            local w_mid = safe_clamp(cfg.nurbs_w_mid, 0.1, 10.0, 1.0)
+            for i = 1, n_ctrl do
+                n_pts[i] = { cx[i], cy[i], cz[i] }
+                weights[i] = (i > 1 and i < n_ctrl) and w_mid or 1.0
+            end
+            if is_loop and n_ctrl >= 3 then
+                n_pts[#n_pts + 1] = { cx[1], cy[1], cz[1] }
+                weights[#weights + 1] = 1.0
+            end
+            local nurbs_obj = B.nurbs.new(n_pts, weights, nil, math_max(1, math_min(#n_pts - 1, math_floor(safe_clamp(cfg.nurbs_deg, 1, 5, 3)))))
+            nurbs_arclut = nurbs_obj:build_arclen(64)
+            eval_curve = function(u) return nurbs_obj:eval(u) end
+        elseif ctype == 1 or ctype == 3 then
+            if n_ctrl == 2 then
+                if is_loop then
+                    local dx, dy, dz = cx[2] - cx[1], cy[2] - cy[1], cz[2] - cz[1]
+                    local dl = math_sqrt(dx * dx + dy * dy + dz * dz)
+                    local px_o, py_o = (dl > 1e-4) and (-dy * 0.35) or 0.0, (dl > 1e-4) and (dx * 0.35) or 0.0
+                    eval_curve = function(u)
+                        if u <= 0.5 then
+                            local f = u * 2.0; local om = 1 - f; local om2, f2 = om * om, f * f
+                            local b0, b1, b2, b3 = om2 * om, 3 * om2 * f, 3 * om * f2, f2 * f
+                            local h1x, h1y, h1z = cx[1] + dx * 0.33 + px_o, cy[1] + dy * 0.33 + py_o, cz[1] + dz * 0.33
+                            local h2x, h2y, h2z = cx[1] + dx * 0.67 + px_o, cy[1] + dy * 0.67 + py_o, cz[1] + dz * 0.67
+                            return b0 * cx[1] + b1 * h1x + b2 * h2x + b3 * cx[2], b0 * cy[1] + b1 * h1y + b2 * h2y + b3 * cy[2], b0 * cz[1] + b1 * h1z + b2 * h2z + b3 * cz[2]
+                        else
+                            local f = (u - 0.5) * 2.0; local om = 1 - f; local om2, f2 = om * om, f * f
+                            local b0, b1, b2, b3 = om2 * om, 3 * om2 * f, 3 * om * f2, f2 * f
+                            local h1x, h1y, h1z = cx[1] + dx * 0.67 - px_o, cy[1] + dy * 0.67 - py_o, cz[1] + dz * 0.67
+                            local h2x, h2y, h2z = cx[1] + dx * 0.33 - px_o, cy[1] + dy * 0.33 - py_o, cz[1] + dz * 0.33
+                            return b0 * cx[2] + b1 * h1x + b2 * h2x + b3 * cx[1], b0 * cy[2] + b1 * h1y + b2 * h2y + b3 * cy[1], b0 * cz[2] + b1 * h1z + b2 * h2z + b3 * cz[1]
+                        end
+                    end
+                else
+                    eval_curve = function(u) return cx[1] + (cx[2] - cx[1]) * u, cy[1] + (cy[2] - cy[1]) * u, cz[1] + (cz[2] - cz[1]) * u end
+                end
+            elseif n_ctrl == 3 then
+                if is_loop then
+                    local h1x, h1y, h1z = cx[3] + (cx[3] - cx[2]) * (2.0 / 3.0), cy[3] + (cy[3] - cy[2]) * (2.0 / 3.0), cz[3] + (cz[3] - cz[2]) * (2.0 / 3.0)
+                    local h2x, h2y, h2z = cx[1] - (cx[2] - cx[1]) * (2.0 / 3.0), cy[1] - (cy[2] - cy[1]) * (2.0 / 3.0), cz[1] - (cz[2] - cz[1]) * (2.0 / 3.0)
+                    eval_curve = function(u)
+                        if u <= 0.5 then
+                            local f = u * 2.0; local om = 1 - f; local b0, b1, b2 = om * om, 2 * om * f, f * f
+                            return b0 * cx[1] + b1 * cx[2] + b2 * cx[3], b0 * cy[1] + b1 * cy[2] + b2 * cy[3], b0 * cz[1] + b1 * cz[2] + b2 * cz[3]
+                        else
+                            local f = (u - 0.5) * 2.0; local om = 1 - f; local om2, f2 = om * om, f * f
+                            local b0, b1, b2, b3 = om2 * om, 3 * om2 * f, 3 * om * f2, f2 * f
+                            return b0 * cx[3] + b1 * h1x + b2 * h2x + b3 * cx[1], b0 * cy[3] + b1 * h1y + b2 * h2y + b3 * cy[1], b0 * cz[3] + b1 * h1z + b2 * h2z + b3 * cz[1]
+                        end
+                    end
+                else
+                    eval_curve = function(u)
+                        local om = 1 - u; local b0, b1, b2 = om * om, 2 * om * u, u * u
+                        return b0 * cx[1] + b1 * cx[2] + b2 * cx[3], b0 * cy[1] + b1 * cy[2] + b2 * cy[3], b0 * cz[1] + b1 * cz[2] + b2 * cz[3]
+                    end
+                end
+            elseif n_ctrl == 4 then
+                if is_loop then
+                    local h1x, h1y, h1z = 2 * cx[4] - cx[3], 2 * cy[4] - cy[3], 2 * cz[4] - cz[3]
+                    local h2x, h2y, h2z = 2 * cx[1] - cx[2], 2 * cy[1] - cy[2], 2 * cz[1] - cz[2]
+                    eval_curve = function(u)
+                        if u <= 0.5 then
+                            local f = u * 2.0; local om = 1 - f; local om2, f2 = om * om, f * f
+                            local b0, b1, b2, b3 = om2 * om, 3 * om2 * f, 3 * om * f2, f2 * f
+                            return b0 * cx[1] + b1 * cx[2] + b2 * cx[3] + b3 * cx[4], b0 * cy[1] + b1 * cy[2] + b2 * cy[3] + b3 * cy[4], b0 * cz[1] + b1 * cz[2] + b2 * cz[3] + b3 * cz[4]
+                        else
+                            local f = (u - 0.5) * 2.0; local om = 1 - f; local om2, f2 = om * om, f * f
+                            local b0, b1, b2, b3 = om2 * om, 3 * om2 * f, 3 * om * f2, f2 * f
+                            return b0 * cx[4] + b1 * h1x + b2 * h2x + b3 * cx[1], b0 * cy[4] + b1 * h1y + b2 * h2y + b3 * cy[1], b0 * cz[4] + b1 * h1z + b2 * h2z + b3 * cz[1]
+                        end
+                    end
+                else
+                    eval_curve = function(u)
+                        local om = 1 - u; local om2, u2 = om * om, u * u
+                        local b0, b1, b2, b3 = om2 * om, 3 * om2 * u, 3 * om * u2, u2 * u
+                        return b0 * cx[1] + b1 * cx[2] + b2 * cx[3] + b3 * cx[4], b0 * cy[1] + b1 * cy[2] + b2 * cy[3] + b3 * cy[4], b0 * cz[1] + b1 * cz[2] + b2 * cz[3] + b3 * cz[4]
+                    end
+                end
+            else
+                local segs = is_loop and n_ctrl or (n_ctrl - 1)
+                local function getp(k)
+                    if is_loop then local ii = ((k - 1) % n_ctrl) + 1; return cx[ii], cy[ii], cz[ii] end
+                    if k < 1 then k = 1 elseif k > n_ctrl then k = n_ctrl end
+                    return cx[k], cy[k], cz[k]
+                end
+                eval_curve = function(u)
+                    local s = u * segs; local i = math_max(0, math_min(segs - 1, math_floor(s)))
+                    local f = math_max(0.0, math_min(1.0, s - i))
+                    local p0x, p0y, p0z = getp(i); local p1x, p1y, p1z = getp(i + 1); local p2x, p2y, p2z = getp(i + 2); local p3x, p3y, p3z = getp(i + 3)
+                    local h1x, h1y, h1z = p1x + (p2x - p0x) / 6, p1y + (p2y - p0y) / 6, p1z + (p2z - p0z) / 6
+                    local h2x, h2y, h2z = p2x - (p3x - p1x) / 6, p2y - (p3y - p1y) / 6, p2z - (p3z - p1z) / 6
+                    local om = 1 - f; local om2, f2 = om * om, f * f
+                    local b0, b1, b2, b3 = om2 * om, 3 * om2 * f, 3 * om * f2, f2 * f
+                    return b0 * p1x + b1 * h1x + b2 * h2x + b3 * p2x, b0 * p1y + b1 * h1y + b2 * h2y + b3 * p2y, b0 * p1z + b1 * h1z + b2 * h2z + b3 * p2z
+                end
+            end
+        elseif ctype == 4 then
+            local segs = is_loop and n_ctrl or (n_ctrl - 1)
+            eval_curve = function(u)
+                if segs < 1 then return cx[1], cy[1], cz[1] end
+                local s = u * segs
+                local i = math_max(0, math_min(segs - 1, math_floor(s)))
+                local f = math_max(0.0, math_min(1.0, s - i))
+                local i1 = i + 1
+                local i2 = is_loop and ((i + 1) % n_ctrl + 1) or math_min(n_ctrl, i1 + 1)
+                return cx[i1] + (cx[i2] - cx[i1]) * f, cy[i1] + (cy[i2] - cy[i1]) * f, cz[i1] + (cz[i2] - cz[i1]) * f
+            end
+        else
+            local segs = is_loop and n_ctrl or (n_ctrl - 1)
+            local T, C, Bs = safe_clamp(cfg.tcb_t, -1, 1, 0), safe_clamp(cfg.tcb_c, -1, 1, 0), safe_clamp(cfg.tcb_b, -1, 1, 0)
+            local function getp(k)
+                if is_loop then local ii = ((k - 1) % n_ctrl) + 1; return cx[ii], cy[ii], cz[ii] end
+                if k < 1 then return 2 * cx[1] - cx[2], 2 * cy[1] - cy[2], 2 * cz[1] - cz[2]
+                elseif k > n_ctrl then return 2 * cx[n_ctrl] - cx[n_ctrl - 1], 2 * cy[n_ctrl] - cy[n_ctrl - 1], 2 * cz[n_ctrl] - cz[n_ctrl - 1] end
+                return cx[k], cy[k], cz[k]
+            end
+            eval_curve = function(u)
+                local s = u * segs; local i = math_max(0, math_min(segs - 1, math_floor(s)))
+                local f = math_max(0.0, math_min(1.0, s - i))
+                local p0x, p0y, p0z = getp(i); local p1x, p1y, p1z = getp(i + 1); local p2x, p2y, p2z = getp(i + 2); local p3x, p3y, p3z = getp(i + 3)
+                if ctype == 2 then return eval_tcb_seg(f, p0x, p0y, p0z, p1x, p1y, p1z, p2x, p2y, p2z, p3x, p3y, p3z, T, C, Bs) end
+                return eval_ccr_seg(f, p0x, p0y, p0z, p1x, p1y, p1z, p2x, p2y, p2z, p3x, p3y, p3z)
+            end
+        end
+        return eval_curve, nurbs_arclut
     end
 end
 

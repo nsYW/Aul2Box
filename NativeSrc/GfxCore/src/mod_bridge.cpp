@@ -40,7 +40,7 @@ bool arg_b(SCRIPT_MODULE_PARAM* p, int idx, bool def) noexcept {
 }
 
 float tbl_f(SCRIPT_MODULE_PARAM* p, int idx, const char* key, float def) noexcept {
-    return aul2_params::table_float(p, idx, key, def);
+    return aul2_params::number(p, idx, key, def);
 }
 
 int tbl_i(SCRIPT_MODULE_PARAM* p, int idx, const char* key, int def) noexcept {
@@ -453,18 +453,17 @@ void mod_prepare_radiance_cascades(SCRIPT_MODULE_PARAM* p) {
     if (is_param_table(p, 0)) {
         int nc = tbl_i(p, 0, "num_cascades", 6);
         r.num_cascades   = (nc > 0) ? clamp_i(nc, 2, 8) : 6;
-        float ib = tbl_f(p, 0, "interval_base", 0.0f);
-        if (ib > 0.0f) r.interval_base = clamp_f(ib, 0.5f, 32.0f);
-        float gi = tbl_f(p, 0, "gi_intensity", -1.0f);
-        if (gi > 0.0f) r.gi_intensity = clamp_f(gi, 0.0f, 16.0f);
-        float eb = tbl_f(p, 0, "emission_boost", -1.0f);
-        if (eb > 0.0f) r.emission_boost = clamp_f(eb, 0.0f, 32.0f);
-        float ab = tbl_f(p, 0, "absorption", -1.0f);
-        if (ab > 0.0f) r.absorption = clamp_f(ab, 0.0f, 8.0f);
+        r.interval_base  = clamp_f(tbl_f(p, 0, "interval_base", r.interval_base), 0.5f, 32.0f);
+        r.gi_intensity   = clamp_f(tbl_f(p, 0, "gi_intensity", r.gi_intensity), 0.0f, 16.0f);
+        r.emission_boost = clamp_f(tbl_f(p, 0, "emission_boost", r.emission_boost), 0.0f, 32.0f);
+        r.absorption     = clamp_f(tbl_f(p, 0, "absorption", r.absorption), 0.0f, 8.0f);
         r.ambient_r      = clamp_f(tbl_f(p, 0, "ambient_r", r.ambient_r), 0.0f, 16.0f);
         r.ambient_g      = clamp_f(tbl_f(p, 0, "ambient_g", r.ambient_g), 0.0f, 16.0f);
         r.ambient_b      = clamp_f(tbl_f(p, 0, "ambient_b", r.ambient_b), 0.0f, 16.0f);
         r.luma_threshold = clamp_f(tbl_f(p, 0, "threshold", r.luma_threshold), 0.0f, 16.0f);
+        r.sky_strength   = clamp_f(tbl_f(p, 0, "sky_strength", r.sky_strength), 0.0f, 4.0f);
+        r.direct_mix     = clamp_f(tbl_f(p, 0, "direct_mix", r.direct_mix), 0.0f, 4.0f);
+        r.alpha_glow     = clamp_f(tbl_f(p, 0, "alpha_glow", r.alpha_glow), 0.0f, 4.0f);
     } else {
         r.num_cascades   = clamp_i(arg_i(p, 0, r.num_cascades), 2, 8);
         r.interval_base  = clamp_f(arg_f(p, 1, r.interval_base), 0.5f, 32.0f);
@@ -509,7 +508,10 @@ void mod_prepare_fluid_step(SCRIPT_MODULE_PARAM* p) {
     f.multigrid = f.paired && !f.use_src_obstacle && arg_b(p, 19, false);
     if (is_param_table(p, 18) && p->get_param_array_num && p->get_param_array_double) {
         const int n = p->get_param_array_num(18);
-        if (n < 0 || n > 7 * 1000000 || n % 7) { p->set_error("Invalid splat replay"); return; }
+        if (n < 0 || n > 7 * 1000000 || n % 7) {
+            if (p->set_error) p->set_error("Invalid splat replay");
+            return;
+        }
         auto data = std::make_shared<std::vector<FluidStepParams::Splat>>();
         data->reserve(n/7);
         auto get = [&](int i) { return safe_finite_f(p->get_param_array_double(18, i), 0); };

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common_mesh3d.hpp"
+#include "../../PublicSDK/aul2_queue_ttl.hpp"
 
 namespace mesh3d {
 
@@ -326,94 +327,6 @@ struct RenderRequest {
 // request restores its caller's slot, and never retains a Lua table.
 inline thread_local RenderRequest* camera_query=nullptr;
 
-class RenderCommandQueue {
-public:
-    static constexpr uint32_t kCapacityBits    = 8u;
-    static constexpr uint32_t kCapacity        = 1u << kCapacityBits;
-    static constexpr uint32_t kSlotMask        = kCapacity - 1u;
-    static constexpr uint32_t kGenMask         = 0x7FFFFFu;
-    static constexpr uint64_t kSlotTtlEnqueues = 128ULL;
-
-    int32_t enqueue(RenderRequest&& req) {
-        std::lock_guard<std::mutex> lk(m_mtx);
-        ++m_seq;
-
-        uint32_t chosen = m_cursor & kSlotMask;
-        bool found = false;
-        for (uint32_t p = 0; p < kCapacity; ++p) {
-            uint32_t idx = (m_cursor + p) & kSlotMask;
-            if (!m_slots[idx].active || (m_seq - m_slots[idx].seq) > kSlotTtlEnqueues) {
-                chosen = idx;
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            uint64_t oldest = (std::numeric_limits<uint64_t>::max)();
-            for (uint32_t i = 0; i < kCapacity; ++i) {
-                if (m_slots[i].seq < oldest) {
-                    oldest = m_slots[i].seq;
-                    chosen = i;
-                }
-            }
-        }
-
-        m_cursor = (chosen + 1u) & kSlotMask;
-        Slot& s = m_slots[chosen];
-        s.generation = (s.generation + 1u) & kGenMask;
-        if (s.generation == 0u) s.generation = 1u;
-
-        int32_t tok = static_cast<int32_t>((s.generation << kCapacityBits) | chosen);
-        s.token  = tok;
-        s.seq    = m_seq;
-        s.active = true;
-        s.req    = std::move(req);
-        return tok;
-    }
-
-    bool consume(int32_t token, RenderRequest& out) {
-        if (token <= 0) return false;
-        std::lock_guard<std::mutex> lk(m_mtx);
-        uint32_t idx = static_cast<uint32_t>(token) & kSlotMask;
-        Slot& s = m_slots[idx];
-        if (!s.active || s.token != token) return false;
-        out = std::move(s.req);
-        s.active = false;
-        s.token  = 0;
-        return true;
-    }
-
-    void clear() {
-        std::lock_guard<std::mutex> lk(m_mtx);
-        for (auto& s : m_slots) {
-            s.active = false;
-            s.token  = 0;
-            s.req    = RenderRequest{};
-        }
-    }
-
-    int pending_count() const {
-        std::lock_guard<std::mutex> lk(m_mtx);
-        int cnt = 0;
-        for (const auto& s : m_slots) {
-            if (s.active && (m_seq - s.seq) <= kSlotTtlEnqueues) ++cnt;
-        }
-        return cnt;
-    }
-
-private:
-    struct Slot {
-        uint32_t      generation = 0;
-        int32_t       token      = 0;
-        uint64_t      seq        = 0;
-        bool          active     = false;
-        RenderRequest req{};
-    };
-
-    mutable std::mutex          m_mtx;
-    std::array<Slot, kCapacity> m_slots{};
-    uint32_t                    m_cursor = 0;
-    uint64_t                    m_seq    = 0;
-};
+using RenderCommandQueue = aul2_queue::BoundedCommandQueue<RenderRequest, 8u, 128ULL>;
 
 } // namespace mesh3d

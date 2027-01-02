@@ -9,6 +9,16 @@
 > Complete unified rewritten Script2 suite, HLSL 5.0 GPU shader library, and 9 native `.aux2` plugins for **AviUtl ExEdit2 (AviUtl2, x64 / LuaJIT 2.1 / D3D11 FP16 Linear HDR)**.
 > All native binaries are built strictly against the official `aviutl2_sdk` with **zero binary hooks, zero memory patches, static `/MT` CRT, and Windows system DLLs only** (`RequiredVersion() == 2003500`).
 
+## QuickFX commands and parameter reset
+
+Open QuickFX with **Alt+Q** or **Ctrl+Shift+Space**. On AviUtl2 2.1.25 or later, both the launcher and the dock support these searches.
+
+- Type `>Next frame` to find a host command and press Enter to run it. The list includes common commands and names from the active data folder’s `keyboard.ini`. Availability depends on the editing context.
+- Focus an object and enter `?` to find parameters that differ from their current defaults. Press Enter to review and confirm a single reset. **This replaces keyframes on that parameter.** Press F5 after changing the focus or defaults.
+- Locked layers, locked effects and unavailable defaults are skipped. For binary data, only ColorIO Curves & Wheels is supported. Resetting the grade preserves its instance ID.
+
+With camera sync enabled, Mesh3D prefers the applied host camera on AviUtl2 2.1.22 and later, including cam2 up and tilt. Explicit script cameras, free editor views and older host fallbacks remain available.
+
 ---
 
 ## Visual Showcase Gallery
@@ -196,6 +206,9 @@ The sibling `_Aul2Box_AviUtl1\` directory preserves an algorithmically optimized
 - **Bus Hub (v2.0)**: Exports `Aul2Box_BusRegisterPluginV2`, `PerfOpt_ReportGpuMetrics`, `PerfOpt_RegisterMemoryConsumer`, `PerfOpt_UnregisterMemoryConsumer`, and `PerfOpt_ReportMetrics`.
 
 #### 3. `AudioKit.aux2` (Native Audio DSP & AMV Beat Automator)
+
+**BPM Sync** follows the source clip in automatic and selected-layer modes. For a range or fixed start, the playhead advances from the source offset at the playback rate. Animated playback positions follow the host curve. Flux responds directly to transients.
+
 - **Capabilities**: AVX2-accelerated 32-bit float stereo real-time DSP with **8-Band Parametric EQ & Tilt**, **O(1) 4× oversampled True-Peak Lookahead Limiter** + ITU-R BS.1770-4 loudness metering, **FFT Partitioned Convolution Reverb** + 8-ch Hadamard FDN reverb, **Spectral De-Noise**, WSOLA pitch/vocal tools, **Live LUFS Dock & Real-Time Audio MIR Bus (`AudioKit_GetLiveBus` / `live_bus()`)**, and dependency-free WAV BPM/beat/onset MIR with undoable timeline automation.
 - **Native Audio Filters & Dock** (`AudioKit`):
   - `AudioKit Parametric EQ & Tilt` (8-band parametric EQ + spectral tilt)
@@ -337,9 +350,11 @@ All **38 user scripts** (**257** user-selectable Script2 items / **268** total e
 
 ### 4.0 Signature Workflow Highlights
 
-1. **16-Section Stackable `rikky`-Style Particle Pipeline (`@Aul2Box_Particle.anm2`)**:
-   - Instant single-effect use: attach **Hunyuan Particles** to any image/text/shape to turn it into sprite particles immediately;
-   - **Modular stackable mode**: enable `待機合成` (Defer Composite) on `@粒子本体`, stack any combination of **12 modifiers** below it — **`@発生パス`** (Grid/Sphere/Ring/Line/Helix/Heart), **`@寿命と表裏`** (Life Scale/Fade/Flip), **`@回転と向`** (3D Spin/Billboard/Velocity Align), **`@風と乱流`** (Gravity/Wind/3D Curl/Vortex/Drag), **`@集結と引力`** (Anchor Attract/Repel/Funnel), **`@衝突バウンド`** (Floor/Wall/Sphere Bounce), **`@変色と音`** (Oklab Color/Color Bus/Audio Band), **`@軌跡と線`** (Ribbon Trails/Plexus Links), **`@粒子分裂`** (Mid-Air/Collision Split, Orbit & Leap), **`@粒子素材`** (Text/Folder Sequence/Grid/Polyhedra/Glass Drops), **`@粒子衛星`** (Satellite Funnel/Planetary Rings/Helix Orbit), **`@粒子時間場`** (LFO Time Warp/Accel Curve/Freeze Window/Reverse Pulse) — and terminate with **`@粒子出力`** (Sub-Animation/Depth Sort/Blend/Batch Render). Zero-GC state passes via `_G._AUL2_BUS.particle_pipe` (`B.bus.particle_pipe`). Also includes standalone **`@粒子化崩解`** (Pixel Shatter / Voronoi Glass / MLS-MPM 4-material disintegration) and **`@格子粒子`**.
+1. **Wanxiang Particles** (`@Aul2Box_Particle.anm2`)
+   - The current image is emitted continuously. Enable the desired effects under Combine modifiers.
+   - Choose a preset under Lifecycle Curve Mode. For custom size, opacity, speed and spin at birth, midpoint and death, place Wanxiang Particle Lifetime and Forces immediately before the emitter. The built-in sphere and shared spatial fields are available from the emitter.
+   - Under **Particle Forces and Collisions → Interaction**, choose Attraction, Repulsion or Repel Near, Attract Far. Choose a mode ending in **+ Collisions** for contact response. To edit forces alone, place **Wanxiang Particle Lifetime and Forces** immediately before the emitter, select **No Adjustment** for Lifetime Preset and enable **Override Range and Strength**.
+   - Older projects can still load the external modifier chain. **`@発生パス`** (Grid/Sphere/Ring/Line/Helix/Heart), **`@寿命と表裏`** (Life Scale/Fade/Flip), **`@回転と向`** (3D Spin/Billboard/Velocity Align), **`@風と乱流`** (Gravity/Wind/3D Curl/Vortex/Drag), **`@集結と引力`** (Anchor Attract/Repel/Funnel), **`@衝突バウンド`** (Floor/Wall/Sphere Bounce), **`@変色と音`** (Oklab Color/Color Bus/Audio Band), **`@軌跡と線`** (Ribbon Trails/Plexus Links), **`@粒子分裂`** (Mid-Air/Collision Split, Orbit & Leap), **`@粒子素材`** (Text/Folder Sequence/Grid/Polyhedra/Glass Drops), **`@粒子衛星`** (Satellite Funnel/Planetary Rings/Helix Orbit), **`@粒子時間場`** (LFO Time Warp/Accel Curve/Freeze Window/Reverse Pulse) — and terminate with **`@粒子出力`** (Sub-Animation/Depth Sort/Blend/Batch Render). Zero-GC state passes via `_G._AUL2_BUS.particle_pipe` (`B.bus.particle_pipe`). Also includes standalone **`@粒子化崩解`** (Pixel Shatter / Voronoi Glass / MLS-MPM 4-material disintegration) and **`@格子粒子`**.
 2. **Zero-Copy GPU Luma Map → Unified Halftone & Polygon Mask Engine (`@Aul2Box_Mask.anm2`)**:
    - Attach **`@輝度マップ保存`** to any driver layer (slots `1..16`; channel Luma/Alpha/R/G/B; optional hide source) to stash the texture directly in VRAM (`cache:aul2_luma_1..16`, metadata via `B.bus.set_luma`, 0 CPU readbacks);
    - Attach unified **`@ハーフトーン抜`** to the target layer to switch cleanly between **8 `fwidth`-antialiased Halftone shapes** (Circle/Square/Diamond/Hex/Tri/Line/Cross/Star reading `cache:aul2_luma_N` directly on `t1`), **5-Shape Polygon Mosaic Mask** (with Luma Map driver), and **3–16-Vertex Polygon Local Effect** (Mosaic/Blur/Tint/Glow/Outline/Cut-Out/3D Extrude)! Saved luma slots also drive **`@図形マスク`** and **`@輝度伸縮光`** directly.
@@ -451,7 +466,7 @@ All **38 user scripts** (**257** user-selectable Script2 items / **268** total e
 | | | `@パズル組替` | 15-Puzzle & 10 Grid Rearrange Patterns / Flat Graphic Burst / Multi-Layer Geometric Diamond Transition |
 | | | `@弾幕と追向` | Radial Wall-Bounce Bullet Barrage / Multi-Wave Ring Barrage / BPM Grid Flicker / Velocity-Vector Auto Heading Align |
 | | | `@Trackingライン適用` | Tracking Line FX: 2–16 anchor Easy tracking path, `@Trackingライン` shared bus follower with multi-echo copies & cross-layer kinematic trail placement |
-| 11 | `@Aul2Box_Particle.anm2`<br/>`Aul2Box\粒子` (16) | **`@粒子本体`** | **Stackable Particle Emitter** (6 emitter shapes; standalone draw or `待機合成` deferred pipeline) |
+| 11 | `@Aul2Box_Particle.anm2`<br/>`Aul2Box\粒子` (18) | **Wanxiang Particles** (`@粒子本体`) | Wanxiang Particle Lifetime and Forces (`@万象粒子の寿命`) |
 | | | `@発生パス` | Emission Path Modifier (Grid / Sphere / Ring / Line / Helix / Heart) |
 | | | `@寿命と表裏` | Life Scale Curve (Linear/EaseOut/Arch/Elastic), Fade & Front/Back Flip Modifier |
 | | | `@回転と向` | 3D Rotation, Camera Billboard, Velocity Alignment & Fixed Orientation Modifier |
@@ -661,7 +676,7 @@ AviUtl2 logs live in **`C:\ProgramData\aviutl2\Log\`** (or portable `<aviutl2.ex
 | Log reports `RequiredVersion` mismatch | Host is older than AviUtl2 v2.00 beta35 (`2003500`) | Upgrade AviUtl2 to the latest release (v2.1.23+ recommended) |
 | Embedded HLSL compile error in log | Third-party edit triggered `/WX` warning-as-error in `--[[pixelshader@...]]` | Run `perfopt_cli.py audit-scripts <script>` to locate exact `X3556`/`X3577` lines |
 | `@連続体MPM`, `@画素3D展開`, or `@3Dモデル` reports missing native module | Copied scripts without placing `aul2box_core.mod2` or `aul2box.lua` in `Script\` root | Ensure `Script\aul2box.lua`, `Script\aul2box_core.mod2`, and `Script\@Aul2Box_Shader.anm2` sit in the `Script\` root |
-| `@粒子本体` + stacked modifiers produce no output | `待機合成` (Defer Composite) is checked on `@粒子本体` without a terminating `@粒子出力` | Add `@粒子出力` at the end of the effect stack, or uncheck `待機合成` for single-section use |
+| Wanxiang Particles | Older projects can still load the external modifier chain.  | The current image is emitted continuously. Enable the desired effects under Combine modifiers. |
 | `@ハーフトーン抜` with `保存輝度` shows no mask | Driver layer lacks `@輝度マップ保存` or slot numbers (`1..16`) don't match | Place driver layer above target layer (smaller layer index) with matching slot numbers |
 | Custom `.onnx` path ignored in `SmartFX` | UNC network path blocked (NTLM leak protection) or DirectML/ONNX Runtime not present | Place `.onnx` models on a local drive; built-in 21 embedded DXBC shaders work out of the box without `.onnx` |
 | High VRAM usage during 4K multi-layer export | Concurrent history pools across multiple GPU plugins | Click `Purge VRAM Pool` in `PerfOpt Performance Monitor` or run `Edit -> Clear Cache`; set `Sample Stride` to `2` or `4` in `ColorIO GPU Scopes` |

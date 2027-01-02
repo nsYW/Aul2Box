@@ -232,12 +232,11 @@ do
         local outR, outG, outB    = B.hex_to_rgb(opts.outline_color or 0xffffff)
         local glowR, glowG, glowB = B.hex_to_rgb(opts.glow_color or 0x44ccff)
         if target ~= "object" and target ~= "tempbuffer" and target ~= "framebuffer" then obj.copybuffer(target, src) end
-        B.render.pixel(obj,"jfa_sdf@SDF_JFA@Aul2Box_Shader", target, { cur_src, src }, {
+        return B.render.pixel(obj,"jfa_sdf@SDF_JFA@Aul2Box_Shader", target, { cur_src, src }, {
             w, h, mode, opts.outline_width or 2.0, opts.glow_radius or 24.0, opts.glow_intensity or 1.5,
             opts.bevel_radius or 16.0, opts.contour_freq or 0.0,
             outR, outG, outB, glowR, glowG, glowB, opts.outer_only and 1.0 or 0.0, 0.0
-        }, "copy", "clamp")
-        return true
+        }, "copy", "clamp") ~= false
     end
 
     function B.radiance_cascades_2d(target, src, opts)
@@ -272,12 +271,12 @@ do
         end
         local ambR, ambG, ambB = B.hex_to_rgb(opts.ambient_color or 0x080c14)
         local amb_str = opts.ambient_strength or 0.04
-        B.render.pixel(obj,"rc_resolve@RadianceCascades@Aul2Box_Shader", target, { upper_buf, orig_c }, {
+        return B.render.pixel(obj,"rc_resolve@RadianceCascades@Aul2Box_Shader", target, { upper_buf, orig_c }, {
             w, h, base_sp, opts.gi_strength or 1.35, opts.exposure or 1.0, opts.composite_mode or 0,
             (opts.use_agx ~= false) and 1.0 or 0.0, (opts.srgb_output ~= false) and 1.0 or 0.0,
-            ambR * amb_str, ambG * amb_str, ambB * amb_str, 0.0
-        }, "copy", "clamp")
-        return true
+            ambR * amb_str, ambG * amb_str, ambB * amb_str, opts.pad_x or 0,
+            opts.pad_y or 0, 0, 0, 0
+        }, "copy", "clamp") ~= false
     end
 
     function B.dual_kawase_bloom(target, src, opts)
@@ -306,10 +305,9 @@ do
                 1.0 / w, 1.0 / h, radius * (2 ^ (i - 1)), scatter, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0
             }, "copy", "clamp")
         end
-        B.render.pixel(obj,"kawase_up@CinematicPost@Aul2Box_Shader", target, { mips[1], orig_c }, {
+        return B.render.pixel(obj,"kawase_up@CinematicPost@Aul2Box_Shader", target, { mips[1], orig_c }, {
             1.0 / w, 1.0 / h, radius, opts.intensity or 0.85, 1.0, opts.orig_gain or 1.0, tR, tG, tB, 0.0, 0.0, 0.0
-        }, "copy", "clamp")
-        return true
+        }, "copy", "clamp") ~= false
     end
 
     -- Jimenez 2014 13-Tap Partial Karis Anti-Flicker Bloom + 9-Tap Tent Upsample
@@ -342,20 +340,18 @@ do
             }, "copy", "clamp")
         end
         local write = opts.final_write == true and B.render.final_pixel or B.render.pixel
-        write(obj,"bloom_tent_up@FrontierVFX@Aul2Box_Shader", target, { mips[1], orig_c }, {
+        return write(obj,"bloom_tent_up@FrontierVFX@Aul2Box_Shader", target, { mips[1], orig_c }, {
             radius / w, radius / h, opts.intensity or 0.9, 1.0, opts.orig_gain or 1.0, tR, tG, tB
-        }, "copy", "clamp")
-        return true
+        }, "copy", "clamp") ~= false
     end
 
     function B.cas_sharpen(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
         local write = opts.final_write == true and B.render.final_pixel or B.render.pixel
-        write(obj,"cas_sharpen@FrontierVFX@Aul2Box_Shader", target, src, {
+        return write(obj,"cas_sharpen@FrontierVFX@Aul2Box_Shader", target, src, {
             w, h, saturate(safe_num(opts.sharpness, 0.75)), (opts.hdr_mode ~= false) and 1.0 or 0.0
-        }, "copy", "clamp")
-        return true
+        }, "copy", "clamp") ~= false
     end
 
     function B.film_halation(target, src, opts)
@@ -371,38 +367,35 @@ do
         B.render.pixel(obj,"bloom_karis_down@FrontierVFX@Aul2Box_Shader", m2, m1, {
             r2 / w, r2 / h, 0.0, 0.0, 0.1, 32.0, 0.0, 0.0
         }, "copy", "clamp")
-        B.render.pixel(obj,"film_halation@FrontierVFX@Aul2Box_Shader", target, { orig_c, m1, m2 }, {
+        return B.render.pixel(obj,"film_halation@FrontierVFX@Aul2Box_Shader", target, { orig_c, m1, m2 }, {
             w, h, safe_num(opts.intensity, 0.65), safe_num(opts.tail_mix, 0.55),
             safe_num(opts.red_weight, 1.0), safe_num(opts.green_weight, 0.34),
             safe_num(opts.blue_weight, 0.03), (opts.srgb_io ~= false) and 1.0 or 0.0
-        }, "copy", "clamp")
-        return true
+        }, "copy", "clamp") ~= false
     end
 
     function B.bokeh_catseye(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        B.render.pixel(obj,"bokeh_catseye@FrontierVFX@Aul2Box_Shader", target, src, {
+        return B.render.pixel(obj,"bokeh_catseye@FrontierVFX@Aul2Box_Shader", target, src, {
             w, h, clamp(safe_num(opts.radius, 18.0), 0.5, 96.0),
             clamp(safe_num(opts.catseye, 0.65), 0.0, 2.0),
             clamp(safe_num(opts.barrel_ratio, 1.05), 0.5, 2.0),
             safe_num(opts.highlight_boost, 1.5),
             safe_num(opts.loca_shift, 0.08),
             opts.frame or (raw_type(obj) == "table" and obj.frame or 0)
-        }, "copy", "clamp")
-        return true
+        }, "copy", "clamp") ~= false
     end
 
     function B.dither_stbn(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        B.render.pixel(obj,"dither_stbn@FrontierVFX@Aul2Box_Shader", target, src, {
+        return B.render.pixel(obj,"dither_stbn@FrontierVFX@Aul2Box_Shader", target, src, {
             w, h, clamp(safe_num(opts.bits, 8.0), 2.0, 12.0),
             safe_num(opts.strength, 1.0),
             opts.frame or (raw_type(obj) == "table" and obj.frame or 0),
             opts.mode or 0, 0.0, 0.0
-        }, "copy", "dot")
-        return true
+        }, "copy", "dot") ~= false
     end
 
     -- Burt-Adelson 4-level Laplacian Multi-Band Pyramid Blend
@@ -432,14 +425,15 @@ do
             w, h, split, feather, math_cos(ang), math_sin(ang), mask_mode, 1.0
         }, "copy", "clamp")
         -- Reconstruct fine detail bands k = 3 -> 1
+        local ok_px = true
         for k = 3, 1, -1 do
             local dst = (k == 1) and target or tmp
-            B.render.pixel(obj,"laplacian_expand_blend@FrontierVFX@Aul2Box_Shader", dst, { ga[k], gb[k], ga[k + 1], gb[k + 1], acc }, {
+            if B.render.pixel(obj,"laplacian_expand_blend@FrontierVFX@Aul2Box_Shader", dst, { ga[k], gb[k], ga[k + 1], gb[k + 1], acc }, {
                 w, h, split, feather * (0.5 ^ (4 - k)), math_cos(ang), math_sin(ang), mask_mode, 0.0
-            }, "copy", "clamp")
+            }, "copy", "clamp") == false then ok_px = false end
             if k > 1 then obj.copybuffer(acc, tmp) end
         end
-        return true
+        return ok_px
     end
 
     function B.sdf_bevel_neon(target, src, opts)
@@ -451,7 +445,7 @@ do
         end
         local cR, cG, cB = B.hex_to_rgb(opts.neon_color or 0x38bdf8)
         local lR, lG, lB = B.hex_to_rgb(opts.light_color or 0xfff4e0)
-        B.render.pixel(obj,"sdf_bevel_neon@FrontierGeom@Aul2Box_Shader", target, { src, sdf_c }, {
+        return B.render.pixel(obj,"sdf_bevel_neon@FrontierGeom@Aul2Box_Shader", target, { src, sdf_c }, {
             w, h,
             clamp(safe_num(opts.bevel_width, 14.0), 0.5, 128.0),
             clamp(safe_num(opts.bevel_slope, 1.2), 0.0, 8.0),
@@ -463,28 +457,26 @@ do
             safe_num(opts.light_elev_deg, 42.0) * DEG2RAD,
             cR, cG, cB, lR, lG, lB,
             safe_num(opts.spec_power, 32.0), 0.0, 0.0, 0.0
-        }, "copy", "clamp")
-        return true
+        }, "copy", "clamp") ~= false
     end
 
     function B.conformal_mobius_droste(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        B.render.pixel(obj,"conformal_mobius_droste@FrontierGeom@Aul2Box_Shader", target, src, {
+        return B.render.pixel(obj,"conformal_mobius_droste@FrontierGeom@Aul2Box_Shader", target, src, {
             w, h, opts.mode or 0,
             safe_num(opts.r1, 0.22), safe_num(opts.r2, 0.88),
             safe_num(opts.branches, 1.0), safe_num(opts.twists, 1.0),
             safe_num(opts.zoom, 1.0), safe_num(opts.rot_deg, 0.0) * DEG2RAD,
             safe_num(opts.shift_x, 0.0), safe_num(opts.shift_y, 0.0),
             safe_num(opts.time, 0.0)
-        }, "copy", "loop")
-        return true
+        }, "copy", "loop") ~= false
     end
 
     function B.conformal_poincare_tile(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        B.render.pixel(obj,"conformal_poincare_tile@FrontierGeom@Aul2Box_Shader", target, src, {
+        return B.render.pixel(obj,"conformal_poincare_tile@FrontierGeom@Aul2Box_Shader", target, src, {
             w, h,
             clamp(math_floor(safe_num(opts.p, 7)), 3, 12),
             clamp(math_floor(safe_num(opts.q, 3)), 3, 12),
@@ -492,8 +484,7 @@ do
             safe_num(opts.pan_x, 0.0), safe_num(opts.pan_y, 0.0),
             safe_num(opts.edge_width, 0.015), safe_num(opts.parity_tint, 0.12),
             0.0, 0.0
-        }, "copy", "clamp")
-        return true
+        }, "copy", "clamp") ~= false
     end
 
     function B.saber_plasma_sdf(target, src, opts)
@@ -505,7 +496,7 @@ do
         end
         local cR, cG, cB = B.hex_to_rgb(opts.core_color or 0xe0f8ff)
         local gR, gG, gB = B.hex_to_rgb(opts.glow_color or 0x2288ff)
-        B.render.pixel(obj,"saber_plasma_sdf@FrontierVFX@Aul2Box_Shader", target, { src, sdf_c }, {
+        return B.render.pixel(obj,"saber_plasma_sdf@FrontierVFX@Aul2Box_Shader", target, { src, sdf_c }, {
             w, h, safe_num(opts.time, 0.0),
             clamp(safe_num(opts.core_width, 3.5), 0.5, 48.0),
             clamp(safe_num(opts.glow_spread, 28.0), 1.0, 200.0),
@@ -515,15 +506,14 @@ do
             safe_num(opts.noise_amp, 10.0),
             opts.composite_mode or 0,
             cR, cG, cB, gR, gG, gB
-        }, "copy", "clamp")
-        return true
+        }, "copy", "clamp") ~= false
     end
 
     function B.shadow_area_cone(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
         local sR, sG, sB = B.hex_to_rgb(opts.color or 0x050812)
-        B.render.pixel(obj,"shadow_area_cone@FrontierVFX@Aul2Box_Shader", target, src, {
+        return B.render.pixel(obj,"shadow_area_cone@FrontierVFX@Aul2Box_Shader", target, src, {
             w, h,
             safe_num(opts.angle_deg, 45.0) * DEG2RAD,
             clamp(safe_num(opts.length, 90.0), 1.0, 600.0),
@@ -532,15 +522,14 @@ do
             clamp(safe_num(opts.falloff, 1.2), 0.1, 4.0),
             opts.shadow_only and 1.0 or 0.0,
             sR, sG, sB, opts.frame or (raw_type(obj) == "table" and obj.frame or 0)
-        }, "copy", "clip")
-        return true
+        }, "copy", "clip") ~= false
     end
 
     function B.sapphire_glint(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
         local tR, tG, tB = B.hex_to_rgb(opts.tint or 0xffffff)
-        B.render.pixel(obj,"sapphire_glint@FrontierVFX@Aul2Box_Shader", target, src, {
+        return B.render.pixel(obj,"sapphire_glint@FrontierVFX@Aul2Box_Shader", target, src, {
             w, h,
             clamp(safe_num(opts.threshold, 0.78), 0.0, 4.0),
             clamp(safe_num(opts.intensity, 1.4), 0.0, 8.0),
@@ -549,14 +538,13 @@ do
             safe_num(opts.angle_deg, 15.0) * DEG2RAD,
             clamp(safe_num(opts.chroma, 0.45), 0.0, 2.0),
             tR, tG, tB, 0.0
-        }, "copy", "clamp")
-        return true
+        }, "copy", "clamp") ~= false
     end
 
     function B.inertial_shake_blur(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        B.render.pixel(obj,"inertial_shake_blur@FrontierVFX@Aul2Box_Shader", target, src, {
+        return B.render.pixel(obj,"inertial_shake_blur@FrontierVFX@Aul2Box_Shader", target, src, {
             w, h,
             safe_num(opts.dx, 0.0), safe_num(opts.dy, 0.0),
             safe_num(opts.rot_rad, 0.0), max_safe(safe_num(opts.zoom, 1.0), 0.1),
@@ -565,14 +553,13 @@ do
             clamp(safe_num(opts.shutter, 0.5), 0.0, 2.0),
             opts.wrap_mode or 1,
             opts.frame or (raw_type(obj) == "table" and obj.frame or 0)
-        }, "copy", "clamp")
-        return true
+        }, "copy", "clamp") ~= false
     end
 
     function B.ntsc_vhs_yiq(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        B.render.pixel(obj,"ntsc_vhs_yiq@FrontierVFX@Aul2Box_Shader", target, src, {
+        return B.render.pixel(obj,"ntsc_vhs_yiq@FrontierVFX@Aul2Box_Shader", target, src, {
             w, h, safe_num(opts.time, 0.0),
             clamp(safe_num(opts.chroma_blur, 3.0), 0.0, 24.0),
             clamp(safe_num(opts.crosstalk, 0.45), 0.0, 2.0),
@@ -583,8 +570,7 @@ do
             clamp(safe_num(opts.roll_dir, 0.0), 0.0, 2.0),
             clamp(safe_num(opts.roll_speed, 0.55), 0.05, 4.0),
             clamp(safe_num(opts.roll_width, 0.14), 0.02, 0.60)
-        }, "copy", "clamp")
-        return true
+        }, "copy", "clamp") ~= false
     end
 
     function B.anisotropic_kuwahara(target, src, opts)
@@ -592,11 +578,10 @@ do
         local w, h = get_wh(opts)
         local src_c, ten_c = "cache:aul2_kw_src", "cache:aul2_kw_ten"
         obj.copybuffer(src_c, src); obj.copybuffer(ten_c, src)
-        B.render.pixel(obj,"kuwahara_tensor@CinematicPost@Aul2Box_Shader", ten_c, src_c, { w, h, opts.sigma_rho or 2.0, 0.0 }, "copy", "clamp")
-        B.render.pixel(obj,"kuwahara_aniso@CinematicPost@Aul2Box_Shader", target, { src_c, ten_c }, {
+        if B.render.pixel(obj,"kuwahara_tensor@CinematicPost@Aul2Box_Shader", ten_c, src_c, { w, h, opts.sigma_rho or 2.0, 0.0 }, "copy", "clamp") == false then return false end
+        return B.render.pixel(obj,"kuwahara_aniso@CinematicPost@Aul2Box_Shader", target, { src_c, ten_c }, {
             w, h, opts.radius or 5.0, opts.sharpness or 8.0, opts.eccentricity or 1.0, opts.q_power or 8.0, 0.0, 0.0
-        }, "copy", "clamp")
-        return true
+        }, "copy", "clamp") ~= false
     end
 
     function B.auto_normal(target, src, opts)
@@ -643,25 +628,23 @@ do
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
         local tR, tG, tB = B.hex_to_rgb(opts.tint or 0xffe8c4)
-        B.render.pixel(obj,"god_rays@LightingPBR@Aul2Box_Shader", target, src, {
+        return B.render.pixel(obj,"god_rays@LightingPBR@Aul2Box_Shader", target, src, {
             w, h, opts.light_u or 0.5, opts.light_v or 0.25, opts.density or 0.85, opts.weight or 0.08,
             opts.decay or 0.96, opts.exposure or 1.1, opts.samples or 32, opts.hg_g or 0.55,
             tR, tG, tB, opts.thresh or 0.15, opts.blend_mode or 0,
             opts.frame_seed or (raw_type(obj) == "table" and obj.frame or 0)
-        }, "copy", "clip")
-        return true
+        }, "copy", "clip") ~= false
     end
 
     function B.caustics(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
         local cR, cG, cB = B.hex_to_rgb(opts.color or 0x88e8ff)
-        B.render.pixel(obj,"caustics@LightingPBR@Aul2Box_Shader", target, src, {
+        return B.render.pixel(obj,"caustics@LightingPBR@Aul2Box_Shader", target, src, {
             w, h, opts.time or (raw_type(obj) == "table" and obj.time or 0.0),
             opts.scale or 1.5, opts.depth or 1.2, opts.intensity or 0.9, opts.dispersion or 0.15,
             opts.speed or 1.0, opts.octaves or 3, opts.blend_mode or 0, cR, cG, cB, 0.0
-        }, "copy", "clamp")
-        return true
+        }, "copy", "clamp") ~= false
     end
 
     function B.ssr_2d(target, src, normal_cache, opts)
@@ -669,34 +652,39 @@ do
         local w, h = get_wh(opts)
         local nc = normal_cache or B.auto_normal("cache:aul2_ssr_n", src, opts)
         local write = opts.final_write == true and B.render.final_pixel or B.render.pixel
-        write(obj,"ssr_2d@LightingPBR@Aul2Box_Shader", target, { src, nc }, {
+        return write(obj,"ssr_2d@LightingPBR@Aul2Box_Shader", target, { src, nc }, {
             w, h, opts.max_dist or 140.0, opts.steps or 24, opts.thickness or 0.18, opts.roughness or 0.15,
             opts.fresnel_f0 or 0.08, opts.strength or 0.75, opts.height_scale or 1.0,
             opts.plane_mode and 1.0 or 0.0, opts.plane_y or 0.65, 0.0
-        }, "copy", "clamp")
-        return true
+        }, "copy", "clamp") ~= false
     end
 
     function B.gtao_25d(target, src, normal_cache, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
         local nc = normal_cache or B.auto_normal("cache:aul2_ao_n", src, opts)
-        B.render.pixel(obj,"gtao_25d@LightingPBR@Aul2Box_Shader", target, { src, nc }, {
+        return B.render.pixel(obj,"gtao_25d@LightingPBR@Aul2Box_Shader", target, { src, nc }, {
             w, h, opts.radius or 24.0, opts.slices or 4, opts.steps or 6, opts.height_scale or 1.0,
             opts.power or 1.3, opts.multi_bounce or 0.5, opts.output_mode or 0,
             opts.frame_seed or (raw_type(obj) == "table" and obj.frame or 0), 0.0, 0.0
-        }, "copy", "clamp")
-        return true
+        }, "copy", "clamp") ~= false
     end
 
     function B.spectral_dispersion(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        B.render.pixel(obj,"spectral_ca@CinematicPost@Aul2Box_Shader", target, src, {
-            w, h, opts.strength or 1.0, opts.center_u or 0.5, opts.center_v or 0.5,
-            opts.radial_pow or 1.4, opts.tangential or 0.0, opts.falloff or 1.0
-        }, "copy", "clamp")
-        return true
+        local name="spectral_ca@CinematicPost@Aul2Box_Shader"
+        local cx,cy=opts.center_u or .5,opts.center_v or .5
+        local power,tan=opts.radial_pow or 1.4,opts.tangential or 0
+        local strength,falloff=opts.strength or 1,opts.falloff or 1
+        local c={w,h,strength,cx,cy,power,tan,falloff}
+        if opts.expand and target=="object" and src=="object" and falloff>0 and strength~=0 then
+            local dx,dy=math.max(math.abs(cx),math.abs(1-cx)),math.max(math.abs(cy),math.abs(1-cy))
+            local dist=(dx*dx+dy*dy)^(.5*math.max(power,.5))*math.abs(strength)*.02*.72*math.sqrt(1+.25*tan*tan)
+            return B.render.canvas_pixel(obj,name,src,c,"clip",w*dist,h*dist,true) ~= false
+        end
+        c[9],c[10],c[11],c[12]=0,0,0,0
+        return B.render.pixel(obj,name,target,src,c,"copy","clamp") ~= false
     end
 
     function B.agx_tonemap(target, src, opts)
@@ -709,13 +697,12 @@ do
             elseif mode == "reinhard" then mode = 3
             else mode = 4 end
         end
-        B.render.pixel(obj,"tonemap_color@CinematicPost@Aul2Box_Shader", target, src, {
+        return B.render.pixel(obj,"tonemap_color@CinematicPost@Aul2Box_Shader", target, src, {
             mode, opts.exposure_ev or 0.0, opts.punchy or 0.35,
             opts.out_linear and 1.0 or 0.0, (opts.srgb_input ~= false) and 1.0 or 0.0,
             opts.ok_lightness or 0.0, opts.ok_chroma or 1.0, (opts.ok_hue_deg or 0.0) * DEG2RAD,
             opts.temp or 0.0, opts.tint or 0.0, opts.contrast or 1.0, opts.vignette or 0.0
-        }, "copy", "clamp")
-        return true
+        }, "copy", "clamp") ~= false
     end
 
     function B.noise_gen(target, src, opts)
@@ -724,27 +711,28 @@ do
         local kind = opts.kind or "simplex2s"
         local c1R, c1G, c1B = B.hex_to_rgb(opts.col1 or 0x0b1020)
         local c2R, c2G, c2B = B.hex_to_rgb(opts.col2 or 0x60d8ff)
+        local res
         if kind == "perlin_worley" or kind == "voronoi" then
-            B.render.pixel(obj,"perlin_worley@NoiseTurbulence@Aul2Box_Shader", target, src, {
+            res = B.render.pixel(obj,"perlin_worley@NoiseTurbulence@Aul2Box_Shader", target, src, {
                 w, h, opts.scale or 1.5, opts.time or 0.0, opts.seed or 1, opts.mode or 0, opts.octaves or 3,
                 opts.jitter or 0.9, opts.smooth_k or 0.2, opts.edge_width or 0.06, opts.blend or 1.0, 0.0,
                 c1R, c1G, c1B, c2R, c2G, c2B
             }, "copy", "clamp")
         elseif kind == "gabor" or kind == "phasor" then
-            B.render.pixel(obj,"gabor_phasor@NoiseTurbulence@Aul2Box_Shader", target, src, {
+            res = B.render.pixel(obj,"gabor_phasor@NoiseTurbulence@Aul2Box_Shader", target, src, {
                 w, h, opts.scale or 1.5, opts.freq or 2.0, (opts.angle_deg or 30.0) * DEG2RAD,
                 opts.bandwidth or 1.2, opts.time or 0.0, opts.seed or 1,
                 (kind == "phasor") and 1.0 or (opts.mode or 0), opts.profile or 0, opts.contrast or 1.2, opts.blend or 1.0,
                 c1R, c1G, c1B, c2R, c2G, c2B, 0.0, 0.0
             }, "copy", "clamp")
         else
-            B.render.pixel(obj,"simplex2s_fbm@NoiseTurbulence@Aul2Box_Shader", target, src, {
+            res = B.render.pixel(obj,"simplex2s_fbm@NoiseTurbulence@Aul2Box_Shader", target, src, {
                 w, h, opts.scale or 1.5, opts.time or 0.0, opts.seed or 1, opts.octaves or 5,
                 opts.lacunarity or 2.05, opts.gain or 0.5, opts.warp or 0.4, opts.mode or 0,
                 opts.blend or 1.0, opts.contrast or 1.15, c1R, c1G, c1B, c2R, c2G, c2B, 0.0, 0.0
             }, "copy", "clamp")
         end
-        return true
+        return res ~= false
     end
 
     function B.curl_turbulence_warp(target, src, opts)
@@ -757,111 +745,120 @@ do
         elseif not use_sdf then
             obj.copybuffer(sdf_c, src)
         end
-        B.render.pixel(obj,"curl_warp@NoiseTurbulence@Aul2Box_Shader", target, { src, sdf_c }, {
+        return B.render.pixel(obj,"curl_warp@NoiseTurbulence@Aul2Box_Shader", target, { src, sdf_c }, {
             w, h, opts.scale or 1.5, opts.time or 0.0, opts.seed or 1, opts.strength_px or 28.0,
             opts.octaves or 3, opts.warp_levels or 2, use_sdf and 1.0 or 0.0, opts.sdf_ramp_px or 32.0,
             opts.advect_steps or 3, opts.output_mode or 0
-        }, "copy", opts.sampler or "clamp")
-        return true
+        }, "copy", opts.sampler or "clamp") ~= false
     end
 
     function B.dither_bluenoise(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
         local write = opts.final_write == true and B.render.final_pixel or B.render.pixel
-        write(obj,"dither_bluenoise@NoiseTurbulence@Aul2Box_Shader", target, src, {
+        return write(obj,"dither_bluenoise@NoiseTurbulence@Aul2Box_Shader", target, src, {
             w, h, opts.bits or 8.0, opts.mode or 0, opts.strength or 1.0,
             opts.frame or (raw_type(obj) == "table" and obj.frame or 0), opts.monochrome and 1.0 or 0.0, 0.0
-        }, "copy", "dot")
-        return true
+        }, "copy", "dot") ~= false
     end
 
     function B.mls_deform(target, src, p_pts, q_pts, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        local n = min_safe(8, min_safe(#(p_pts or {}), #(q_pts or {})))
+        local p_tbl = raw_type(p_pts) == "table" and p_pts or {}
+        local q_tbl = raw_type(q_pts) == "table" and q_pts or {}
+        local n = min_safe(8, min_safe(#p_tbl, #q_tbl))
         local cb = { w, h, n, opts.mode or 0, opts.alpha or 1.0, (opts.bicubic ~= false) and 1.0 or 0.0, 0.0, 0.0 }
-        for i = 1, 8 do local pt = p_pts[i]; cb[#cb+1] = pt and pt[1] or 0.5; cb[#cb+1] = pt and pt[2] or 0.5 end
-        for i = 1, 8 do local qt = q_pts[i]; cb[#cb+1] = qt and qt[1] or 0.5; cb[#cb+1] = qt and qt[2] or 0.5 end
-        B.render.pixel(obj,"mls_rigid@DeformWarp@Aul2Box_Shader", target, src, cb, "copy", opts.sampler or "clip")
-        return true
+        for i = 1, 8 do local pt = p_tbl[i]; cb[#cb+1] = pt and pt[1] or 0.5; cb[#cb+1] = pt and pt[2] or 0.5 end
+        for i = 1, 8 do local qt = q_tbl[i]; cb[#cb+1] = qt and qt[1] or 0.5; cb[#cb+1] = qt and qt[2] or 0.5 end
+        return B.render.pixel(obj,"mls_rigid@DeformWarp@Aul2Box_Shader", target, src, cb, "copy", opts.sampler or "clip") ~= false
     end
 
     function B.conformal_lens(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        B.render.pixel(obj,"conformal_lens@DeformWarp@Aul2Box_Shader", target, src, {
+        return B.render.pixel(obj,"conformal_lens@DeformWarp@Aul2Box_Shader", target, src, {
             w, h, opts.mode or 0, opts.p0 or 0.0, opts.p1 or 0.0, opts.p2 or 0.0,
             opts.p3 or 0.0, opts.p4 or 0.0, opts.p5 or 0.0, opts.center_u or 0.5, opts.center_v or 0.5,
             opts.zoom or 1.0, opts.filter_mode or 1, 0.0, 0.0, 0.0
-        }, "copy", opts.sampler or "clip")
-        return true
+        }, "copy", opts.sampler or "clip") ~= false
     end
 
     function B.pom_displace(target, src, height_src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        B.render.pixel(obj,"pom_displace@DeformWarp@Aul2Box_Shader", target, { src, height_src or src }, {
+        return B.render.pixel(obj,"pom_displace@DeformWarp@Aul2Box_Shader", target, { src, height_src or src }, {
             w, h, opts.view_x or 0.25, opts.view_y or -0.2, opts.height_scale or 0.05, opts.steps or 20,
             opts.shadows and 1.0 or 0.0, opts.light_x or 0.5, opts.light_y or -0.5, opts.light_z or 1.0,
             opts.shadow_strength or 0.7, (opts.use_luma ~= false) and 1.0 or 0.0
-        }, "copy", "clamp")
-        return true
+        }, "copy", "clamp") ~= false
     end
 
     function B.page_curl(target, front_src, back_src, opts)
         opts = opts or {}; target = target or "object"; front_src = front_src or "object"
         local w, h = get_wh(opts)
-        B.render.pixel(obj,"page_curl@DeformWarp@Aul2Box_Shader", target, { front_src, back_src or front_src }, {
+        return B.render.pixel(obj,"page_curl@DeformWarp@Aul2Box_Shader", target, { front_src, back_src or front_src }, {
             w, h, opts.progress or 0.35, (opts.angle_deg or 30.0) * DEG2RAD, opts.radius_px or 90.0,
             opts.back_tint or 0.45, opts.shadow or 0.65, opts.spec or 0.45, back_src and 1.0 or 0.0, 0.0, 0.0, 0.0
-        }, "copy", "clip")
-        return true
+        }, "copy", "clip") ~= false
     end
 
     function B.flow_advect(target, src, flow_src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        B.render.pixel(obj,"flow_advect@DeformWarp@Aul2Box_Shader", target, { src, flow_src or src }, {
+        return B.render.pixel(obj,"flow_advect@DeformWarp@Aul2Box_Shader", target, { src, flow_src or src }, {
             w, h, opts.mode or 1, opts.strength or 45.0, opts.steps or 6, opts.center_u or 0.5, opts.center_v or 0.5,
             opts.brush_radius or 0.32, (opts.brush_angle_deg or 90.0) * DEG2RAD, opts.shutter_blur or 1.0,
             flow_src and 1.0 or 0.0, opts.frame_seed or (raw_type(obj) == "table" and obj.frame or 0)
-        }, "copy", opts.sampler or "clamp")
-        return true
+        }, "copy", opts.sampler or "clamp") ~= false
     end
 
     local _lut_cache_mem = {}
     function B.parse_cube_lut(filepath)
         if raw_type(filepath) ~= "string" or filepath == "" then return nil, "empty path" end
-        if _lut_cache_mem[filepath] then return _lut_cache_mem[filepath] end
         if not (io and raw_type(io.open) == "function") then return nil, "io_unavailable" end
         local f, err = io.open(filepath, "rb")
-        if not f then return nil, err end
+        if not f then
+            _lut_cache_mem[filepath] = nil
+            return nil, err
+        end
+        local raw = f:read("*a")
+        f:close()
+        if raw_type(raw) ~= "string" or raw == "" then
+            _lut_cache_mem[filepath] = nil
+            return nil, "empty .cube file"
+        end
+        local cached = _lut_cache_mem[filepath]
+        if cached and cached._raw == raw then return cached end
         local size, dmin, dmax, data, idx = 0, {0,0,0}, {1,1,1}, {}, 0
-        for line in f:lines() do
+        for line in (raw .. "\n"):gmatch("([^\r\n]*)\r?\n") do
             local s = line:match("^%s*(.-)%s*$")
             if s ~= "" and s:sub(1, 1) ~= "#" then
                 local n = s:match("^LUT_3D_SIZE%s+(%d+)")
                 if n then size = tonumber(n) or 0
                 elseif s:sub(1, 10) == "DOMAIN_MIN" then
-                    local a, b, c = s:match("DOMAIN_MIN%s+([%-%d%.eE]+)%s+([%-%d%.eE]+)%s+([%-%d%.eE]+)")
-                    if a then dmin = { tonumber(a), tonumber(b), tonumber(c) } end
+                    local a, b, c = s:match("DOMAIN_MIN%s+([%+%-%d%.eE]+)%s+([%+%-%d%.eE]+)%s+([%+%-%d%.eE]+)")
+                    local na, nb, nc = tonumber(a), tonumber(b), tonumber(c)
+                    if na and nb and nc then dmin = { na, nb, nc } end
                 elseif s:sub(1, 10) == "DOMAIN_MAX" then
-                    local a, b, c = s:match("DOMAIN_MAX%s+([%-%d%.eE]+)%s+([%-%d%.eE]+)%s+([%-%d%.eE]+)")
-                    if a then dmax = { tonumber(a), tonumber(b), tonumber(c) } end
+                    local a, b, c = s:match("DOMAIN_MAX%s+([%+%-%d%.eE]+)%s+([%+%-%d%.eE]+)%s+([%+%-%d%.eE]+)")
+                    local na, nb, nc = tonumber(a), tonumber(b), tonumber(c)
+                    if na and nb and nc then dmax = { na, nb, nc } end
                 else
-                    local r, g, b = s:match("^([%-%d%.eE]+)%s+([%-%d%.eE]+)%s+([%-%d%.eE]+)")
+                    local r, g, b = s:match("^([%+%-%d%.eE]+)%s+([%+%-%d%.eE]+)%s+([%+%-%d%.eE]+)")
                     if r then
-                        idx = idx + 1; data[idx] = saturate(tonumber(r) or 0.0)
-                        idx = idx + 1; data[idx] = saturate(tonumber(g) or 0.0)
-                        idx = idx + 1; data[idx] = saturate(tonumber(b) or 0.0)
+                        local nr, ng, nb = tonumber(r), tonumber(g), tonumber(b)
+                        if nr and ng and nb then
+                            idx = idx + 1; data[idx] = saturate(nr)
+                            idx = idx + 1; data[idx] = saturate(ng)
+                            idx = idx + 1; data[idx] = saturate(nb)
+                        end
                     end
                 end
             end
         end
-        f:close()
         if not (size >= 2 and size <= 65 and idx >= size * size * size * 3) then return nil, "invalid .cube size" end
-        local lut = { size = size, dmin = dmin, dmax = dmax, data = data }
+        local lut = { size = size, dmin = dmin, dmax = dmax, data = data, _raw = raw }
         _lut_cache_mem[filepath] = lut
         return lut
     end
@@ -941,20 +938,19 @@ do
 
     function B.apply_lut3d(target, src, lut_cache, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"; lut_cache = lut_cache or "cache:aul2_lut3d"
-        B.render.pixel(obj,"lut3d_tetra@CinematicPost@Aul2Box_Shader", target, { src, lut_cache }, {
+        return B.render.pixel(obj,"lut3d_tetra@CinematicPost@Aul2Box_Shader", target, { src, lut_cache }, {
             opts.lut_size or 17, opts.strength or 1.0, opts.layout_mode or 0, 0.0
-        }, "copy", "dot")
-        return true
+        }, "copy", "dot") ~= false
     end
 
     local _fluid_step_dims = {}
 
-    function B.fluid_gpu_step(opts)
+    function B.fluid_gpu_prepare(opts)
         opts = opts or {}
         local w, h = get_wh(opts)
         local vel_a, vel_b = opts.vel_a or "cache:aul2_fl_va", opts.vel_b or "cache:aul2_fl_vb"
         local dye_a, dye_b = opts.dye_a or "cache:aul2_fl_da", opts.dye_b or "cache:aul2_fl_db"
-        local div_c, pr_a, pr_b, obs = opts.div or "cache:aul2_fl_div", opts.pr_a or "cache:aul2_fl_pa", opts.pr_b or "cache:aul2_fl_pb", opts.obs or "cache:aul2_fl_obs"
+        local div_c, pr_a, pr_b = opts.div or "cache:aul2_fl_div", opts.pr_a or "cache:aul2_fl_pa", opts.pr_b or "cache:aul2_fl_pb"
         local dim_key = vel_a .. ":" .. tostring(w) .. "x" .. tostring(h)
         if opts.reset or _fluid_step_dims[vel_a] ~= dim_key then
             _fluid_step_dims[vel_a] = dim_key
@@ -965,7 +961,22 @@ do
             obj.clearbuffer(div_c, w, h)
             obj.clearbuffer(pr_a, w, h)
             obj.clearbuffer(pr_b, w, h)
+            return true
         end
+        return false
+    end
+
+    function B.fluid_gpu_step(opts)
+        opts = opts or {}
+        local w, h = get_wh(opts)
+        local vel_a, vel_b = opts.vel_a or "cache:aul2_fl_va", opts.vel_b or "cache:aul2_fl_vb"
+        local dye_a, dye_b = opts.dye_a or "cache:aul2_fl_da", opts.dye_b or "cache:aul2_fl_db"
+        local div_c, pr_a, pr_b, obs = opts.div or "cache:aul2_fl_div", opts.pr_a or "cache:aul2_fl_pa", opts.pr_b or "cache:aul2_fl_pb", opts.obs or "cache:aul2_fl_obs"
+        B.fluid_gpu_prepare({
+            w = w, h = h, reset = opts.reset,
+            vel_a = vel_a, vel_b = vel_b, dye_a = dye_a, dye_b = dye_b,
+            div = div_c, pr_a = pr_a, pr_b = pr_b,
+        })
         local dt = opts.dt or 1.0
         local use_mc = (opts.maccormack ~= false) and 1.0 or 0.0
         local use_ob = opts.use_obstacle and 1.0 or 0.0
@@ -979,7 +990,7 @@ do
         }, "copy", "clamp")
         if (opts.vorticity or 12.0) > 0.01 then
             B.render.pixel(obj,"fluid_vorticity@FluidReaction@Aul2Box_Shader", vel_a, vel_b, { w, h, dt, opts.vorticity or 12.0 }, "copy", "clamp")
-            vel_a, vel_b = vel_b, vel_a
+            obj.copybuffer(vel_b, vel_a)
         end
         B.render.pixel(obj,"fluid_divergence@FluidReaction@Aul2Box_Shader", div_c, { vel_b, obs }, { w, h, use_ob, 0.0 }, "copy", "clamp")
         local iters = clamp(math_floor(opts.pressure_iters or 12), 2, 40)
@@ -988,12 +999,12 @@ do
             B.render.pixel(obj,"fluid_jacobi@FluidReaction@Aul2Box_Shader", pd, { ps, div_c, obs }, { w, h, opts.omega or 1.25, use_ob }, "copy", "clamp")
             ps, pd = pd, ps
         end
-        B.render.pixel(obj,"fluid_project@FluidReaction@Aul2Box_Shader", vel_a, { vel_b, ps, obs }, { w, h, use_ob, 0.0 }, "copy", "clamp")
-        B.render.pixel(obj,"fluid_advect@FluidReaction@Aul2Box_Shader", dye_b, { vel_a, dye_a, obs }, {
+        if B.render.pixel(obj,"fluid_project@FluidReaction@Aul2Box_Shader", vel_a, { vel_b, ps, obs }, { w, h, use_ob, 0.0 }, "copy", "clamp") == false then return false end
+        if B.render.pixel(obj,"fluid_advect@FluidReaction@Aul2Box_Shader", dye_b, { vel_a, dye_a, obs }, {
             w, h, dt, opts.dye_dissipation or 0.992, use_mc, use_ob,
             opts.splat_u or 0.5, opts.splat_v or 0.5, opts.splat_radius or 0.06,
             dR * boost, dG * boost, dB * boost, 1.0, sp_act, 0.0, 0.0
-        }, "copy", "clamp")
+        }, "copy", "clamp") == false then return false end
         obj.copybuffer(dye_a, dye_b)
         if opts.target then
             obj.copybuffer(opts.target, dye_a)
@@ -1031,7 +1042,7 @@ do
         local w, h = get_wh(opts)
         local bR, bG, bB = B.hex_to_rgb(opts.base_color or 0xd8e0ee)
         local aR, aG, aB = B.hex_to_rgb(opts.accent_color or 0x33ccff)
-        B.render.pixel(obj,"raymarch_csg@SDF_Raymarch3D@Aul2Box_Shader", target, nil, {
+        return B.render.pixel(obj,"raymarch_csg@SDF_Raymarch3D@Aul2Box_Shader", target, nil, {
             w, h, opts.time or (raw_type(obj) == "table" and obj.time or 0.0), opts.preset or 0,
             opts.cam_x or 0.0, opts.cam_y or 0.6, opts.cam_z or 4.2,
             opts.tgt_x or 0.0, opts.tgt_y or 0.0, opts.tgt_z or 0.0,
@@ -1041,8 +1052,7 @@ do
             (opts.light_azim_deg or 40.0) * DEG2RAD, (opts.light_elev_deg or 38.0) * DEG2RAD,
             opts.exposure or 1.15, (opts.use_agx ~= false) and 1.0 or 0.0, opts.transparent_bg and 1.0 or 0.0,
             bR, bG, bB, aR, aG, aB, 0.0
-        }, "copy", "clamp")
-        return true
+        }, "copy", "clamp") ~= false
     end
 end
 

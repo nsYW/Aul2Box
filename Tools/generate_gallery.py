@@ -78,7 +78,7 @@ def fx(label, **kwargs):
             if not all(lo <= float(v) <= hi for v in parts):
                 raise ValueError(f"{label}.{var}={val}, expected {lo}..{hi}")
             if len(parts) > 1:
-                val = line(*parts)
+                val = keyed(parts)
         elif kind == "color":
             assert re.fullmatch("[a-fA-F0-9]{6}", val)
         elif kind == "check":
@@ -175,15 +175,28 @@ def keyed(values, movement="直線移動,0"):
     return ",".join(map(str,values)) + "," + movement
 
 
-def build_object(key, data):
+# The opening shot uses one continuous camera. Its target moves independently
+# from the camera body and serves as the pivot for the animated cam2 rig.
+ORBIT_FRAMES = (0,32,62,92,124,158,198,234,269)
+ORBIT = {
+    "X": (-560,-400,-80,310,490,235,-220,-320,0),
+    "Y": (138,-55,-220,-115,90,168,45,-94,0),
+    "Z": (-1210,-865,-710,-895,-1060,-756,-875,-1060,-964),
+    "目標X": (-104,-44,38,100,75,-26,-98,-36,0),
+    "目標Y": (32,0,-42,-18,22,36,5,-20,0),
+    "目標Z": (54,24,-20,10,76,12,-24,28,0),
+}
+
+
+def build_object(key, data, *, orbit=False):
     ext = SCRIPTS[key][1]
     if ext == ".cam2":
         move = {}
         if key == "空間曲線カメラ":
-            if any("直線移動" in v for v in data.values()):
-                move = {"X": line(-145,145)}
-            else:
-                move = {k:keyed(v) for k,v in RAIL.items()}
+            rail = ORBIT if orbit else RAIL
+            move = {k:keyed(v) for k,v in rail.items()}
+            if orbit:
+                move["対象レイヤー数"] = 10
         return [camera(**move), data]
     if ext == ".tra2":
         return [shape("円", 94, CITRUS), draw(data, -60)]
@@ -207,10 +220,19 @@ def build_object(key, data):
         source, transform = shape(size=96, color=CITRUS), draw(28,-150)
     elif key == "アンカー位置調整":
         transform = draw(angle=line(-15,15))
+    elif key == "2D間接光":
+        source = text("MOTION", 122, SKY)
+    elif key == "3D材質光":
+        source = text("MOTION", 132, "ccdeff")
     elif key == "3D光源":
-        source, transform = shape(size=64, color=CITRUS), draw(line(-185,185),-106)
+        # A lamp in the plane of the text gives zero incident light on its face.
+        source, transform = shape(size=36, color=CITRUS), draw(line(-205,205),-64,-180)
     elif key == "BPM同期MAD":
         source = text("BEAT  /  120", 102, CITRUS)
+        if data.get("音MADプリセット") in RHYTHM_CYCLES:
+            source = text("BEAT", 184, PEACH)
+            before = [fx("影とリム光", ls_len=65, ls_angle="25>65", ls_grad=1,
+                         ls_col1="ffc041", ls_col2="375afa", ls_alpha=100)]
     elif key == "信号グリッチ":
         source = text("RGB / 03", 128, PEACH)
         transform = draw(line(-172,172), line(-64,64), angle=line(-10,10))
@@ -237,8 +259,6 @@ def section(title, values):
 
 def serialize(name, effects, duration, start=0, layer=None, points=None):
     meta = {} if layer is None else {"layer": layer}
-    if points is None and effects[0].get("X")==keyed(RAIL["X"]):
-        points = (0,18,45,71,89)
     points = points or (0,duration-1)
     if sorted(set(points)) != list(points) or points[0] or points[-1]!=duration-1:
         raise ValueError((name,points))
@@ -271,21 +291,41 @@ def supports(key):
     if key == "追従目標点":
         return [camera(), fx("自動追従",atg_slot=2)]
     if key == "3D材質光":
-        return [fx("3D空間光源",l3o_slot=1,l3o_vis=1), draw(line(-220,220),-120,-240)]
+        return [fx("3D空間光源",l3o_slot=1,l3o_vis=1,l3o_size=32,l3o_col="aaddff",
+                   l3o_int=195,l3o_rad=900), draw(line(-295,295),-61,-232)]
     return []
 
 
-def cut(items, i, key, title, effects):
+def cut(items, i, key, title, effects, start, length=SPAN, *, points=None, extra=False):
     ext = SCRIPTS[key][1]
-    start = i * SPAN
 
-    def put(layer, *parts, duration=SPAN):
-        items.append((layer, start, duration, parts))
+    def put(layer, *parts, duration=length, frames=None):
+        items.append((layer, start, duration, parts, frames))
 
+    if ext == ".cam2" and points == ORBIT_FRAMES:
+        # Depth planes reveal parallax. Keep the captions beyond the camera's range.
+        put(0, shape("背景",color=NAVY), draw())
+        put(1, *effects, frames=points)
+        put(2, shape(size=870,width=6,color="354a78"), draw(-70,-15,470))
+        put(3, shape("四角形",498,"344671",width=9), draw(54,-16,325,angle=34))
+        put(4, shape(size=610,width=36,color="273d6c"), draw(18,0,200))
+        put(5, shape(size=44,color=CITRUS), draw(235,-154,126))
+        put(6, shape(size=402,width=4,color=SKY), draw(0,0,88))
+        put(7, text("ORBIT",128,PEARL), draw())
+        put(8, shape(size=28,color=SKY), draw(-153,124,-46))
+        put(9, shape(size=88,color=PEACH), draw(-324,-79,-130))
+        put(10, shape(size=256,width=15,color="4864bf"), draw(398,92,-205))
+        put(11, shape(size=106,width=8,color=CITRUS), draw(-404,136,-262))
+        put(12, text("ORBIT    /    09 KEYS",26), draw(0,266))
+        put(13, text("CAM2     +     SPLIT XYZ     +     NULL RIG",17,SKY), draw(0,307))
+        return
     if ext == ".scn2":
-        put(0, shape("背景", color=(NAVY,"683efa","114c61")[i%3]), draw())
-        put(1, shape(size=420, color=(PEACH,CITRUS,SKY)[i%3]), draw(280 if i%2 else -280,20))
-        put(2, text(f"{i:02}",245), draw())
+        # Use the chronological cut for contrast, even between two preset IDs.
+        shot = start // SPAN
+        put(0, shape("背景", color=(NAVY,"683efa","114c61")[shot%3]), draw())
+        motif = shape("四角形",314,SKY,width=45) if extra else shape(size=420,color=(PEACH,CITRUS,SKY)[shot%3])
+        put(1, motif, draw(280 if shot%2 else -280,20,angle=45 if extra else 0))
+        put(2, text("+" if extra else f"{i:02}",245), draw())
         if i:
             put(5, *effects, duration=27)
     else:
@@ -294,7 +334,7 @@ def cut(items, i, key, title, effects):
         if upstream:
             put(3,*upstream)
         if ext == ".cam2":
-            put(1,*effects)
+            put(1,*effects,frames=points)
             put(2, shape(size=540,color="314878",width=28), draw(15,0,245))
             put(4, text("DEPTH",118),draw(0,0,30))
             put(5, shape(size=100,color=PEACH),draw(175,78,-178))
@@ -305,7 +345,10 @@ def cut(items, i, key, title, effects):
                 put(2,text("YELLOW   /   CURVE                 MINT   /   LINEAR",22),draw(0,182))
             elif key == "2D物理場":
                 put(6,shape(size=105,color=CITRUS),draw(-95,-185),fx("2D剛体",p2_world_id=2,p2_shape=1))
-            elif key in ("3D空間光源","3D光源"):
+            elif key == "3D光源":
+                put(6,text("GLOW",130,"ffe7cb"),draw(),fx("3D材質光",m3_mode=1,m3_metal=54,
+                    m3_rough=44,m3_spec=195,m3_amb=25,m3_bump=2.6,m3_source=2))
+            elif key == "3D空間光源":
                 put(6,text("GLOW"),draw(),fx("3D材質光",m3_mode=1,m3_metal=68))
             elif key == "音声ビジュアライザー" or key == "音声パネル":
                 put(2,text("ADD AUDIO   /   INPUT",34,PEACH),draw(0,195))
@@ -313,17 +356,18 @@ def cut(items, i, key, title, effects):
                 put(1, shape(size=396,color="6735c8"),draw(130,0))
             put(5,*effects)
     put(8,text(title.replace("-"," ").upper(),27,PEARL),draw(0,266))
-    put(9,text(f"AUL2BOX     /     {i + (ext != '.scn2'):02}     +     {ext[1:].upper()}",17,SKY),draw(0,307))
+    caption = "SHAPE     /     SCN2" if extra else f"AUL2BOX     /     {i + (ext != '.scn2'):02}     +     {ext[1:].upper()}"
+    put(9,text(caption,17,SKY),draw(0,307))
 
 
 def assemble(chapter, items):
     ends = {}
     content = project(chapter)
-    for j,(layer,t,n,parts) in enumerate(sorted(items,key=lambda a:(a[0],a[1]))):
+    for j,(layer,t,n,parts,points) in enumerate(sorted(items,key=lambda a:(a[0],a[1]))):
         if not (parts and n>0 and t>=ends.get(layer,0)):
             raise ValueError((chapter,layer,t,n))
         ends[layer] = t+n
-        content += serialize(j,parts,n,t,layer)
+        content += serialize(j,parts,n,t,layer,points)
     return content
 
 
@@ -331,7 +375,7 @@ def studio():
     """An 18-second, six-cut ident with editable layers and no linked media."""
     layers = []
     def put(z,*parts, length=SPAN):
-        layers.append((z,i*SPAN,length,parts))
+        layers.append((z,i*SPAN,length,parts,None))
 
     chapters = [
         ("WEIGHT","Shadow","171336","fc8153"),
@@ -481,25 +525,73 @@ return table.concat(output,",")
         vm.close()
 
 
+# Extra cuts are part of the timeline, not new QuickFX IDs. Each key is the
+# existing transition preset after which the shape is shown.
+SHAPE_INSERTS = {
+    7: ("Diamond", dict(family_mode=1, sub_mode=0, htw_type=3, htw_size=76, htw_angle=-28, htw_grad=34, htw_luma=0),
+        "斜向铺开的菱形网点|A diagonal wave of diamonds|斜めに広がる菱網点|대각선으로 퍼지는 마름모 망점"),
+    8: ("Fan", dict(family_mode=8, ml_shape=2, ml_layers=5, ml_ang=-90, ml_stag=62, ml_ease=1,
+                    ml_border=2, ml_bcol="fff2d2", ml_shadow=28),
+        "扇形扫过，帷幕从中间展开|A rotating fan and a split curtain|扇と中央から開く幕|부채꼴 회전과 중앙에서 열리는 커튼"),
+    9: ("Wedge", dict(family_mode=8, ml_shape=3, ml_layers=6, ml_ang=36, ml_ang2=-36, ml_stag=52,
+                      ml_ease=2, ml_border=3, ml_bcol="bafff5"),
+        "两条斜边交汇成楔形|Two angled edges form a wedge|二つの斜辺が作るくさび形|두 사선이 만나는 쐐기 모양"),
+    10: ("Iris-blades", dict(family_mode=2, p2_sub_mode=1, sht_blades=7, sht_twist=98, sht_feather=2, p2_tr_ease=1),
+         "七叶光圈旋转打开|Seven iris blades twist open|回転して開く7枚羽根の絞り|회전하며 열리는 7날 조리개"),
+    12: ("Circle-hex", dict(family_mode=8, ml_shape=1, ml_layers=6, ml_ang=24, ml_stag=62, ml_ease=1,
+                            ml_border=3, ml_bcol="fff2d2"),
+         "圆形和六边形交替扩张|Alternating circles and hexagons|円と六角形が交互に拡大|원과 육각형이 번갈아 확장"),
+}
+
+
+RHYTHM_CYCLES = {"4窓リレー", "主窓と裏拍コーナー", "列ごとにクローズアップ", "2色刷りローテーション"}
+
+
+def build_chapter(chapter, shots, files, index):
+    items = []
+    cursor = 0
+    for seq,(key, title, data) in enumerate(shots,1):
+        ident, ext, _ = SCRIPTS[key]
+        orbit = key == "空間曲線カメラ" and title == "Dolly"
+        points = None
+        if key == "空間曲線カメラ":
+            points = ORBIT_FRAMES if orbit else (0,18,45,71,89)
+        length = points[-1]+1 if points else SPAN
+        if key == "BPM同期MAD" and data.get("音MADプリセット") in RHYTHM_CYCLES:
+            # At 120 BPM the previous 23 cuts leave us on beat 69.
+            # Cue the next complete eight-beat phrase with a count-in.
+            length = FPS * 4
+            beat_frames = FPS // 2
+            count = (-cursor % length) // beat_frames
+            for remaining in range(count, 0, -1):
+                items.append((0,cursor,beat_frames,[shape("背景",128,"101425"),draw()],None))
+                items.append((5,cursor,beat_frames,[text(str(remaining),155,CITRUS),draw()],None))
+                cursor += beat_frames
+        effects = build_object(key, data, orbit=orbit)
+        number = f"ABX-{chapter[:2]}-{seq:02}"
+        names = [lang.get(ident, key) for lang in NAMES]
+        zh = re.sub(r'[<>:"/\\|?*]', "-", names[0]).strip()[:24]
+        preset = f"{number} {zh} {title}.object"
+        if ext == ".scn2" and seq == 1:
+            cut(items,0,key,"Before",[],cursor)
+            cursor += SPAN
+        i = seq if ext == ".scn2" else seq-1
+        cut(items,i,key,title,effects,cursor,length,points=points)
+        files[PRESETS/preset] = serialize("Object",effects,27 if ext==".scn2" else length,points=points)
+        index.append((number,chapter,cursor,ident,ext,names,preset,data))
+        cursor += length
+        if chapter == "11_Transitions" and seq in SHAPE_INSERTS:
+            label, params, _ = SHAPE_INSERTS[seq]
+            cut(items,i,key,label,[fx(key,**params)],cursor,extra=True)
+            cursor += SPAN
+    files[OUT/(chapter+".aup2")] = assemble(chapter,items)
+
+
 def build():
     files, index, covered = {}, [], set()
     for chapter, shots in recipes().items():
-        items = []
-        for seq,(key, title, data) in enumerate(shots,1):
-            ident, ext, _ = SCRIPTS[key]
-            covered.add(key)
-            effects = build_object(key, data)
-            number = f"ABX-{chapter[:2]}-{seq:02}"
-            names = [lang.get(ident, key) for lang in NAMES]
-            zh = re.sub(r'[<>:"/\\|?*]', "-", names[0]).strip()[:24]
-            preset = f"{number} {zh} {title}.object"
-            if ext == ".scn2" and seq==1:
-                cut(items,0,key,"Before",[])
-            i = seq if ext == ".scn2" else seq-1
-            cut(items,i,key,title,effects)
-            files[PRESETS/preset] = serialize("Object",effects,27 if ext==".scn2" else SPAN)
-            index.append((number,chapter,i*SPAN,ident,ext,names,preset,data))
-        files[OUT/(chapter+".aup2")] = assemble(chapter,items)
+        covered.update(key for key, _, _ in shots)
+        build_chapter(chapter, shots, files, index)
     files[OUT/"15_Motion_Studio.aup2"] = studio()
     files[OUT/"16_Midpoints.aup2"] = midpoint_study()
     if PUBLIC-covered:
