@@ -19,6 +19,8 @@ jobs:
     name: Clean-Room Build, Verify & Publish Aul2Box Packages
     runs-on: windows-latest
     env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
       CMAKE_CXX_COMPILER_LAUNCHER: sccache
       SCCACHE_CACHE_SIZE: 2G
 
