@@ -423,6 +423,7 @@ int wmain(int argc, wchar_t** argv) {
     CHECK(SUCCEEDED(hr) && raw_dev && raw_ctx, "Created real D3D11 device & immediate context");
     if (FAILED(hr) || !raw_dev || !raw_ctx) return 1;
 
+    bool software_adapter = std::strcmp(driver_name, "WARP") == 0;
     {
         ComPtr<IDXGIDevice> dxgi_dev;
         ComPtr<IDXGIAdapter> adapter;
@@ -430,6 +431,14 @@ int wmain(int argc, wchar_t** argv) {
         if (SUCCEEDED(raw_dev->QueryInterface(IID_PPV_ARGS(dxgi_dev.GetAddressOf()))) &&
             SUCCEEDED(dxgi_dev->GetAdapter(adapter.GetAddressOf())) &&
             SUCCEEDED(adapter->GetDesc(&ad))) {
+            // Hosted Windows may select Microsoft Basic Render Driver even
+            // when D3D11CreateDevice succeeds with D3D_DRIVER_TYPE_HARDWARE.
+            ComPtr<IDXGIAdapter1> adapter1;
+            DXGI_ADAPTER_DESC1 desc1{};
+            if (SUCCEEDED(adapter.As(&adapter1)) && SUCCEEDED(adapter1->GetDesc1(&desc1))) {
+                software_adapter |= (desc1.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
+            }
+            software_adapter |= ad.VendorId == 0x1414 && ad.DeviceId == 0x008c;
             std::wprintf(L"  [INFO] GPU Adapter: %ls | Driver=%hs | FL=0x%X | DebugLayer=%hs\n",
                          ad.Description, driver_name, static_cast<unsigned>(fl), debug_layer ? "ON" : "OFF");
         }
@@ -546,7 +555,7 @@ int wmain(int argc, wchar_t** argv) {
     ComPtr<ID3D11RasterizerState> sentinel_rs;
     GpuTimer gpu_timer;
     // Software rasterization on a shared CI CPU can take seconds per HD pass.
-    if (std::strcmp(driver_name, "WARP") == 0) gpu_timer.timeout_ms = 120000ULL;
+    if (software_adapter) gpu_timer.timeout_ms = 120000ULL;
 
     CHECK(create_fp16_pair(raw_dev, kHdW, kHdH, hd_tex, hd_staging), "Created 1920x1080 HDR FP16 texture & staging");
     CHECK(create_fp16_pair(raw_dev, kSmW, kSmH, sm_tex, sm_staging), "Created 128x128 HDR FP16 texture & staging");
