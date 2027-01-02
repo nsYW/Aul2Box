@@ -333,6 +333,7 @@ ImageStats analyze_hdr(const std::vector<Pixel4f>& img, float lit_thresh = 0.05f
 }
 
 struct GpuTimer {
+    ULONGLONG timeout_ms = 5000ULL;
     ComPtr<ID3D11Query> disjoint;
     ComPtr<ID3D11Query> t_start;
     ComPtr<ID3D11Query> t_end;
@@ -352,14 +353,14 @@ struct GpuTimer {
         ctx->End(t_start.Get());
     }
 
-    bool poll_query_with_timeout(ID3D11DeviceContext* ctx, ID3D11Asynchronous* query, void* dst, UINT bytes, ULONGLONG timeout_ms) {
+    bool poll_query_with_timeout(ID3D11DeviceContext* ctx, ID3D11Asynchronous* query, void* dst, UINT bytes) {
         const ULONGLONG deadline = GetTickCount64() + timeout_ms;
         for (;;) {
             HRESULT hr = ctx->GetData(query, dst, bytes, 0);
             if (hr == S_OK) return true;
             if (FAILED(hr)) return false;
             if (GetTickCount64() >= deadline) return false;
-            Sleep(0);
+            Sleep(1);
         }
     }
 
@@ -370,9 +371,9 @@ struct GpuTimer {
 
         D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj{};
         UINT64 ts0 = 0, ts1 = 0;
-        if (!poll_query_with_timeout(ctx, disjoint.Get(), &dj, sizeof(dj), 5000ULL) ||
-            !poll_query_with_timeout(ctx, t_start.Get(), &ts0, sizeof(ts0), 5000ULL) ||
-            !poll_query_with_timeout(ctx, t_end.Get(), &ts1, sizeof(ts1), 5000ULL)) {
+        if (!poll_query_with_timeout(ctx, disjoint.Get(), &dj, sizeof(dj)) ||
+            !poll_query_with_timeout(ctx, t_start.Get(), &ts0, sizeof(ts0)) ||
+            !poll_query_with_timeout(ctx, t_end.Get(), &ts1, sizeof(ts1))) {
             std::printf("  [FAIL] GpuTimer::GetData timed out or failed\n");
             ++g_failures;
             return -1.0;
@@ -544,6 +545,8 @@ int wmain(int argc, wchar_t** argv) {
     ComPtr<ID3D11DepthStencilState> sentinel_ds;
     ComPtr<ID3D11RasterizerState> sentinel_rs;
     GpuTimer gpu_timer;
+    // Software rasterization on a shared CI CPU can take seconds per HD pass.
+    if (std::strcmp(driver_name, "WARP") == 0) gpu_timer.timeout_ms = 120000ULL;
 
     CHECK(create_fp16_pair(raw_dev, kHdW, kHdH, hd_tex, hd_staging), "Created 1920x1080 HDR FP16 texture & staging");
     CHECK(create_fp16_pair(raw_dev, kSmW, kSmH, sm_tex, sm_staging), "Created 128x128 HDR FP16 texture & staging");
